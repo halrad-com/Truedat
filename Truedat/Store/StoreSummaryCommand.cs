@@ -92,9 +92,8 @@ namespace Truedat.Store
             new Feat("dynamicRange", 6.653648415712528, 3.903491636708428),
         };
 
-        /// <summary>A feature the model takes as measured, with no scale fitted (mean 0, std 1 in the model file): there
-        /// is no fitted mean to measure a distance from, so it gets a raw row and no sigma row. Nothing is missing —
-        /// flatness is its own measure. (spectralFlatness in mood-model v3.)</summary>
+        /// <summary>A feature the model reads 1:1, as measured (mean 0, std 1 in the model file): fitted like any other,
+        /// with nothing to scale, so its sigma-table row says 1:1 instead of sigmas. (spectralFlatness in mood-model v3.)</summary>
         internal static bool HasUsableScale(Feat f) => f.Std > 0 && !(f.Mean == 0.0 && f.Std == 1.0);
 
         /// <summary>Where the same model's valence side stops reading an input: each standardized input is clipped to
@@ -589,8 +588,7 @@ namespace Truedat.Store
         ///
         /// <para>The first is the library's own raw statistics. n, mean and std are there so several libraries'
         /// blocks can be POOLED into one scale without anyone's tracks: a combined mean and standard deviation follow
-        /// exactly from each block's three numbers. That is also why a feature the model takes 1:1, as measured,
-        /// still gets its row here.</para>
+        /// exactly from each block's three numbers. A feature the model reads 1:1 gets its row here like any other.</para>
         ///
         /// <para>The second is the same library in the model's fitted sigmas, at both ends. A median can sit inside
         /// the fitted range while a tail is far outside it, and the tails are where a model that fits a library badly
@@ -599,7 +597,7 @@ namespace Truedat.Store
         internal static void RangeTables(IReadOnlyList<(Feat F, List<double> Values)> data, List<string> o)
         {
             var raw = new List<string>(); var sigma = new List<string>();
-            var absent = new List<string>(); var noScale = new List<string>();
+            var absent = new List<string>();
             foreach (var (f, values) in data)
             {
                 if (values.Count == 0) { absent.Add(f.Name); continue; }
@@ -610,7 +608,7 @@ namespace Truedat.Store
                 raw.Add("  " + f.Name.PadRight(18) + " " + n.ToString(CultureInfo.InvariantCulture).PadRight(7) + " " +
                         Col(G(p5)) + Col(G(p50)) + Col(G(p95)) + Col(G(StoreSummary.Mean(vals))) + G(StoreSummary.Std(vals)));
 
-                if (!HasUsableScale(f)) { noScale.Add(f.Name); continue; }
+                if (!HasUsableScale(f)) { sigma.Add("  " + f.Name.PadRight(18) + " 1:1"); continue; }
                 var tail = StoreSummary.TailCounts(vals, f.Mean, f.Std, ValenceInputBound);
                 sigma.Add("  " + f.Name.PadRight(18) + " " +
                           Sig((p5 - f.Mean) / f.Std).PadRight(7) + Sig((p50 - f.Mean) / f.Std).PadRight(7) + Sig((p95 - f.Mean) / f.Std).PadRight(7) +
@@ -630,11 +628,9 @@ namespace Truedat.Store
                 o.AddRange(sigma);
             }
             if (absent.Count > 0)
-                // Wrapped, like the noScale list below it: a sparse store names enough features here to run the line
-                // to 160 characters, and this is state a reader needs, so it cannot just be dropped either.
+                // Wrapped: a sparse store names enough features here to run the line to 160 characters, and this is
+                // state a reader needs, so it cannot just be dropped either.
                 Note(o, "no value stored in this library: " + string.Join(", ", absent));
-            if (noScale.Count > 0)
-                Note(o, "taken by the model 1:1, as measured, so no sigma row: " + string.Join(", ", noScale));
             Explain(o, "Sigma is distance from the fitted mean in fitted standard deviations. A p5 or p95 past about 2 " +
                     "sigma means that end of this library sits outside most of what the model was trained on. This " +
                     "model's valence side stops reading an input at 4 sigma, so a track past it is scored as if it " +

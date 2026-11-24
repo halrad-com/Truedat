@@ -425,13 +425,16 @@ namespace Truedat.Store
             assert(StoreSummaryCommand.Sig(0.2) == "+0.2" && StoreSummaryCommand.Sig(-0.2) == "-0.2",
                    $"Range: any other sigma carries its sign (got {StoreSummaryCommand.Sig(0.2)}, {StoreSummaryCommand.Sig(-0.2)})");
 
-            // A feature the model takes as measured still has raw statistics worth pooling; it has no sigmas.
+            // A feature the model reads 1:1, as measured, is fitted like any other: its raw statistics are worth pooling,
+            // and its row in the sigma table says 1:1 where a scaled feature has sigmas. Listed as data, not as a note.
             assert(raw.Select(Cells).Any(c => c.Length == 7 && c[0] == "spectralFlatness" && c[1] == "2"),
-                   "Range: a feature with no usable fitted scale still gets its raw row");
-            assert(!sig.Select(Cells).Any(c => c.Length > 0 && c[0] == "spectralFlatness" && c.Length == 6),
-                   "Range: and no sigma row");
-            assert(o.Any(l => l.Contains("taken by the model 1:1, as measured")) && string.Join(" ", o).Contains("spectralFlatness"),
-                   "Range: the output says which feature the model takes as measured");
+                   "Range: a feature read 1:1 gets its raw row");
+            var flat = sig.Select(Cells).FirstOrDefault(c => c.Length > 0 && c[0] == "spectralFlatness");
+            assert(flat != null && flat.SequenceEqual(new[] { "spectralFlatness", "1:1" }),
+                   "Range: a feature read 1:1 is listed in the sigma table as 1:1"
+                   + (flat != null ? $" (got {string.Join(" ", flat)})" : " (no row)"));
+            assert(!o.Any(l => l.Contains("no sigma row") || l.Contains("as measured") || l.Contains("no fitted range")),
+                   "Range: no sentence about a 1:1 feature — the row says it");
             assert(o.Any(l => l.Contains("no value stored in this library: hfc")),
                    "Range: a feature with no stored value is named, not printed as a row of zeros");
             assert(StoreSummaryCommand.ValenceInputBound == 4.0, "Range: the bound is the model's own input bound (4 sigma)");
