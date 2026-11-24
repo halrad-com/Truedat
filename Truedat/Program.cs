@@ -21545,6 +21545,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(pageText.Contains("\"kind\": \"preview\""), "previewhtml: embeds the preview manifest");
                     Assert(!pageText.Contains("http://") && !pageText.Contains("https://"),
                         "previewhtml: no external references (self-contained)");
+                    // The offline Save is a BROWSER download, so the delta lands in the download folder — never
+                    // beside the catalog, and never where truedat lives. Field report 2026-11-23: the banner
+                    // suggested `truedat --apply-exclusions preview-decisions.json`, a bare filename that only
+                    // resolves if the shell happens to sit in that folder, and the operator lost time to it. The
+                    // banner must say where the file went and model a full path.
+                    Assert(!pageText.Contains("--apply-exclusions preview-decisions.json"),
+                        "previewhtml: the offline save banner does not suggest applying a bare filename");
+                    Assert(pageText.Contains("wherever your browser puts downloads"),
+                        "previewhtml: the offline save banner says where the file landed");
+                    Assert(pageText.Contains("--apply-exclusions %USERPROFILE%"),
+                        "previewhtml: the offline save banner models a full path");
 
                     Assert(root["limits"]!["maxDurationSecs"]!.GetValue<int>() == 12000, "previewjson: limits echo the ceiling");
                     Assert(root["limits"]!["maxDurationSource"]!.GetValue<string>() == "--max-duration", "previewjson: limits name where the ceiling came from");

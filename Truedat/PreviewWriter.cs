@@ -467,7 +467,7 @@ function download(name,text){const b=new Blob([text],{type:'application/json'});
 function banner(msg,ok){const b=document.getElementById('banner');b.className='banner'+(ok?'':' warn');b.innerHTML=esc(msg).replace(/`([^`]+)`/g,'<code>$1</code>');b.style.display='';}
 const offlineHost={mode:'offline',
   load(){console.log('[preview] offline: using embedded manifest');return Promise.resolve(D);},
-  save(delta){console.log('[preview] offline save: downloading delta',delta);download('preview-decisions.json',JSON.stringify(delta,null,2));banner('Delta downloaded. Apply it with:  `truedat --apply-exclusions preview-decisions.json`',true);return Promise.resolve({offline:true});},
+  save(delta){console.log('[preview] offline save: downloading delta',delta);download('preview-decisions.json',JSON.stringify(delta,null,2));banner('Decisions saved as `preview-decisions.json`, wherever your browser puts downloads. Apply it with the full path, for example:  `truedat --apply-exclusions %USERPROFILE%\\Downloads\\preview-decisions.json`',true);return Promise.resolve({offline:true});},
   rescan(){banner('Offline: re-run  `truedat --preview`  to refresh this page.',false);return Promise.resolve();}};
 // Served host: the MBXHub review-service contract (TOOL-LIFECYCLE-SERVICE.md §5-7).
 //   load  -> GET  /review/manifest/{id}   (LIVE)
