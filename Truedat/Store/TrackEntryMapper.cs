@@ -234,6 +234,14 @@ namespace Truedat.Store
         /// they were. An arrival that carries a value the marker speaks for (the chroma, beat energy) keeps its own marker, a
         /// missing one included: filling it from what was stored would label one build's values with another's marker.</summary>
         static bool KeepsOwnChromaMarker(object?[] arrivingRow) => arrivingRow[Hpcp12Col] != null || arrivingRow[Thpcp12Col] != null || arrivingRow[BeatsLoudnessCol] != null;
+        /// <summary>True when an arriving ToRow() row carries a marker and it is not the one stored with the description
+        /// (<paramref name="storedContent"/>, in content-column order) — the track was analyzed under different rules, a stored
+        /// description from before the marker existed included. An arrival with no marker says nothing about its rules.</summary>
+        internal static bool MarkerChanged(object?[] storedContent, object?[] arrivingRow)
+        {
+            var arriving = arrivingRow[ChromaFoldCol];
+            return arriving != null && !Equals(arriving, storedContent[Array.IndexOf(ContentIdx, ChromaFoldCol)]);
+        }
         internal static IReadOnlyList<string> CopyColumnNames => Array.ConvertAll(CopyIdx, i => Cols[i].Name);
 
         // ---- content comparison (the v2 split, later C2's drift rule): run-to-run extractor noise is NOT a disagreement.

@@ -784,13 +784,21 @@ namespace Truedat.Store
                     // under the new run_id — provenance per column is not modelled; the resolved drift rows and the run table
                     // keep the history (finding 6, documented, not hidden).
                     dal.UpsertContent(entityId, contentKey, contentKeyKind, runId, TrackEntryMapper.WithStoredContentWhereUnobserved(row, existing.Values), now);
-                    foreach (var k in drift)
-                        dal.InsertDriftConflict(entityId, TrackEntryMapper.ContentColumnName(k),
-                            TrackEntryMapper.FormatContent(k, existing.Values[k]), TrackEntryMapper.FormatContent(k, TrackEntryMapper.ContentValue(row, k)),
-                            existing.RunId, runId, displayPath, now, state: "resolved");
+                    // History rows are for two measurements under the SAME rules that disagree. When the marker differs, the values
+                    // differ because the rules did (a corrected grouping, more decimal places): that is not drift, the old value is
+                    // what the old rule produced, and a row per changed value per track — the marker's own change among them — was
+                    // about half a kilobyte a track on a full refresh. The run row records that the track was analyzed again.
+                    bool rulesChanged = TrackEntryMapper.MarkerChanged(existing.Values, row);
+                    if (!rulesChanged)
+                        foreach (var k in drift)
+                            dal.InsertDriftConflict(entityId, TrackEntryMapper.ContentColumnName(k),
+                                TrackEntryMapper.FormatContent(k, existing.Values[k]), TrackEntryMapper.FormatContent(k, TrackEntryMapper.ContentValue(row, k)),
+                                existing.RunId, runId, displayPath, now, state: "resolved");
                     foreach (var k in changed) dal.CloseOpenDrift(entityId, TrackEntryMapper.ContentColumnName(k));   // finding 5: the question is answered
                     contentWritten = true; r.Remeasured++;
-                    StoreLog.Info($"description remeasured on {displayPath} by {producerKey}@{producerVersion}: fresh values and run stored" + (drift.Count > 0 ? $"; {drift.Count} field(s) beyond noise kept as resolved value-drift history ({TrackEntryMapper.ContentColumnName(drift[0])}{(drift.Count > 1 ? ", …" : "")})" : ""));
+                    StoreLog.Info($"description remeasured on {displayPath} by {producerKey}@{producerVersion}: fresh values and run stored"
+                        + (rulesChanged ? "; analyzed under newer rules, no history rows"
+                           : drift.Count > 0 ? $"; {drift.Count} field(s) beyond noise kept as resolved value-drift history ({TrackEntryMapper.ContentColumnName(drift[0])}{(drift.Count > 1 ? ", …" : "")})" : ""));
                 }
                 else if (drift.Count > 0)
                 {

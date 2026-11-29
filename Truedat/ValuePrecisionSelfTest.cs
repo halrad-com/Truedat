@@ -186,6 +186,29 @@ namespace Truedat
                         again = os.Db.ExecScalar("SELECT beatsLoudness FROM track_content;") ?? "";
                     assert(again == "70000", $"precision-store: a second open does not rescale again ({again})");
 
+                    // A track analyzed again under newer rules: its values differ because the rules did, which is not two measurements
+                    // disagreeing. The store takes the new values and writes NO history rows for it — one per changed value per track
+                    // was about half a kilobyte a track on a full refresh, and one of them was the marker itself.
+                    string HistoryAfter(string name, TrackEntry first, TrackEntry second)
+                    {
+                        var st = Path.Combine(root, name, "truedat.db"); Directory.CreateDirectory(Path.Combine(root, name));
+                        global::Truedat.Store.ImportCommand.ExecuteEntries(st, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [track] = first },
+                            music, "primary", true, "essentia", "precision-selftest", "fixture", null, null);
+                        global::Truedat.Store.ImportCommand.ExecuteEntries(st, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [track] = second },
+                            music, "primary", true, "essentia", "precision-selftest", "fixture", null, null);
+                        using (var os = global::Truedat.Store.OpenStore.Open(st, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                            return os.Dal.Count("conflict") + " rows, beat energy " + (os.Db.ExecScalar("SELECT beatsLoudness FROM track_content;") ?? "") + ", marker " + (os.Db.ExecScalar("SELECT chromaFold FROM track_content;") ?? "none");
+                    }
+                    string acrossRules = HistoryAfter("rules", Entry(2, 0.03, true), Entry(Program.ChromaFoldCurrent, 0.027075, true));
+                    assert(acrossRules == "0 rows, beat energy 27075, marker " + Program.ChromaFoldCurrent,
+                        $"precision-store: a track analyzed again under newer rules takes the new values and writes no history rows ({acrossRules})");
+                    string fromUnmarked = HistoryAfter("unmarked", Entry(null, 0.03, true), Entry(Program.ChromaFoldCurrent, 0.027075, true));
+                    assert(fromUnmarked == "0 rows, beat energy 27075, marker " + Program.ChromaFoldCurrent,
+                        $"precision-store: the same for a track from before the marker existed ({fromUnmarked})");
+                    string sameRules = HistoryAfter("same", Entry(Program.ChromaFoldCurrent, 0.027075, true), Entry(Program.ChromaFoldCurrent, 0.031, true));
+                    assert(sameRules == "1 rows, beat energy 31000, marker " + Program.ChromaFoldCurrent,
+                        $"precision-store: two measurements under the SAME rules that disagree are still kept as history ({sameRules})");
+
                     // A migration that fails part way leaves the store as it was: version 5, old values, nothing half-rescaled.
                     using (var db = global::Truedat.Store.SqliteDb.Open(store, false))
                     {

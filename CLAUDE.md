@@ -30,7 +30,9 @@ full places). **Raise it whenever a change makes a newly analyzed track's saved 
 would have saved for the same audio** — a fold, a count of decimal places, which key a field is read from — **and never add
 a second marker beside it.** A track without the current number was analyzed before such a change; `--refresh-chroma`
 (opt-in, also a config key) re-analyzes those. A marker per fix was the mistake this replaces: the chroma fix got its own
-field and store version, and the next fix would have needed another. The store holds it as `track_content.chromaFold`
+field and store version, and the next fix would have needed another. A track analyzed again across a marker change takes
+the new values and writes **no** value-drift history rows (`TrackEntryMapper.MarkerChanged`): the values differ because
+the rules did, and a row per changed value per track is store growth for nothing. The store holds it as `track_content.chromaFold`
 (schema v5). Adding any later store column follows the same shape: `Later(n, …)` at the end of the mapper's column list, a
 delta script `vN.sql`, and the older migration steps left reading the columns of their own time.
 

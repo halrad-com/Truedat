@@ -77,7 +77,9 @@ the track's saved values were produced under: 2 = the corrected chroma grouping,
 places. NULL means the track was described before the marker existed. `--refresh-chroma` re-analyzes every track below the
 current number. A store at v4 gains the column when it is opened, after a backup (`truedat.db.bak.v4.<time>`; see *Backups
 of the store* below). The marker is never taken from a different source than the values it speaks for: an arrival that
-carries chroma or beat energy keeps its own marker, a missing one included.
+carries chroma or beat energy keeps its own marker, a missing one included. A track analyzed again under a different marker
+takes the new values and writes no `value-drift` rows to `conflict`: those rows are for two measurements under the same
+rules that disagree.
 
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with
