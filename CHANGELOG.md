@@ -20,6 +20,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - `chromaFold` now marks which rules produced a track's values (3 in this build). `--refresh-chroma` re-analyzes tracks from before.
 - The store moves to schema 6. An existing store is updated when opened, with a backup first.
+- A library moved to another computer is adopted by it on the first scan; `--machine-adopt` is needed once at most.
 
 ## [0.5.5.4-EV6.2.2] — 2026-11-22
 
