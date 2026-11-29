@@ -6,7 +6,7 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
-## [0.5.5.4-EV7] — 2026-11-29
+## [0.5.5.4-EV8] — 2026-11-29
 
 ### Fixed
 
