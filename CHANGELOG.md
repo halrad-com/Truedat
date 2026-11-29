@@ -6,6 +6,21 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.4-EV7] — 2026-11-29
+
+### Fixed
+
+- Beat energy (`beatsLoudness`) was saved with only one digit. It and nine other small-valued fields now keep their full value. Tracks already scanned keep the short value until they are analyzed again.
+- A missing loudness level is no longer replaced by a different measurement.
+- A conversion stopped by Ctrl+C is no longer counted as a file that could not be converted.
+- `--store-summary` lists spectral flatness in its table instead of calling it a missing range.
+- The preview page's offline save message says where the file goes.
+
+### Changed
+
+- `chromaFold` now marks which rules produced a track's values (3 in this build). `--refresh-chroma` re-analyzes tracks from before.
+- The store moves to schema 6. An existing store is updated when opened, with a backup first.
+
 ## [0.5.5.4-EV6.2.2] — 2026-11-22
 
 ### Changed
