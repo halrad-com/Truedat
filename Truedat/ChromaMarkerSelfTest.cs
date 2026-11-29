@@ -42,7 +42,7 @@ namespace Truedat
 
         static void TestSurfaces(Action<bool, string> assert)
         {
-            assert(Program.ChromaFoldCurrent == 2, $"chroma-marker: the corrected grouping is fold 2 ({Program.ChromaFoldCurrent})");
+            assert(Program.ChromaFoldCurrent >= 2, $"chroma-marker: the marker is at or past 2, the corrected chroma grouping ({Program.ChromaFoldCurrent})");
 
             var parsed = Program.ParseEssentiaOutput("{}");
             assert(parsed != null && parsed.ChromaFold == Program.ChromaFoldCurrent,
@@ -102,7 +102,7 @@ namespace Truedat
                 using (global::Truedat.Store.StoreLog.Quiet())
                 {
                     int schemaNow = global::Truedat.Store.StoreSchema.CurrentVersion;
-                    assert(schemaNow == 5, $"chroma-store: the store's schema is version 5 ({schemaNow})");
+                    assert(schemaNow >= 5, $"chroma-store: the store's schema is version 5 or later, the one that added the marker column ({schemaNow})");
                     assert(global::Truedat.Store.TrackEntryMapper.ContentColumnNames.Contains("chromaFold"), "chroma-store: the marker is a column of the audio description");
 
                     // through a store and out again
@@ -157,7 +157,7 @@ namespace Truedat
                         version = os.Db.ExecScalar("SELECT max(version) FROM schema_version;") ?? "";
                         hasColumn = os.Db.ExecScalar("SELECT count(*) FROM pragma_table_info('track_content') WHERE name = 'chromaFold';") ?? "";
                     }
-                    assert(version == "5" && hasColumn == "1", $"chroma-store: a version 4 store is brought to version 5 with the new column when opened (version {version}, column {hasColumn})");
+                    assert(version == schemaNow.ToString() && hasColumn == "1", $"chroma-store: a version 4 store is brought to the current version with the marker column when opened (version {version}, column {hasColumn})");
                     assert(kept == "yes", "chroma-store: and what it held is still there");
                     assert(Directory.GetFiles(Path.Combine(root, "old"), "truedat.db.bak.v4.*").Length == 1, "chroma-store: with a backup of the version 4 store beside it first");
                 }

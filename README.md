@@ -616,9 +616,9 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
   --budget <time>         Library scan: after 90s / 30m / 2h / 1h30m, finish the tracks in hand, save and
                           exit. Run the same command again to continue.
   --edges-export [path]   With --store: write mbxedges.v1.json from the store (default: beside the catalog).
-  --refresh-chroma        Re-analyze every track that does not carry the current chroma marker
-                          (chromaFold): tracks analyzed before the chroma grouping was corrected,
-                          and any analyzed before the marker existed. On an older library that is
+  --refresh-chroma        Re-analyze every track that does not carry the current marker (chromaFold):
+                          tracks analyzed before a correction to how values are saved (the chroma
+                          grouping; beat energy and the energy fields kept in full). On an older library that is
                           every track, so it is a full pass; a second run finds nothing to do.
                           Opt-in, also a config key. Works with a library scan, --folder and
                           --file-list alike.
@@ -1275,7 +1275,7 @@ Shape statistics over perceptually-spaced filterbanks. Same five statistics acro
 
 | JSON key         | Essentia Path                | What It Measures                                                |
 | ---------------- | ---------------------------- | --------------------------------------------------------------- |
-| `beatsLoudness`  | `rhythm.beats_loudness.mean` | Mean loudness at beat positions — kick/snare intensity          |
+| `beatsLoudness`  | `rhythm.beats_loudness.mean` | Mean spectrum energy at beat positions (a plain number, not dB) |
 | `chordsStrength` | `tonal.chords_strength.mean` | Mean chord-detector confidence (0-1)                            |
 | `hpcpCrest`      | `tonal.hpcp_crest.mean`      | Crest of 12-bin harmonic pitch class profile — tonal focus (dB) |
 | `hpcpEntropy`    | `tonal.hpcp_entropy.mean`    | Entropy of HPCP — high ⇒ atonal/chromatic, low ⇒ diatonic       |
@@ -1339,7 +1339,7 @@ All nullable, populated on fresh analysis only (legacy entries lack them until r
       "barkCrest": 9.4, "barkFlatness": -9.1, "barkKurtosis": 7.3, "barkSkewness": 2.1, "barkSpread": 21.3,
       "erbCrest": 11.2, "erbFlatness": -8.7, "erbKurtosis": 5.8, "erbSkewness": 1.9, "erbSpread": 18.2,
       "melCrest": 10.6, "melFlatness": -8.4, "melKurtosis": 6.1, "melSkewness": 2.0, "melSpread": 19.5,
-      "beatsLoudness": -14.1, "chordsStrength": 0.61, "hpcpCrest": 6.2, "hpcpEntropy": 2.87,
+      "beatsLoudness": 0.027411, "chordsStrength": 0.61, "hpcpCrest": 6.2, "hpcpEntropy": 2.87,
       "keyVotes": {
         "krumhansl": { "key": "C", "scale": "major", "strength": 0.71 },
         "temperley": { "key": "C", "scale": "major", "strength": 0.68 },
@@ -1354,7 +1354,7 @@ All nullable, populated on fresh analysis only (legacy entries lack them until r
       "averageLoudness": 0.87,
       "hpcp12": [1.0, 0.21, 0.44, "..."],
       "thpcp12": [1.0, 0.33, 0.18, "..."],
-      "chromaFold": 2,
+      "chromaFold": 3,
       "dynamicComplexity": 3.14,
       "beatsIntervalMean": 0.469, "beatsIntervalStdev": 0.011,
       "beatsIntervalMin": 0.44, "beatsIntervalMax": 0.51,

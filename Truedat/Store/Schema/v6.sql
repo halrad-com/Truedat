@@ -1,0 +1,26 @@
+-- truedat store — schema v6 (2026-11-29). Forward-only; applied on top of v5 by SchemaMigrator inside one transaction,
+-- after a VACUUM INTO backup of the v5 file. No table, column or index changes.
+--
+-- Ten columns of track_content hold more decimal places from this version on. Each is a scaled INTEGER: the value times
+-- 10^places. The data step (SchemaV6Migration) multiplies what a v5 store holds by 10^(new places - old places), which
+-- changes no value: 3 at two places and 30000 at six places are both 0.03.
+--
+--   column                    places up to v5   places from v6
+--   beatsLoudness                    2                6
+--   chordsNumberRate                 4                6
+--   zeroCrossingRateStdev            4                6
+--   spectralEnergy                   6                9
+--   spectralEnergyLow                6                9
+--   spectralEnergyMidLow             6                9
+--   spectralEnergyMidHigh            6                9
+--   spectralEnergyHigh               6                9
+--   spectralEnergyStdev              6                9
+--   hfEnergyRatio                    6                9
+--
+-- A reader of the store divides each of these columns by 10^(places from v6) once the store is at version 6, and by
+-- 10^(places up to v5) for a store still at version 5 or lower. The list in code is FieldPrecision.StoreDpBeforeV6; a
+-- self-test holds this table to it.
+--
+-- Why: these fields were kept at too few places for their size. beatsLoudness is the spectrum energy of a beat, a plain
+-- number near 0.03, and two places left it one digit. Values already stored cannot gain digits here — only a track
+-- analyzed again does — which is what the per-track marker (track_content.chromaFold, 3 from this build) is for.

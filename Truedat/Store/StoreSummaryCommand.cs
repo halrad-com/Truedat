@@ -651,7 +651,9 @@ namespace Truedat.Store
         {
             var vals = new List<double>();
             long scale; int dp;
-            try { scale = FieldPrecision.Scale(name); dp = FieldPrecision.Dp(name); }
+            // This report cannot migrate the store it reads, so a store below the current schema is read with the scale ITS version
+            // wrote (a v5 store holds beat energy at two places, a v6 store at six).
+            try { int schema = SchemaMigrator.ReadVersion(db); scale = FieldPrecision.ScaleAt(name, schema); dp = FieldPrecision.StoreDpAt(name, schema); }
             catch (InvalidOperationException) { return vals; }      // not a field this build knows
             try
             {

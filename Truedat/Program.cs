@@ -1062,9 +1062,10 @@ namespace Truedat
             Console.WriteLine("                      --restore of either archive brings the catalog back; of a reset archive, the rule");
             Console.WriteLine("                      files and the config file too. Both: library scan only.");
             Console.WriteLine("  --imeanit           Confirms --clear or --reset when nobody is at the console to type the word.");
-            Console.WriteLine("  --refresh-chroma    Re-analyze every track that does not carry the current chroma marker (chromaFold):");
-            Console.WriteLine("                      tracks analyzed before the chroma grouping was corrected, and any analyzed before the");
-            Console.WriteLine("                      marker existed. On an older library that is every track, so it is a full pass. Opt-in.");
+            Console.WriteLine("  --refresh-chroma    Re-analyze every track that does not carry the current marker (chromaFold): tracks");
+            Console.WriteLine("                      analyzed before a correction to how values are saved (the chroma grouping; beat energy");
+            Console.WriteLine("                      and the energy fields kept in full). On an older library that is every track, so it");
+            Console.WriteLine("                      is a full pass. Opt-in.");
             Console.WriteLine("  --refresh           Re-analyze entries missing the newest feature fields; with the store and");
             Console.WriteLine("                      edges on (config or flags), also tracks the store lists as lacking edge rows:");
             Console.WriteLine("                      one scan, the scan's workers and progress, edges written as each track lands.");
@@ -2537,13 +2538,19 @@ namespace Truedat
                    || (f.HfEnergyMethod != null && !string.Equals(f.HfEnergyMethod, HfEnergyMethodCurrent, StringComparison.Ordinal))
                    || (f.HfSpectralStructure != null && !string.Equals(f.HfSpectralStructure.Method, HfStructureMethodCurrent, StringComparison.Ordinal)));
         internal static bool _refreshAuthenticity;
-        /// <summary>The grouping this build folds the extractor's 36 chroma bins into 12 with (<see cref="FoldHpcp36To12"/>),
-        /// written into every analyzed track as <c>chromaFold</c>. 1 was the first grouping (a note's energy split across two
-        /// cells); 2 is the corrected one. Raise it only together with a change to that fold: it is what lets a library say
-        /// which of its tracks hold which values, and what <c>--refresh-chroma</c> compares against.</summary>
-        internal const int ChromaFoldCurrent = 2;
-        /// <summary><c>--refresh-chroma</c>: re-analyze every track that does not carry the current chroma marker. Opt-in — on
-        /// a library scanned before the marker existed that is every track, a full pass.</summary>
+        /// <summary>THE marker for how this build turns the extractor's output into saved values, written into every analyzed
+        /// track as <c>chromaFold</c> (the name is from its first use and is a contract with the hub). It is the ONE such
+        /// marker: raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
+        /// would have saved for the same audio — a fold, a count of decimal places, which key a field is read from — and never
+        /// add a second marker beside it. It is what lets a library say which of its tracks were analyzed before such a change,
+        /// and what <c>--refresh-chroma</c> compares against.
+        ///   1 = the first chroma grouping (a note's energy split across two cells)
+        ///   2 = the corrected chroma grouping (2026-11-13)
+        ///   3 = beat energy, the chord-number rate, the zero-crossing spread, the energy fields and the HF energy share kept at
+        ///       their full places (FieldPrecision; store schema v6). Until then beat energy kept one digit.</summary>
+        internal const int ChromaFoldCurrent = 3;
+        /// <summary><c>--refresh-chroma</c>: re-analyze every track that does not carry the current marker. Opt-in — on
+        /// a library scanned before the marker's current number that is every track, a full pass.</summary>
         internal static bool _refreshChroma;
 
         /// <summary>The cache tiers' question, per entry: the feature canary, plus (under --refresh) edges, plus (under --refresh-authenticity)
@@ -15859,13 +15866,18 @@ namespace Truedat
         /// to not. That flip is the correction, not a side effect: a file that never claimed
         /// hi-res cannot be FAKE hi-res, whatever its spectrum looks like. Note the rate arm
         /// still catches a 16/96 upsample, which is what dropping the depth arm risked.</summary>
+        internal const double FakeHiresShareBelow = 5e-7;
         internal static bool IsFakeHires(TrackEntry? e)
         {
             var fp = e?.FingerprintV1;
             var f = e?.Features;
             if (fp == null || f == null) return false;
             bool claimsHires = fp.SampleRate > 44100;
-            return claimsHires && f.HfEnergyRatio.HasValue && f.HfEnergyRatio.Value < 1e-6;
+            // Half a millionth. The share was saved at six places until store schema v6, and this test read "< 1e-6" — which a
+            // six-place value can only satisfy when it was rounded to exactly 0, i.e. when the share was under half a millionth.
+            // The share now keeps nine places; the line it is judged against is written as what it always was, so no track's
+            // verdict moves, old value (0 or 0.000001) or new.
+            return claimsHires && f.HfEnergyRatio.HasValue && f.HfEnergyRatio.Value < FakeHiresShareBelow;
         }
 
         /// <summary>True when bit-usage evidence says a 24-bit container is carrying 16-bit
@@ -17782,6 +17794,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
+            ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             ScanTuningSelfTest.Run(Assert);                          // the RAM the extractors share, and the order long tracks are taken in
 
             // A store-backed verb writes its result back from the PUBLISHED catalog, where the field policy keeps bpmHistogram out.

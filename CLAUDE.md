@@ -23,24 +23,41 @@ Four I/O surfaces must stay in sync: `AnalyzeWithEssentiaCore` (extract), `Write
 
 `fingerprint.v1` is **one flat property name containing a dot**, not a `fingerprint` object with a `v1` child (`WriteFingerprintV1`, `Program.cs:21199`). MBXHub reads it that way too (`MoodCache.ReadTrackEntry`, `CatalogSpanIndex`). The README drew it nested for months and nobody noticed, because the only consumer was written against the bytes rather than the doc. Legacy `audioMd5` / `chromaprint` / `chromaprintDuration` keys in old files are ignored on read and stripped by `--migrate`.
 
-**`chromaFold` (2026-11-21) is a contract with the hub and a store schema bump.** It marks how a track's chroma was grouped;
-a track without the current marker is one whose chroma may be from before the grouping was corrected. `--refresh-chroma`
-(opt-in, also a config key) re-analyzes those. The store holds it as `track_content.chromaFold`, **schema v5** — a hub that
-reads the store must accept v5. Adding any later store column follows the same shape: `Later(n, …)` at the end of the mapper's
-column list, a delta script `vN.sql`, and the older migration steps left reading the columns of their own time.
+**`chromaFold` is THE marker for how a build turns the extractor's output into saved values — the only one, and a contract
+with the hub** (2026-11-21; made the general marker 2026-11-29). The name is from its first use. Every analyzed track carries
+`Program.ChromaFoldCurrent` (3 today: 2 = the corrected chroma grouping, 3 = beat energy and the energy fields kept at their
+full places). **Raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
+would have saved for the same audio** — a fold, a count of decimal places, which key a field is read from — **and never add
+a second marker beside it.** A track without the current number was analyzed before such a change; `--refresh-chroma`
+(opt-in, also a config key) re-analyzes those. A marker per fix was the mistake this replaces: the chroma fix got its own
+field and store version, and the next fix would have needed another. The store holds it as `track_content.chromaFold`
+(schema v5). Adding any later store column follows the same shape: `Later(n, …)` at the end of the mapper's column list, a
+delta script `vN.sql`, and the older migration steps left reading the columns of their own time.
 
-## Rounding convention (extended features)
+## Rounding convention
 
-`Opt(v, int dp = 4)` / `OptN(root, path, int dp = 4)` — default 4 dp. Overrides:
+Every saved number is rounded to a count of decimal places declared once, in `FieldPrecision` (`Truedat/FieldPrecision.cs`);
+the parser, the catalog writer and the store all read it. **A count of decimal places is right only for a number whose size
+is known. Before setting or changing one, read what the extractor's source says the value IS — never go by the field's
+name.** `beatsLoudness` was kept at 2 places from 2026-04-18 to 2026-11-29 because of its name; Essentia defines it as the
+spectrum energy of a beat, a plain number near 0.03, so one digit survived, in a live mood-model input. `spectralDecrease`
+(~1e-9) was rounded to zero the same way until `8c06ec2`. Both came from one commit that assigned counts by name, and the
+two later precision reworks (the registry, the typed store) copied the counts under a "no saved value changes" proof, which
+cannot find a count that was already wrong.
 
-- 2 dp: dB/LU values (`loudnessMomentary`, `loudnessShortTerm`, `replayGain`, `beatsLoudness`, `hpcpCrest`, `hfc`), `spectralComplexity`.
-- 1 dp: Hz (`spectralRolloff`).
-- 6 dp: tiny spectral values (`spectralEnergy*`).
-- 12 dp: `spectralDecrease` — it lives at ~1e-9, so 6 dp rounded **every track to 0.000000**
-  from 2026-02-13 until `8c06ec2`. Do not "tidy" it back into the 6-dp group; the extra
-  places are the whole signal.
+- 1 place: Hz and bpm.
+- 2 places: dB / LU values, and plain numbers that run from about one upward (`hfc`, `hpcpCrest`, `spectralComplexity`).
+- 4 places: the default — ratios and strengths in 0..1, shape statistics, the vectors.
+- 6 places: values in the hundredths or thousandths (`zeroCrossingRate`, `spectralRms`, `beatsLoudness`, `chordsNumberRate`,
+  `zeroCrossingRateStdev`).
+- 9 places: energies and the HF energy share (`spectralEnergy*`, `hfEnergyRatio`) — an energy has no fixed size.
+- 12 places: `spectralDecrease`.
 
-Don't regress to a uniform 6 dp — it inflates JSON size without analytic value.
+**Changing a count is a store schema version and a hub change, not a tidy-up.** The store holds each fixed-place field as an
+integer (value × 10^places), so existing stores must be rescaled on open (`SchemaV6Migration` is the pattern: record the old
+places in a `StoreDpBeforeVn` table in `FieldPrecision`, multiply, never edit an earlier table), the hub keeps its own copy of
+the table (`MBXH/Core/Store/StoreFieldPrecision.cs`), and `ChromaFoldCurrent` goes up with it. Saved values cannot gain
+digits afterwards: the extractor's output is deleted at parse, so only analyzing the audio again restores them.
 
 ## What an external launcher depends on (cross-repo surface)
 

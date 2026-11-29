@@ -229,10 +229,11 @@ namespace Truedat.Store
         static readonly int ChromaFoldCol = Array.FindIndex(Cols, c => c.Name == "chromaFold");
         static readonly int Hpcp12Col = Array.FindIndex(Cols, c => c.Name == "hpcp12");
         static readonly int Thpcp12Col = Array.FindIndex(Cols, c => c.Name == "thpcp12");
-        /// <summary>The chroma marker says how the chroma values beside it were grouped, so it is never taken from a different
-        /// source than they were. An arrival that carries chroma keeps its own marker, a missing one included: filling it from
-        /// what was stored would label one grouping's values with another's marker.</summary>
-        static bool KeepsOwnChromaMarker(object?[] arrivingRow) => arrivingRow[Hpcp12Col] != null || arrivingRow[Thpcp12Col] != null;
+        static readonly int BeatsLoudnessCol = Array.FindIndex(Cols, c => c.Name == "beatsLoudness");
+        /// <summary>The marker says which rules produced the values beside it, so it is never taken from a different source than
+        /// they were. An arrival that carries a value the marker speaks for (the chroma, beat energy) keeps its own marker, a
+        /// missing one included: filling it from what was stored would label one build's values with another's marker.</summary>
+        static bool KeepsOwnChromaMarker(object?[] arrivingRow) => arrivingRow[Hpcp12Col] != null || arrivingRow[Thpcp12Col] != null || arrivingRow[BeatsLoudnessCol] != null;
         internal static IReadOnlyList<string> CopyColumnNames => Array.ConvertAll(CopyIdx, i => Cols[i].Name);
 
         // ---- content comparison (the v2 split, later C2's drift rule): run-to-run extractor noise is NOT a disagreement.

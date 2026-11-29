@@ -2976,7 +2976,7 @@ namespace Truedat.Store
                 ("fingerprint_v1_mp3LameTag_lowpassHz","Int"), ("fingerprint_v1_mp3LameTag_encoderDelay","Int"), ("fingerprint_v1_mp3LameTag_encoderPadding","Int"), ("fingerprint_v1_mp3LameTag_musicCrc","Int"),
                 ("bpm","Fixed(1)"), ("spectralCentroid","Fixed(1)"), ("spectralRolloff","Fixed(1)"), ("bpmFirstPeak","Fixed(1)"), ("bpmSecondPeak","Fixed(1)"), ("spectralCentroidStdev","Fixed(1)"), ("analysisDuration","Fixed(1)"),
                 ("loudness","Fixed(2)"), ("onsetRate","Fixed(2)"), ("dynamicRange","Fixed(2)"), ("loudnessMomentary","Fixed(2)"), ("loudnessShortTerm","Fixed(2)"), ("replayGain","Fixed(2)"),
-                ("spectralComplexity","Fixed(2)"), ("hfc","Fixed(2)"), ("beatsLoudness","Fixed(2)"), ("hpcpCrest","Fixed(2)"), ("tuningFrequency","Fixed(2)"), ("bitUsage_effectiveBits","Fixed(2)"), ("hfSpectralStructure_peakToMean","Fixed(2)"),
+                ("spectralComplexity","Fixed(2)"), ("hfc","Fixed(2)"), ("hpcpCrest","Fixed(2)"), ("tuningFrequency","Fixed(2)"), ("bitUsage_effectiveBits","Fixed(2)"), ("hfSpectralStructure_peakToMean","Fixed(2)"),
                 ("smfmBpm","Fixed(3)"),
                 ("spectralFlux","Fixed(4)"), ("danceability","Fixed(4)"), ("dissonance","Fixed(4)"), ("pitchSalience","Fixed(4)"), ("chordsChangesRate","Fixed(4)"),
                 ("silenceRate20dB","Fixed(4)"), ("silenceRate30dB","Fixed(4)"), ("silenceRate60dB","Fixed(4)"), ("spectralEntropy","Fixed(4)"), ("spectralKurtosis","Fixed(4)"), ("spectralSkewness","Fixed(4)"), ("spectralSpread","Fixed(4)"), ("spectralStrongPeak","Fixed(4)"),
@@ -2984,14 +2984,17 @@ namespace Truedat.Store
                 ("erbCrest","Fixed(4)"), ("erbFlatness","Fixed(4)"), ("erbKurtosis","Fixed(4)"), ("erbSkewness","Fixed(4)"), ("erbSpread","Fixed(4)"),
                 ("melCrest","Fixed(4)"), ("melFlatness","Fixed(4)"), ("melKurtosis","Fixed(4)"), ("melSkewness","Fixed(4)"), ("melSpread","Fixed(4)"),
                 ("chordsStrength","Fixed(4)"), ("hpcpEntropy","Fixed(4)"), ("keyVotes_krumhansl_strength","Fixed(4)"), ("keyVotes_temperley_strength","Fixed(4)"), ("keyVotes_edma_strength","Fixed(4)"),
-                ("bpmFirstPeakWeight","Fixed(4)"), ("bpmFirstPeakSpread","Fixed(4)"), ("bpmSecondPeakWeight","Fixed(4)"), ("bpmSecondPeakSpread","Fixed(4)"), ("chordsNumberRate","Fixed(4)"),
+                ("bpmFirstPeakWeight","Fixed(4)"), ("bpmFirstPeakSpread","Fixed(4)"), ("bpmSecondPeakWeight","Fixed(4)"), ("bpmSecondPeakSpread","Fixed(4)"),
                 ("tuningEqualTemperedDeviation","Fixed(4)"), ("tuningDiatonicStrength","Fixed(4)"), ("tuningNontemperedEnergyRatio","Fixed(4)"), ("averageLoudness","Fixed(4)"), ("dynamicComplexity","Fixed(4)"),
                 ("beatsIntervalMean","Fixed(4)"), ("beatsIntervalStdev","Fixed(4)"), ("beatsIntervalMin","Fixed(4)"), ("beatsIntervalMax","Fixed(4)"),
-                ("dissonanceStdev","Fixed(4)"), ("pitchSalienceStdev","Fixed(4)"), ("hpcpEntropyStdev","Fixed(4)"), ("zeroCrossingRateStdev","Fixed(4)"),
+                ("dissonanceStdev","Fixed(4)"), ("pitchSalienceStdev","Fixed(4)"), ("hpcpEntropyStdev","Fixed(4)"),
                 ("bitUsage_bottomBitActivity","Fixed(4)"), ("hfSpectralStructure_flatness","Fixed(4)"), ("hfSpectralStructure_imagingSymmetry","Fixed(4)"),
                 ("spectralFlatness","Fixed(4)"),   // derived field: effective precision is the derive step's 4, not the initializer's old 6 (review finding 4)
-                ("zeroCrossingRate","Fixed(6)"), ("spectralRms","Fixed(6)"), ("spectralEnergy","Fixed(6)"), ("spectralEnergyLow","Fixed(6)"),
-                ("spectralEnergyMidLow","Fixed(6)"), ("spectralEnergyMidHigh","Fixed(6)"), ("spectralEnergyHigh","Fixed(6)"), ("spectralEnergyStdev","Fixed(6)"), ("hfEnergyRatio","Fixed(6)"),
+                // 2026-11-29: a count of decimal places is right only for a number of known size. Beat energy (near 0.03), the chord-number
+                // rate (near 0.002) and the zero-crossing spread (near 0.01) keep six; the energies and the HF energy share keep nine.
+                ("zeroCrossingRate","Fixed(6)"), ("spectralRms","Fixed(6)"), ("beatsLoudness","Fixed(6)"), ("chordsNumberRate","Fixed(6)"), ("zeroCrossingRateStdev","Fixed(6)"),
+                ("spectralEnergy","Fixed(9)"), ("spectralEnergyLow","Fixed(9)"), ("spectralEnergyMidLow","Fixed(9)"), ("spectralEnergyMidHigh","Fixed(9)"),
+                ("spectralEnergyHigh","Fixed(9)"), ("spectralEnergyStdev","Fixed(9)"), ("hfEnergyRatio","Fixed(9)"),
                 ("spectralDecrease","Fixed(12)"),
                 ("mfcc","FixedVec(4)"), ("chordsHistogram","FixedVec(4)"), ("hpcp12","FixedVec(4)"), ("thpcp12","FixedVec(4)"), ("mfccStdev","FixedVec(4)"),
                 ("spectralContrastCoeffs","FixedVec(4)"), ("spectralContrastValleys","FixedVec(4)"), ("beatsLoudnessBandRatio","FixedVec(4)"), ("bpmHistogram","SparseFixedVec(4)"), ("gfcc","FixedVec(4)"),   // T04a: sparse storage, same 4 dp
@@ -3003,7 +3006,7 @@ namespace Truedat.Store
                 var got = FieldPrecision.TryGet(p.Name, out var s) ? s.ToString() : "absent";
                 if (got != p.Spec) { pinFail++; if (firstPinFail == "") firstPinFail = $"{p.Name}: pinned {p.Spec}, registry {got}"; }
             }
-            assert(pinFail == 0, $"FieldPrecision pin: every pinned field has its 2026-10-15 precision ({pinFail} differ; first: {firstPinFail})");
+            assert(pinFail == 0, $"FieldPrecision pin: every pinned field has its pinned precision ({pinFail} differ; first: {firstPinFail})");
             assert(pin.Length == FieldPrecision.Count, $"FieldPrecision pin covers the whole registry ({pin.Length} pinned, {FieldPrecision.Count} entries)");
             // Shared call sites (review finding 5): WriteKeyVote renders all three profiles with the edma entry and FoldHpcp36To12 serves
             // thpcp12 with the hpcp12 entry, so those entries must stay equal or the sharing silently stops being true.
@@ -3035,7 +3038,7 @@ namespace Truedat.Store
                 assert(f.Bpm == 120.1 && f.SpectralCentroid == 1234.6 && f.SpectralRolloff == 4322.0, $"parser rounds 1-dp fields from the registry (bpm {f.Bpm}, centroid {f.SpectralCentroid}, rolloff {f.SpectralRolloff})");
                 assert(f.OnsetRate == 3.14 && f.LoudnessMomentary == -13.46 && f.TuningFrequency == 440.12 && f.HpcpCrest == 12.35, $"parser rounds 2-dp fields from the registry (onset {f.OnsetRate}, momentary {f.LoudnessMomentary}, tuning {f.TuningFrequency}, hpcpCrest {f.HpcpCrest})");
                 assert(f.Danceability == 1.2346 && f.SpectralFlux == 0.1235 && f.KeyVoteEdma?.Strength == 0.9877, $"parser rounds 4-dp fields from the registry (danceability {f.Danceability}, flux {f.SpectralFlux}, edma {f.KeyVoteEdma?.Strength})");
-                assert(f.ZeroCrossingRate == 0.012346 && f.SpectralRms == 0.001235 && f.SpectralEnergy == 0.000123, $"parser rounds 6-dp fields from the registry (zcr {f.ZeroCrossingRate}, rms {f.SpectralRms}, energy {f.SpectralEnergy})");
+                assert(f.ZeroCrossingRate == 0.012346 && f.SpectralRms == 0.001235 && Math.Abs(f.SpectralEnergy!.Value - 0.000123457) < 1e-15, $"parser rounds 6-dp fields, and energies at 9, from the registry (zcr {f.ZeroCrossingRate}, rms {f.SpectralRms}, energy {f.SpectralEnergy})");
                 assert(f.SpectralDecrease == -1.235e-9, $"parser rounds spectralDecrease at 12 dp from the registry: 12 places keep 1e-9 values to 4 figures ({f.SpectralDecrease:R})");
             }
         }
@@ -3054,10 +3057,11 @@ namespace Truedat.Store
                 {
                     case "bpm": case "spectralCentroid": case "spectralRolloff": case "bpmFirstPeak": case "bpmSecondPeak": case "spectralCentroidStdev": case "analysisDuration": return 1;
                     case "loudness": case "onsetRate": case "dynamicRange": case "loudnessMomentary": case "loudnessShortTerm": case "replayGain": case "spectralComplexity": case "hfc":
-                    case "beatsLoudness": case "hpcpCrest": case "tuningFrequency": case "bitUsage_effectiveBits": case "hfSpectralStructure_peakToMean": return 2;
+                    case "hpcpCrest": case "tuningFrequency": case "bitUsage_effectiveBits": case "hfSpectralStructure_peakToMean": return 2;
                     case "smfmBpm": return 3;
-                    case "zeroCrossingRate": case "spectralRms": case "spectralEnergy": case "spectralEnergyLow": case "spectralEnergyMidLow": case "spectralEnergyMidHigh": case "spectralEnergyHigh":
-                    case "spectralEnergyStdev": case "hfEnergyRatio": return 6;
+                    case "zeroCrossingRate": case "spectralRms": case "beatsLoudness": case "chordsNumberRate": case "zeroCrossingRateStdev": return 6;
+                    case "spectralEnergy": case "spectralEnergyLow": case "spectralEnergyMidLow": case "spectralEnergyMidHigh": case "spectralEnergyHigh":
+                    case "spectralEnergyStdev": case "hfEnergyRatio": return 9;
                     case "spectralDecrease": return 12;
                     default: return 4;
                 }
@@ -3226,7 +3230,7 @@ namespace Truedat.Store
                 f.SpectralDecrease = -0.00000007;                 // 7e-8 at 12 dp -> -70000 scaled
                 f.Danceability = 0;                               // zero
                 f.DynamicRange = null;                            // null stays null
-                f.SpectralEnergyStdev = 0.022454000000000002;     // the 1-ulp case (C6a): net48 renders this double as 17 digits; it IS the double nearest 0.022454
+                f.SpectralRms = 0.022454000000000002;     // the 1-ulp case (C6a): net48 renders this double as 17 digits; it IS the double nearest 0.022454
                 var hist = new double[250]; hist[10] = 0.1234; hist[120] = 0.5; hist[249] = 0.0001; f.BpmHistogram = hist;
                 f.Mfcc = new double[13]; for (int i = 0; i < 13; i++) f.Mfcc[i] = -800.1234 + i;
                 ScanSink.Record(@"D:\Music\Tool\a.flac", entries[@"D:\Music\Tool\a.flac"]);
@@ -3234,7 +3238,7 @@ namespace Truedat.Store
                 assert(r1.Ok && r1.Entries == 1, $"v3: the fixture entry is written ({r1.Entries} entries, {r1.Error})");
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                 {
-                    assert(SchemaMigrator.ReadVersion(os.Db) == 5, $"a fresh store is schema v5 — v3 types, the v4 edge and verdict tables, the v5 chroma marker column ({SchemaMigrator.ReadVersion(os.Db)})");
+                    assert(SchemaMigrator.ReadVersion(os.Db) == 6, $"a fresh store is schema v6 — v3 types, the v4 edge and verdict tables, the v5 marker column, the v6 decimal places ({SchemaMigrator.ReadVersion(os.Db)})");
                     // TDA F10 (keeper's real MB3 migration: the transient WAL reached 101.5 MB on a 139.9 MB store, beside a 103.2 MB backup): the
                     // free-space check must cover the backup AND a WAL about the store's size, plus margin — not the backup alone.
                     long gb = 1L << 30;
@@ -3261,8 +3265,8 @@ namespace Truedat.Store
                     // as Math.Round((double)s / scale, dp), i.e. whatever Math.Round produces, so the three agree by construction.
                     string R(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
                     double parserForm = Math.Round(0.022454000000000002, 6);
-                    assert(V("spectralEnergyStdev") is double se && se == parserForm && se == Math.Round(0.022454, 6) && R(se) == "0.022453999999999998" && R(0.022454000000000002) == "0.022454",
-                        $"the 1-ulp case: the store reproduces the parser's double (Math.Round at 6 dp), one ulp below the shortest-text decimal: read back {R((double)V("spectralEnergyStdev")!)}, parser form {R(parserForm)}, literal {R(0.022454000000000002)}, 22454/1e6 {R(22454.0 / 1e6)}");
+                    assert(V("spectralRms") is double se && se == parserForm && se == Math.Round(0.022454, 6) && R(se) == "0.022453999999999998" && R(0.022454000000000002) == "0.022454",
+                        $"the 1-ulp case: the store reproduces the parser's double (Math.Round at 6 dp), one ulp below the shortest-text decimal: read back {R((double)V("spectralRms")!)}, parser form {R(parserForm)}, literal {R(0.022454000000000002)}, 22454/1e6 {R(22454.0 / 1e6)}");
                     var hb = V("bpmHistogram") as double[]; var mb = V("mfcc") as double[];
                     bool histOk = hb != null && hb.Length == 250; if (histOk) for (int i = 0; i < 250; i++) if (hb![i] != hist[i]) { histOk = false; break; }
                     bool mfccOk = mb != null && mb.Length == 13; if (mfccOk) for (int i = 0; i < 13; i++) if (mb![i] != f.Mfcc[i]) { mfccOk = false; break; }
@@ -3376,7 +3380,7 @@ namespace Truedat.Store
                 var v2edir = Path.Combine(dir, "v2e"); Directory.CreateDirectory(v2edir);
                 var v2estore = Path.Combine(v2edir, "truedat.db");
                 var realRow = TrackEntryMapper.ToRow(rawEntry);
-                realRow[TrackEntryMapper.RowIndexOf("spectralEnergyStdev")] = double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture);
+                realRow[TrackEntryMapper.RowIndexOf("spectralRms")] = double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture);
                 realRow[TrackEntryMapper.RowIndexOf("spectralSpread")] = (double)3600111.25m;
                 realRow[TrackEntryMapper.RowIndexOf("mfcc")] = new[] { double.Parse("-825.1235", System.Globalization.CultureInfo.InvariantCulture), 0.3333 };
                 using (var db = SqliteDb.Open(v2estore, true, exclusiveLocking: false))
@@ -3392,9 +3396,9 @@ namespace Truedat.Store
                     using (var os = OpenStore.Open(v2estore, false, "selftest-v3", DateTime.UtcNow.ToString("o")))
                     {
                         var back = os.Dal.ReadContent("e5")!;
-                        var se2 = (double)back.Values[TrackEntryMapper.ContentIndexOf("spectralEnergyStdev")]!;
-                        assert(SchemaMigrator.ReadVersion(os.Db) == StoreSchema.CurrentVersion && se2 == Math.Round(double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture), 6) && os.Db.ExecScalar("SELECT spectralEnergyStdev FROM track_content;") == "22454",
-                            $"a shortest-text v2 double in the 1-ulp family migrates (decimal 0.022454 -> 22454) and reads back as the parser's form ({se2:R}, stored {os.Db.ExecScalar("SELECT spectralEnergyStdev FROM track_content;")})");
+                        var se2 = (double)back.Values[TrackEntryMapper.ContentIndexOf("spectralRms")]!;
+                        assert(SchemaMigrator.ReadVersion(os.Db) == StoreSchema.CurrentVersion && se2 == Math.Round(double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture), 6) && os.Db.ExecScalar("SELECT spectralRms FROM track_content;") == "22454",
+                            $"a shortest-text v2 double in the 1-ulp family migrates (decimal 0.022454 -> 22454) and reads back as the parser's form ({se2:R}, stored {os.Db.ExecScalar("SELECT spectralRms FROM track_content;")})");
                     }
                 }
                 catch (StoreException ex) { refusedE = true; refusalE = ex.Message; }
@@ -3447,7 +3451,7 @@ namespace Truedat.Store
                 // ---- (i) the 1-ulp family re-scans as Unchanged (T01 exact comparison is a fixed point of bind -> read).
                 var ustore = Path.Combine(dir, "ulp", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(ustore)!);
                 var uentries = FixtureEntries(@"D:\Music");
-                uentries[@"D:\Music\Tool\a.flac"].Features!.SpectralEnergyStdev = double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture);
+                uentries[@"D:\Music\Tool\a.flac"].Features!.SpectralRms = double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture);
                 ScanSink.Record(@"D:\Music\Tool\a.flac", uentries[@"D:\Music\Tool\a.flac"]);
                 var u1 = ScanSink.Flush(ustore, "output-x64.4", uentries.Keys);
                 ScanSink.Record(@"D:\Music\Tool\a.flac", uentries[@"D:\Music\Tool\a.flac"]);
@@ -3521,10 +3525,10 @@ namespace Truedat.Store
         static void TestStorePrecision(Action<bool, string> assert)
         {
             var e = FixtureEntries(@"D:\Music")[@"D:\Music\Tool\a.flac"];
-            e.Features!.SpectralEnergyStdev = 0.022454000000000002; e.Features.SpectralSpread = 3600111.25; e.Features.Mfcc = new[] { -825.70000000000005, 227.5, 1.0 / 3.0 };
+            e.Features!.SpectralRms = 0.022454000000000002; e.Features.SpectralSpread = 3600111.25; e.Features.Mfcc = new[] { -825.70000000000005, 227.5, 1.0 / 3.0 };
             var row = TrackEntryMapper.ToRow(e);
             double Col(string name) => (double)TrackEntryMapper.ContentValue(row, TrackEntryMapper.ContentIndexOf(name))!;
-            assert(Col("spectralEnergyStdev") == 0.022454 && Col("spectralEnergyStdev") == Math.Round(0.022454000000000002, 6), $"ToRow canonicalises at the field's dp (6): the 17-digit double is the double of 0.022454 ({Col("spectralEnergyStdev"):R})");
+            assert(Col("spectralRms") == 0.022454 && Col("spectralRms") == Math.Round(0.022454000000000002, 6), $"ToRow canonicalises at the field's dp (6): the 17-digit double is the double of 0.022454 ({Col("spectralRms"):R})");
             assert(Col("spectralSpread") == 3600111.25, $"ToRow keeps every figure the field's dp allows: 3600111.25 stays 3600111.25, not 3600110 ({Col("spectralSpread"):R})");
             var mf = (double[])TrackEntryMapper.ContentValue(row, TrackEntryMapper.ContentIndexOf("mfcc"))!;
             assert(mf.Length == 3 && mf[0] == -825.7 && mf[1] == 227.5 && mf[2] == 0.3333, $"ToRow canonicalises vector elements at the field's dp (4) ({mf[0]:R}, {mf[1]:R}, {mf[2]:R})");
@@ -3533,7 +3537,7 @@ namespace Truedat.Store
 
             // The exporter renders through the ordinary catalog writer: the bytes for a store entry are the bytes the scan would write.
             var a = FixtureEntries(@"D:\Music")[@"D:\Music\Tool\a.flac"];
-            a.Features!.SpectralEnergyStdev = 0.022454000000000002; a.Features.SpectralSpread = 3600111.25;
+            a.Features!.SpectralRms = 0.022454000000000002; a.Features.SpectralSpread = 3600111.25;
             string DefaultJson(TrackEntry t) { using var ms = new MemoryStream(); using (var jw = new System.Text.Json.Utf8JsonWriter(ms)) { jw.WriteStartObject(); Program.WriteTrackEntryForStore(jw, @"D:\Music\Tool\a.flac", t); jw.WriteEndObject(); } return System.Text.Encoding.UTF8.GetString(ms.ToArray()); }
             string dj = DefaultJson(a), ej = EntryJson(@"D:\Music\Tool\a.flac", a);
             assert(dj.Contains("\"spectralSpread\":3600111.25,"), "the catalog writer still writes every figure the scan computed");
