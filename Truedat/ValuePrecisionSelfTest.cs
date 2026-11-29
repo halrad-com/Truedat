@@ -20,6 +20,7 @@ namespace Truedat
         {
             Console.WriteLine("Value precision: small numbers keep their digits; older stores keep their values; the marker finds older tracks");
             TestParser(assert);
+            TestLoudnessIsALevel(assert);
             TestHiresTest(assert);
             TestMarker(assert);
             TestStore(assert);
@@ -48,6 +49,19 @@ namespace Truedat
             assert(f != null && Eq(f.SpectralEnergyHigh, 0.000001436), $"precision: a high-band energy of 0.000001436384 keeps four digits ({R(f?.SpectralEnergyHigh)})");
             assert(f != null && Eq(f.SpectralEnergyMidLow, 0.000292957) && Eq(f.SpectralEnergyMidHigh, 0.001875819) && Eq(f.SpectralEnergy, 0.035791818) && Eq(f.SpectralEnergyStdev, 0.023267221),
                 $"precision: every energy field keeps the same nine places (mid-low {R(f?.SpectralEnergyMidLow)}, mid-high {R(f?.SpectralEnergyMidHigh)}, whole {R(f?.SpectralEnergy)}, spread {R(f?.SpectralEnergyStdev)})");
+        }
+
+        /// <summary><c>loudness</c> is a level in LUFS. The extractor's <c>average_loudness</c> is a different measurement, squeezed
+        /// into 0 to 1; it has its own field and is never written where the level belongs.</summary>
+        static void TestLoudnessIsALevel(Action<bool, string> assert)
+        {
+            var measured = Program.ParseEssentiaOutput("{\"lowlevel\":{\"average_loudness\":0.9,\"loudness_ebu128\":{\"integrated\":-14.123456}}}");
+            assert(measured != null && measured.Loudness == -14.12 && Eq(measured.AverageLoudness, 0.9),
+                $"loudness: the measured level is saved as the level, and the 0-to-1 measurement in its own field (loudness {R(measured?.Loudness)}, averageLoudness {R(measured?.AverageLoudness)})");
+            var missing = Program.ParseEssentiaOutput("{\"lowlevel\":{\"average_loudness\":0.9}}");
+            assert(missing != null && missing.Loudness == Program.LoudnessWhenNotMeasured && Eq(missing.AverageLoudness, 0.9),
+                $"loudness: with no measured level the 0-to-1 measurement is NOT written as the level ({R(missing?.Loudness)}); it stays in its own field ({R(missing?.AverageLoudness)})");
+            assert(Program.LoudnessWhenNotMeasured == -20, $"loudness: the stand-in for an unmeasured level is -20 LUFS, the same as when the extractor gave nothing at all ({Program.LoudnessWhenNotMeasured})");
         }
 
         static TrackEntry Hires(double ratio) => new TrackEntry

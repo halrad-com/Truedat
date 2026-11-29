@@ -15866,6 +15866,9 @@ namespace Truedat
         /// to not. That flip is the correction, not a side effect: a file that never claimed
         /// hi-res cannot be FAKE hi-res, whatever its spectrum looks like. Note the rate arm
         /// still catches a 16/96 upsample, which is what dropping the depth arm risked.</summary>
+        /// <summary>What <c>loudness</c> (LUFS) holds when the extractor's output carries no EBU integrated level: a stand-in in the
+        /// field's own unit, as the other always-present fields have. Never a different measurement in its place.</summary>
+        internal const double LoudnessWhenNotMeasured = -20;
         internal const double FakeHiresShareBelow = 5e-7;
         internal static bool IsFakeHires(TrackEntry? e)
         {
@@ -29549,7 +29552,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (scale == "") scaleSource = "missing";
                 var loudness = NavDbl(root, "lowlevel.loudness_ebu128.integrated", double.NaN);
                 var loudnessSource = "ebu128";
-                if (double.IsNaN(loudness)) { loudness = NavDbl(root, "lowlevel.average_loudness", -20); loudnessSource = "average fallback"; }
+                // No measured level: the stand-in, never another measurement. This used to fall back to lowlevel.average_loudness, which
+                // the extractor squeezes into 0..1 — a number near 0.99 written where a level near -14 belongs. average_loudness has
+                // its own field (averageLoudness). Every extractor build truedat knows supplies the EBU level, so this is the
+                // nothing-was-measured case only.
+                if (double.IsNaN(loudness)) { loudness = LoudnessWhenNotMeasured; loudnessSource = "not measured, stand-in"; }
                 var spectralCentroidMean = NavDbl(root, "lowlevel.spectral_centroid.mean", 2000);
                 var spectralFluxMean = NavDbl(root, "lowlevel.spectral_flux.mean", 0.1);
                 var danceability = NavDbl(root, "rhythm.danceability", 0.5);
