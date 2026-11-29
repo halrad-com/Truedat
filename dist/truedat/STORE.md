@@ -61,13 +61,25 @@ One row of file facts per copy, one audio description per media:
 | `work_item` | (entity, producer) | review records imported from the scan ledgers (review state, attempts) |
 | `conflict`, `check_result` | event | drift between runs, sha collisions, split disagreements; checks |
 
-Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v4.sql`); an older store migrates
+Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v6.sql`); an older store migrates
 forward on first open by a newer build (backup first), and an older build refuses a newer store.
 
-**The chroma marker (schema v5, 2026-11-21).** `track_content.chromaFold` says how a track's `hpcp12` / `thpcp12` were
-grouped (the catalog's `chromaFold`); NULL means the track was described before the marker existed. A store at v4 gains the
-column when it is opened, after a backup (`truedat.db.bak.v4.<time>`; see *Backups of the store* below). The marker is never taken from a different
-source than the chroma it describes: an arrival that carries chroma keeps its own marker, a missing one included.
+**More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
+`zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,
+`spectralEnergyMidLow`, `spectralEnergyMidHigh`, `spectralEnergyHigh`, `spectralEnergyStdev` and `hfEnergyRatio` hold nine
+(they held six). Each is a scaled integer, the value times 10^places, so a reader divides by the new power of ten once the
+store is at v6 and by the old one below it (`Truedat/Store/Schema/v6.sql` lists both). A store at v5 is rescaled when it is
+opened, after a backup (`truedat.db.bak.v5.<time>`); no value changes. A value already stored does not gain digits — only a
+track analyzed again does, and the marker below says which tracks those are.
+
+**The marker (schema v5, 2026-11-21).** `track_content.chromaFold` (the catalog's `chromaFold`) is the number of the rules
+the track's saved values were produced under: 2 = the corrected chroma grouping, 3 = the fields above kept at their full
+places. NULL means the track was described before the marker existed. `--refresh-chroma` re-analyzes every track below the
+current number. A store at v4 gains the column when it is opened, after a backup (`truedat.db.bak.v4.<time>`; see *Backups
+of the store* below). The marker is never taken from a different source than the values it speaks for: an arrival that
+carries chroma or beat energy keeps its own marker, a missing one included. A track analyzed again under a different marker
+takes the new values and writes no `value-drift` rows to `conflict`: those rows are for two measurements under the same
+rules that disagree.
 
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with
@@ -154,6 +166,13 @@ count).
 
 The catalog is derived; the store is the authority. So archiving the catalog and archiving the store
 are different acts, and only the second one is a backup of the thing the files come from.
+
+**Carrying a library to another computer.** A store records the computer it calls home. Opened on another one,
+reading works as it is. The first scan there makes the store that computer's, for good: the store's recorded
+computer and the library's own folders change to it, where it was first made is kept, and one line says so. If
+the music sits at a different path on the new computer, run `truedat --fixup --remap "<old>\=<new>\" mbxmoods.json`
+first; before any scan that command stops and asks for `--machine-adopt`, which does the same thing as the scan
+would. Either way it is asked once at most. A mirror or endpoint folder stays with the computer that registered it.
 
 - **Never copy a live store as a file.** Under WAL the committed state lives across `truedat.db`,
   `truedat.db-wal` and `truedat.db-shm`; copying the first alone captures a torn read of whatever was
