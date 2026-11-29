@@ -92,6 +92,19 @@ namespace Truedat.Store
         internal void InsertMachine(string id, string hostname, string nowUtc)
             => Exec("INSERT INTO machine(id, hostname, created_utc) VALUES (?, ?, ?);", id, hostname, nowUtc);
 
+        /// <summary>Records the library's own (primary) folders of <paramref name="fromMachine"/> under <paramref name="toMachine"/>
+        /// — the store has a new home (<see cref="MachineIdentity.ForWrites"/>). A folder the new machine already registered at
+        /// the same path keeps its row and the old row stays where it is (the schema allows one row per machine and path; the
+        /// same path under two machines is the duplicate the open-time fold already handles). Mirror and endpoint folders are one
+        /// machine's view and are not handed over. Returns the number of folders handed over.</summary>
+        internal int HandLibraryRootsTo(string fromMachine, string toMachine)
+        {
+            if (string.Equals(fromMachine, toMachine, StringComparison.Ordinal)) return 0;
+            Exec("UPDATE library_root SET machine_id = ? WHERE role = 'primary' AND machine_id = ? " +
+                 "AND NOT EXISTS (SELECT 1 FROM library_root other WHERE other.machine_id = ? AND other.path = library_root.path);", toMachine, fromMachine, toMachine);
+            return Db.Changes;
+        }
+
         internal string? FindMachineByHost(string hostname)
             => Row("SELECT id FROM machine WHERE hostname = ? COLLATE NOCASE ORDER BY created_utc LIMIT 1;", s => s.GetString(0), null, hostname);
 

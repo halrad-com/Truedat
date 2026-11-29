@@ -1031,7 +1031,8 @@ namespace Truedat
             Console.WriteLine("  --store-dir <dir>   Relocate the per-library default (<dir>\\<library-id>\\truedat.db); also a config key.");
             Console.WriteLine("  --store-import      Load the catalog (and its error, skip and verify lists) into the store, idempotently.");
             Console.WriteLine("  --library-root <p>  Root for --store-import (else inferred per volume); --root-role primary|mirror|endpoint.");
-            Console.WriteLine("  --machine-adopt     Let this machine take over a store minted on another host.");
+            Console.WriteLine("  --machine-adopt     This library lives on this computer now: make a store that another computer");
+            Console.WriteLine("                      created this one's, for good. Needed once at most; a scan does the same itself.");
             Console.WriteLine("  --store-export <out.json> [--export-root <root>]");
             Console.WriteLine("                      Write a catalog from the store through the unchanged writer, each field at its declared");
             Console.WriteLine("                      precision; key-moves.json beside it when hashes moved.");
@@ -17798,6 +17799,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
+            MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             ScanTuningSelfTest.Run(Assert);                          // the RAM the extractors share, and the order long tracks are taken in
 
             // A store-backed verb writes its result back from the PUBLISHED catalog, where the field policy keeps bpmHistogram out.

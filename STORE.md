@@ -167,6 +167,13 @@ count).
 The catalog is derived; the store is the authority. So archiving the catalog and archiving the store
 are different acts, and only the second one is a backup of the thing the files come from.
 
+**Carrying a library to another computer.** A store records the computer it calls home. Opened on another one,
+reading works as it is. The first scan there makes the store that computer's, for good: the store's recorded
+computer and the library's own folders change to it, where it was first made is kept, and one line says so. If
+the music sits at a different path on the new computer, run `truedat --fixup --remap "<old>\=<new>\" mbxmoods.json`
+first; before any scan that command stops and asks for `--machine-adopt`, which does the same thing as the scan
+would. Either way it is asked once at most. A mirror or endpoint folder stays with the computer that registered it.
+
 - **Never copy a live store as a file.** Under WAL the committed state lives across `truedat.db`,
   `truedat.db-wal` and `truedat.db-shm`; copying the first alone captures a torn read of whatever was
   in flight. Every copy truedat makes — the snapshot member, the pre-restore backup, the pre-migration

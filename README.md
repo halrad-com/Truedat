@@ -348,8 +348,8 @@ extractor older than `.5` skips edges with a note.
 Flags: `--store [db]` (bare = the default location), `--store-dir <dir>`, `--edges`, `--no-store`, `--no-edges`,
 `--edge-arrays`, `--no-edge-arrays`, `--edge-arrays-drop [--dry-run]`, `--edges-export [path]`, `--refresh`,
 `--budget <time>`, `--store-import`, `--library-root <path>` (else inferred per volume and
-reported), `--root-role primary|mirror|endpoint`, `--machine-adopt` (write from a host other than
-the one that created the store), `--store-export <out.json>`, `--export-root <path>` (when the
+reported), `--root-role primary|mirror|endpoint`, `--machine-adopt` (the library lives on this
+computer now: makes a store another computer created this one's, once; a scan does the same), `--store-export <out.json>`, `--export-root <path>` (when the
 store has several roots), `--store-roundtrip <catalog>`, `--store-info` (measurements **and** state:
 generation, whether the published files are at that generation, edge-array capture, the next command),
 `--store-vacuum`
