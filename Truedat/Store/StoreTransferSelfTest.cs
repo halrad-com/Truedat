@@ -186,6 +186,19 @@ namespace Truedat.Store
                 }
                 assert(raw.Restored.Generation == 777,
                     $"raw restore: a committed change still in the source's WAL reaches the restored store (candidate generation {raw.Restored.Generation}, expected 777)");
+
+                // A store saved by an earlier release: the restore brings it up to date before installing it, and what it reports
+                // about the installed store is the installed store's schema, not the archive's.
+                var older = d.P("older.db");
+                Mint(older, Lib(@"D:\music", ("a.flac", 120, 'a')), @"D:\music");
+                using (var w = SqliteDb.Open(older, create: false)) w.Exec($"DELETE FROM schema_version WHERE version >= {StoreSchema.CurrentVersion};");
+                var destOlder = d.P("restored-older.db");
+                StoreTransfer.RestoreResult fromOlder;
+                using (StoreLog.Quiet()) fromOlder = StoreTransfer.RestoreStore(older, destOlder, keepBackups: 5);
+                string installed;
+                using (var r = SqliteDb.Open(destOlder, create: false)) installed = r.ExecScalar("SELECT max(version) FROM schema_version;") ?? "";
+                assert(fromOlder.Restored.Schema == StoreSchema.CurrentVersion - 1 && installed == StoreSchema.CurrentVersion.ToString() && fromOlder.InstalledSchema == StoreSchema.CurrentVersion,
+                    $"older archive: the installed store is at this build's schema and the restore reports that one (archive v{fromOlder.Restored.Schema}, installed v{installed}, reported v{fromOlder.InstalledSchema})");
             }
         }
 

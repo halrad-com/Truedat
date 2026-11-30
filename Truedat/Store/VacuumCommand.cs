@@ -67,7 +67,7 @@ namespace Truedat.Store
             long? avail = AvailableBytesOn(os.Path);
             if (avail.HasValue && avail.Value < r.BytesBefore * 2)
             {
-                StoreLog.Warn($"compaction skipped: only {avail.Value:N0} bytes free on the volume (a VACUUM needs about twice the store, {r.BytesBefore * 2:N0})");
+                StoreLog.Notice($"the store was not compacted: {avail.Value:N0} bytes are free on its drive and compacting needs about {r.BytesBefore * 2:N0}. Nothing is wrong with the store; free some space and the next scan compacts it.");
                 return null;
             }
             os.Db.Exec("VACUUM;");

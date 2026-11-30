@@ -3559,24 +3559,15 @@ namespace Truedat.Store
             {
                 StoreLog.Sink = lines.Add;
                 StoreLog.SetVerbose(false);
-                StoreLog.Debug("hidden"); StoreLog.Trace("hidden");
-                StoreLog.Info("shown-info"); StoreLog.Warn("shown-warn"); StoreLog.Error("shown-error");
-                assert(lines.Count == 3, $"non-verbose: Debug/Trace suppressed, Info/Warn/Error pass (got {lines.Count})");
-                assert(lines.Count == 3 && lines[0].StartsWith("[store] INFO ") && lines[0].EndsWith("shown-info"),
-                    "line format is '[store] LEVEL message'");
+                // What the console gets by default is pinned in StoreLogSelfTest; this holds the line format and the --audit side.
+                StoreLog.Debug("hidden"); StoreLog.Trace("hidden"); StoreLog.Info("hidden"); StoreLog.Warn("hidden");
+                StoreLog.Error("shown-error");
+                assert(lines.Count == 1 && lines[0] == "[store] ERROR shown-error",
+                    $"non-verbose: of the leveled lines only an error is printed, as '[store] LEVEL message' (got {lines.Count}: {string.Join(" | ", lines)})");
                 lines.Clear();
                 StoreLog.SetVerbose(true);
-                StoreLog.Debug("d"); StoreLog.Trace("t");
-                assert(lines.Count == 2, "--audit (verbose) lets Debug and Trace through");
-                lines.Clear();
-                StoreLog.SetVerbose(false);
-                using (StoreLog.Quiet())
-                {
-                    StoreLog.Info("open-line-hidden"); StoreLog.Warn("warn-still-shown");
-                }
-                StoreLog.Info("info-after");
-                assert(lines.Count == 2 && lines[0].EndsWith("warn-still-shown") && lines[1].EndsWith("info-after"),
-                    $"Quiet() lifts the threshold to Warn for a read-only summary and restores it on dispose (got {lines.Count}: {string.Join(" | ", lines)})");
+                StoreLog.Debug("d"); StoreLog.Trace("t"); StoreLog.Info("i"); StoreLog.Warn("w");
+                assert(lines.Count == 4 && lines[2] == "[store] INFO i", "--audit (verbose) lets Debug, Trace, Info and Warn through");
                 lines.Clear();
                 StoreLog.SetVerbose(true);
                 using (StoreLog.Quiet()) { StoreLog.Info("audit-keeps-info"); }
@@ -3633,10 +3624,12 @@ namespace Truedat.Store
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, "truedat.db");
             var logged = new List<string>();
-            var sink = StoreLog.Sink;
+            var sink = StoreLog.Sink; var thresholdWas = StoreLog.Threshold;
             try
             {
-                StoreLog.Sink = s => logged.Add(s);
+                // The line is for the --audit log: nothing is wrong and there is nothing for the reader to do, so it is not printed by default.
+                StoreLog.Sink = s => { if (s.StartsWith("[store] WARN ")) logged.Add(s); };
+                StoreLog.SetVerbose(true);
                 using (var w = SqliteDb.Open(path, create: true)) { w.Exec("CREATE TABLE t(x);"); w.Exec("INSERT INTO t VALUES(1);"); }
 
                 // the hub, as it opens the store: a raw READ-ONLY handle, not one of truedat's connections
@@ -3694,7 +3687,7 @@ namespace Truedat.Store
                 try { SqliteDb.Open(junk, create: false).Dispose(); } catch (SqliteException) { }
                 assert(!logged.Any(l => l.Contains("another program")), $"a failed checkpoint is not reported as a reader ({string.Join(" | ", logged)})");
             }
-            finally { StoreLog.Sink = sink; try { Directory.Delete(dir, true); } catch { } }
+            finally { StoreLog.Sink = sink; StoreLog.Threshold = thresholdWas; try { Directory.Delete(dir, true); } catch { } }
         }
 
         // ---------------------------------------------------------------- db

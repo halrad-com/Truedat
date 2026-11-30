@@ -116,7 +116,8 @@ namespace Truedat.Store
             }
             }
             finally { if (current > 0) db.Exec("PRAGMA foreign_keys=ON;"); }
-            StoreLog.Info($"schema now v{StoreSchema.CurrentVersion}" + (backup != null ? $" (backup of the previous store: {backup})" : ""));
+            if (backup != null) StoreLog.Notice($"the store was updated for this version of truedat (schema {current} to {StoreSchema.CurrentVersion}). The store as it was is kept at {backup}");
+            else StoreLog.Info($"schema now v{StoreSchema.CurrentVersion}");
         }
 
         /// <summary>A consistent snapshot of the store beside it — VACUUM INTO (SQLite ≥ 3.27) — named for what is about to change it

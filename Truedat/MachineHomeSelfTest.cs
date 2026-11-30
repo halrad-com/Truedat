@@ -38,6 +38,15 @@ namespace Truedat
 
                     // carried to NEW
                     var carried = MachineIdentity.EnsureMinted(dal, "NEW", now);
+                    // The check on its own, for a command that makes a backup before it writes: it must be able to ask first.
+                    string early = "";
+                    try { carried.RefuseUnlessHome(dal, adopt: false); } catch (StoreException ex) { early = ex.Message; }
+                    assert(early.Contains("--machine-adopt") && dal.MetaGet("created_by_host") == "OLD" && dal.Count("machine") == 1,
+                        $"home: the check alone refuses the same way and changes nothing ({(early == "" ? "did not refuse" : "refused")})");
+                    string withFlag = "allowed";
+                    try { carried.RefuseUnlessHome(dal, adopt: true); } catch (StoreException ex) { withFlag = ex.Message; }
+                    assert(withFlag == "allowed" && dal.MetaGet("created_by_host") == "OLD" && dal.Count("machine") == 1,
+                        $"home: with the flag the check passes and still changes nothing; adopting is the write's job ({withFlag})");
                     string refusal = "";
                     try { carried.ForWrites(dal, adopt: false, now); } catch (StoreException ex) { refusal = ex.Message; }
                     assert(refusal.Contains("OLD") && refusal.Contains("NEW") && refusal.Contains("--machine-adopt") && refusal.Contains("once"),

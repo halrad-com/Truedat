@@ -89,6 +89,9 @@ namespace Truedat
                 assert(!Program.HasCurrentFeatures(Entry(null).Features), "chroma-gate: under --refresh-chroma an unmarked track is re-analyzed");
                 assert(!Program.HasCurrentFeatures(Entry(1).Features), "chroma-gate: so is one marked with an older grouping");
                 assert(Program.HasCurrentFeatures(Entry(Program.ChromaFoldCurrent).Features), "chroma-gate: one carrying the current marker is left alone, so a second pass does nothing");
+                // A later build raises the number. This build must not take that build's tracks for old ones and analyze them again
+                // under its own older rules.
+                assert(Program.HasCurrentFeatures(Entry(Program.ChromaFoldCurrent + 1).Features), "chroma-gate: a track a later build analyzed (a higher marker) is left alone too");
             }
             finally { Program._refreshChroma = saved; }
         }

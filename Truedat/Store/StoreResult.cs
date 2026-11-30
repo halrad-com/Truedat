@@ -461,7 +461,7 @@ namespace Truedat.Store
                 ["described"] = r.Described, ["rekeyed"] = r.ContentRekeyed, ["edited"] = r.Edited, ["confirmed"] = r.Confirmed, ["filled"] = r.Filled,
                 ["copyOnly"] = r.CopyOnly, ["stale"] = r.Stale, ["unrooted"] = r.Unrooted, ["unstorable"] = r.Unstorable, ["cacheHitKeys"] = r.CacheHitKeys,
             };
-            if (r.Accounted != r.Entries) StoreLog.Warn($"store accounting: the outcome buckets sum to {r.Accounted} of {r.Entries} entries ({r.Buckets})");
+            if (r.Accounted != r.Entries) StoreLog.Error($"store accounting: the outcome buckets sum to {r.Accounted} of {r.Entries} entries ({r.Buckets})");
             if (!r.Ok) _scanStoreFailure = "store write failed: " + (r.Error ?? "unknown");
             else if (r.SpillsLost > 0) _scanStoreFailure = $"store write lost {r.SpillsLost} edge fold(s): the spilled fold could not be read back when writing (recorded as failed edges runs; --refresh re-analyses them)";
         }
@@ -597,7 +597,7 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 try { File.Delete(tmp); } catch { }
-                StoreLog.Warn($"store-result.json not written: {ex.Message}");
+                StoreLog.Error($"store-result.json not written: {ex.Message}");
                 return null;
             }
         }

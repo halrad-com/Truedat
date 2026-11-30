@@ -2451,7 +2451,9 @@ namespace Truedat
             => f != null && f.DynamicRange.HasValue && f.LoudnessMomentary.HasValue
                && (!_refreshFeatures || (f.AverageLoudness.HasValue && f.DynamicComplexity.HasValue && f.SpectralContrastCoeffs != null))
                // The marker is written for every analyzed track, with or without chroma, so this cannot loop on a silent one.
-               && (!_refreshChroma || f.ChromaFold == ChromaFoldCurrent);
+               // "At least", not "equals": a later build raises the number, and this build must not take that build's tracks
+               // for old ones and analyze them again under its own older rules.
+               && (!_refreshChroma || f.ChromaFold >= ChromaFoldCurrent);
 
         /// <summary>Content the store lists as lacking edge rows at the current producer version (loaded before a --refresh scan when a
         /// store and edges are in force; null otherwise). <see cref="HasCurrentEntry"/> treats those entries as stale.</summary>
@@ -11979,9 +11981,10 @@ namespace Truedat
             catch (Exception ex) { return Fail($"Error: restore failed: {ex.Message}", 1); }
 
             if (restored.BackupPath != null) Console.WriteLine($"Backup: {restored.BackupPath}");
-            Console.WriteLine($"Restored: store schema v{restored.Restored.Schema}, {restored.Restored.Entries:N0} locations, "
+            // The INSTALLED store's schema: an archive from an earlier release is brought up to date before it is installed.
+            Console.WriteLine($"Restored: store schema v{restored.InstalledSchema}, {restored.Restored.Entries:N0} locations, "
                 + $"snapshot generation {restored.Restored.Generation} → now generation {restored.Generation}");
-            rec.Store.SchemaVersion = restored.Restored.Schema;
+            rec.Store.SchemaVersion = restored.InstalledSchema;
             rec.Store.Generation = restored.Generation;
             rec.Detail = new Dictionary<string, long>
             {
@@ -12479,6 +12482,9 @@ namespace Truedat
                     {
                         var now = DateTime.UtcNow.ToString("o");
                         using var os = global::Truedat.Store.OpenStore.Open(store, create: false, VersionInfo.Display, now);
+                        // Asked BEFORE the copy: a run that is going to be refused must not leave a copy of the whole store behind
+                        // each time it is tried.
+                        os.Machine.RefuseUnlessHome(os.Dal, _storeMachineAdopt);
                         // A remap can delete stored copy rows (a destination path the store already holds, retired or not) that the
                         // catalog zip never held, so the store is copied beside itself first (B5 recheck B1, 2026-10-25).
                         string remapBackup = global::Truedat.Store.SchemaMigrator.BackupBeside(os.Db, "remap");
@@ -17800,6 +17806,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
+            global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit
             ScanTuningSelfTest.Run(Assert);                          // the RAM the extractors share, and the order long tracks are taken in
 
             // A store-backed verb writes its result back from the PUBLISHED catalog, where the field policy keeps bpmHistogram out.

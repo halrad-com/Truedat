@@ -189,13 +189,13 @@ namespace Truedat
                     // A track analyzed again under newer rules: its values differ because the rules did, which is not two measurements
                     // disagreeing. The store takes the new values and writes NO history rows for it — one per changed value per track
                     // was about half a kilobyte a track on a full refresh, and one of them was the marker itself.
-                    string HistoryAfter(string name, TrackEntry first, TrackEntry second)
+                    string HistoryAfter(string name, TrackEntry first, TrackEntry second, string firstBuild = "precision-selftest", string secondBuild = "precision-selftest")
                     {
                         var st = Path.Combine(root, name, "truedat.db"); Directory.CreateDirectory(Path.Combine(root, name));
                         global::Truedat.Store.ImportCommand.ExecuteEntries(st, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [track] = first },
-                            music, "primary", true, "essentia", "precision-selftest", "fixture", null, null);
+                            music, "primary", true, "essentia", firstBuild, "fixture", null, null);
                         global::Truedat.Store.ImportCommand.ExecuteEntries(st, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [track] = second },
-                            music, "primary", true, "essentia", "precision-selftest", "fixture", null, null);
+                            music, "primary", true, "essentia", secondBuild, "fixture", null, null);
                         using (var os = global::Truedat.Store.OpenStore.Open(st, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                             return os.Dal.Count("conflict") + " rows, beat energy " + (os.Db.ExecScalar("SELECT beatsLoudness FROM track_content;") ?? "") + ", marker " + (os.Db.ExecScalar("SELECT chromaFold FROM track_content;") ?? "none");
                     }
@@ -208,6 +208,26 @@ namespace Truedat
                     string sameRules = HistoryAfter("same", Entry(Program.ChromaFoldCurrent, 0.027075, true), Entry(Program.ChromaFoldCurrent, 0.031, true));
                     assert(sameRules == "1 rows, beat energy 31000, marker " + Program.ChromaFoldCurrent,
                         $"precision-store: two measurements under the SAME rules that disagree are still kept as history ({sameRules})");
+                    // The same when the extractor build changed between the two analyses as well: a refresh of a library first
+                    // analyzed with the earlier extractor wrote one row per track.
+                    string acrossRulesAndBuilds = HistoryAfter("rules-builds", Entry(2, 0.03, true), Entry(Program.ChromaFoldCurrent, 0.027075, true), "output-x64.7", "output-x64.8");
+                    assert(acrossRulesAndBuilds == "0 rows, beat energy 27075, marker " + Program.ChromaFoldCurrent,
+                        $"precision-store: newer rules and a newer extractor build together still write no history rows ({acrossRulesAndBuilds})");
+                    string acrossBuildsOnly = HistoryAfter("builds", Entry(Program.ChromaFoldCurrent, 0.027075, true), Entry(Program.ChromaFoldCurrent, 0.031, true), "output-x64.7", "output-x64.8");
+                    assert(acrossBuildsOnly == "1 rows, beat energy 31000, marker " + Program.ChromaFoldCurrent,
+                        $"precision-store: a newer extractor build under the SAME rules that disagrees is still kept as history ({acrossBuildsOnly})");
+                    // None of that is printed. What happened to each track is counted in the summary and written to the --audit log;
+                    // a line per track on the console, some of them labeled as warnings, told the reader nothing to act on.
+                    var said = new List<string>(); var sinkWas = global::Truedat.Store.StoreLog.Sink; var thresholdWas = global::Truedat.Store.StoreLog.Threshold;
+                    try
+                    {
+                        global::Truedat.Store.StoreLog.Sink = said.Add; global::Truedat.Store.StoreLog.SetVerbose(false);
+                        HistoryAfter("console-rules", Entry(2, 0.03, true), Entry(Program.ChromaFoldCurrent, 0.027075, true), "output-x64.7", "output-x64.8");
+                        HistoryAfter("console-same", Entry(Program.ChromaFoldCurrent, 0.027075, true), Entry(Program.ChromaFoldCurrent, 0.031, true));
+                        HistoryAfter("console-builds", Entry(Program.ChromaFoldCurrent, 0.027075, true), Entry(Program.ChromaFoldCurrent, 0.031, true), "output-x64.7", "output-x64.8");
+                    }
+                    finally { global::Truedat.Store.StoreLog.Sink = sinkWas; global::Truedat.Store.StoreLog.Threshold = thresholdWas; }
+                    assert(said.Count == 0, $"precision-store: storing tracks and analyzing them again prints nothing to the console by default ({said.Count} line(s); first: {(said.Count > 0 ? said[0] : "none")})");
 
                     // A migration that fails part way leaves the store as it was: version 5, old values, nothing half-rescaled.
                     using (var db = global::Truedat.Store.SqliteDb.Open(store, false))

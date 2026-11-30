@@ -826,10 +826,17 @@ namespace Truedat.Store
                         // scan without ffmpeg) was wiped — while the same arrival agreeing within noise would have kept it. The unobserved
                         // rule is the remeasure's and the confirmation's; a replacement is no different.
                         dal.UpsertContent(entityId, contentKey, contentKeyKind, runId, TrackEntryMapper.WithStoredContentWhereUnobserved(row, existing.Values), now);
-                        dal.InsertReplacedConflict(entityId, $"{existing.ProducerKey}@{existing.ProducerVersion}", $"{producerKey}@{producerVersion}", existing.RunId, runId, displayPath, now);
+                        // The remeasure's rule above, for an analysis by a different extractor build: across a marker change the
+                        // values differ because the rules did, so there is no pair worth keeping — a refresh of a library first
+                        // analyzed with the earlier extractor wrote one row, and printed one warning, per track. The run row still
+                        // records the analysis. An import is not an analysis and keeps its trace.
+                        bool newerRules = !isImport && TrackEntryMapper.MarkerChanged(existing.Values, row);
+                        if (!newerRules)
+                            dal.InsertReplacedConflict(entityId, $"{existing.ProducerKey}@{existing.ProducerVersion}", $"{producerKey}@{producerVersion}", existing.RunId, runId, displayPath, now);
                         contentWritten = true; r.ContentReplaced++;
-                        string replacedLine = $"description replaced on {displayPath}: {existing.ProducerKey}@{existing.ProducerVersion} -> {producerKey}@{producerVersion} ({drift.Count} field(s) changed; the pair is recorded as a resolved content-replaced conflict)";
-                        if (ReplacementIsExpected(existing.ProducerKey, producerKey)) StoreLog.Debug(replacedLine); else StoreLog.Warn(replacedLine);
+                        string replacedLine = $"description replaced on {displayPath}: {existing.ProducerKey}@{existing.ProducerVersion} -> {producerKey}@{producerVersion} ({drift.Count} field(s) changed; "
+                            + (newerRules ? "analyzed under newer rules, no history row)" : "the pair is recorded as a resolved content-replaced conflict)");
+                        if (newerRules || ReplacementIsExpected(existing.ProducerKey, producerKey)) StoreLog.Debug(replacedLine); else StoreLog.Warn(replacedLine);
                     }
                 }
                 else if (!isImport && !sameProducer && !ArrivalIsOlder(existing.ProducerKey, existing.ProducerVersion, producerKey, producerVersion))
@@ -1031,7 +1038,7 @@ namespace Truedat.Store
                 folded = FoldNestedRoots(dal, register(), now);
                 tx.Complete();
             }
-            StoreLog.Warn($"roots folded; the store was backed up first: {backup}");
+            StoreLog.Notice($"the store listed one library folder more than once; the entries were merged into one. The store as it was is kept at {backup}");
             return folded;
         }
 

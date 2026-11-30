@@ -134,9 +134,13 @@ namespace Truedat.Store
 
         internal readonly struct RestoreResult
         {
-            internal RestoreResult(StoreCopy restored, string? backupPath, long generation)
-            { Restored = restored; BackupPath = backupPath; Generation = generation; }
+            internal RestoreResult(StoreCopy restored, string? backupPath, long generation, int installedSchema)
+            { Restored = restored; BackupPath = backupPath; Generation = generation; InstalledSchema = installedSchema; }
+            /// <summary>The store as the archive held it: its schema, its generation, its bytes.</summary>
             internal StoreCopy Restored { get; }
+            /// <summary>The schema of the store now in place. An archive from an earlier release holds an older schema and the
+            /// restore brings it up to date before installing it, so this is what a report of the installed store must say.</summary>
+            internal int InstalledSchema { get; }
             /// <summary>The snapshot of the store that was replaced — null when there was none to replace.</summary>
             internal string? BackupPath { get; }
             /// <summary>The generation the restored store now carries: advanced, because a restore is a change the
@@ -160,7 +164,7 @@ namespace Truedat.Store
             var staged = store + ".restore.tmp";
             DeleteStaged(staged);
             StoreCopy candidate;
-            long generation;
+            long generation; int installedSchema;
             // The restored store's generation must exceed the one it REPLACES, not just its own. A snapshot taken at
             // generation 1 and restored over a store at generation 2 would otherwise republish generation 2 with
             // different content, and a consumer holding 2 would never look again — the one thing the generation
@@ -196,6 +200,7 @@ namespace Truedat.Store
                 using (var os = OpenStore.Open(staged, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 using (var tx = os.Db.BeginTransaction())
                 {
+                    installedSchema = SchemaMigrator.ReadVersion(os.Db);
                     generation = os.Dal.AdvanceGeneration();
                     if (generation <= floor)
                     {
@@ -257,7 +262,7 @@ namespace Truedat.Store
                 os.Dal.MetaSet(StoreDal.GenerationKey, generation.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 tx.Complete();
             }
-            return new RestoreResult(candidate, backup, generation);
+            return new RestoreResult(candidate, backup, generation, installedSchema);
         }
 
         /// <summary>The staging file and whatever opening it left beside it (its WAL pair, a migration's backup of it).</summary>

@@ -2,21 +2,31 @@ using System;
 
 namespace Truedat.Store
 {
-    internal enum StoreLogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Error = 4 }
+    internal enum StoreLogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Notice = 4, Error = 5 }
 
     /// <summary>Levelled logging for the v2 store, to stderr (truedat's stdout is a data channel in
-    /// <c>--json-output</c> mode). Debug and Trace are gated by the existing <c>--audit</c> flag via
-    /// <see cref="SetVerbose"/>; the sink is swappable so the self-test can capture lines.</summary>
+    /// <c>--json-output</c> mode).
+    ///
+    /// <b>What reaches the console by default is an error, or a notice: a one-time event the reader would otherwise not
+    /// know happened.</b> Everything else — progress notes, per-track outcomes, conditions truedat handled itself — is
+    /// written only under <c>--audit</c> (<see cref="SetVerbose"/>). Before 2026-11-29 info and warn lines printed too: a
+    /// first scan with a store put more than twenty lines on the console, a refresh one per track, and some carried the
+    /// word WARN for things that were neither wrong nor anything the reader could act on. So, when adding a line: if the
+    /// reader must do something, it is an error and says what; if something happened to their store once, it is a notice
+    /// in plain words; otherwise it is info, debug or warn, and only the audit log holds it. The counts of what happened
+    /// to the tracks belong in the scan's summary, never in a line per track.
+    ///
+    /// The sink is swappable so the self-test can capture lines.</summary>
     internal static class StoreLog
     {
-        internal static StoreLogLevel Threshold = StoreLogLevel.Info;
+        internal static StoreLogLevel Threshold = StoreLogLevel.Notice;
         internal static Action<string> Sink = s => Console.Error.WriteLine(s);
 
-        internal static void SetVerbose(bool audit) => Threshold = audit ? StoreLogLevel.Trace : StoreLogLevel.Info;
+        internal static void SetVerbose(bool audit) => Threshold = audit ? StoreLogLevel.Trace : StoreLogLevel.Notice;
 
-        /// <summary>Scope for a read-only summary (<c>--stats</c>) that opens the store incidentally: lifts the
-        /// threshold to Warn so the "store open" line does not print inside someone else's report, and restores
-        /// it on dispose. Under <c>--audit</c> it suppresses nothing: the operator asked for detail.</summary>
+        /// <summary>Scope for code that must not print info lines even when the threshold was lowered to Info by hand (a
+        /// self-test). At the default threshold it changes nothing, and under <c>--audit</c> it suppresses nothing: the
+        /// operator asked for detail.</summary>
         internal static IDisposable Quiet()
         {
             var scope = new Restore(Threshold);
@@ -35,12 +45,14 @@ namespace Truedat.Store
         internal static void Debug(string message) => Write(StoreLogLevel.Debug, message);
         internal static void Info(string message) => Write(StoreLogLevel.Info, message);
         internal static void Warn(string message) => Write(StoreLogLevel.Warn, message);
+        /// <summary>A one-time event, printed by default, in plain words and without a level word.</summary>
+        internal static void Notice(string message) => Write(StoreLogLevel.Notice, message);
         internal static void Error(string message) => Write(StoreLogLevel.Error, message);
 
         static void Write(StoreLogLevel level, string message)
         {
             if (level < Threshold) return;
-            Sink($"[store] {Tag(level)} {message}");
+            Sink(level == StoreLogLevel.Notice ? $"[store] {message}" : $"[store] {Tag(level)} {message}");
         }
 
         static string Tag(StoreLogLevel level) => level switch

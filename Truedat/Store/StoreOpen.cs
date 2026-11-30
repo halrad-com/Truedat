@@ -108,7 +108,8 @@ namespace Truedat.Store
                 if (folds.Count > 0) dal.AdvanceGeneration();
                 tx.Complete();
             }
-            foreach (var f in folds) StoreLog.Warn("root " + f + $" — the store was backed up first: {backup}");
+            foreach (var f in folds) StoreLog.Info("root " + f);
+            if (folds.Count > 0) StoreLog.Notice($"the store listed one library folder more than once; the entries were merged into one. The store as it was is kept at {backup}");
         }
 
         /// <summary>spectralFlatness is Essentia's spectral_flatness_db: FlatnessDB over the Bark bands, emitted by the music extractor as

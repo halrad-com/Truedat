@@ -48,17 +48,28 @@ namespace Truedat.Store
         /// computer, and every later --fixup --remap or --store-import refused again without the flag, although a
         /// plain scan wrote to it regardless. A mirror or endpoint folder is one computer's view and stays with the
         /// computer that registered it. Where the store was first made is kept (<c>first_created_by_host</c>).</summary>
+        /// <summary>The refusal of <see cref="ForWrites"/> without its writes: throws when this is not the store's home and
+        /// <paramref name="adopt"/> is false, and changes nothing either way. For a command that copies the store before it
+        /// writes, so that a refused run leaves no copy behind.</summary>
+        internal void RefuseUnlessHome(StoreDal dal, bool adopt)
+        {
+            if (adopt || IsHome(dal)) return;
+            throw new StoreException(
+                $"This store's home is '{CreatedByHost}' and it is being written from '{CurrentHost}'. " +
+                "If the library lives on this computer now, pass --machine-adopt once (a scan does the same) and the store is this computer's from then on; " +
+                "otherwise open the store on its own host. Nothing was changed.");
+        }
+
+        /// <summary>Is the store this computer's. The store is the truth, not this object: an earlier call in this process
+        /// may already have made it this host's.</summary>
+        bool IsHome(StoreDal dal)
+            => HostMatches || string.Equals(dal.MetaGet("created_by_host"), CurrentHost, StringComparison.OrdinalIgnoreCase);
+
         internal string ForWrites(StoreDal dal, bool adopt, string nowUtc)
         {
             if (HostMatches) return Id;
-            // The store is the truth, not this object: an earlier call in this process may already have made it this host's.
-            if (string.Equals(dal.MetaGet("created_by_host"), CurrentHost, StringComparison.OrdinalIgnoreCase))
-                return dal.MetaGet("machine_id") ?? Id;
-            if (!adopt)
-                throw new StoreException(
-                    $"This store's home is '{CreatedByHost}' and it is being written from '{CurrentHost}'. " +
-                    "If the library lives on this computer now, pass --machine-adopt once (a scan does the same) and the store is this computer's from then on; " +
-                    "otherwise open the store on its own host. Nothing was changed.");
+            if (IsHome(dal)) return dal.MetaGet("machine_id") ?? Id;
+            RefuseUnlessHome(dal, adopt);
             var id = dal.FindMachineByHost(CurrentHost);
             if (id == null)
             {
@@ -70,7 +81,8 @@ namespace Truedat.Store
             dal.MetaSet("machine_id", id);
             dal.MetaSet("created_by_host", CurrentHost);
             int folders = dal.HandLibraryRootsTo(previousId, id);
-            StoreLog.Info($"this store is now {CurrentHost}'s (it was {CreatedByHost}'s): machine id {id}, {folders} library folder(s) recorded under it. Later runs here need no --machine-adopt.");
+            StoreLog.Info($"adopted: machine id {id}, {folders} library folder(s) recorded under it");
+            StoreLog.Notice($"this store belonged to {CreatedByHost} and is now {CurrentHost}'s. Later runs here need no --machine-adopt.");
             return id;
         }
     }
