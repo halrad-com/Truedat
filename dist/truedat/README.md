@@ -258,7 +258,7 @@ at all and `--stats --store` / `--duplicates --store` (bare) use that default. *
 always local:** when the catalog folder is itself a network share, the default is a local per-library
 path under `%LOCALAPPDATA%\truedat\` instead, and `--store-dir <dir>` (also settable in
 `truedat.config.json`) moves that per-library layout elsewhere. `--store <file.db>` names a store
-explicitly, anywhere; a store on a network path is opened with exclusive locking and a warning, and is
+explicitly, anywhere; a store on a network path is opened with exclusive locking, and is
 not recommended. `--paths` shows which store a run would use and why.
 
 ```cmd
