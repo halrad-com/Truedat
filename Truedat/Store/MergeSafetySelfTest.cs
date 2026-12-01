@@ -28,6 +28,7 @@ namespace Truedat.Store
                 Block(assert, "first mirror import absent hash", () => FirstMirrorImportAbsentHash(assert, explicitNull));
             foreach (string mode in new[] { "omitted", "NULL", "supplied zero/empty" })
                 Block(assert, "ordinary import absent scalars", () => OrdinaryImportAbsentScalars(assert, mode));
+            Block(assert, "measurement over a newer stored mtime", () => MeasurementOverNewerStoredMtime(assert));
             Block(assert, "fresh scan NULL", () => FreshScanNull(assert));
             Block(assert, "library cache hit NULL", () => LibraryCacheHitNull(assert));
             Block(assert, "SHA cache MD5", () => ShaCacheMd5(assert));
@@ -353,6 +354,68 @@ namespace Truedat.Store
             finally { Program._fileMd5Enabled = wasMd5; ScanSink.Reset(); ScanSink.StoreDirectory = previousDir; }
         }
 
+        /// <summary>The recency guard exists so an OLDER CATALOG cannot roll a newer store backward. It read file
+        /// mtimes on EVERY arrival, so a SCAN's fresh measurement was refused too: a location whose stored mtime had
+        /// run ahead of its file was permanently unanalyzable — the extractor ran on every scan and the store dropped
+        /// the result, so the chromaFold marker never landed and --refresh-chroma selected the track again, forever
+        /// (field report 2026-11-30: four 'ok' essentia runs recorded, every description discarded, the content row
+        /// still pointing at the original seed). A measurement cannot be stale: the audio was just read. The guard
+        /// belongs to the catalog-import path alone.</summary>
+        static void MeasurementOverNewerStoredMtime(Action<bool, string> assert)
+        {
+            const string label = "MergeSafety measurement over a newer stored mtime";
+            using var f = new Fixture();
+            f.Seed((PathA, Entry(ShaA, "flac-frames", New, true)));   // the store records the LATER time for this location
+
+            // Still a guard on the import path: an older catalog does not roll the row back.
+            var older = Entry(ShaA, "flac-frames", Old, true); older["bpm"] = 999;
+            var ri = f.Import(older);
+            assert(ri.Stale == 1 && f.Cell("c.bpm", PathA) == "1200",
+                label + $": an older CATALOG is still skipped as stale and changes nothing (stale {ri.Stale}, bpm {f.Cell("c.bpm", PathA)})");
+
+            // The same timestamps, arriving as a measurement: it lands, marker and all.
+            var measured = new TrackEntry
+            {
+                LastModified = DateTime.Parse(Old, null, System.Globalization.DateTimeStyles.RoundtripKind),
+                AudioStreamSha256 = ShaA, AudioStreamSha256Source = "flac-frames",
+                Features = new TrackFeatures { Title = "Measured title", Bpm = 133, ChromaFold = Program.ChromaFoldCurrent },
+            };
+            var rm = ImportCommand.ExecuteEntries(f.Store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [PathA] = measured },
+                Root, "primary", true, "essentia", "merge-safety", "synthetic measurement", null, null);
+            assert(rm.Stale == 0,
+                label + $": a measurement is never stale ({rm.Stale} stale; {rm.Buckets})");
+            assert(f.Cell("c.bpm", PathA) == "1330",
+                label + $": the measured value replaces the stored one (bpm {f.Cell("c.bpm", PathA)}, expected 1330)");
+            assert(f.Cell("c.chromaFold", PathA) == Program.ChromaFoldCurrent.ToString(),
+                label + $": and the marker lands, so the next --refresh-chroma leaves the track alone (chromaFold {f.Cell("c.chromaFold", PathA)})");
+
+            // And when the store genuinely cannot keep a measurement, the scan's record says so — the summary's
+            // WARNING is one read of this. Nothing said it before: the buckets were in store-result.json and in a
+            // console line printed before the summary tee opened, so no saved summary ever carried them.
+            StoreResult.ResetScanForTest();
+            try
+            {
+                StoreResult.BeginScan(f.Store, DateTime.UtcNow.ToString("o"));   // the scan's record, as a real scan opens it
+                assert(StoreResult.ScanNotKept == null, label + ": a scan that kept everything says nothing");
+                var outside = new TrackEntry
+                {
+                    LastModified = DateTime.Parse(New, null, System.Globalization.DateTimeStyles.RoundtripKind),
+                    Features = new TrackFeatures { Title = "Outside every root", Bpm = 100 },
+                };
+                var ru = ImportCommand.ExecuteEntries(f.Store,
+                    new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"Z:\NotThisLibrary\x.flac"] = outside },
+                    Root, "primary", true, "essentia", "merge-safety", "synthetic unrooted", null, f.ResultPath);
+                assert(ru.Unrooted == 1,
+                    label + $": a measurement under no root is its own bucket ({ru.Unrooted} unrooted)");
+
+                // The scan writes its record through WriteScan at each flush; that is where the note is taken.
+                StoreResult.WriteScan(f.Store, new ScanSinkReport { Unrooted = 1 }, false, null);
+                assert(StoreResult.ScanNotKept != null && StoreResult.ScanNotKept.Contains("under no library root"),
+                    label + $": and the scan's record carries it, which is what the summary prints (note: {StoreResult.ScanNotKept ?? "<none>"})");
+            }
+            finally { StoreResult.ResetScanForTest(); }
+        }
+
         static Dictionary<string, object?> Entry(string? sha, string? kind, string modified, bool full)
         {
             var e = new Dictionary<string, object?>
@@ -389,6 +452,7 @@ namespace Truedat.Store
             readonly IDisposable quiet = StoreLog.Quiet();
             readonly int savedExit = Environment.ExitCode;
             internal string Store => System.IO.Path.Combine(dir, "truedat.db");
+            internal string ResultPath => System.IO.Path.Combine(dir, "store-result.json");
             string Catalog => System.IO.Path.Combine(dir, "mbxmoods.json");
             internal Fixture() { Directory.CreateDirectory(dir); }
 

@@ -228,6 +228,28 @@ namespace Truedat.Store
         // A scan with no store in force: where its store WOULD be — the record sits beside that, with store and export null.
         static string? _scanRecordAt;
         static string? _scanStoreFailure;
+        static string? _scanNotKept;
+
+        /// <summary>What the scan measured and the store did NOT keep, for the end summary — null when it kept
+        /// everything. The buckets carrying this have always been in <c>store-result.json</c> and in the live
+        /// <c>store:</c> console line, but that line is printed during the final writes, BEFORE the summary tee
+        /// opens, so it reaches no saved summary. A scan that analysed a track, had its description dropped, and
+        /// printed nothing but <c>Analyzed: 1</c> is how a permanently-unanalyzable track went unnoticed for six
+        /// weeks (field report 2026-11-30). Actionable, so it earns a console line: the operator paid for an
+        /// analysis and the store threw it away.</summary>
+        internal static string? ScanNotKept => _scanNotKept;
+
+        /// <summary>The sentence, or null when nothing was dropped. Pure so the rule is testable without a scan.</summary>
+        internal static string? NotKeptNote(long stale, long unrooted, long unstorable)
+        {
+            long total = stale + unrooted + unstorable;
+            if (total <= 0) return null;
+            var parts = new List<string>();
+            if (stale > 0) parts.Add($"{stale} older than what the store holds");
+            if (unrooted > 0) parts.Add($"{unrooted} under no library root");
+            if (unstorable > 0) parts.Add($"{unstorable} with a value the store cannot hold");
+            return $"{total} measured track(s) were not kept by the store ({string.Join(", ", parts)}) — see store-result.json";
+        }
         static string? _scanOutcome, _scanReason;
         // Dormant outside self-tests: hold the real stopped-result write at its completion boundary.
         internal static Action? BeforeStoppedSealForTest;
@@ -342,7 +364,7 @@ namespace Truedat.Store
         }
 
         /// <summary>Self-test only: forget a pending scan so one process can exercise several.</summary>
-        internal static void ResetScanForTest() { _scan = null; _scanStore = null; _scanRecordAt = null; _listTally = null; _scanStoreFailure = null; _scanOutcome = null; _scanReason = null; }
+        internal static void ResetScanForTest() { _scan = null; _scanStore = null; _scanRecordAt = null; _listTally = null; _scanStoreFailure = null; _scanNotKept = null; _scanOutcome = null; _scanReason = null; }
 
         /// <summary>
         /// The scan's record, from the SCAN-WIDE sink tally (<see cref="ScanSink.Total"/>: every checkpoint flush and the final
@@ -461,6 +483,7 @@ namespace Truedat.Store
                 ["described"] = r.Described, ["rekeyed"] = r.ContentRekeyed, ["edited"] = r.Edited, ["confirmed"] = r.Confirmed, ["filled"] = r.Filled,
                 ["copyOnly"] = r.CopyOnly, ["stale"] = r.Stale, ["unrooted"] = r.Unrooted, ["unstorable"] = r.Unstorable, ["cacheHitKeys"] = r.CacheHitKeys,
             };
+            _scanNotKept = NotKeptNote(r.Stale, r.Unrooted, r.Unstorable);
             if (r.Accounted != r.Entries) StoreLog.Error($"store accounting: the outcome buckets sum to {r.Accounted} of {r.Entries} entries ({r.Buckets})");
             if (!r.Ok) _scanStoreFailure = "store write failed: " + (r.Error ?? "unknown");
             else if (r.SpillsLost > 0) _scanStoreFailure = $"store write lost {r.SpillsLost} edge fold(s): the spilled fold could not be read back when writing (recorded as failed edges runs; --refresh re-analyses them)";

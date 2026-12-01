@@ -597,10 +597,18 @@ namespace Truedat.Store
                 contentKey = described.ContentKey; contentKeyKind = described.ContentKeyKind;
             }
 
-            // Recency (review #4b): an OLDER catalog imported over a newer store must not regress a row. Same
+            // Recency (review #4b): an OLDER CATALOG imported over a newer store must not regress a row. Same
             // content key and an older lastModified than the store holds -> skip, count stale, touch nothing. An exact verb already
             // chose its result (a merge uses source order), so file mtime cannot override that explicit choice.
-            if (!ExactArrival && existingLoc != null)
+            //
+            // The catalog-import path ONLY (2026-11-30). It used to run on every arrival, so a SCAN's fresh measurement was
+            // judged by a rule about catalogs: a location whose stored mtime had run ahead of its file was permanently
+            // unanalyzable — the extractor ran every scan and the store dropped the result, so the chromaFold marker never
+            // landed and --refresh-chroma selected the track again, forever. A measurement is not an older catalog. The
+            // audio was just read, and the file's mtime says nothing about whether what we measured from it is current.
+            bool plainCatalogImport = string.Equals(producerKey, "import", StringComparison.Ordinal)
+                && !ExactArrival && !source.StartsWith(ScanCachePrefix, StringComparison.Ordinal);
+            if (plainCatalogImport && existingLoc != null)
             {
                 var storedLm = dal.LocationLastModified(existingLoc.Value);
                 if (storedLm != null && previousKey == contentKey

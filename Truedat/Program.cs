@@ -7715,6 +7715,12 @@ namespace Truedat
             FlushRunLedger(runLedgerPath);
             PruneErrorsCsv(errorsPath);
             ReportPhantomKeys(_analyzeCount, _audit);   // surface any wrong/absent extractor key this scan
+            // What the scan measured and the store did not keep. The buckets have always been in store-result.json
+            // and in the live "store:" line, but that line prints during the final writes, before the summary tee
+            // opens, so no saved summary ever carried it — and a run that analysed a track, had the description
+            // dropped and printed only "Analyzed: 1" is how a permanently-unanalyzable track hid for six weeks.
+            if (global::Truedat.Store.StoreResult.ScanNotKept is string notKept)
+                Console.WriteLine($"  WARNING:    {notKept}");
             // (the final-write time is in Elapsed above, where it belongs — it was a line of its own that
             //  reported more seconds than the run it sat inside)
             try
@@ -24376,6 +24382,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: true), "review-stop: --retry-errors does not resurrect an auto-concluded failure");
                 var rIgnSkip = Skip(@"D:\m\ign.flac", "short file (4s < 20s)"); rIgnSkip.State = ReviewState.Ignore;
                 Assert(ReviewLedgerRules.StopsAttempt(rIgnSkip, retryErrors: true), "review-stop: the operator's ignore stops the attempt whatever the disposition");
+
+                // --- What the store did not keep reaches the summary ------------------------------
+                Assert(global::Truedat.Store.StoreResult.NotKeptNote(0, 0, 0) == null,
+                    "not-kept: a scan whose every measurement landed says nothing");
+                string? notKeptOne = global::Truedat.Store.StoreResult.NotKeptNote(1, 0, 0);
+                string? notKeptAll = global::Truedat.Store.StoreResult.NotKeptNote(2, 3, 4);
+                Assert(notKeptOne == "1 measured track(s) were not kept by the store (1 older than what the store holds) — see store-result.json",
+                    $"not-kept: one dropped measurement is named ({notKeptOne})");
+                Assert(notKeptAll == "9 measured track(s) were not kept by the store (2 older than what the store holds, 3 under no library root, 4 with a value the store cannot hold) — see store-result.json",
+                    $"not-kept: every reason is named and they sum ({notKeptAll})");
 
                 // --- Where the ledger lives: beside the catalog ------------------------------------
                 // It used to live in the hub's review folder, guessed as <catalog's parent>\AppData\MBXHub\review.
