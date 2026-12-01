@@ -836,7 +836,7 @@ namespace Truedat
                 var catalog = Path.Combine(lib, "mbxmoods.json");
                 var errors = Path.Combine(lib, "mbxmoods-errors.csv");
                 var skipped = Path.Combine(lib, "mbxmoods-skipped.csv");
-                var ledger = Path.Combine(review, ReviewLedger.FileName);
+                var ledger = Path.Combine(lib, ReviewLedger.FileName);   // beside the catalog since 2026-11-30
                 File.WriteAllText(catalog, OldCatalog);
                 File.WriteAllText(errors, "old error list\r\n");
                 File.WriteAllText(skipped, "old skip list\r\n");
@@ -926,7 +926,7 @@ namespace Truedat
                     string Read(string entry) { var e = zip.GetEntry(entry); if (e == null) return "<absent>"; using var r = new StreamReader(e.Open()); return r.ReadToEnd(); }
                     Check(Read("mbxmoods.json") == OldCatalog && Read("mbxmoods-errors.csv") == "old error list\r\n" && Read("mbxmoods-skipped.csv") == "old skip list\r\n",
                         "clear-cli: the archive holds the catalog and the lists as they were");
-                    Check(Read("review/" + ReviewLedger.FileName) == oldLedger, "clear-cli: and the whole review list as it was");
+                    Check(Read(ReviewLedger.FileName) == oldLedger, "clear-cli: and the whole review list as it was");
                     Check(rules.Keys.All(k => zip.GetEntry(k) == null), "clear-cli: the operator's own files are not in it");
                 }
                 Check(rules.All(kv => File.ReadAllText(Path.Combine(lib, kv.Key)) == kv.Value && File.GetLastWriteTimeUtc(Path.Combine(lib, kv.Key)) == ruleTimes[kv.Key]),
@@ -949,7 +949,7 @@ namespace Truedat
                     using var zip = ZipFile.OpenRead(resetZips[0]);
                     string Read(string entry) { var e = zip.GetEntry(entry); if (e == null) return "<absent>"; using var r = new StreamReader(e.Open()); return r.ReadToEnd(); }
                     Check(rules.All(kv => Read(kv.Key) == kv.Value), "reset-cli: the archive holds the exclusion rules, apply-result.json and the duplicate verdicts");
-                    Check(Read("review/" + ReviewLedger.FileName).Contains("the operator said ignore"), "reset-cli: and the review list with its ignore decision");
+                    Check(Read(ReviewLedger.FileName).Contains("the operator said ignore"), "reset-cli: and the review list with its ignore decision");
                 }
                 Check(rules.Keys.All(k => !File.Exists(Path.Combine(lib, k))), "reset-cli: and they are gone from the library folder");
                 Check(RecordOf(ledger, ignoredPath) == null, "reset-cli: the ignore decision is gone with the review list");

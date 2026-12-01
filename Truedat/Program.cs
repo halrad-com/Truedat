@@ -15484,7 +15484,7 @@ namespace Truedat
                 //   measured (analyzed OK this run, still lacking) -> nothing to run
                 int waveErrored = 0, waveOrphan = 0, waveFiltered = 0, waveSkipped = 0, waveStale = 0, waveMeasured = 0;
                 int waveRecorded = 0;
-                var waveLedger = ReviewLedger.Load(ResolveReviewLedgerPath(dir), out _);
+                var waveLedger = ReviewLedger.Load(ResolveReviewLedgerPath(dir, forWrite: false), out _);
                 // What this run analyzed and wrote. Empty for a read verb like --stats, so its
                 // answer is unchanged; for a scan it is the set that cannot be "stale".
                 var waveAnalyzedOk = MeasuredThisRun();
@@ -15542,7 +15542,7 @@ namespace Truedat
             // that could never improve. State the fact; point at the surface that can SHOW
             // it. That is the whole advisor rule.
             var statsLedger = ReviewLedger.Load(ResolveReviewLedgerPath(
-                Path.GetDirectoryName(Path.GetFullPath(path)) ?? "."), out _);
+                Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", forWrite: false), out _);
             if (statsLedger.Count > 0)
                 rec.Add($"{statsLedger.Count:N0} files not analyzed"
                         + (statsLedger.NeedsReviewCount > 0 ? $", {statsLedger.NeedsReviewCount:N0} need review" : "")
@@ -16218,7 +16218,7 @@ namespace Truedat
         internal static int RunListReview(string moodsPath)
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
-            var ledgerPath = ResolveReviewLedgerPath(dir);
+            var ledgerPath = ResolveReviewLedgerPath(dir, forWrite: false);
             Console.WriteLine("=== Review ===");
             Console.WriteLine($"Ledger: {ledgerPath}");
 
@@ -16266,17 +16266,54 @@ namespace Truedat
             return 0;
         }
 
-        /// <summary>Where the review ledger lives. The hub globs <c>*.json</c> in the review
-        /// dir and takes the review id from the filename stem, so putting it there is what
-        /// makes it renderable at all — the same anchor <see cref="ResolveManifestDest"/>
-        /// uses, deliberately not a second resolver. Falls back to beside the catalog when
-        /// no instance is found, so a bare truedat on a box with no MBXHub still keeps its
-        /// ledger.</summary>
-        internal static string ResolveReviewLedgerPath(string moodsDir)
+        /// <summary>Where the review ledger lives: BESIDE THE CATALOG, always. It is truedat's own
+        /// state — the record of what failed, which is the only thing that stops a re-attempt
+        /// (<see cref="ReviewLedgerRules.StopsAttempt"/>) — and it describes one catalog, so it belongs
+        /// with that catalog.
+        /// <para>It used to go to the hub's review folder, guessed as
+        /// <c>&lt;catalog's parent&gt;\AppData\MBXHub\review</c>. That guess assumes every catalog sits at
+        /// <c>&lt;instance root&gt;\Library</c>, so a SECOND library in the same tree wrote into the FIRST
+        /// library's hub folder and the two shared one file; and the hub reads its own configured data
+        /// folder, so the two agreed only by luck (operator 2026-11-30: "that for sure is next to the
+        /// catalog", "the hub cant find it is the bigger issue").</para>
+        /// <para>What the hub SERVES by route — the preview and duplicates manifests, whose filename stem
+        /// is the route id — still goes to its folder via <see cref="ResolveManifestDest"/>. This does not:
+        /// nothing renders the ledger, and no verb writes a decision into it.</para></summary>
+        /// <param name="forWrite">A run that will WRITE the ledger moves an earlier build's one across first.
+        /// A reading verb (<c>--stats</c>, <c>--list-review</c>) passes false and moves nothing — it reads the
+        /// file where it still is. Same rule as <see cref="WorkFolder"/>, for the same reason: a read-only verb
+        /// that relocates a file surprises whoever ran it.</param>
+        internal static string ResolveReviewLedgerPath(string moodsDir, bool forWrite = true)
         {
-            var rd = ResolveReviewDir(moodsDir);
-            return Path.Combine(rd ?? moodsDir, ReviewLedger.FileName);
+            var beside = Path.Combine(moodsDir, ReviewLedger.FileName);
+            if (File.Exists(beside)) return beside;
+            var legacy = LegacyReviewLedgerPath(moodsDir);
+            if (legacy == null || !File.Exists(legacy)) return beside;
+            if (!forWrite) return legacy;
+            try
+            {
+                File.Move(legacy, beside);
+                LogNote($"  review list moved beside the catalog: {legacy} -> {beside}");
+            }
+            catch { return legacy; }   // still readable where it is; a failed move must not lose the records
+            return beside;
         }
+
+        /// <summary>Where an earlier build left the ledger: the hub's review folder, as THAT build computed it
+        /// (<c>&lt;catalog's parent&gt;\AppData\MBXHub\review</c>). Read directly rather than through
+        /// <see cref="ResolveReviewDir"/>, which creates directories and enumerates running MusicBee processes —
+        /// neither belongs on the path of every ledger read.</summary>
+        static string? LegacyReviewLedgerPath(string moodsDir)
+        {
+            try
+            {
+                var root = Path.GetDirectoryName(Path.GetFullPath(moodsDir));
+                return string.IsNullOrEmpty(root) ? null
+                    : Path.Combine(root!, "AppData", "MBXHub", "review", ReviewLedger.FileName);
+            }
+            catch { return null; }
+        }
+
 
         /// <summary>
         /// Write the ledger ONCE, atomically. Never incrementally: the hub globs this
@@ -24339,6 +24376,47 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: true), "review-stop: --retry-errors does not resurrect an auto-concluded failure");
                 var rIgnSkip = Skip(@"D:\m\ign.flac", "short file (4s < 20s)"); rIgnSkip.State = ReviewState.Ignore;
                 Assert(ReviewLedgerRules.StopsAttempt(rIgnSkip, retryErrors: true), "review-stop: the operator's ignore stops the attempt whatever the disposition");
+
+                // --- Where the ledger lives: beside the catalog ------------------------------------
+                // It used to live in the hub's review folder, guessed as <catalog's parent>\AppData\MBXHub\review.
+                // That guess assumes the catalog sits at <instance root>\Library, so a second library in the same
+                // tree wrote into the FIRST library's hub folder and the two shared one file; and the hub reads its
+                // own configured data folder, so the two agreed only by luck. The ledger is truedat's own state and
+                // is per-catalog, so it belongs beside the catalog (operator 2026-11-30).
+                {
+                    var ledDir = Path.Combine(SelfTestTemp.Root, "review-ledger-" + Guid.NewGuid().ToString("N"));
+                    var catDir = Path.Combine(ledDir, "Library");
+                    var hubReview = Path.Combine(ledDir, "AppData", "MBXHub", "review");
+                    Directory.CreateDirectory(catDir); Directory.CreateDirectory(hubReview);
+
+                    Assert(ResolveReviewLedgerPath(catDir) == Path.Combine(catDir, ReviewLedger.FileName),
+                        $"review ledger: beside the catalog even when a hub folder sits next to the library ({ResolveReviewLedgerPath(catDir)})");
+
+                    // A ledger an earlier build left in the hub folder is moved back on first use, never copied.
+                    var legacy = Path.Combine(hubReview, ReviewLedger.FileName);
+                    File.WriteAllText(legacy, "{\"kind\":\"review\",\"records\":[]}");
+
+                    // A READING verb moves nothing — it reads the file where it still is (the EV6.2 rule).
+                    Assert(ResolveReviewLedgerPath(catDir, forWrite: false) == legacy && File.Exists(legacy),
+                        $"review ledger: a reading verb reads the old location and moves nothing ({ResolveReviewLedgerPath(catDir, forWrite: false)})");
+
+                    var moved = ResolveReviewLedgerPath(catDir);
+                    Assert(File.Exists(moved) && !File.Exists(legacy),
+                        $"review ledger: one an earlier build left in the hub folder moves beside the catalog (moved {File.Exists(moved)}, legacy gone {!File.Exists(legacy)})");
+
+                    // Never over a ledger that is already there: the catalog-side one is the authority.
+                    File.WriteAllText(moved, "{\"kind\":\"review\",\"records\":[\"keep me\"]}");
+                    File.WriteAllText(legacy, "{\"kind\":\"review\",\"records\":[\"older\"]}");
+                    ResolveReviewLedgerPath(catDir);
+                    Assert(File.ReadAllText(moved).Contains("keep me"),
+                        "review ledger: a legacy file never overwrites the one beside the catalog");
+
+                    // Two libraries in one tree get their own ledger — the collision that shared one file.
+                    var second = Path.Combine(ledDir, "prod"); Directory.CreateDirectory(second);
+                    Assert(ResolveReviewLedgerPath(second) != ResolveReviewLedgerPath(catDir),
+                        "review ledger: a second library in the same tree keeps its own, not the first library's");
+                    try { Directory.Delete(ledDir, true); } catch { }
+                }
 
                 // The scan's one skip rule reads the same decision, and says the reason is a previous record.
                 var ledStop = new ReviewLedger();

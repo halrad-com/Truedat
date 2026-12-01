@@ -60,8 +60,11 @@ namespace Truedat
                 seed.Upsert(new ReviewRecord { Path = ghost, Disposition = ReviewDisposition.Skipped, Reason = "short file", State = ReviewState.Auto, StateReason = "short file" }, t0, false);
                 seed.Upsert(new ReviewRecord { Path = ghostIgnored, Disposition = ReviewDisposition.Skipped, Reason = "short file" }, t0, false);
                 seed.SetState(ghostIgnored, ReviewState.Ignore);
-                var ledgerPath = Path.Combine(review, ReviewLedger.FileName);
-                File.WriteAllText(ledgerPath, seed.ToJson("selftest", t0).ToJsonString());
+                // Seeded in the OLD home (the hub's review folder) so a real scan proves the upgrade move:
+                // the ledger now lives beside the catalog, and a run brings an earlier build's one across.
+                var legacyLedgerPath = Path.Combine(review, ReviewLedger.FileName);
+                var ledgerPath = Path.Combine(lib, ReviewLedger.FileName);
+                File.WriteAllText(legacyLedgerPath, seed.ToJson("selftest", t0).ToJsonString());
 
                 // ---- a library scan
                 var scan = RunChild(exe, lib, "--no-config " + Q(xml) + " --no-store --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1", out int scanExit);
@@ -74,6 +77,8 @@ namespace Truedat
                     "review-scan: a listed file that no longer exists is reported missing, though it holds a failure record");
                 Check(!scan.Contains("(skip: recorded"),
                     "review-scan: its old recorded reason is not reprinted — the file is looked at before its history");
+                Check(File.Exists(ledgerPath) && !File.Exists(legacyLedgerPath),
+                    $"review-scan: the scan keeps the ledger beside the catalog and leaves none in the hub folder (beside {File.Exists(ledgerPath)}, legacy gone {!File.Exists(legacyLedgerPath)})");
                 var afterScan = ReviewLedger.Load(ledgerPath, out var e1);
                 Check(e1 == null, $"review-scan: the ledger the scan wrote is readable ({e1})");
                 var m = afterScan.Find(missing);

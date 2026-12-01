@@ -151,8 +151,8 @@ local tidy-up:
   `mbxmoods-reset-<time>.zip` beside the catalog, removes it, and runs the library scan from nothing. The file set
   (`ResetCommand.Collect`) is whatever the scan summary's size block counts — beside the catalog, everything
   `ClassifySideFile` (one definition of "ours") names; in a folder the EV6.2 build used and no scan has emptied yet, what
-  `WorkFolder.IsWorkingFile` names, under `work/` in the archive; in the hub's review folder, `mbxmoods-review.json` and
-  nothing else — less `Keeps`. **Both keep** snapshots, every earlier clear or reset archive, the field registry and the
+  `WorkFolder.IsWorkingFile` names, under `work/` in the archive; and the review ledger, which since 2026-11-30 sits
+  beside the catalog and so is already one of those — less `Keeps`. **Both keep** snapshots, every earlier clear or reset archive, the field registry and the
   exclusion file's lock. **`--reset` takes the config file** (`truedat.config.json` beside the exe, archived as
   `config/truedat.config.json`; operator 2026-11-22: "im not seeing a reset reset the truedat config") unless the run has
   `--no-config`, and a `--reset` run reads no config at all (`Program.ConfigApplies`), so the scan after it runs on the
@@ -182,10 +182,26 @@ local tidy-up:
 - **Reason strings in `preview.json`'s `review[].reasons`** are rendered by the hub, not parsed
   by it — confirmed on their side. Enriching the text is safe; the shape is not.
 - **The `kind` string in every JSON artifact written to the hub's review folder is a contract** (2026-11-20).
-  The hub lists that folder and decides from `kind` which files are something a person acts on. Four land
-  there: `review` (`mbxmoods-review.json`, the review ledger — bookkeeping), `preview`, `dupes`, and
-  `exclusion-apply-result` (bookkeeping). Renaming one, or writing a new artifact into that folder, needs a
-  heads-up to restfulbee.
+  The hub lists that folder and decides from `kind` which files are something a person acts on. Three land
+  there: `preview`, `dupes`, and `exclusion-apply-result` (bookkeeping). Renaming one, or writing a new
+  artifact into that folder, needs a heads-up to restfulbee.
+- **The review ledger lives BESIDE THE CATALOG, and is not a hub artifact** (2026-11-30). It used to be the
+  fourth file in the hub's review folder, at a path guessed from the catalog's parent
+  (`<catalog's parent>\AppData\MBXHub\review`). That guess assumes every catalog sits at
+  `<instance root>\Library`: a SECOND library in the same tree wrote into the FIRST library's hub folder and
+  the two shared one `mbxmoods-review.json`, and the hub reads its own configured data folder, so writer and
+  reader agreed only by luck (operator: "that for sure is next to the catalog", "the hub cant find it is the
+  bigger issue"). It is truedat's own state — the record of what failed, which is the only thing that stops a
+  re-attempt — and it describes one catalog, so it belongs with that catalog. `ResolveReviewLedgerPath` is the
+  one seam; a run that WRITES the ledger moves an earlier build's one across first, a reading verb
+  (`--stats`, `--list-review`) moves nothing and reads it where it still is, and a legacy file never
+  overwrites the one beside the catalog. What the hub SERVES by route still goes to its folder via
+  `ResolveManifestDest` — that is the line: truedat's own state sits with the catalog, what the hub renders
+  sits with the hub.
+- **Nothing in truedat writes a review decision** (open, 2026-11-30). Every `ReviewLedger.SetState` call site
+  is a self-test; `--list-review` is read-only. So the ledger records and suppresses, but the only surface
+  that could set `ignore` or re-open a record is the hub's Review page — which is why no decision has ever
+  been made in it. Recording without a way to decide is the gap; a verb that sets a state is the fix.
 - **A review-ledger record leaves in three ways, and only a failure record stops an attempt** (2026-11-20).
   It is cleared when its file is analyzed; retired at the end of a library scan when the library no longer
   lists its path (the operator's `ignore` is kept); and retired by `--fixup` when its file is gone on a volume
