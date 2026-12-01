@@ -198,10 +198,15 @@ local tidy-up:
   overwrites the one beside the catalog. What the hub SERVES by route still goes to its folder via
   `ResolveManifestDest` — that is the line: truedat's own state sits with the catalog, what the hub renders
   sits with the hub.
-- **Nothing in truedat writes a review decision** (open, 2026-11-30). Every `ReviewLedger.SetState` call site
-  is a self-test; `--list-review` is read-only. So the ledger records and suppresses, but the only surface
-  that could set `ignore` or re-open a record is the hub's Review page — which is why no decision has ever
-  been made in it. Recording without a way to decide is the gap; a verb that sets a state is the fix.
+- **`--review-ignore` / `--review-unignore` are the only things that write a review decision** (2026-11-30).
+  Until then every `ReviewLedger.SetState` call site was a self-test and `--list-review` was read-only, so the
+  ledger recorded and suppressed while the only surface that could answer it was the hub's Review page — which
+  is why no decision had ever been made in one. Both verbs are repeatable, take the path exactly as
+  `--list-review` prints it, and match it with `PathComparer` so it can be pasted back. Every path is resolved
+  BEFORE any state is set: one path that is not in the list refuses the whole call with exit 2 and leaves the
+  file untouched, because a mistyped path must not read as success. `ignore` stops the attempt whatever the
+  disposition, `unignore` returns the record to `review` and lets the next run's automatic conclusion decide it
+  again. Re-deciding what is already decided says so and writes nothing.
 - **A review-ledger record leaves in three ways, and only a failure record stops an attempt** (2026-11-20).
   It is cleared when its file is analyzed; retired at the end of a library scan when the library no longer
   lists its path (the operator's `ignore` is kept); and retired by `--fixup` when its file is gone on a volume

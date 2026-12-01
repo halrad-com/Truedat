@@ -40,6 +40,16 @@ A file another program holds stays where it is and is still read from there. The
 (`--stats`, `--store-info`, `--list-review`, `--paths`, `--preview`) move nothing; they look beside
 the catalog first and in that folder second.
 
+The review list moved too, in 0.5.5.4: `mbxmoods-review.json` now sits beside the catalog, not in
+MusicBee's `AppData\MBXHub\review`. It is per-catalog — two libraries under one MusicBee folder used
+to share a single file — and the first run that writes it brings an earlier version's across.
+
+It is also decidable now. `truedat --list-review` names what is in it, grouped so the files that want
+you come first; `truedat --review-ignore "<path>"` says stop telling me about this one and stop
+re-attempting it, and `truedat --review-unignore "<path>"` puts it back. Paste the path exactly as
+`--list-review` printed it; both are repeatable, and a path that is not in the list refuses the whole
+command and changes nothing.
+
 ## Download
 
 [**truedat.zip**](https://halrad.com/truedat/truedat.zip) — full self-contained bundle (`truedat.exe` + Essentia + ffmpeg). Runs offline, no install. Unzip anywhere and run `truedat.exe`.

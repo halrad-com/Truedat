@@ -911,6 +911,11 @@ namespace Truedat
             Console.WriteLine("  --list-review [path] Read-only: NAME what is in the review ledger — every file the");
             Console.WriteLine("                      catalog does not hold, and why. Grouped so the set that needs");
             Console.WriteLine("                      you comes first");
+            Console.WriteLine("  --review-ignore <path>  Decide a review record: stop telling you about this file, and");
+            Console.WriteLine("                      stop re-attempting it. Repeatable. The path is the one --list-review");
+            Console.WriteLine("                      prints, pasted back");
+            Console.WriteLine("  --review-unignore <path>  The other way: put the record back in 'need you', so the next");
+            Console.WriteLine("                      run decides it again. Repeatable");
             Console.WriteLine("  --list-speech [path] Read-only: list entries whose verdict is speechLikely=yes ->");
             Console.WriteLine("                      mbxmoods-speech.csv (candidates for an exclusion rule via a decisions");
             Console.WriteLine("                      delta + --apply-exclusions; audio files untouched)");
@@ -1121,7 +1126,8 @@ namespace Truedat
         internal static readonly string[] KnownFlags = new[]
         {
             "?", "h", "help", "fixup", "remap", "verify", "stats", "stats-detail",
-            "list-review", "list-speech", "list-missing-smfm", "list-smfm", "list-formats", "strip-smfm", "prune-excluded", "prune-entry", "verify-coverage", "backfill", "backfill-level",
+            "list-review", "review-ignore", "review-unignore",
+            "list-speech", "list-missing-smfm", "list-smfm", "list-formats", "strip-smfm", "prune-excluded", "prune-entry", "verify-coverage", "backfill", "backfill-level",
             "retry-errors", "migrate", "analyze", "audit", "audit-verdicts", "check-filenames",
             "duplicates", "losers-m3u", "manifest", "html", "p", "parallel",
             "synthesize", "catalog", "synth-output", "count", "album-ratio",
@@ -2820,6 +2826,12 @@ namespace Truedat
             bool listSpeechMode = false;   // --list-speech: read-only list of speechLikely=="yes" entries (candidates for an exclusion rule; JSON-only, no --preview/XML needed)
             bool stripSmfmMode = false;     // --strip-smfm: remove the Sony 12-TONE fields from every catalog entry (JSON only, no XML; --dry-run reports)
             var pruneEntryPaths = new List<string>();  // --prune-entry <path>: repeatable; remove exactly these catalog entries by path
+            // --review-ignore / --review-unignore <path>: repeatable. The only way to DECIDE anything in the review list.
+            // Until 2026-11-30 nothing in truedat wrote a review state — every SetState call site was a self-test — so the
+            // list recorded and suppressed, and the only surface that could answer it was a hub page that could not reliably
+            // find the file. Recording without a way to decide is why no decision had ever been made in it.
+            var reviewIgnorePaths = new List<string>();
+            var reviewUnignorePaths = new List<string>();
             bool pruneExcludedMode = false; // --prune-excluded: retire catalog entries an exclusion rule now covers (JSON + rules only, no XML; --dry-run reports)
             bool verifyCoverageMode = false; // --verify-coverage: combine shard receipts into a coverage proof (read-only, no audio)
             bool listSmfmMissingMode = false;  // --list-missing-smfm: read-only list of entries with no Sony 12-TONE data
@@ -2996,6 +3008,8 @@ namespace Truedat
                 else if (canonical == "list-speech") listSpeechMode = true;
                 else if (canonical == "strip-smfm") stripSmfmMode = true;
                 else if (canonical == "prune-entry" && i + 1 < args.Length) pruneEntryPaths.Add(args[++i]);
+                else if (canonical == "review-ignore" && i + 1 < args.Length) reviewIgnorePaths.Add(args[++i]);
+                else if (canonical == "review-unignore" && i + 1 < args.Length) reviewUnignorePaths.Add(args[++i]);
                 else if (canonical == "prune-excluded") pruneExcludedMode = true;
                 else if (canonical == "verify-coverage") verifyCoverageMode = true;
                 else if (canonical == "list-missing-smfm") listSmfmMissingMode = true;
@@ -3353,7 +3367,8 @@ namespace Truedat
                 // The adoption banner is a SCAN's line (it says what this run will write to); on a read verb it is noise and its
                 // "--no-edges leaves it alone" clause means nothing (operator's MB3 EV3 pass, 2026-10-22). The resolution INFO line above stays:
                 // a read verb answering from a store should say which one.
-                bool readVerb = statsMode || duplicatesMode || storeVerb || verifyMode || previewMode || listReviewMode || listSpeechMode;
+                bool readVerb = statsMode || duplicatesMode || storeVerb || verifyMode || previewMode || listReviewMode || listSpeechMode
+                                || reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0;   // decides a review record; the store is not its business
                 if (storeAdopted && storePath != null && !readVerb)
                     (jsonOutput && (analyzeFileMode || fileListMode) ? Console.Error : Console.Out).WriteLine($"  Store:      using the store already at \"{storePath}\"{(_stageOpts.Edges ? " with edges" : "")} (--no-store / --no-edges, or truedat --config store false, leaves it alone)");
                 if (storePath != null) ApplyStoreLocation(storePath, storeCatalog);
@@ -4016,6 +4031,19 @@ namespace Truedat
                     return;
                 }
                 Environment.ExitCode = RunListReview(lrPath!);
+                return;
+            }
+
+            if (reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0)
+            {
+                string? rdPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var rdRefusal);
+                if (rdRefusal != null)
+                {
+                    Console.Error.WriteLine(rdRefusal);
+                    Environment.ExitCode = 1;
+                    return;
+                }
+                Environment.ExitCode = RunReviewDecision(rdPath!, reviewIgnorePaths, reviewUnignorePaths);
                 return;
             }
 
@@ -15230,6 +15258,7 @@ namespace Truedat
             ["keep-backups"] = "a number",        ["level"] = "a level",
             ["library-root"] = "a path",          ["long-track-mins"] = "a number",
             ["max-duration"] = "a number",        ["merge-output"] = "a path",
+            ["review-ignore"] = "a path",         ["review-unignore"] = "a path",
             ["merge-source"] = "a path",          ["moods"] = "a path",
             ["output"] = "a path",                ["p"] = "a number",
             ["page-size"] = "a number",           ["parallel"] = "a number",
@@ -16285,6 +16314,70 @@ namespace Truedat
         /// <para>What the hub SERVES by route — the preview and duplicates manifests, whose filename stem
         /// is the route id — still goes to its folder via <see cref="ResolveManifestDest"/>. This does not:
         /// nothing renders the ledger, and no verb writes a decision into it.</para></summary>
+        /// <summary><c>--review-ignore</c> / <c>--review-unignore</c>: the operator's decision on a review record, and the
+        /// only thing in truedat that writes one. An <c>ignore</c> stops the attempt whatever the disposition and survives
+        /// retirement on library membership; <c>unignore</c> puts the record back in <c>review</c>, where the next run's
+        /// automatic conclusion decides it again (<c>ReviewLedgerRules</c>). A path that is not in the list is a refusal, not
+        /// a silent no-op — a mistyped path must not read as success. Nothing else changes: the ledger is rewritten whole and
+        /// atomically, the same way a scan writes it.</summary>
+        internal static int RunReviewDecision(string moodsPath, List<string> ignore, List<string> unignore)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
+            var ledgerPath = ResolveReviewLedgerPath(dir);
+            var ledger = ReviewLedger.Load(ledgerPath, out var loadError);
+            if (loadError != null)
+            {
+                Console.Error.WriteLine($"Error: the review list at {ledgerPath} could not be read ({loadError}).");
+                return 1;
+            }
+            Console.WriteLine($"Ledger: {ledgerPath}");
+
+            // Every path is resolved BEFORE anything is set, so a mistyped one leaves the list exactly as it was
+            // rather than half-decided — the same shape as the destructive verbs' preflight.
+            var wanted = new List<(ReviewRecord Rec, ReviewState State, string Said)>();
+            var missing = new List<string>();
+            foreach (var (paths, state, said) in new[]
+            {
+                (ignore, ReviewState.Ignore, "ignored"),
+                (unignore, ReviewState.Review, "pending again"),
+            })
+                foreach (var p in paths)
+                {
+                    // Matched the way the catalog matches paths, so what --list-review printed can be pasted back.
+                    var rec = ledger.Records.FirstOrDefault(r => PathComparer.Instance.Equals(r.Path, p));
+                    if (rec == null) missing.Add(p); else wanted.Add((rec, state, said));
+                }
+
+            if (missing.Count > 0)
+            {
+                Console.Error.WriteLine($"Error: {missing.Count} path(s) are not in the review list — nothing was changed:");
+                foreach (var p in missing) Console.Error.WriteLine($"  {p}");
+                Console.Error.WriteLine("  truedat --list-review names every path in it, exactly as it is recorded.");
+                return 2;   // a mistyped path is a refusal; the list is left as it was
+            }
+
+            int changed = 0;
+            foreach (var (rec, state, said) in wanted)
+            {
+                if (rec.State == state) { Console.WriteLine($"  already {said}: {rec.Path}"); continue; }
+                if (!ledger.SetState(rec.Path, state)) continue;
+                Console.WriteLine($"  {said}: {rec.Path}");
+                changed++;
+            }
+            if (changed == 0)
+            {
+                Console.WriteLine("Nothing to change.");
+                return 0;
+            }
+            if (!SaveReviewLedger(ledger, ledgerPath, out var saveError))
+            {
+                Console.Error.WriteLine($"Error: the review list could not be written ({saveError}).");
+                return 1;
+            }
+            Console.WriteLine($"  {changed:N0} record(s) decided; {ledger.NeedsReviewCount:N0} still need you.");
+            return 0;
+        }
+
         /// <param name="forWrite">A run that will WRITE the ledger moves an earlier build's one across first.
         /// A reading verb (<c>--stats</c>, <c>--list-review</c>) passes false and moves nothing — it reads the
         /// file where it still is. Same rule as <see cref="WorkFolder"/>, for the same reason: a read-only verb
@@ -24382,6 +24475,59 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: true), "review-stop: --retry-errors does not resurrect an auto-concluded failure");
                 var rIgnSkip = Skip(@"D:\m\ign.flac", "short file (4s < 20s)"); rIgnSkip.State = ReviewState.Ignore;
                 Assert(ReviewLedgerRules.StopsAttempt(rIgnSkip, retryErrors: true), "review-stop: the operator's ignore stops the attempt whatever the disposition");
+
+                // --- Deciding a review record: the only thing that writes a review state ----------
+                // Nothing in truedat wrote one until 2026-11-30, so the list recorded and suppressed and no
+                // decision could ever be made in it.
+                {
+                    var rdDir = Path.Combine(SelfTestTemp.Root, "review-decide-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(rdDir);
+                    var rdCatalog = Path.Combine(rdDir, "mbxmoods.json");
+                    File.WriteAllText(rdCatalog, "{\"version\":1,\"trackCount\":0,\"tracks\":{}}");
+                    var rdLedgerPath = Path.Combine(rdDir, ReviewLedger.FileName);
+                    var rdLed = new ReviewLedger();
+                    var rdT = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
+                    rdLed.Upsert(new ReviewRecord { Path = @"D:\m\bad.flac", Disposition = ReviewDisposition.Failed, Reason = "essentia exit 1" }, rdT, false);
+                    rdLed.Upsert(new ReviewRecord { Path = @"D:\m\other.flac", Disposition = ReviewDisposition.Failed, Reason = "essentia exit 1" }, rdT, false);
+                    File.WriteAllText(rdLedgerPath, rdLed.ToJson("selftest", rdT).ToJsonString());
+                    string Before() => File.ReadAllText(rdLedgerPath);
+                    var untouched = Before();
+                    // Only the VERB's own output is swallowed. Redirecting around the asserts hides their PASS lines too.
+                    int Decide(List<string> ig, List<string> un)
+                    {
+                        var o = Console.Out; var e = Console.Error;
+                        try { Console.SetOut(TextWriter.Null); Console.SetError(TextWriter.Null); return RunReviewDecision(rdCatalog, ig, un); }
+                        finally { Console.SetOut(o); Console.SetError(e); }
+                    }
+                    try
+                    {
+                        int rcMissing = Decide(new List<string> { @"D:\m\typo.flac" }, new List<string>());
+                        Assert(rcMissing == 2 && Before() == untouched,
+                            $"review decide: a path that is not in the list is refused and changes nothing (exit {rcMissing})");
+
+                        // A mistyped path beside a good one refuses BOTH — validate before anything is set.
+                        int rcMixed = Decide(new List<string> { @"D:\m\bad.flac", @"D:\m\typo.flac" }, new List<string>());
+                        Assert(rcMixed == 2 && Before() == untouched,
+                            $"review decide: one bad path refuses the whole call, leaving the list as it was (exit {rcMixed})");
+
+                        int rcIgnore = Decide(new List<string> { @"D:\m\bad.flac" }, new List<string>());
+                        var afterIgnore = ReviewLedger.Load(rdLedgerPath, out _);
+                        var recIgnored = afterIgnore.Find(@"D:\m\bad.flac");
+                        Assert(rcIgnore == 0 && recIgnored != null && recIgnored.State == ReviewState.Ignore,
+                            $"review decide: --review-ignore records the operator's ignore (exit {rcIgnore}, state {recIgnored?.State})");
+                        Assert(ReviewLedgerRules.StopsAttempt(recIgnored!, retryErrors: true),
+                            "review decide: and that ignore stops the attempt, even under --retry-errors");
+                        Assert(afterIgnore.Find(@"D:\m\other.flac")!.State != ReviewState.Ignore,
+                            "review decide: the record not named is left alone");
+
+                        int rcUn = Decide(new List<string>(), new List<string> { @"D:\m\bad.flac" });
+                        var afterUn = ReviewLedger.Load(rdLedgerPath, out _);
+                        var recBack = afterUn.Find(@"D:\m\bad.flac");
+                        Assert(rcUn == 0 && recBack != null && recBack.State == ReviewState.Review && afterUn.NeedsReviewCount == 2,
+                            $"review decide: --review-unignore puts it back in 'need you' (exit {rcUn}, state {recBack?.State}, pending {afterUn.NeedsReviewCount})");
+                    }
+                    finally { try { Directory.Delete(rdDir, true); } catch { } }
+                }
 
                 // --- What the store did not keep reaches the summary ------------------------------
                 Assert(global::Truedat.Store.StoreResult.NotKeptNote(0, 0, 0) == null,
