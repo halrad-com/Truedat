@@ -131,16 +131,24 @@ def _save_manifest(manifest):
     os.replace(tmp_path, MANIFEST_PATH)
 
 
-def _verify_download(dest, manifest):
+def _verify_download(dest, manifest, url=None):
     """Check whether a downloaded file matches its manifest entry.
 
-    Verifies both file size and SHA-256 hash. Returns True only if the
-    file exists on disk, appears in the manifest, and both size and hash
-    match the recorded values.
+    Verifies the source url, the file size and the SHA-256 hash. Returns True
+    only if the file exists on disk, appears in the manifest, came from the url
+    now being asked for, and both size and hash match the recorded values.
+
+    The url check is not redundant with the hash. A dump's filename carries no
+    date, so every snapshot writes the same path, and a file from an older
+    snapshot verifies perfectly against its own entry. Without this, a machine
+    holding the three archives --build reads would skip them and fetch only the
+    newer kinds, leaving a set whose halves describe different snapshots.
 
     Args:
         dest: Path to the downloaded file.
         manifest: Current manifest dict.
+        url: The url about to be fetched. Omitted means "any source will do",
+            which is only right for a caller that is not choosing a snapshot.
 
     Returns:
         True if the file is verified intact, False otherwise.
@@ -151,6 +159,11 @@ def _verify_download(dest, manifest):
     key = dest.relative_to(DATA_DIR).as_posix()
     entry = manifest.get(key)
     if not entry:
+        return False
+
+    if url is not None and entry.get("url") != url:
+        log.info("Different source for %s: on disk from %s",
+                 dest.name, entry.get("url", "an unrecorded url"))
         return False
 
     local_size = dest.stat().st_size
@@ -165,6 +178,38 @@ def _verify_download(dest, manifest):
         return False
 
     return True
+
+
+def _discard_stale_source(url, dest, manifest):
+    """Remove a local file that came from a different url, before re-downloading.
+
+    This has to happen before download_file, not instead of it. That function's
+    resume path keys on local size against remote size alone, so it cannot tell a
+    partial download of THIS file from a complete download of a DIFFERENT one: an
+    older snapshot's archive left in place would be resumed from its own length,
+    appending the new snapshot's tail to the old snapshot's head. The result is a
+    corrupt archive of exactly the expected size, which _record_download would
+    then hash and record as verified -- worse than the mixed set it replaces.
+
+    A file with no manifest entry is left alone: that is the genuine partial or
+    pre-manifest case the resume logic exists for.
+
+    Args:
+        url: The url about to be fetched.
+        dest: Local path for the download.
+        manifest: Manifest dict to update (mutated in place).
+    """
+    key = dest.relative_to(DATA_DIR).as_posix()
+    entry = manifest.get(key)
+    if not entry or entry.get("url") == url:
+        return
+
+    if dest.exists():
+        log.info("Discarding %s from the previous source before re-downloading",
+                 dest.name)
+        dest.unlink()
+    del manifest[key]
+    _save_manifest(manifest)
 
 
 def _record_download(url, dest, manifest):
@@ -345,7 +390,9 @@ def download_all(mb_date=MB_FALLBACK_DATE):
     """Download all required data dumps with manifest-based integrity tracking.
 
     Loads the SHA-256 manifest, checks each file against it, skips verified
-    downloads, and records new downloads after each success.
+    downloads, and records new downloads after each success. A file recorded
+    against a different snapshot is discarded and fetched again, so the set on
+    disk always describes one snapshot rather than a mixture of two.
     """
     log.info("Download directory: %s", DATA_DIR)
     manifest = _load_manifest()
@@ -362,10 +409,11 @@ def download_all(mb_date=MB_FALLBACK_DATE):
         downloads.append((url, MB_DIR / mb_filename, f"MusicBrainz {name}"))
 
     for url, dest, label in downloads:
-        if _verify_download(dest, manifest):
+        if _verify_download(dest, manifest, url):
             log.info("Verified (skipping): %s", label)
             continue
 
+        _discard_stale_source(url, dest, manifest)
         download_file(url, dest, description=label)
         _record_download(url, dest, manifest)
 
