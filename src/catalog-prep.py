@@ -3,8 +3,9 @@
 catalog-prep.py - Build a synthetic library catalog from AcousticBrainz + MusicBrainz data.
 
 Downloads AcousticBrainz sample JSON (100k Essentia feature documents) and MusicBrainz
-JSON dumps (release, artist, release-group), joins them by MusicBrainz Recording ID,
-and outputs a gzipped JSONL catalog for use with `truedat.exe --synthesize`.
+JSON dumps (all eleven entity kinds; see MB_DUMP_KINDS), joins release, artist and
+release-group by MusicBrainz Recording ID, and outputs a gzipped JSONL catalog for use
+with `truedat.exe --synthesize`. The other eight kinds are downloaded and not read here.
 
 Usage:
     python catalog-prep.py --download          # Download data dumps
@@ -211,14 +212,21 @@ def _resolve_mb_date(mb_date):
         return MB_FALLBACK_DATE
 
 
+# Every entity kind MusicBrainz publishes in a JSON dump folder (listing checked
+# 2026-12-02 against snapshot 20261128-001001). The first three are the ones
+# --build reads; the other eight are downloaded so the whole catalog is on disk
+# (songwriters live in "work", the place hierarchy in "area"). The eight add
+# about 1.1 GB to the roughly 25 GB the first three take.
+MB_DUMP_KINDS = (
+    "release", "artist", "release-group",
+    "area", "event", "instrument", "label", "place", "recording", "series", "work",
+)
+
+
 def _mb_dump_urls(mb_date):
-    """Build MusicBrainz dump URLs for the given date string."""
+    """Build MusicBrainz dump URLs for the given date string, one per entity kind."""
     base = f"{MB_JSON_DUMPS_BASE}/{mb_date}"
-    return {
-        "release": f"{base}/release.tar.xz",
-        "artist": f"{base}/artist.tar.xz",
-        "release-group": f"{base}/release-group.tar.xz",
-    }
+    return {kind: f"{base}/{kind}.tar.xz" for kind in MB_DUMP_KINDS}
 
 
 def download_file(url, dest, description=None):
