@@ -207,11 +207,25 @@ local tidy-up:
   file untouched, because a mistyped path must not read as success. `ignore` stops the attempt whatever the
   disposition, `unignore` returns the record to `review` and lets the next run's automatic conclusion decide it
   again. Re-deciding what is already decided says so and writes nothing.
-- **A review-ledger record leaves in three ways, and only a failure record stops an attempt** (2026-11-20).
+- **The review list holds only what does something: a FAILURE, or the operator's `ignore`** (2026-11-30).
+  `ReviewLedgerRules.Earns` is exactly the two clauses of `StopsAttempt`, derived from it rather than
+  deciding it again, so the two cannot come to disagree. A structural or policy skip (video, stream URL,
+  non-audio, DSD, short file) and an exclusion match earn nothing: they stop no attempt, their rule is
+  evaluated for every unrecorded file every run anyway, and `mbxmoods-skipped.csv` lists them already.
+  They arrived in the hundreds, so on a real instance all but a handful of records were these — a list
+  whose signal is a fraction of its rows is not one anyone reads (operator: "i cant see how anything
+  related works and think its clutter"). `RecordReviewSkip` therefore creates no new record for a skip,
+  and every writing run (a scan's `FlushRunLedger`, `--fixup`'s reconcile) drains the ones earlier builds
+  left and says how many. **A skip never converts an existing FAILURE record** (`ReviewLedger.Upsert`):
+  a scan has no reachability probe, so one scan with the share offline reads every file as missing, and
+  converting each failure to a skip would then let the drain delete the library's whole failure history.
+  Retiring a record for a file that is really gone is `--fixup`'s job, which probes the root first.
+- **A review-ledger record leaves in four ways, and only a failure record stops an attempt** (2026-11-20).
   It is cleared when its file is analyzed; retired at the end of a library scan when the library no longer
-  lists its path (the operator's `ignore` is kept); and retired by `--fixup` when its file is gone on a volume
-  that answers, or is no longer listed. Before this a record could only be cleared by a successful analysis,
-  so a deleted or too-short file stayed in the review list for good. A policy, structural or
+  lists its path (the operator's `ignore` is kept); retired by `--fixup` when its file is gone on a volume
+  that answers, or is no longer listed; and dropped by any writing run when it never earned a place
+  (above). Before this a record could only be cleared by a successful analysis, so a deleted or too-short
+  file stayed in the review list for good. A policy, structural or
   exclusion record never stops the attempt — its rule is decided again each run, which is what lets
   `--enableshortfiles` or a raised `--max-duration` take effect on a file already recorded
   (`ReviewLedgerRules.StopsAttempt`). The scan checks that a file exists BEFORE it consults the record.
@@ -228,6 +242,13 @@ local tidy-up:
   widening from 32 to 64 bits cost a rebuild instead of a migration, and it is worth keeping.
   Note and sha stay out of `Identity()` so annotating a rule does not renumber it; changing
   kind, action or target does, because that is a different rule.
+  **Measured 2026-11-30, and worth knowing before building on this:** the described consumer does not
+  exist yet. `ruleId` is emitted in exactly one place, `ReviewLedger.ToJson`, and a search of the whole
+  hub repo finds no reader of it and no undo-an-exclusion — only the comment in
+  `MBXH/Core/ReviewManifestRules.cs`, which keeps `kind: review` OUT of the Review page listing, so the
+  hub never rendered the ledger at all. Since the list now holds only failures and ignores, a `ruleId`
+  survives only on an exclusion record the operator ignored. The format stays fixed anyway — it costs
+  nothing and the undo may still be built — but do not treat the consumer as live.
 
 ## Conventions
 

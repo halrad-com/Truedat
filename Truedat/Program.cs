@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -15576,11 +15576,15 @@ namespace Truedat
             // entries then read as merely stale, and --refresh was recommended for files
             // that could never improve. State the fact; point at the surface that can SHOW
             // it. That is the whole advisor rule.
+            //
+            // Only what needs a person. The list holds failures and the operator's own ignores
+            // (ReviewLedgerRules.Earns), so its total is no longer "every file not analyzed" —
+            // that question is answered by the skipped and excluded lists — and a count of
+            // already-decided records is not advice.
             var statsLedger = ReviewLedger.Load(ResolveReviewLedgerPath(
                 Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", forWrite: false), out _);
-            if (statsLedger.Count > 0)
-                rec.Add($"{statsLedger.Count:N0} files not analyzed"
-                        + (statsLedger.NeedsReviewCount > 0 ? $", {statsLedger.NeedsReviewCount:N0} need review" : "")
+            if (statsLedger.NeedsReviewCount > 0)
+                rec.Add($"{statsLedger.NeedsReviewCount:N0} files failed and need you"
                         + $"   ->  truedat --list-review");
 
             // Backfill can only fill what TagLib can read, and an entry lacking
@@ -16289,12 +16293,17 @@ namespace Truedat
                     if (!string.IsNullOrEmpty(r.StateReason)) Console.WriteLine($"      auto: {r.StateReason}");
                     if (!string.IsNullOrEmpty(r.RuleId)) Console.WriteLine($"      rule: {r.RuleId}");
                     foreach (var c in r.Components)
-                        Console.WriteLine($"      {c.Name}: {c.Message}");
+                        if (ReviewLedgerRules.ComponentWorthPrinting(r.Reason, c))
+                            Console.WriteLine($"      {c.Name}: {c.Message}");
                 }
             }
 
             Console.WriteLine();
             Console.WriteLine($"  {ledger.Count:N0} recorded, {ledger.NeedsReviewCount:N0} need review");
+            // What is NOT here, so the absence does not read as a gap: a structural skip and an
+            // exclusion match earn no record (ReviewLedgerRules.Earns) — their rule decides them
+            // again every run — and they are listed in mbxmoods-skipped.csv.
+            Console.WriteLine("  Failures and your own decisions only; skipped and excluded files are in mbxmoods-skipped.csv.");
             // Deliberately no "run X to fix these". Most cannot be fixed by any truedat
             // command, and recommending one that cannot clear the count is the cascade this
             // whole ledger replaced.
@@ -24476,6 +24485,99 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var rIgnSkip = Skip(@"D:\m\ign.flac", "short file (4s < 20s)"); rIgnSkip.State = ReviewState.Ignore;
                 Assert(ReviewLedgerRules.StopsAttempt(rIgnSkip, retryErrors: true), "review-stop: the operator's ignore stops the attempt whatever the disposition");
 
+                // --- Which records EARN their place, and the drain for the ones that never did -----
+                // The ledger recorded every file not in the catalog, so a library's video files and
+                // stream URLs swamped the one surface meant to show what needs attention: on a real
+                // instance all but three records were structural skips. They stop nothing (above),
+                // their rule is re-evaluated for every unrecorded file every run, and
+                // mbxmoods-skipped.csv already lists them — so they cost the operator the signal and
+                // bought nothing.
+                Assert(!ReviewLedgerRules.Earns(rShort),
+                    "review-earns: a policy skip earns no record — it stops nothing and its rule decides again each run");
+                Assert(!ReviewLedgerRules.Earns(rExcl),
+                    "review-earns: an exclusion match earns no record — the rule file is the record");
+                Assert(ReviewLedgerRules.Earns(rFail),
+                    "review-earns: a failure earns its record — it is the only thing that stops a re-attempt");
+                Assert(ReviewLedgerRules.Earns(rFailAuto),
+                    "review-earns: an auto-concluded failure earns it too — the conclusion is what holds the file back");
+                Assert(ReviewLedgerRules.Earns(rIgnSkip),
+                    "review-earns: the operator's ignore earns its record whatever the disposition");
+                // Derived from StopsAttempt, not a second opinion about it: anything that could ever
+                // stop an attempt is kept, and nothing else is.
+                foreach (var probe in new[] { rShort, rExcl, rFail, rFailAuto, rIgnSkip })
+                    Assert(ReviewLedgerRules.Earns(probe)
+                           == (ReviewLedgerRules.StopsAttempt(probe, false) || ReviewLedgerRules.StopsAttempt(probe, true)),
+                        $"review-earns: keeping a record and ever stopping an attempt are the same question ({probe.Path})");
+
+                var ledDrain = new ReviewLedger();
+                ledDrain.Upsert(Skip(@"D:\m\movie.mkv", "video file"), t0, false);
+                ledDrain.Upsert(Skip(@"D:\m\stream.url", "stream URL"), t0, false);
+                ledDrain.Upsert(new ReviewRecord { Path = @"D:\m\x2.flac", Disposition = ReviewDisposition.Excluded, Reason = "rule", State = ReviewState.Auto, StateReason = "rule" }, t0, false);
+                ledDrain.Upsert(Rec(@"D:\m\bad2.flac", "essentia exit 1", 4.0), t0, false);
+                ledDrain.Upsert(Skip(@"D:\m\keep.mkv", "video file"), t0, false);
+                ledDrain.SetState(@"D:\m\keep.mkv", ReviewState.Ignore);
+                Assert(ledDrain.Count == 5, $"review-drain: five records seeded ({ledDrain.Count})");
+                int drained = ledDrain.RetireWithoutFunction();
+                Assert(drained == 3, $"review-drain: the three records that do nothing are retired ({drained})");
+                Assert(ledDrain.Count == 2 && ledDrain.Find(@"D:\m\bad2.flac") != null && ledDrain.Find(@"D:\m\keep.mkv") != null,
+                    $"review-drain: the failure and the operator's ignore survive ({ledDrain.Count} left)");
+                Assert(ledDrain.RetireWithoutFunction() == 0,
+                    "review-drain: a drained ledger drains to nothing on the next run");
+
+                // A component line that only repeats the reason is the same clutter one level down:
+                // every failure in --list-review printed its reason twice.
+                var compSame = new ReviewComponent { Name = "decode-94%", Message = "analysis incomplete: decode-94%" };
+                Assert(!ReviewLedgerRules.ComponentWorthPrinting("analysis incomplete: decode-94%", compSame),
+                    "review-component: a component whose message IS the reason gets no line of its own");
+                Assert(!ReviewLedgerRules.ComponentWorthPrinting("recorded 2026-08-01 — essentia exit 1",
+                            new ReviewComponent { Name = "essentia", Message = "essentia exit 1" }),
+                    "review-component: nor one the reason already contains");
+                Assert(ReviewLedgerRules.ComponentWorthPrinting("analysis incomplete",
+                            new ReviewComponent { Name = "essentia", Message = "AudioLoader: could not open file" }),
+                    "review-component: a component that says something else keeps its line");
+                Assert(!ReviewLedgerRules.ComponentWorthPrinting("anything", new ReviewComponent { Name = "essentia", Message = "" }),
+                    "review-component: an empty message is never a line");
+                Assert(ReviewLedgerRules.ComponentWorthPrinting("", new ReviewComponent { Name = "essentia", Message = "exit 1" }),
+                    "review-component: with no reason at all the component is all there is");
+
+                // The write site creates no new record for a skip, so the drain is a one-off for the
+                // ledgers earlier builds wrote rather than something that runs forever.
+                {
+                    var saveLedger = _runLedger;
+                    int saveDropped = _reviewRecordsDropped;
+                    try
+                    {
+                        var gate = new ReviewLedger();
+                        _runLedger = gate;
+                        RecordReviewSkip(@"D:\m\new.mkv", ReviewDisposition.Skipped, "video file", null, "scan");
+                        Assert(gate.Count == 0 && _reviewRecordsDropped == saveDropped,
+                            $"review-gate: a skip for a path with no record writes none, and is not a dropped record ({gate.Count})");
+                        gate.Upsert(Rec(@"D:\m\was-bad.flac", "essentia exit 1", 4.0), t0, false);
+                        RecordReviewSkip(@"D:\m\was-bad.flac", ReviewDisposition.Skipped, "file not found", null, "scan");
+                        var moved = gate.Find(@"D:\m\was-bad.flac");
+                        // A skip must not take a FAILURE's identity away, and this is load-bearing now
+                        // that a record which does nothing is drained: a scan has no reachability probe
+                        // (only --fixup does), so one scan with the share offline reads every file as
+                        // missing. If that converted each failure to a skip, the drain would delete the
+                        // whole library's failure history on a transient. The failure keeps its record;
+                        // the file being missing right now is reported from the filesystem every run,
+                        // and retiring it is --fixup's job, which probes the volume first.
+                        Assert(moved != null && moved.Disposition == ReviewDisposition.Failed
+                               && moved.Reason == "essentia exit 1" && ReviewLedgerRules.Earns(moved),
+                            $"review-gate: a missing-file skip does not convert a failure record — a share offline for one scan must not drain the failure history ({moved?.Disposition}: {moved?.Reason})");
+                        // A skip DOES still refresh a record of its own kind: an ignored video whose
+                        // reason changed has no history to protect.
+                        var ignSkip = Skip(@"D:\m\ign2.mkv", "video file");
+                        gate.Upsert(ignSkip, t0, false);
+                        gate.SetState(@"D:\m\ign2.mkv", ReviewState.Ignore);
+                        RecordReviewSkip(@"D:\m\ign2.mkv", ReviewDisposition.Skipped, "file not found", null, "scan");
+                        var ignNow = gate.Find(@"D:\m\ign2.mkv");
+                        Assert(ignNow != null && ignNow.Reason == "file not found" && ignNow.State == ReviewState.Ignore,
+                            $"review-gate: a skip still refreshes a skip record, and leaves the operator's ignore alone ({ignNow?.Reason}/{ignNow?.State})");
+                    }
+                    finally { _runLedger = saveLedger; _reviewRecordsDropped = saveDropped; }
+                }
+
                 // --- Deciding a review record: the only thing that writes a review state ----------
                 // Nothing in truedat wrote one until 2026-11-30, so the list recorded and suppressed and no
                 // decision could ever be made in it.
@@ -24595,14 +24697,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 finally { _runLedger = null; }
 
-                // A skip arriving for a path that holds a failure record replaces the failure's conclusion:
-                // the file is now missing (or too short), and the old "extractor said silent" no longer describes it.
+                // A skip arriving for a path that holds a failure record leaves the FAILURE standing.
+                // This assert used to require the opposite — the skip's conclusion replaced the
+                // failure's, so a missing file stopped saying "the extractor said silent". That was
+                // harmless while every record was kept forever; it is not, now that a record which
+                // does nothing is drained, because a scan does not probe the volume. One scan with
+                // the share offline reads every file as missing, and converting each failure to a
+                // skip would then delete the library's whole failure history. Retiring a record for
+                // a file that is really gone is --fixup's job, which probes the root first.
                 var ledSwap = new ReviewLedger();
                 ledSwap.Upsert(Rec(@"D:\m\s.flac", "silent file"), t0, false);
                 ledSwap.Upsert(Skip(@"D:\m\s.flac", "file not found"), t1, false);
                 var swapped = ledSwap.Find(@"D:\m\s.flac")!;
-                Assert(swapped.Disposition == ReviewDisposition.Skipped && swapped.State == ReviewState.Auto && swapped.StateReason == "file not found",
-                    $"ledger: a skip over a failure record carries the skip's own conclusion ({swapped.Disposition}/{swapped.State}/{swapped.StateReason})");
+                Assert(swapped.Disposition == ReviewDisposition.Failed && swapped.Reason == "silent file"
+                       && ReviewLedgerRules.Earns(swapped),
+                    $"ledger: a skip over a failure record leaves the failure standing, so an offline share cannot drain it ({swapped.Disposition}/{swapped.Reason})");
                 ledSwap.SetState(@"D:\m\s.flac", ReviewState.Ignore);
                 ledSwap.Upsert(Skip(@"D:\m\s.flac", "file not found"), t1, false);
                 Assert(ledSwap.Find(@"D:\m\s.flac")!.State == ReviewState.Ignore, "ledger: a skip does not overwrite the operator's ignore");
@@ -27072,7 +27181,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         {
             var led = _runLedger;
             if (string.IsNullOrEmpty(filePath)) return;
-            if (led == null) { Interlocked.Increment(ref _reviewRecordsDropped); return; }
+            // Not counted as a dropped record: a skip no longer creates one, so there is nothing
+            // here for a missing ledger to lose. The counter is for records that would have been
+            // KEPT — see RecordReviewFailure.
+            if (led == null) return;
             try
             {
                 var rec = new ReviewRecord
@@ -27087,7 +27199,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     State = ReviewState.Auto,
                     StateReason = reason ?? "",
                 };
-                lock (_runLedgerLock) led.Upsert(rec, DateTime.UtcNow, isRetry: false);
+                lock (_runLedgerLock)
+                {
+                    // No NEW record for a skip: it would stop nothing, its rule is decided again
+                    // every run, and mbxmoods-skipped.csv lists it (ReviewLedgerRules.Earns). An
+                    // EXISTING record is still updated — it is there because the operator ignored
+                    // it or it holds a failure, and a failure's reason must not keep saying "the
+                    // extractor said silent" once the file is missing or ruled out.
+                    if (led.Find(filePath) == null) return;
+                    led.Upsert(rec, DateTime.UtcNow, isRetry: false);
+                }
             }
             catch { }
         }
@@ -27139,11 +27260,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         ///
         /// This counter exists because the SILENCE was the bug. Recording no-ops on a null
         /// ledger, so a call site that runs before init loses its records and nothing says
-        /// so — which is exactly what happened to the pre-scan filters: 147 video skips
+        /// so — which is exactly what happened to the pre-scan filters: a run's video skips
         /// vanished while short-file and DSD skips recorded fine, and only a diff against
         /// the CSV revealed it. A wrong count is recoverable; a silently partial ledger is
         /// not, because the skip rule built on it then quietly stops covering a whole class.
         /// Non-zero at flush time is a bug in truedat, and it says so.
+        ///
+        /// <para>Skips no longer feed it: since the list holds only what does something
+        /// (<see cref="ReviewLedgerRules.Earns"/>), a skip creates no record and so a missing
+        /// ledger loses nothing. What is left here is the case it was written for — a FAILURE
+        /// recorded before init, which would have been kept.</para>
         /// </summary>
         static int _reviewRecordsDropped;
 
@@ -27256,13 +27382,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         if (!rootUp.TryGetValue(r, out var up)) rootUp[r] = up = ProbeRootReachable(r, out _);
                         return up;
                     }));
-                if (unlisted + gone == 0) return;
+                // Same drain as a scan's flush: --fixup is a writing run that rewrites this file, and
+                // an operator who runs it and then --list-review should not still be shown the rows
+                // no rule consults (ReviewLedgerRules.Earns).
+                int dropped = led.RetireWithoutFunction();
+                if (unlisted + gone + dropped == 0) return;
 
                 if (SaveReviewLedger(led, ledgerPath, out var saveErr))
                 {
                     Console.WriteLine();
-                    Console.WriteLine($"Review:  {unlisted + gone:N0} record(s) retired from {Path.GetFileName(ledgerPath)}"
-                                      + $"   ({unlisted:N0} no longer in the library, {gone:N0} file gone); {led.Count:N0} left");
+                    if (unlisted + gone > 0)
+                        Console.WriteLine($"Review:  {unlisted + gone:N0} record(s) retired from {Path.GetFileName(ledgerPath)}"
+                                          + $"   ({unlisted:N0} no longer in the library, {gone:N0} file gone); {led.Count:N0} left");
+                    if (dropped > 0)
+                        Console.WriteLine($"Review:  {dropped:N0} record(s) dropped from {Path.GetFileName(ledgerPath)}"
+                                          + $"   (a rule decides these each run, not the list); {led.Count:N0} left");
                 }
                 else Console.Error.WriteLine($"WARNING: could not write the review ledger: {saveErr}");
             }
@@ -27404,19 +27538,25 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             int cleared = Interlocked.Exchange(ref _reviewRecordsCleared, 0);
             int retired = Interlocked.Exchange(ref _reviewRecordsRetired, 0);
-            // Written even when clearing or retiring left it EMPTY — skipping that write is what
-            // would keep the stale records on disk.
-            if (led.Count == 0 && cleared == 0 && retired == 0) return;
+            // Drain the records that do nothing (ReviewLedgerRules.Earns). No write site makes one
+            // any more, so this empties what earlier builds left and then has nothing to do.
+            int drained = led.RetireWithoutFunction();
+            // Written even when clearing, retiring or draining left it EMPTY — skipping that write
+            // is what would keep the stale records on disk.
+            if (led.Count == 0 && cleared == 0 && retired == 0 && drained == 0) return;
             if (SaveReviewLedger(led, ledgerPath, out var err))
             {
                 if (cleared > 0)
                     Console.WriteLine($"  Review:     {cleared:N0} record(s) cleared — file is now in the catalog");
                 if (retired > 0)
                     Console.WriteLine($"  Review:     {retired:N0} record(s) retired — no longer in the library");
-                if (led.Count > 0)
-                Console.WriteLine($"  Review:     {led.Count:N0} files not analyzed"
-                                  + (led.NeedsReviewCount > 0 ? $", {led.NeedsReviewCount:N0} need review" : "")
-                                  + "   (truedat --list-review)");
+                if (drained > 0)
+                    Console.WriteLine($"  Review:     {drained:N0} record(s) dropped — a rule decides these each run, not the list");
+                // Only what needs a person. A record truedat or the operator already decided is
+                // not work, and printing its count every scan is how the signal got lost in the
+                // first place; --list-review shows them for audit.
+                if (led.NeedsReviewCount > 0)
+                    Console.WriteLine($"  Review:     {led.NeedsReviewCount:N0} file(s) failed and need you   (truedat --list-review)");
             }
             else
             {

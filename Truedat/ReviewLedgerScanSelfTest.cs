@@ -46,12 +46,17 @@ namespace Truedat
                 var missing = Path.Combine(music, "missing.flac");       // listed by the library, not on disk
                 var ghost = Path.Combine(music, "ghost.flac");           // not listed, not on disk
                 var ghostIgnored = Path.Combine(music, "ignored.flac");  // not listed, not on disk, operator said ignore
+                var legacySkip = Path.Combine(music, "clip.flac");       // listed, not on disk, holds an earlier build's skip record
                 var xml = Path.Combine(lib, "iTunes Music Library.xml");
+                string Track(int id, string name, string location) =>
+                    "\t\t<key>" + id + "</key>\n\t\t<dict>\n\t\t\t<key>Track ID</key><integer>" + id + "</integer>\n"
+                    + "\t\t\t<key>Name</key><string>" + name + "</string>\n"
+                    + "\t\t\t<key>Artist</key><string>Fixture</string>\n\t\t\t<key>Total Time</key><integer>600000</integer>\n"
+                    + "\t\t\t<key>Location</key><string>" + new Uri(location).AbsoluteUri + "</string>\n\t\t</dict>\n";
                 File.WriteAllText(xml,
                     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>Tracks</key>\n\t<dict>\n"
-                    + "\t\t<key>1</key>\n\t\t<dict>\n\t\t\t<key>Track ID</key><integer>1</integer>\n\t\t\t<key>Name</key><string>missing</string>\n"
-                    + "\t\t\t<key>Artist</key><string>Fixture</string>\n\t\t\t<key>Total Time</key><integer>600000</integer>\n"
-                    + "\t\t\t<key>Location</key><string>" + new Uri(missing).AbsoluteUri + "</string>\n\t\t</dict>\n"
+                    + Track(1, "missing", missing)
+                    + Track(2, "clip", legacySkip)
                     + "\t</dict>\n</dict>\n</plist>\n");
 
                 var t0 = new DateTime(2026, 8, 17, 0, 0, 0, DateTimeKind.Utc);
@@ -60,6 +65,10 @@ namespace Truedat
                 seed.Upsert(new ReviewRecord { Path = ghost, Disposition = ReviewDisposition.Skipped, Reason = "short file", State = ReviewState.Auto, StateReason = "short file" }, t0, false);
                 seed.Upsert(new ReviewRecord { Path = ghostIgnored, Disposition = ReviewDisposition.Skipped, Reason = "short file" }, t0, false);
                 seed.SetState(ghostIgnored, ReviewState.Ignore);
+                // What every earlier build wrote in bulk: a structural skip, still listed by the
+                // library, that stops nothing and whose rule is decided again every run. On a real
+                // instance these were all but three of the records.
+                seed.Upsert(new ReviewRecord { Path = legacySkip, Disposition = ReviewDisposition.Skipped, Reason = "video file", State = ReviewState.Auto, StateReason = "video file" }, t0, false);
                 // Seeded in the OLD home (the hub's review folder) so a real scan proves the upgrade move:
                 // the ledger now lives beside the catalog, and a run brings an earlier build's one across.
                 var legacyLedgerPath = Path.Combine(review, ReviewLedger.FileName);
@@ -82,14 +91,20 @@ namespace Truedat
                 var afterScan = ReviewLedger.Load(ledgerPath, out var e1);
                 Check(e1 == null, $"review-scan: the ledger the scan wrote is readable ({e1})");
                 var m = afterScan.Find(missing);
-                Check(m != null && m.Disposition == ReviewDisposition.Skipped && m.Reason.StartsWith("file not found", StringComparison.Ordinal),
-                    $"review-scan: the record now says file not found ({m?.Disposition}: {m?.Reason})");
+                Check(m != null && m.Disposition == ReviewDisposition.Failed && m.Reason == "essentia exit 1",
+                    $"review-scan: a real scan finding the file missing leaves its failure record intact — the scan does not probe the volume, so it may not drain a failure history ({m?.Disposition}: {m?.Reason})");
                 Check(afterScan.Find(ghost) == null,
                     "review-scan: a record for a path the library no longer lists is retired at the end of the scan");
                 Check(afterScan.Find(ghostIgnored) != null,
                     "review-scan: the operator's ignore is not retired on library membership alone");
                 Check(scan.Contains("1 record(s) retired"),
                     "review-scan: the summary says a record was retired");
+                // The drain, through a real scan: the structural skip goes, and the failure and the
+                // operator's ignore in the same ledger do not.
+                Check(afterScan.Find(legacySkip) == null,
+                    "review-scan: an earlier build's structural-skip record is dropped — it stops nothing and its rule decides again each run");
+                Check(scan.Contains("1 record(s) dropped"),
+                    "review-scan: the summary says one record was dropped, and says why");
 
                 // ---- --fixup: both remaining records name files that no longer exist
                 var fix = RunChild(exe, lib, "--no-config --fixup " + Q(xml) + " --no-store", out int fixExit);

@@ -44,6 +44,13 @@ The review list moved too, in 0.5.5.4: `mbxmoods-review.json` now sits beside th
 MusicBee's `AppData\MBXHub\review`. It is per-catalog — two libraries under one MusicBee folder used
 to share a single file — and the first run that writes it brings an earlier version's across.
 
+It holds less, too: failures, and the files you decided about. A video file, a stream URL, a track
+under the minimum length and a file an exclusion rule covers are not in it — a rule decides those
+every run, so recording them changed nothing, and they arrive in the hundreds, which is how the few
+files that really do want you came to be a fraction of the list. They are still listed in
+`mbxmoods-skipped.csv`. The first run that writes the list drops the ones an earlier version left and
+says how many.
+
 It is also decidable now. `truedat --list-review` names what is in it, grouped so the files that want
 you come first; `truedat --review-ignore "<path>"` says stop telling me about this one and stop
 re-attempting it, and `truedat --review-unignore "<path>"` puts it back. Paste the path exactly as

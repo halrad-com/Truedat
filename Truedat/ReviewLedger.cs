@@ -153,6 +153,40 @@ namespace Truedat
             return true;
         }
 
+        /// <summary>
+        /// Does this record do anything, and so earn a place in the list?
+        ///
+        /// Exactly two things do, and they are the two clauses of
+        /// <see cref="StopsAttempt"/>: a recorded FAILURE, which is the only thing that holds a
+        /// file back, and the operator's <see cref="ReviewState.Ignore"/>, which is their decision
+        /// and not ours to drop. Derived from that method rather than deciding it again, so the two
+        /// cannot come to disagree about the same record.
+        ///
+        /// <para>A structural or policy skip — video, stream URL, non-audio, DSD, short file — and
+        /// an exclusion match earn nothing. Their rule is cheap and is evaluated for every
+        /// unrecorded file every run, so recording them changes no behavior; they are listed in
+        /// <c>mbxmoods-skipped.csv</c> already; and they arrive in the hundreds, so they swamped the
+        /// one surface meant to show what needs a person (operator 2026-11-30: "i cant see how
+        /// anything related works and think its clutter" — on a real instance all but three records
+        /// were these). A list where the signal is 2% of the rows is not a list anyone reads.</para>
+        /// </summary>
+        internal static bool Earns(ReviewRecord r)
+            => r != null && (StopsAttempt(r, retryErrors: false) || StopsAttempt(r, retryErrors: true));
+
+        /// <summary>Is this component's own message worth a line of its own, next to the record's
+        /// reason? Not when it says the same thing: a failure whose reason IS the component's message
+        /// printed it twice under every path in <c>--list-review</c>, which is the same clutter the
+        /// list itself was carrying, one level down. The component name alone is not news — the
+        /// reason already names what failed.</summary>
+        internal static bool ComponentWorthPrinting(string? reason, ReviewComponent c)
+        {
+            if (c == null || string.IsNullOrEmpty(c.Message)) return false;
+            if (string.IsNullOrEmpty(reason)) return true;
+            // Equal, or the reason already contains it (the reason is often the message with a prefix).
+            return !string.Equals(reason, c.Message, StringComparison.Ordinal)
+                   && reason!.IndexOf(c.Message, StringComparison.Ordinal) < 0;
+        }
+
         /// <summary>Leads a reprinted reason. A reason read back from the ledger describes an
         /// earlier run, and printed bare it is indistinguishable from a failure in this one.</summary>
         internal static string RecordedPrefix(ReviewRecord r)
@@ -206,18 +240,33 @@ namespace Truedat
             }
 
             existing.LastSeenUtc = nowUtc;
-            existing.Disposition = incoming.Disposition;
-            existing.Reason = incoming.Reason;
-            existing.Components = incoming.Components;
-            existing.RuleId = incoming.RuleId;
+            // A FAILURE keeps its identity: a skip arriving for a path that already holds one
+            // leaves its disposition, reason and components alone.
+            //
+            // This is load-bearing, not tidiness. A record that does nothing is drained
+            // (<see cref="ReviewLedgerRules.Earns"/>), and a skip stops nothing — so if a skip could
+            // convert a failure, one scan with the library's share offline would read every file as
+            // missing and delete the whole library's failure history. The scan has no reachability
+            // probe; only --fixup does, and retiring a record for a file that is really gone is
+            // deliberately its job for exactly that reason. The file being absent right now is
+            // reported from the filesystem on every run and needs no record to say so.
+            bool keepsFailure = existing.Disposition == ReviewDisposition.Failed
+                                && incoming.Disposition != ReviewDisposition.Failed;
+            if (!keepsFailure)
+            {
+                existing.Disposition = incoming.Disposition;
+                existing.Reason = incoming.Reason;
+                existing.Components = incoming.Components;
+                existing.RuleId = incoming.RuleId;
+            }
             existing.SizeMb = incoming.SizeMb ?? existing.SizeMb;
             existing.DurationSec = incoming.DurationSec ?? existing.DurationSec;
             existing.LastRunMode = incoming.LastRunMode ?? existing.LastRunMode;
             if (isRetry) existing.Attempts++;
             // A skip is definitive by rule, so it brings its own conclusion: a record that held a
-            // failure's "the extractor said silent" must not keep saying so once the file is
-            // missing or ruled out. The operator's ignore still holds.
-            if (incoming.Disposition != ReviewDisposition.Failed && existing.State != ReviewState.Ignore)
+            // skip's own reason must not keep saying so once the file is missing or ruled out
+            // differently. The operator's ignore still holds, and a failure (above) is not touched.
+            if (!keepsFailure && incoming.Disposition != ReviewDisposition.Failed && existing.State != ReviewState.Ignore)
             {
                 existing.State = ReviewState.Auto;
                 existing.StateReason = incoming.StateReason ?? incoming.Reason;
@@ -339,6 +388,16 @@ namespace Truedat
         {
             if (fileIsGone == null) return 0;
             var drop = _byPath.Values.Where(r => fileIsGone(r.Path)).Select(r => r.Path).ToList();
+            foreach (var p in drop) _byPath.Remove(p);
+            return drop.Count;
+        }
+
+        /// <summary>Retire every record that does nothing (<see cref="ReviewLedgerRules.Earns"/>).
+        /// Returns how many. A one-off in practice: no write site creates such a record any more, so
+        /// this drains what earlier builds left and then has nothing to do.</summary>
+        internal int RetireWithoutFunction()
+        {
+            var drop = _byPath.Values.Where(r => !ReviewLedgerRules.Earns(r)).Select(r => r.Path).ToList();
             foreach (var p in drop) _byPath.Remove(p);
             return drop.Count;
         }
