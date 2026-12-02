@@ -242,13 +242,16 @@ local tidy-up:
   widening from 32 to 64 bits cost a rebuild instead of a migration, and it is worth keeping.
   Note and sha stay out of `Identity()` so annotating a rule does not renumber it; changing
   kind, action or target does, because that is a different rule.
-  **Measured 2026-11-30, and worth knowing before building on this:** the described consumer does not
-  exist yet. `ruleId` is emitted in exactly one place, `ReviewLedger.ToJson`, and a search of the whole
-  hub repo finds no reader of it and no undo-an-exclusion — only the comment in
+  **DORMANT as of 2026-12-02, confirmed by restfulbee: nothing reads it.** The consumer described above
+  does not exist. Measured: `ruleId` is emitted in exactly one place, `ReviewLedger.ToJson`, and a
+  search of the whole hub repo finds no reader and no undo-an-exclusion — only the comment in
   `MBXH/Core/ReviewManifestRules.cs`, which keeps `kind: review` OUT of the Review page listing, so the
-  hub never rendered the ledger at all. Since the list now holds only failures and ignores, a `ruleId`
-  survives only on an exclusion record the operator ignored. The format stays fixed anyway — it costs
-  nothing and the undo may still be built — but do not treat the consumer as live.
+  hub never rendered the ledger at all. Their answer: no undo-an-exclusion is planned (their review plan
+  puts it out of scope), and if it is ever built it takes the id from **`preview.json`'s rule report**,
+  where the producer would publish it, not from the ledger. So the format above stays as written — it
+  costs nothing and a dormant contract is cheaper than a renegotiated one — but it is **not** a live
+  cross-repo dependency, and the ledger is not where a future undo gets its id. Since the list now holds
+  only failures and ignores, a `ruleId` survives there only on an exclusion record the operator ignored.
 
 ## Conventions
 
