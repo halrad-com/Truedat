@@ -262,9 +262,12 @@ def _resolve_mb_date(mb_date):
 # --build reads; the other eight are downloaded so the whole catalog is on disk
 # (songwriters live in "work", the place hierarchy in "area"). The eight add
 # about 1.1 GB to the roughly 25 GB the first three take.
+# Smallest first, so a run that is interrupted - or that only wants the cheap entities -
+# has them on disk early. release is 22 of the 26 GB and comes last on purpose: fetching it
+# first means ~24 hours before anything else lands.
 MB_DUMP_KINDS = (
-    "release", "artist", "release-group",
-    "area", "event", "instrument", "label", "place", "recording", "series", "work",
+    "instrument", "series", "area", "recording", "event", "place", "label", "work",
+    "release-group", "artist", "release",
 )
 
 
@@ -386,7 +389,7 @@ def _download_file_once(url, dest, label):
     log.info("Completed: %s (%d bytes)", label, final_size)
 
 
-def download_all(mb_date=MB_FALLBACK_DATE):
+def download_all(mb_date=MB_FALLBACK_DATE, kinds=MB_DUMP_KINDS):
     """Download all required data dumps with manifest-based integrity tracking.
 
     Loads the SHA-256 manifest, checks each file against it, skips verified
@@ -404,7 +407,8 @@ def download_all(mb_date=MB_FALLBACK_DATE):
     ]
 
     mb_dumps = _mb_dump_urls(mb_date)
-    for name, url in mb_dumps.items():
+    for name in kinds:
+        url = mb_dumps[name]
         mb_filename = url.rsplit("/", 1)[-1]
         downloads.append((url, MB_DIR / mb_filename, f"MusicBrainz {name}"))
 
@@ -1345,6 +1349,12 @@ def main():
         help="Target catalog size (default: 430000)"
     )
     parser.add_argument(
+        "--mb-kinds", default="all",
+        help="which MusicBrainz entity dumps to download: 'all' (default) or a "
+             "comma-separated list, e.g. artist,area. Fetched smallest first. "
+             "Choices: " + ", ".join(MB_DUMP_KINDS)
+    )
+    parser.add_argument(
         "--mb-date", default="latest",
         help="MusicBrainz dump date, e.g. 20260627-001001, or 'latest' to "
              "auto-resolve the newest dump from the server's LATEST pointer "
@@ -1364,8 +1374,21 @@ def main():
         args.mb_date = _resolve_mb_date(args.mb_date)
     log.info("MusicBrainz dump date: %s", args.mb_date)
 
+    # Keep MB_DUMP_KINDS order (smallest first) whatever order the list was typed in.
+    if args.mb_kinds.strip().lower() in ("all", ""):
+        mb_kinds = MB_DUMP_KINDS
+    else:
+        asked = [k.strip() for k in args.mb_kinds.split(",") if k.strip()]
+        unknown = [k for k in asked if k not in MB_DUMP_KINDS]
+        if unknown:
+            log.error("unknown --mb-kinds: %s; choices are %s",
+                      ", ".join(unknown), ", ".join(MB_DUMP_KINDS))
+            return 1
+        mb_kinds = tuple(k for k in MB_DUMP_KINDS if k in asked)
+    log.info("MusicBrainz entity dumps: %s", ", ".join(mb_kinds))
+
     if args.download:
-        download_all(mb_date=args.mb_date)
+        download_all(mb_date=args.mb_date, kinds=mb_kinds)
     if args.build:
         build_catalog(target=args.target)
     if args.stats:
