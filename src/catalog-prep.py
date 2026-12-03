@@ -61,10 +61,9 @@ AB_SAMPLE_URL = (
 )
 
 # MusicBrainz JSON dumps. The server rotates dumps and deletes old ones, so a
-# hardcoded date goes stale (404). The default resolves the live LATEST pointer;
-# MB_FALLBACK_DATE is only used if that fetch fails. Override with --mb-date.
+# hardcoded date goes stale (404). The default resolves the live LATEST pointer,
+# and stops if that cannot be fetched. Override with --mb-date.
 MB_JSON_DUMPS_BASE = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps"
-MB_FALLBACK_DATE = "20260627-001001"
 
 # Download infrastructure constants
 MANIFEST_PATH = DATA_DIR / ".download-manifest.json"
@@ -183,8 +182,12 @@ def _verify_download(dest, manifest, url=None):
 def _discard_stale_source(url, dest, manifest):
     """Remove a local file that came from a different url, before re-downloading.
 
-    This has to happen before download_file, not instead of it. That function's
-    resume path keys on local size against remote size alone, so it cannot tell a
+    Called by the download itself once the server has answered for the new url,
+    and never earlier: a server that is down, or a wrong date, must not cost the
+    file already on disk.
+
+    It has to happen before that download looks at the local file. The resume
+    path keys on local size against remote size alone, so it cannot tell a
     partial download of THIS file from a complete download of a DIFFERENT one: an
     older snapshot's archive left in place would be resumed from its own length,
     appending the new snapshot's tail to the old snapshot's head. The result is a
@@ -238,8 +241,9 @@ def _resolve_mb_date(mb_date):
     server's LATEST pointer file, whose contents are the current dump folder
     name (e.g. '20260627-001001') to append to the dumps URL. Old dumps get
     rotated off the server so a hardcoded date goes stale; LATEST never does.
-    Falls back to MB_FALLBACK_DATE if the fetch fails. An explicit date string
-    is returned unchanged."""
+    Returns None if the fetch fails: guessing a date would mark every file on
+    disk as coming from a different snapshot. An explicit date string is
+    returned unchanged."""
     if mb_date and mb_date.lower() != "latest":
         return mb_date
     url = f"{MB_JSON_DUMPS_BASE}/LATEST"
@@ -252,9 +256,9 @@ def _resolve_mb_date(mb_date):
         log.info("Resolved latest MusicBrainz dump via LATEST: %s", latest)
         return latest
     except Exception as e:
-        log.warning("Could not fetch %s (%s); falling back to %s",
-                    url, e, MB_FALLBACK_DATE)
-        return MB_FALLBACK_DATE
+        log.error("Could not fetch %s (%s). Nothing was changed. Try again later, "
+                  "or name the snapshot with --mb-date.", url, e)
+        return None
 
 
 # Every entity kind MusicBrainz publishes in a JSON dump folder (listing checked
@@ -277,7 +281,7 @@ def _mb_dump_urls(mb_date):
     return {kind: f"{base}/{kind}.tar.xz" for kind in MB_DUMP_KINDS}
 
 
-def download_file(url, dest, description=None):
+def download_file(url, dest, description=None, on_reachable=None):
     """Download a file with resume support, progress bar, and retry.
 
     Retries up to MAX_RETRIES times with exponential backoff on failure.
@@ -287,6 +291,8 @@ def download_file(url, dest, description=None):
         url: URL to download from.
         dest: Local path to save the file.
         description: Label for the progress bar (defaults to filename).
+        on_reachable: Called once the server has answered for url, before the
+            local file is looked at.
 
     Raises:
         requests.RequestException: If all retry attempts are exhausted.
@@ -296,7 +302,7 @@ def download_file(url, dest, description=None):
 
     for attempt in range(MAX_RETRIES + 1):
         try:
-            _download_file_once(url, dest, label)
+            _download_file_once(url, dest, label, on_reachable)
             return
         except requests.RequestException as exc:
             if attempt < MAX_RETRIES:
@@ -314,13 +320,14 @@ def download_file(url, dest, description=None):
                 raise
 
 
-def _download_file_once(url, dest, label):
+def _download_file_once(url, dest, label, on_reachable=None):
     """Execute a single download attempt with resume support and progress bar.
 
     Args:
         url: URL to download from.
         dest: Local path to save the file.
         label: Display label for logging and progress bar.
+        on_reachable: Called once the server has answered for url.
 
     Raises:
         requests.RequestException: On any HTTP or connection error.
@@ -331,6 +338,9 @@ def _download_file_once(url, dest, label):
                          allow_redirects=True)
     head.raise_for_status()
     remote_size = int(head.headers.get("content-length", 0))
+
+    if on_reachable:
+        on_reachable()
 
     if dest.exists():
         local_size = dest.stat().st_size
@@ -389,7 +399,7 @@ def _download_file_once(url, dest, label):
     log.info("Completed: %s (%d bytes)", label, final_size)
 
 
-def download_all(mb_date=MB_FALLBACK_DATE, kinds=MB_DUMP_KINDS):
+def download_all(mb_date, kinds=MB_DUMP_KINDS):
     """Download all required data dumps with manifest-based integrity tracking.
 
     Loads the SHA-256 manifest, checks each file against it, skips verified
@@ -417,8 +427,10 @@ def download_all(mb_date=MB_FALLBACK_DATE, kinds=MB_DUMP_KINDS):
             log.info("Verified (skipping): %s", label)
             continue
 
-        _discard_stale_source(url, dest, manifest)
-        download_file(url, dest, description=label)
+        download_file(
+            url, dest, description=label,
+            on_reachable=lambda u=url, d=dest: _discard_stale_source(u, d, manifest),
+        )
         _record_download(url, dest, manifest)
 
 
@@ -1372,6 +1384,8 @@ def main():
 
     if args.download:
         args.mb_date = _resolve_mb_date(args.mb_date)
+        if args.mb_date is None:
+            return 1
     log.info("MusicBrainz dump date: %s", args.mb_date)
 
     # Keep MB_DUMP_KINDS order (smallest first) whatever order the list was typed in.
