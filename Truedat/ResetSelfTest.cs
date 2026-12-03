@@ -891,12 +891,20 @@ namespace Truedat
                     "reset-cli: a refused clear or reset leaves every file as it was and writes no archive");
 
                 // ---- no library named and none found: a refusal, never a help page and exit 0. Run WITHOUT the confirmation and
-                //      with nothing to discover, so whatever a discovery ladder turned up on the machine running this, nothing changes.
-                var nowhere = Path.Combine(root, "nowhere"); Directory.CreateDirectory(nowhere);
-                var lost = RunChild(exe, nowhere, "--no-config --reset", out int lostExit, appData: nowhere);
+                //      with nothing to discover. Discovery walks up from the EXE's folder, so the exe itself is copied to a folder
+                //      deep enough that the walk ends inside empty folders: run in place, it found a library that happened to sit
+                //      near this repo and the test failed on that machine only.
+                var nowhere = Path.Combine(root, "nowhere");
+                for (int i = 0; i < Program.LibrarySearchMaxAncestors + 1; i++) nowhere = Path.Combine(nowhere, "d");
+                Directory.CreateDirectory(nowhere);
+                var lostExe = Path.Combine(nowhere, Path.GetFileName(exe));
+                File.Copy(exe, lostExe);
+                foreach (var f in Directory.GetFiles(Path.GetDirectoryName(exe)!, "*.dll").Concat(Directory.GetFiles(Path.GetDirectoryName(exe)!, "*.exe.config")))
+                    File.Copy(f, Path.Combine(nowhere, Path.GetFileName(f)));
+                var lost = RunChild(lostExe, nowhere, "--no-config --reset", out int lostExit, appData: nowhere);
                 File.WriteAllText(Path.Combine(root, "nolibrary.log"), lost);
                 Check(lostExit == 2, $"reset-cli: --reset with no library to reset is refused with exit 2, not reported as a success (got {lostExit})");
-                var lostClear = RunChild(exe, nowhere, "--no-config --clear", out int lostClearExit, appData: nowhere);
+                var lostClear = RunChild(lostExe, nowhere, "--no-config --clear", out int lostClearExit, appData: nowhere);
                 File.WriteAllText(Path.Combine(root, "nolibrary-clear.log"), lostClear);
                 Check(lostClearExit == 2, $"clear-cli: --clear with no library is refused with exit 2 (got {lostClearExit})");
 
