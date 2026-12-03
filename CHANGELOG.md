@@ -6,6 +6,22 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.4-EV9] — 2026-12-03
+
+### Added
+
+- `--review-ignore` and `--review-unignore`: decide what happens to a file in the review list.
+
+### Fixed
+
+- A scan's fresh measurement is no longer treated as out of date.
+
+### Changed
+
+- The review list now sits beside the catalog.
+- The review list keeps only failures and your own decisions.
+- `catalog-prep.py` downloads all eleven MusicBrainz files.
+
 ## [0.5.5.4-EV8] — 2026-11-29
 
 ### Fixed
