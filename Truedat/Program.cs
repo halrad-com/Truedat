@@ -6881,7 +6881,7 @@ namespace Truedat
                         {
                             var skipExt = Path.GetExtension(t.Location);
                             AppendSkipped(skippedPath, t.Location, skipExt, msStructReason);
-                            Console.WriteLine($"[skipped {StructuralSkipConsoleTag(msStructReason)}] {t.Location}");
+                            LogNote($"[skipped {StructuralSkipConsoleTag(msStructReason)}] {t.Location}");
                             Interlocked.Increment(ref dsdSkipped);
                             EtaDrainNewPool();
                             trackClass = "skip·dsd";
@@ -6958,7 +6958,7 @@ namespace Truedat
                         var reviewRec = ReviewSkipReason(t.Location);
                         if (reviewRec != null)
                         {
-                            Console.WriteLine($"[{current}/{total} {pct}%{eta}] {t.Artist} - {t.Name} (skip: {reviewRec})");
+                            LogNote($"[{current}/{total} {pct}%{eta}] {t.Artist} - {t.Name} (skip: {reviewRec})");
                             Interlocked.Increment(ref skipped);
                             EtaDrainNewPool();
                             trackClass = "skip·error";
@@ -6967,7 +6967,7 @@ namespace Truedat
 
                         if (existingErrors.TryGetValue(t.Location, out var prevError))
                         {
-                            Console.WriteLine($"[{current}/{total} {pct}%{eta}] {t.Artist} - {t.Name} (skip: previous error — {prevError})");
+                            LogNote($"[{current}/{total} {pct}%{eta}] {t.Artist} - {t.Name} (skip: previous error — {prevError})");
                             Interlocked.Increment(ref skipped);
                             EtaDrainNewPool();
                             trackClass = "skip·error";
@@ -7244,7 +7244,7 @@ namespace Truedat
                         if (overReason != null)
                         {
                             AppendSkipped(skippedPath, t.Location, GetExtensionSafe(t.Location), overReason);
-                            Console.WriteLine($"[skipped over-length] {t.Location} ({overReason})");
+                            LogNote($"[skipped over-length] {t.Location} ({overReason})");
                             Interlocked.Increment(ref overLengthSkipped);
                             EtaDrainNewPool();
                             trackClass = "skip·overlength";
@@ -7257,7 +7257,7 @@ namespace Truedat
                         if (shortReason != null)
                         {
                             AppendSkipped(skippedPath, t.Location, GetExtensionSafe(t.Location), shortReason);
-                            Console.WriteLine($"[skipped short-file] {t.Location} ({shortReason})");
+                            LogNote($"[skipped short-file] {t.Location} ({shortReason})");
                             Interlocked.Increment(ref shortSkipped);
                             EtaDrainNewPool();
                             trackClass = "skip·short";
@@ -7612,20 +7612,24 @@ namespace Truedat
             if (smfmAdded > 0)
                 Console.WriteLine($"  SMFM added: {smfmAdded:N0}  (tracks that gained Sony 12-TONE data this scan)");
             Console.WriteLine($"  Analyzed:   {analyzed:N0}");
-            Console.WriteLine($"  Skipped:    {skipped:N0}  (errors from previous run)");
+            if (skipped > 0)
+                Console.WriteLine($"  Skipped:    {skipped:N0}  (failed in an earlier scan — truedat --list-review)");
+            // Skipped on purpose, every run: nobody needs to act on them, so they go to the log (--audit) and the
+            // skipped list, not the console (operator, 2026-12-04). Processed below adds up only the rows printed.
             if (dsdSkipped > 0)
-                Console.WriteLine($"  Skipped (structural): {dsdSkipped:N0}  (DSD / video / playlist — see mbxmoods-skipped.csv)");
+                LogNote($"  Skipped (structural): {dsdSkipped:N0}  (DSD / video / playlist — see mbxmoods-skipped.csv)");
             if (overLengthSkipped > 0)
-                Console.WriteLine($"  Over-length: {overLengthSkipped:N0}  (exceeds --max-duration ceiling — see mbxmoods-skipped.csv)");
+                LogNote($"  Over-length: {overLengthSkipped:N0}  (exceeds --max-duration ceiling — see mbxmoods-skipped.csv)");
             if (shortSkipped > 0)
-                Console.WriteLine($"  Short files: {shortSkipped:N0}  (under {ShortFileMaxSecs}s — see mbxmoods-skipped.csv; --enableshortfiles to include)");
+                LogNote($"  Short files: {shortSkipped:N0}  (under {ShortFileMaxSecs}s — see mbxmoods-skipped.csv; --enableshortfiles to include)");
             if (missingSkipped > 0)
                 Console.WriteLine($"  Missing:    {missingSkipped:N0}  (file not found — see mbxmoods-skipped.csv)");
             Console.WriteLine($"  Failed:     {failed:N0}{(timedOut > 0 ? $"  ({timedOut:N0} timed out)" : "")}");
             if (retryRecovered > 0)
                 Console.WriteLine($"  Retried:    {retryRecovered:N0}  (failed the first attempt, analyzed on the retry — in the catalog)");
             Console.WriteLine($"  --------    -----");
-            Console.WriteLine($"  Processed:  {ScanProcessedTotal(cachedCount, analyzed, skipped, shortSkipped, dsdSkipped, overLengthSkipped, missingSkipped, failed):N0}");
+            Console.WriteLine($"  Processed:  {ScanProcessedTotal(cachedCount, analyzed, skipped, 0, 0, 0, missingSkipped, failed):N0}");
+            LogNote($"  Processed, with the files skipped on purpose:  {ScanProcessedTotal(cachedCount, analyzed, skipped, shortSkipped, dsdSkipped, overLengthSkipped, missingSkipped, failed):N0}");
             foreach (var line in OutputSummaryLines(allTracks.Count, _publish, moodsPath)) Console.WriteLine(line);
             if (analyzed > 0)
             {
@@ -7672,7 +7676,9 @@ namespace Truedat
                     if (n == 0) continue;
                     var avgSecs = (double)kv.Value[1] / Stopwatch.Frequency / n;
                     var avgTag = avgSecs >= 1 ? $"{avgSecs:F1}s" : $"{avgSecs * 1000:F0}ms";
-                    Console.WriteLine($"    {kv.Key,-14} {avgTag,8} avg  ({n:N0} track{(n == 1 ? "" : "s")})");
+                    var costLine = $"    {kv.Key,-14} {avgTag,8} avg  ({n:N0} track{(n == 1 ? "" : "s")})";
+                    if (kv.Key == "skip·short" || kv.Key == "skip·dsd" || kv.Key == "skip·overlength") LogNote(costLine);
+                    else Console.WriteLine(costLine);
                 }
             }
             PrintAnalysisTimings();
@@ -15320,6 +15326,10 @@ namespace Truedat
             Backup,
             /// <summary>Already counted by the Catalog / Sidecar / Edges / Store lines.</summary>
             AlreadyCounted,
+            /// <summary>The Old stores line: a whole copy of the store, taken before a store update
+            /// (<c>&lt;store&gt;.bak.v5.*</c>, <c>.bak.roots.*</c>, <c>.bak.remap.*</c>). Not a report: it is
+            /// the largest thing in the folder and the one the operator can delete.</summary>
+            StoreBackup,
         }
 
         /// <summary>
@@ -15364,6 +15374,7 @@ namespace Truedat
 
             // <store>.bak.v2.<stamp> and <store>.bak.roots.<stamp>: the migration and root-fold
             // backups. On the T14 measurement these were the single largest uncounted item.
+            if (!string.IsNullOrEmpty(storeName) && name.StartsWith(storeName + ".bak.", StringComparison.OrdinalIgnoreCase)) return SideFile.StoreBackup;
             if (Child(storeName) || Child(sidecarName) || Child(companionName)) return SideFile.Report;
 
             // The companion's canonical name is ours whether or not edges are on this run: a
@@ -15772,12 +15783,12 @@ namespace Truedat
                 var folders = WorkFolder.Folders(dir);              // [work folder, catalog folder], or one entry when they are the same
                 bool twoFolders = folders.Count > 1;
                 var ordered = twoFolders ? new[] { folders[1], folders[0] } : new[] { folders[0] };   // the catalog folder's lines first, as before
-                var groups = new List<(bool IsCatalogFolder, string Folder, List<string> ReportNames, long RepBytes, long BakBytes, int BakCount)>();
+                var groups = new List<(bool IsCatalogFolder, string Folder, List<string> ReportNames, long RepBytes, long BakBytes, int BakCount, long OldBytes, int OldCount)>();
                 foreach (var folder in ordered)
                 {
                     bool isCatalogFolder = !twoFolders || ReferenceEquals(folder, folders[1]);
                     var reportNames = new List<string>();
-                    long repBytes = 0, bakBytes = 0; int bakCount = 0;
+                    long repBytes = 0, bakBytes = 0, oldBytes = 0; int bakCount = 0, oldCount = 0;
                     try
                     {
                         var catalogName = Path.GetFileName(path);
@@ -15798,14 +15809,17 @@ namespace Truedat
                                     case SideFile.Backup:
                                         bakBytes += new FileInfo(f).Length; bakCount++;
                                         break;
+                                    case SideFile.StoreBackup:
+                                        oldBytes += new FileInfo(f).Length; oldCount++;
+                                        break;
                                 }
                             }
                         reportNames.Sort(StringComparer.OrdinalIgnoreCase);
                     }
                     catch { /* the sibling scan is best-effort */ }
-                    groups.Add((isCatalogFolder, folder, reportNames, repBytes, bakBytes, bakCount));
+                    groups.Add((isCatalogFolder, folder, reportNames, repBytes, bakBytes, bakCount, oldBytes, oldCount));
                 }
-                bool nameFolders = groups.Any(g => !g.IsCatalogFolder && (g.ReportNames.Count > 0 || g.BakCount > 0));
+                bool nameFolders = groups.Any(g => !g.IsCatalogFolder && (g.ReportNames.Count > 0 || g.BakCount > 0 || g.OldCount > 0));
                 foreach (var g in groups)
                 {
                     string where = g.IsCatalogFolder ? "beside the catalog" : $"in {g.Folder} (the next scan moves them beside the catalog)";
@@ -15822,6 +15836,13 @@ namespace Truedat
                         accounted += g.BakBytes;
                         SizeLine("Backups:", g.BakBytes, $"{g.BakCount} compressed .zip"
                             + (catBytes > 0 ? $" (~{catBytes / Math.Max(1.0, avgBak):F0}x vs plain)" : ""));
+                        if (nameFolders) ReportNote(where);
+                    }
+
+                    if (g.OldCount > 0)
+                    {
+                        accounted += g.OldBytes;
+                        SizeLine("Old stores:", g.OldBytes, $"{g.OldCount} cop{(g.OldCount == 1 ? "y" : "ies")} saved before a store update; delete when no longer needed");
                         if (nameFolders) ReportNote(where);
                     }
                 }
@@ -24150,10 +24171,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "side-file: a pinned import catalog is counted (the 2026-10-26 gap)");
                 Assert(Side("mbxmoods.json.retired.20261026.120000.zip") == SideFile.Report,
                     "side-file: a retired catalog is counted");
-                Assert(Side("truedat.db.bak.v2.20261026-120000") == SideFile.Report,
-                    "side-file: a store migration backup is counted");
-                Assert(Side("truedat.db.bak.roots.20261026-120000") == SideFile.Report,
-                    "side-file: a store root-fold backup is counted");
+                Assert(Side("truedat.db.bak.v2.20261026-120000") == SideFile.StoreBackup,
+                    "side-file: a store migration backup is counted as an old store, not as a report");
+                Assert(Side("truedat.db.bak.roots.20261026-120000") == SideFile.StoreBackup,
+                    "side-file: a store root-fold backup is counted as an old store");
+                Assert(Side("truedat.db.bak.remap.20261026-120000") == SideFile.StoreBackup,
+                    "side-file: a store remap backup is counted as an old store");
 
                 // The operator's own files in the same folder stay out of truedat's total.
                 Assert(Side("iTunes Music Library.xml") == SideFile.None, "side-file: the library XML is not truedat's");

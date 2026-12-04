@@ -50,6 +50,8 @@ namespace Truedat
                 }
                 var failed = Make("failed-before.flac");
                 var tooShort = Make("too-short.flac");
+                var newShort = Make("new-short.flac");       // not in the catalog and too short: skipped on purpose, every run
+                var newFailed = Make("new-failed.flac");     // not in the catalog and on the error list: skipped as failed before
 
                 // Both entries are current enough to be cache hits and both lack the newest fields.
                 TrackEntry Old(string path, char sha) => new TrackEntry
@@ -72,20 +74,21 @@ namespace Truedat
                 string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
                 File.WriteAllText(Path.Combine(lib, "mbxmoods-errors.csv"),
                     "Error,Artist,Title,FilePath,SizeMB,Duration,FailedComponents\r\n"
-                    + Csv("exit 1") + "," + Csv("Fixture") + "," + Csv("failed-before") + "," + Csv(failed) + ",1.0,25,\r\n");
+                    + Csv("exit 1") + "," + Csv("Fixture") + "," + Csv("failed-before") + "," + Csv(failed) + ",1.0,25,\r\n"
+                    + Csv("exit 1") + "," + Csv("Fixture") + "," + Csv("new-failed") + "," + Csv(newFailed) + ",1.0,25,\r\n");
                 File.WriteAllText(Path.Combine(lib, "mbxmoods-skipped.csv"),
                     "path,extension,reason,timestamp\r\n"
                     + Csv(tooShort) + ",.flac," + Csv("short file: 3 s < 5 s min (--enableshortfiles to include)") + ",2026-01-01T00:00:00Z\r\n");
 
                 var xml = Path.Combine(lib, "iTunes Music Library.xml");
-                string Listed(int id, string path) =>
+                string Listed(int id, string path, int ms = 25000) =>
                     "\t\t<key>" + id + "</key>\n\t\t<dict>\n\t\t\t<key>Track ID</key><integer>" + id + "</integer>\n"
                     + "\t\t\t<key>Name</key><string>" + Path.GetFileNameWithoutExtension(path) + "</string>\n"
-                    + "\t\t\t<key>Artist</key><string>Fixture</string>\n\t\t\t<key>Total Time</key><integer>25000</integer>\n"
+                    + "\t\t\t<key>Artist</key><string>Fixture</string>\n\t\t\t<key>Total Time</key><integer>" + ms + "</integer>\n"
                     + "\t\t\t<key>Location</key><string>" + new Uri(path).AbsoluteUri + "</string>\n\t\t</dict>\n";
                 File.WriteAllText(xml,
                     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>Tracks</key>\n\t<dict>\n"
-                    + Listed(1, failed) + Listed(2, tooShort) + "\t</dict>\n</dict>\n</plist>\n");
+                    + Listed(1, failed) + Listed(2, tooShort) + Listed(3, newShort, 2000) + Listed(4, newFailed) + "\t</dict>\n</dict>\n</plist>\n");
 
                 string Q(string v) => "\"" + v + "\"";
                 var output = RunChild(exe, lib, "--no-config " + Q(xml) + " --no-store --stats-detail 1 --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1", out int exit);
@@ -97,6 +100,18 @@ namespace Truedat
                 Check(output.Contains("1 previously errored") && output.Contains("--retry-errors"), "scan-advice: the one on the error list is sent to --retry-errors");
                 Check(output.Contains("1 skipped, not analyzable"), "scan-advice: the one a scan skips every time is named as that");
                 Check(!output.Contains("just stale") && !output.Contains("truedat --refresh"), "scan-advice: and neither is recommended a --refresh, which could reach neither");
+
+                // ---- what a scan skips on purpose, every run, is not printed: it needs nobody (operator, 2026-12-04)
+                Check(!output.Contains("[skipped short-file]") && !output.Contains("Short files:"),
+                    "scan-quiet: a too-short file is neither printed as it is skipped nor given a summary row");
+                Check(!output.Contains("(skip: previous error"),
+                    "scan-quiet: a file that failed before is not printed each time it is skipped; the summary counts it");
+                // Both files on the error list are skipped (the error list is consulted before the catalog), and the
+                // too-short one in the catalog is a cache hit.
+                Check(output.Contains("Skipped:    2  (failed in an earlier scan — truedat --list-review)"),
+                    "scan-quiet: the Skipped row says the files failed in an earlier scan, not 'errors from previous run'");
+                Check(output.Contains("Processed:  3"),
+                    "scan-quiet: Processed adds up the rows that are shown (1 cached + 2 skipped), not the files skipped on purpose");
 
                 // ---- a line that reads as a warning is for something that needs attention
                 Check(global::Truedat.Store.ImportCommand.ReplacementIsExpected("import", "essentia"),
