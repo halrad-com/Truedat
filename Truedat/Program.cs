@@ -1080,6 +1080,11 @@ namespace Truedat
             Console.WriteLine("                      stays cached. Run in sessions until coverage is complete.");
             Console.WriteLine("  --check-filenames   Scan paths for non-ASCII / problem chars + zero-byte / small files");
             Console.WriteLine("                      -> mbxhub-filenames.json");
+            Console.WriteLine("  --inspect <file>    Read-only. Everything one file says about itself: what its header states, every tag");
+            Console.WriteLine("                      block on disk, each item with the text encoding it declares, its size and its value,");
+            Console.WriteLine("                      pictures with their dimensions, a FLAC's audio MD5 and whether a fingerprint file beside");
+            Console.WriteLine("                      it lists it, and the identity a scan records. Needs no library; writes nothing.");
+            Console.WriteLine("  --inspect-full      With --inspect: print long values (lyrics, long comments) whole instead of cut.");
             Console.WriteLine("  --transcode <in>    Standalone: ffmpeg-transcode <in> to uncompressed FLAC. Requires --transcode-out.");
             Console.WriteLine("  --transcode-out <p> Output FLAC path for --transcode mode.");
             Console.WriteLine("  --sample-rate <hz>  With --transcode: override output sample rate (default: match source).");
@@ -1134,7 +1139,7 @@ namespace Truedat
             "synth-moods", "seed", "dry-run", "seed-moods", "seed-catalog",
             "seed-target", "merge-moods", "merge-source", "merge-output",
             "analyze-file", "file-list", "folder", "hash-only", "level",
-            "transcode", "transcode-out", "sample-rate", "bit-depth", "moods",
+            "transcode", "transcode-out", "inspect", "sample-rate", "bit-depth", "moods",
             "convert-dir", "compression-level", "convert-codecs", "wma-only", "wma-lossless-only",
             "json-output", "output", "chunk", "self-test", "no-stage",
             "no-quick-cache", "no-dir-batch", "file-md5", "apply-exclusions", "preview",
@@ -1147,7 +1152,7 @@ namespace Truedat
             // v2 store (S1): the store path is explicit, never guessed (a default beside a mirror
             // catalog would put SQLite on SMB).
             "store", "store-import", "library-root", "root-role", "machine-adopt",
-            "store-export", "export-root", "store-roundtrip", "store-info", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir",
+            "store-export", "export-root", "store-roundtrip", "store-info", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
             // v2 S2: the edges producer rides on a scan; opt-in, store-only output. --edges-export writes the companion file; --budget caps a library scan.
             // --no-store / --no-edges are the one-run overrides of the config keys `store` / `edges`.
             "edges", "budget", "edges-export", "no-store", "no-edges",
@@ -1172,7 +1177,7 @@ namespace Truedat
             "catalog", "synth-output", "count", "album-ratio", "synth-moods",
             "seed", "seed-catalog", "seed-target", "merge-source",
             "merge-output", "analyze-file", "file-list", "folder", "level",
-            "transcode", "transcode-out", "sample-rate", "bit-depth", "moods",
+            "transcode", "transcode-out", "inspect", "sample-rate", "bit-depth", "moods",
             "convert-dir", "compression-level",
             "output", "chunk", "apply-exclusions", "long-track-mins",
             "exclusions", "exclude-playlist", "stage-dir", "max-duration", "cpu-limit",
@@ -2909,6 +2914,8 @@ namespace Truedat
             // No essentia, no cache, no mbxmoods.json. Overrides default to source props.
             bool transcodeMode = false;
             string? transcodeInput = null;
+            string? inspectPath = null;
+            bool inspectFull = false;
             string? transcodeOutput = null;
             int transcodeSampleRate = 0; // 0 = match source
             int transcodeBitDepth = 0;   // 0 = match source
@@ -3114,6 +3121,8 @@ namespace Truedat
                 else if (canonical == "level" && i + 1 < args.Length) hashLevel = args[++i].ToLowerInvariant();
                 else if (canonical == "transcode" && i + 1 < args.Length) { transcodeMode = true; transcodeInput = args[++i]; }
                 else if (canonical == "transcode-out" && i + 1 < args.Length) transcodeOutput = args[++i];
+                else if (canonical == "inspect" && i + 1 < args.Length) inspectPath = args[++i];
+                else if (canonical == "inspect-full") inspectFull = true;
                 else if (canonical == "sample-rate" && i + 1 < args.Length && int.TryParse(args[i + 1], out var tsr) && tsr > 0) { transcodeSampleRate = tsr; i++; }
                 else if (canonical == "bit-depth" && i + 1 < args.Length && int.TryParse(args[i + 1], out var tbd) && (tbd == 16 || tbd == 24)) { transcodeBitDepth = tbd; i++; }
                 else if (canonical == "convert-dir" && i + 1 < args.Length) { convertDirMode = true; convertDirPath = args[++i]; }
@@ -3251,7 +3260,7 @@ namespace Truedat
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
             WorkFolder.BeginOnFirstUse = null;
             if (!IsReadingRun(statsMode, storeInfoMode, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
-                              noLibrary: transcodeMode || convertDirMode || synthesize || seedMoods))
+                              noLibrary: transcodeMode || convertDirMode || synthesize || seedMoods || inspectPath != null))
                 // The first working-file path a writing verb asks for settles that library's folder and moves what is beside the
                 // catalog — keyed on the folder the verb actually touches, never on a guess. The library scan settles its own
                 // explicitly (BeginWork at its entry) and says so in its tool-check block; every other verb says it here, on stderr.
@@ -3494,6 +3503,13 @@ namespace Truedat
                     Console.Error.WriteLine($"CPU limit: {cpuLimit}% (child processes capped via Job Object)");
             }
             DisableEcoQos(Process.GetCurrentProcess().Handle);
+
+            if (inspectPath != null)
+            {
+                // One file, read where it is. No library, catalog or store is opened and nothing is written.
+                Environment.ExitCode = RunInspect(inspectPath, inspectFull);
+                return;
+            }
 
             if (transcodeMode)
             {
@@ -15277,6 +15293,7 @@ namespace Truedat
             ["store-export"] = "a path",          ["store-roundtrip"] = "a path",
             ["synth-moods"] = "a path",           ["synth-output"] = "a path",
             ["transcode"] = "a path",             ["transcode-out"] = "a path",
+            ["inspect"] = "a path",
         };
 
         /// <summary>Flag-shaped, by the same test the parse loop applies.</summary>
@@ -17960,6 +17977,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             global::Truedat.Edges.EdgeStampSelfTest.Run(Assert);     // hub:H02 store_meta 'edges.selectedVersion' (architect-2, TDA 086 / keeper 108)
             global::Truedat.Store.StoreTransferSelfTest.Run(Assert); // T09 snapshot/restore, T10 store merge source, T12 state (architect-2)
             global::Truedat.Store.StoreSummarySelfTest.Run(Assert);  // --store-summary: the hub's two mirrored rules + this report's arithmetic
+            FileInspectSelfTest.Run(Assert);                         // --inspect: the header readers and the whole report on files it tags itself
             ReviewLedgerScanSelfTest.Run(Assert);                    // the scan and --fixup against a review ledger on disk
             ResetSelfTest.Run(Assert);                               // --reset: archive, remove, scan from nothing
             ResampleSelfTest.Run(Assert);                            // conversions: run while progressing, only when the copy fits
@@ -30372,6 +30390,55 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
             }
             catch { return null; }
+        }
+
+        /// <summary>--inspect: print the report for one file. 1 when the path is not a file; otherwise 0 — a file the tag
+        /// reader cannot read still gets a report, which says so in the reader's own words.</summary>
+        static int RunInspect(string path, bool full)
+        {
+            if (!File.Exists(path))
+            {
+                Console.Error.WriteLine($"Error: --inspect file not found: {path}");
+                return 1;
+            }
+            var report = FileInspect.Read(path);
+            InspectIdentity(report);
+            foreach (var line in FileInspect.Render(report, full)) Console.WriteLine(line);
+            return 0;
+        }
+
+        /// <summary>The identity facts a scan records for the file, computed by the scan's own two functions so the report
+        /// cannot come to disagree with the catalog about them.</summary>
+        internal static void InspectIdentity(FileInspect.Report r)
+        {
+            void Add(string k, string? v) { if (!string.IsNullOrEmpty(v)) r.Identity.Add(new KeyValuePair<string, string>(k, v!)); }
+            try
+            {
+                var (hash, source) = ComputeAudioStreamSha256FromFile(r.Path, r.Size, out string? hashError);
+                Add("audioStreamSha256", hash ?? "not computed" + (hashError == null ? "" : " — " + hashError));
+                if (hash != null) Add("  hashed region", source);
+                var fp = ComputeFingerprintV1(r.Path, r.Size, r.Path, out string? fpError);
+                if (fp == null) { Add("fingerprint.v1", "not computed" + (fpError == null ? "" : " — " + fpError)); return; }
+                r.Identity.Add(new KeyValuePair<string, string>("fingerprint.v1", ""));
+                Add("  codec", fp.CodecRaw == null || fp.CodecRaw == fp.Codec ? fp.Codec : fp.Codec + " (" + fp.CodecRaw + ")");
+                Add("  durationMs", fp.DurationMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add("  sampleRate", fp.SampleRate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add("  channels", fp.Channels.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (fp.BitDepth > 0) Add("  bitDepth", fp.BitDepth.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add("  bitrate", fp.Bitrate.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add("  encoder", fp.Encoder ?? fp.EncoderRaw);
+                if (fp.Mp3LameVersion != null)
+                {
+                    Add("  mp3 LAME version", fp.Mp3LameVersion);
+                    if (fp.Mp3LowpassHz > 0) Add("  mp3 lowpass", fp.Mp3LowpassHz.ToString(System.Globalization.CultureInfo.InvariantCulture) + " Hz");
+                    Add("  mp3 rate mode", fp.Mp3VbrMethod);
+                    Add("  mp3 delay/padding", fp.Mp3EncoderDelay.ToString(System.Globalization.CultureInfo.InvariantCulture) + " / " + fp.Mp3EncoderPadding.ToString(System.Globalization.CultureInfo.InvariantCulture) + " samples");
+                }
+                Add("  audioHead64kMd5", fp.AudioHead64kMd5 + " (" + fp.AudioHead64kMd5Source + ")");
+                Add("  audio bytes", fp.InvariantStart.ToString(System.Globalization.CultureInfo.InvariantCulture) + " to " + fp.InvariantEnd.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                     + " of " + fp.FileSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) { Add("identity", "not computed — " + ex.GetType().Name + ": " + ex.Message); }
         }
 
         /// <summary>Composite cheap fingerprint for a file. Sub-10ms per file on warm cache.</summary>

@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+
+namespace Truedat
+{
+    /// <summary>--inspect: the header readers on synthetic bytes, and the whole report on files this test tags itself.</summary>
+    internal static class FileInspectSelfTest
+    {
+        internal static void Run(Action<bool, string> assert)
+        {
+            ImageSizes(assert);
+            FlacMd5(assert);
+            Ffp(assert);
+            string dir = Path.Combine(SelfTestTemp.Root, "inspect-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                Mp3EndToEnd(assert, dir);
+                FlacEndToEnd(assert, dir);
+                Unreadable(assert, dir);
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        // ---- image headers
+
+        internal static byte[] Png(int w, int h, int pad = 64)
+        {
+            var b = new List<byte> { 0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R' };
+            b.AddRange(new[] { (byte)(w >> 24), (byte)(w >> 16), (byte)(w >> 8), (byte)w, (byte)(h >> 24), (byte)(h >> 16), (byte)(h >> 8), (byte)h });
+            b.AddRange(new byte[] { 8, 2, 0, 0, 0 });
+            b.AddRange(new byte[pad]);
+            return b.ToArray();
+        }
+
+        static byte[] Jpeg(int w, int h)
+        {
+            var b = new List<byte> { 0xFF, 0xD8 };
+            b.AddRange(new byte[] { 0xFF, 0xE0, 0, 16 }); b.AddRange(new byte[14]);            // APP0, skipped by its length
+            b.AddRange(new byte[] { 0xFF, 0xC0, 0, 17, 8, (byte)(h >> 8), (byte)h, (byte)(w >> 8), (byte)w, 3 });
+            b.AddRange(new byte[9]);
+            return b.ToArray();
+        }
+
+        static void ImageSizes(Action<bool, string> assert)
+        {
+            assert(FileInspect.ImageSize(Png(6000, 4000), out int w, out int h) && w == 6000 && h == 4000, $"inspect: a PNG header gives its size ({w}x{h})");
+            assert(FileInspect.ImageSize(Jpeg(200, 300), out w, out h) && w == 200 && h == 300, $"inspect: a JPEG's frame header gives its size, past the segment before it ({w}x{h})");
+            var gif = Encoding.ASCII.GetBytes("GIF89a").Concat(new byte[] { 0x40, 0x01, 0xF0, 0x00, 0, 0, 0 }).ToArray();
+            assert(FileInspect.ImageSize(gif, out w, out h) && w == 320 && h == 240, $"inspect: a GIF header gives its size ({w}x{h})");
+            assert(!FileInspect.ImageSize(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, out w, out h) && w == 0 && h == 0, "inspect: bytes that are no known image give no size");
+            assert(!FileInspect.ImageSize(Png(10, 10).Take(18).ToArray(), out _, out _), "inspect: a PNG cut off inside its header gives no size");
+            assert(!FileInspect.ImageSize(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0, 0 }, out _, out _), "inspect: a JPEG with no frame header gives no size");
+        }
+
+        // ---- FLAC header
+
+        static readonly byte[] KnownMd5 = Enumerable.Range(1, 16).Select(i => (byte)(i * 11)).ToArray();
+        static string Hex(byte[] b) => string.Concat(b.Select(x => x.ToString("x2")));
+
+        /// <summary>A FLAC with a valid STREAMINFO (44.1 kHz, 2 channels, 16 bits, one second) and no real audio.</summary>
+        internal static byte[] Flac(byte[] md5, bool id3Prefix = false)
+        {
+            using var ms = new MemoryStream();
+            if (id3Prefix)
+            {
+                ms.Write(new byte[] { (byte)'I', (byte)'D', (byte)'3', 4, 0, 0, 0, 0, 0, 20 }, 0, 10);
+                ms.Write(new byte[20], 0, 20);
+            }
+            ms.Write(new byte[] { (byte)'f', (byte)'L', (byte)'a', (byte)'C', 0x00, 0, 0, 34 }, 0, 8);
+            ms.Write(new byte[] { 0x10, 0x00, 0x10, 0x00, 0, 0, 0, 0, 0, 0, 0x0A, 0xC4, 0x42, 0xF0, 0x00, 0x00, 0xAC, 0x44 }, 0, 18);
+            ms.Write(md5, 0, 16);
+            ms.Write(new byte[] { 0x81, 0, 0, 16 }, 0, 4);
+            ms.Write(new byte[16], 0, 16);
+            ms.Write(new byte[] { 0xFF, 0xF8, 0xC9, 0x18, 0, 0, 0, 0 }, 0, 8);
+            return ms.ToArray();
+        }
+
+        static void FlacMd5(Action<bool, string> assert)
+        {
+            var got = FileInspect.ReadFlacMd5(new MemoryStream(Flac(KnownMd5)));
+            assert(got == Hex(KnownMd5), $"inspect: the FLAC header's audio MD5 is read ({got})");
+            got = FileInspect.ReadFlacMd5(new MemoryStream(Flac(KnownMd5, id3Prefix: true)));
+            assert(got == Hex(KnownMd5), $"inspect: an ID3v2 block in front of the FLAC is stepped over ({got})");
+            got = FileInspect.ReadFlacMd5(new MemoryStream(Flac(new byte[16])));
+            assert(got == new string('0', 32), $"inspect: an MD5 the encoder left unset reads as zeros, not as missing ({got})");
+            assert(FileInspect.ReadFlacMd5(new MemoryStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 })) == null, "inspect: a file that is not a FLAC has no header MD5");
+            assert(FileInspect.ReadFlacMd5(new MemoryStream(Flac(KnownMd5), 0, 30)) == null, "inspect: a FLAC cut off inside its first block has no header MD5");
+        }
+
+        // ---- fingerprint file
+
+        static void Ffp(Action<bool, string> assert)
+        {
+            string a = Hex(KnownMd5), b = new string('a', 32);
+            var parsed = FileInspect.ParseFfp(";flac fingerprints generated by a tool\r\n\r\n01 One.flac:" + a + "\r\nsub:dir 02.flac:" + b.ToUpperInvariant() + "\nnot a line\nshort.flac:1234\n");
+            assert(parsed.Count == 2, $"inspect: a fingerprint file gives one entry per track line; the comment, the blank and the malformed lines give none ({parsed.Count})");
+            assert(parsed.TryGetValue(a, out var n1) && n1 == "01 One.flac", $"inspect: a fingerprint line is name, colon, MD5 ({n1})");
+            assert(parsed.TryGetValue(b, out var n2) && n2 == "sub:dir 02.flac", $"inspect: the MD5 follows the LAST colon and is matched whatever its case ({n2})");
+        }
+
+        // ---- whole files
+
+        static byte[] StubMp3()
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            var name = asm.GetManifestResourceNames().First(n => n.EndsWith("stub.mp3", StringComparison.OrdinalIgnoreCase));
+            using var s = asm.GetManifestResourceStream(name)!;
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+
+        static FileInspect.Item? One(FileInspect.Report r, string block, string id, string? detail = null)
+            => r.Items.FirstOrDefault(i => i.Block.StartsWith(block, StringComparison.Ordinal) && i.Id == id && (detail == null || i.Detail.Contains(detail)));
+
+        static void Mp3EndToEnd(Action<bool, string> assert, string dir)
+        {
+            string path = Path.Combine(dir, "tagged.mp3");
+            File.WriteAllBytes(path, StubMp3());
+            var png = Png(6000, 6000, pad: 200);
+            string lyrics = string.Join("\n", Enumerable.Range(1, 40).Select(i => "line " + i + " of the words"));
+            using (var f = TagLib.File.Create(path))
+            {
+                f.RemoveTags(TagLib.TagTypes.AllTags);
+                var t = (TagLib.Id3v2.Tag)f.GetTag(TagLib.TagTypes.Id3v2, true);
+                t.Version = 3;
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TIT2", TagLib.StringType.Latin1, true).Text = new[] { "Title" };
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TPE1", TagLib.StringType.UTF16, true).Text = new[] { "Ärtist Ω" };
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TPE2", TagLib.StringType.Latin1, true).Text = new[] { "Café" };
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TLAN", TagLib.StringType.Latin1, true).Text = new[] { "eng" };
+                var comm = TagLib.Id3v2.CommentsFrame.Get(t, "note", "eng", true);
+                comm.TextEncoding = TagLib.StringType.Latin1; comm.Text = "a comment";
+                var uslt = TagLib.Id3v2.UnsynchronisedLyricsFrame.Get(t, "", "eng", true);
+                uslt.TextEncoding = TagLib.StringType.UTF16; uslt.Text = lyrics;
+                TagLib.Id3v2.UserTextInformationFrame.Get(t, "MOOD", true).Text = new[] { "calm" };
+                var popm = TagLib.Id3v2.PopularimeterFrame.Get(t, "rater@example", true);
+                popm.Rating = 196; popm.PlayCount = 7;
+                TagLib.Id3v2.PrivateFrame.Get(t, "www.example.com", true).PrivateData = new TagLib.ByteVector(new byte[] { 1, 2, 3, 4, 5 });
+                TagLib.Id3v2.UniqueFileIdentifierFrame.Get(t, "http://id.example", true).Identifier = TagLib.ByteVector.FromString("abc123", TagLib.StringType.Latin1);
+                t.AddFrame(new TagLib.Id3v2.AttachmentFrame { Type = TagLib.PictureType.FrontCover, MimeType = "image/png", Description = "cover", TextEncoding = TagLib.StringType.Latin1, Data = new TagLib.ByteVector(png) });
+                ((TagLib.Id3v1.Tag)f.GetTag(TagLib.TagTypes.Id3v1, true)).Title = "V1 Title";
+                f.Save();
+            }
+
+            var r = FileInspect.Read(path);
+            assert(r.ReadError == null, $"inspect mp3: a readable file reports no read error ({r.ReadError})");
+            assert(r.Size == new FileInfo(path).Length, $"inspect mp3: the size is the file's ({r.Size})");
+            assert(r.Blocks.SequenceEqual(new[] { "ID3v2.3", "ID3v1" }), $"inspect mp3: both tag blocks on disk are named, ID3v2 with its version ({string.Join(", ", r.Blocks)})");
+            assert(r.Audio.Any(kv => kv.Key == "sample rate" && kv.Value.StartsWith("44100", StringComparison.Ordinal)), $"inspect mp3: the header's sample rate is reported ({string.Join("; ", r.Audio.Select(kv => kv.Key + "=" + kv.Value))})");
+            assert(r.FlacMd5 == null && r.Ffp.Count == 0, "inspect mp3: a file that is not a FLAC has no header MD5 and no fingerprint-file facts");
+
+            var tit2 = One(r, "ID3v2", "TIT2");
+            assert(tit2 != null && tit2.Kind == "text" && tit2.Encoding == "Latin-1" && tit2.Value == "Title" && !tit2.NonAscii, $"inspect mp3: a Latin-1 text frame — encoding, value, plain ASCII ({tit2?.Encoding}, {tit2?.Value}, {tit2?.NonAscii})");
+            var tpe1 = One(r, "ID3v2", "TPE1");
+            assert(tpe1 != null && tpe1.Encoding == "UTF-16" && tpe1.Value == "Ärtist Ω" && !tpe1.NonAscii, $"inspect mp3: a UTF-16 frame keeps its text, and non-ASCII there is not marked ({tpe1?.Encoding}, {tpe1?.Value}, {tpe1?.NonAscii})");
+            var tpe2 = One(r, "ID3v2", "TPE2");
+            assert(tpe2 != null && tpe2.Encoding == "Latin-1" && tpe2.Value == "Café" && tpe2.NonAscii, $"inspect mp3: Latin-1 text holding a character above 0x7F is marked ({tpe2?.Encoding}, {tpe2?.Value}, {tpe2?.NonAscii})");
+            var tlan = One(r, "ID3v2", "TLAN");
+            assert(tlan != null && tlan.Value == "eng", $"inspect mp3: the language frame is a row like any other ({tlan?.Value})");
+            var comm2 = One(r, "ID3v2", "COMM");
+            assert(comm2 != null && comm2.Detail.Contains("note") && comm2.Detail.Contains("eng") && comm2.Value == "a comment" && comm2.Kind == "text", $"inspect mp3: a comment carries its description and language ({comm2?.Detail} | {comm2?.Value})");
+            var uslt2 = One(r, "ID3v2", "USLT");
+            assert(uslt2 != null && uslt2.Kind == "lyrics" && uslt2.Value == lyrics && uslt2.Detail.Contains("eng"), $"inspect mp3: lyrics are their own kind and are whole ({uslt2?.Kind}, {uslt2?.Value?.Length})");
+            var txxx = One(r, "ID3v2", "TXXX", "MOOD");
+            assert(txxx != null && txxx.Value == "calm", $"inspect mp3: a user text frame is named by its description ({txxx?.Detail} | {txxx?.Value})");
+            var popm2 = One(r, "ID3v2", "POPM");
+            assert(popm2 != null && popm2.Kind == "binary" && popm2.Detail.Contains("rater@example") && popm2.Value == "rating 196, play count 7", $"inspect mp3: a rating frame is decoded — who, rating, play count ({popm2?.Detail} | {popm2?.Value})");
+            var priv = One(r, "ID3v2", "PRIV");
+            assert(priv != null && priv.Kind == "binary" && priv.Detail == "www.example.com" && priv.Bytes == 5 && priv.Value == null, $"inspect mp3: a private frame is its owner and a byte count, with no value made up for it ({priv?.Detail}, {priv?.Bytes}, {priv?.Value})");
+            var ufid = One(r, "ID3v2", "UFID");
+            assert(ufid != null && ufid.Detail == "http://id.example" && ufid.Value == "abc123", $"inspect mp3: a unique-file id is its owner and identifier ({ufid?.Detail} | {ufid?.Value})");
+            var pic = One(r, "ID3v2", "APIC");
+            assert(pic != null && pic.Kind == "picture" && pic.Mime == "image/png" && pic.PictureType == "FrontCover" && pic.Bytes == png.Length && pic.Width == 6000 && pic.Height == 6000 && pic.DeclaredWidth == -1,
+                $"inspect mp3: a picture — type, declared mime, bytes, size read from the data, no declared size in ID3 ({pic?.Mime}, {pic?.PictureType}, {pic?.Bytes}, {pic?.Width}x{pic?.Height}, {pic?.DeclaredWidth})");
+            var v1 = One(r, "ID3v1", "title");
+            assert(v1 != null && v1.Value == "V1 Title" && v1.Encoding == "none declared", $"inspect mp3: an ID3v1 field declares no encoding ({v1?.Value}, {v1?.Encoding})");
+            assert(r.Items.Count(i => i.Block == "ID3v2.3") == 11, $"inspect mp3: every frame written is one row, none invented ({r.Items.Count(i => i.Block == "ID3v2.3")})");
+
+            var cut = FileInspect.Render(r, full: false);
+            var whole = FileInspect.Render(r, full: true);
+            assert(cut.Count > 0 && !string.Join("\n", cut).Contains("line 40 of the words") && cut.Any(l => l.Contains(lyrics.Length + " characters")),
+                "inspect mp3: a long value is cut and its full length stated");
+            assert(string.Join("\n", whole).Contains("line 40 of the words"), "inspect mp3: the full form prints the long value whole");
+            assert(cut.Any(l => l.Contains("TPE2") && l.Contains("non-ASCII")) && !cut.Any(l => l.Contains("TIT2") && l.Contains("non-ASCII")), "inspect mp3: the non-ASCII mark is printed on the Latin-1 row that has it and no other");
+            assert(cut.Any(l => l.Contains("6000 x 6000")), "inspect mp3: the picture's size is printed");
+            string all = string.Join("\n", whole).ToLowerInvariant();
+            assert(!new[] { "oversized", "excessive", "suspicious", "invalid", "warning", "should" }.Any(all.Contains), "inspect mp3: the report passes no judgement on what it lists");
+        }
+
+        static void FlacEndToEnd(Action<bool, string> assert, string dir)
+        {
+            string folder = Path.Combine(dir, "album");
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, "01 One.flac");
+            File.WriteAllBytes(path, Flac(KnownMd5));
+            var png = Png(640, 480);
+            using (var f = TagLib.File.Create(path))
+            {
+                var x = (TagLib.Ogg.XiphComment)f.GetTag(TagLib.TagTypes.Xiph, true);
+                x.SetField("TITLE", "Flac Title");
+                x.SetField("LANGUAGE", "eng");
+                x.SetField("LYRICS", "one\ntwo");
+                x.SetField("ARTIST", new[] { "First", "Second" });
+                f.Tag.Pictures = new TagLib.IPicture[] { new TagLib.Picture(new TagLib.ByteVector(png)) { Type = TagLib.PictureType.FrontCover, MimeType = "image/png", Description = "front" } };
+                f.Save();
+            }
+            File.WriteAllText(Path.Combine(folder, "listed.ffp"), ";made by a test\r\n00 Original Name.flac:" + Hex(KnownMd5) + "\r\n");
+            File.WriteAllText(Path.Combine(folder, "other.ffp"), "something else.flac:" + new string('b', 32) + "\r\n");
+
+            var r = FileInspect.Read(path);
+            assert(r.ReadError == null, $"inspect flac: a readable file reports no read error ({r.ReadError})");
+            assert(r.FlacMd5 == Hex(KnownMd5), $"inspect flac: the header MD5 survives the tags being rewritten ({r.FlacMd5})");
+            assert(r.Blocks.Contains("Vorbis comment"), $"inspect flac: the Vorbis comment block is named ({string.Join(", ", r.Blocks)})");
+            var title = One(r, "Vorbis", "TITLE");
+            assert(title != null && title.Value == "Flac Title" && title.Encoding == "UTF-8", $"inspect flac: a Vorbis field, with the encoding the format fixes ({title?.Value}, {title?.Encoding})");
+            assert(One(r, "Vorbis", "LANGUAGE")?.Value == "eng", "inspect flac: the language field is a row like any other");
+            assert(One(r, "Vorbis", "LYRICS")?.Kind == "lyrics", "inspect flac: a lyrics field is the lyrics kind");
+            assert(r.Items.Count(i => i.Id == "ARTIST") == 2, $"inspect flac: a field given twice is two rows ({r.Items.Count(i => i.Id == "ARTIST")})");
+            var pic = r.Items.FirstOrDefault(i => i.Kind == "picture");
+            assert(pic != null && pic.Bytes == png.Length && pic.Width == 640 && pic.Height == 480 && pic.Mime == "image/png", $"inspect flac: the picture block — bytes, mime, size read from the data ({pic?.Bytes}, {pic?.Mime}, {pic?.Width}x{pic?.Height})");
+            assert(pic != null && pic.DeclaredWidth >= 0 && pic.DeclaredHeight >= 0, $"inspect flac: a FLAC picture block also reports the size it declares ({pic?.DeclaredWidth}x{pic?.DeclaredHeight})");
+            assert(r.Ffp.Count == 2, $"inspect flac: every fingerprint file in the folder is reported ({r.Ffp.Count})");
+            var listed = r.Ffp.FirstOrDefault(x => x.File == "listed.ffp");
+            var other = r.Ffp.FirstOrDefault(x => x.File == "other.ffp");
+            assert(listed != null && listed.Listed && listed.ListedAs == "00 Original Name.flac", $"inspect flac: a fingerprint file that lists this audio says under what name ({listed?.Listed}, {listed?.ListedAs})");
+            assert(other != null && !other.Listed && other.ListedAs == null, $"inspect flac: one that does not list it says so ({other?.Listed})");
+
+            var lines = FileInspect.Render(r, full: false);
+            assert(lines.Any(l => l.Contains(Hex(KnownMd5))), "inspect flac: the header MD5 is printed");
+            assert(lines.Any(l => l.Contains("listed.ffp") && l.Contains("00 Original Name.flac")) && lines.Any(l => l.Contains("other.ffp") && l.Contains("does not list")), "inspect flac: both fingerprint-file facts are printed");
+
+            Program.InspectIdentity(r);
+            assert(r.Identity.Any(kv => kv.Key == "audioStreamSha256" && kv.Value.Length == 64), $"inspect flac: the identity section carries the scan's audio hash ({string.Join("; ", r.Identity.Select(kv => kv.Key.Trim() + "=" + kv.Value))})");
+            assert(r.Identity.Any(kv => kv.Key.Trim() == "sampleRate" && kv.Value == "44100") && r.Identity.Any(kv => kv.Key.Trim() == "codec" && kv.Value.StartsWith("flac", StringComparison.Ordinal)),
+                "inspect flac: and the fingerprint facts, from the scan's own function");
+            assert(FileInspect.Render(r, false).Any(l => l.Contains("audioStreamSha256")), "inspect flac: the identity section is printed");
+
+            string unset = Path.Combine(folder, "02 Unset.flac");
+            File.WriteAllBytes(unset, Flac(new byte[16]));
+            var u = FileInspect.Read(unset);
+            assert(u.FlacMd5 == new string('0', 32) && u.Ffp.All(x => !x.Listed), $"inspect flac: an unset MD5 is reported as unset and matches no fingerprint line ({u.FlacMd5})");
+            assert(FileInspect.Render(u, false).Any(l => l.Contains("not set")), "inspect flac: an unset MD5 prints as not set");
+        }
+
+        static void Unreadable(Action<bool, string> assert, string dir)
+        {
+            string path = Path.Combine(dir, "garbage.mp3");
+            var junk = new byte[4096];
+            new Random(7).NextBytes(junk);
+            File.WriteAllBytes(path, junk);
+            FileInspect.Report? r = null;
+            string? threw = null;
+            try { r = FileInspect.Read(path); } catch (Exception ex) { threw = ex.GetType().Name; }
+            assert(threw == null && r != null && r.Size == 4096, $"inspect: a file the tag reader cannot make sense of still gets a report ({threw})");
+            assert(r != null && FileInspect.Render(r, false).Count > 0, "inspect: and that report prints");
+        }
+    }
+}
