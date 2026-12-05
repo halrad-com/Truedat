@@ -6,6 +6,17 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-DV1] — 2026-12-04
+
+### Changed
+
+- A scan no longer prints a line for every file it skips on purpose — short files, DSD and video, and files over `--max-duration` — nor for a file that failed in an earlier scan. They are still in the log (`--audit`) and `mbxmoods-skipped.csv`, and the summary's Skipped row now says the files failed before and points at `--list-review`.
+- The summary's Processed count adds up only the rows it prints.
+
+### Fixed
+
+- A copy of the store kept from before a store update was counted under Reports in the summary's size block. It has its own "Old stores" line now, which says what it is and that you can delete it.
+
 ## [0.5.5.4-EV9] — 2026-12-03
 
 ### Added
