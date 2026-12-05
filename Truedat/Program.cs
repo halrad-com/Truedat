@@ -3507,7 +3507,10 @@ namespace Truedat
             if (inspectPath != null)
             {
                 // One file, read where it is. No library, catalog or store is opened and nothing is written.
-                Environment.ExitCode = RunInspect(inspectPath, inspectFull);
+                // The catalog is the one a bare command means (or --moods); when there is none the report is the file alone.
+                string? inspectCatalog = null;
+                try { inspectCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _); } catch { }
+                Environment.ExitCode = RunInspect(inspectPath, inspectFull, inspectCatalog);
                 return;
             }
 
@@ -30394,7 +30397,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>--inspect: print the report for one file. 1 when the path is not a file; otherwise 0 — a file the tag
         /// reader cannot read still gets a report, which says so in the reader's own words.</summary>
-        static int RunInspect(string path, bool full)
+        static int RunInspect(string path, bool full, string? catalog)
         {
             if (!File.Exists(path))
             {
@@ -30403,8 +30406,39 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             var report = FileInspect.Read(path);
             InspectIdentity(report);
+            InspectCatalog(report, catalog);
             foreach (var line in FileInspect.Render(report, full)) Console.WriteLine(line);
             return 0;
+        }
+
+        /// <summary>The catalog's entry for the file, field by field, through the catalog writer — so what is printed is what
+        /// the file on disk holds, at the precision it holds it. Nothing is opened for writing.</summary>
+        internal static void InspectCatalog(FileInspect.Report r, string? catalog)
+        {
+            if (string.IsNullOrEmpty(catalog)) return;
+            try
+            {
+                var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                if (LoadExistingMoods(catalog!, tracks) <= 0 && tracks.IsEmpty) return;   // no catalog there to look in
+                r.CatalogPath = catalog;
+                if (!tracks.TryGetValue(r.Path, out var entry)) return;
+                r.InCatalog = true;
+                using var doc = JsonDocument.Parse(global::Truedat.Store.ExportCommand.EntryJson(r.Path, entry));
+                foreach (var top in doc.RootElement.EnumerateObject())
+                    foreach (var field in top.Value.EnumerateObject())
+                    {
+                        if (field.Value.ValueKind != JsonValueKind.Object) { r.Catalog.Add(new KeyValuePair<string, string>(field.Name, Plain(field.Value))); continue; }
+                        r.Catalog.Add(new KeyValuePair<string, string>(field.Name, ""));
+                        foreach (var inner in field.Value.EnumerateObject())
+                            r.Catalog.Add(new KeyValuePair<string, string>("  " + inner.Name, Plain(inner.Value)));
+                    }
+            }
+            catch (Exception ex)
+            {
+                r.CatalogPath = catalog;
+                r.Catalog.Add(new KeyValuePair<string, string>("not read", ex.GetType().Name + ": " + ex.Message));
+            }
+            string Plain(JsonElement e) => e.ValueKind == JsonValueKind.String ? (e.GetString() ?? "") : e.GetRawText();
         }
 
         /// <summary>The identity facts a scan records for the file, computed by the scan's own two functions so the report

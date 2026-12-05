@@ -54,6 +54,9 @@ namespace Truedat
             public string? FlacMd5;                                     // null: not a FLAC; 32 zeros: the encoder left it unset
             public List<FfpFact> Ffp = new List<FfpFact>();
             public List<KeyValuePair<string, string>> Identity = new List<KeyValuePair<string, string>>();
+            public string? CatalogPath;                                 // the catalog looked in; null when the run found none
+            public bool InCatalog;
+            public List<KeyValuePair<string, string>> Catalog = new List<KeyValuePair<string, string>>();   // the entry's fields, as the catalog writer writes them
         }
 
         /// <summary>Characters of a value printed before it is cut; --inspect-full prints every value whole.</summary>
@@ -604,6 +607,17 @@ namespace Truedat
                 o.Add("");
                 o.Add("--- What a scan records as this file's identity ---");
                 foreach (var kv in r.Identity) o.Add(("  " + kv.Key.PadRight(22) + kv.Value).TrimEnd());
+            }
+
+            if (r.CatalogPath != null)
+            {
+                o.Add("");
+                o.Add("--- What the catalog holds for this file ---");
+                o.Add("  catalog               " + r.CatalogPath);
+                if (!r.InCatalog) o.Add("  this file is not in it");
+                foreach (var kv in r.Catalog)
+                    o.Add(("  " + kv.Key.PadRight(22) + " " + (full || kv.Value.Length <= ValueCut ? kv.Value
+                           : kv.Value.Substring(0, ValueCut) + " \u2026 (" + kv.Value.Length.ToString(Inv) + " characters)")).TrimEnd());
             }
             return o;
         }

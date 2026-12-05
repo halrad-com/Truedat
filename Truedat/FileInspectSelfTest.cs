@@ -240,6 +240,22 @@ namespace Truedat
                 "inspect flac: and the fingerprint facts, from the scan's own function");
             assert(FileInspect.Render(r, false).Any(l => l.Contains("audioStreamSha256")), "inspect flac: the identity section is printed");
 
+            // The catalog's entry for the file, found by path whatever its case, printed field by field.
+            string catalog = Path.Combine(dir, "mbxmoods.json");
+            string key = System.Text.Json.JsonSerializer.Serialize(path.ToUpperInvariant());
+            File.WriteAllText(catalog, "{\"version\":1,\"tracks\":{" + key + ":{\"bpm\":120.5,\"key\":\"C\",\"mfcc\":[" + string.Join(",", Enumerable.Range(1, 80).Select(i => "0." + (1000 + i))) + "]}}}");
+            Program.InspectCatalog(r, catalog);
+            assert(r.CatalogPath == catalog && r.InCatalog, $"inspect catalog: the file is found in the catalog by its path, whatever the case ({r.InCatalog})");
+            assert(r.Catalog.Any(kv => kv.Key.Trim() == "bpm" && kv.Value == "120.5"), $"inspect catalog: a field is printed as the catalog writer writes it ({string.Join("; ", r.Catalog.Take(6).Select(kv => kv.Key.Trim() + "=" + kv.Value))})");
+            var catLines = FileInspect.Render(r, false);
+            assert(catLines.Any(l => l.Contains(catalog)) && catLines.Any(l => l.Contains("bpm") && l.Contains("120.5")), "inspect catalog: the catalog section names the catalog and prints the field");
+            var absent = FileInspect.Read(Path.Combine(folder, "listed.ffp"));
+            Program.InspectCatalog(absent, catalog);
+            assert(!absent.InCatalog && absent.Catalog.Count == 0 && FileInspect.Render(absent, false).Any(l => l.Contains("not in it")), "inspect catalog: a file the catalog does not hold says so and lists no field");
+            var none = FileInspect.Read(path);
+            Program.InspectCatalog(none, null);
+            assert(none.CatalogPath == null && !FileInspect.Render(none, false).Any(l => l.Contains("catalog holds")), "inspect catalog: with no catalog found there is no catalog section");
+
             string unset = Path.Combine(folder, "02 Unset.flac");
             File.WriteAllBytes(unset, Flac(new byte[16]));
             var u = FileInspect.Read(unset);
