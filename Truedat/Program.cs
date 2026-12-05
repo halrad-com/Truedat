@@ -3364,13 +3364,13 @@ namespace Truedat
                 // --store-summary prints a block made to be pasted somewhere else: nothing goes above it, a path least of all.
                 if (storeSummaryMode) global::Truedat.Store.StoreLog.Debug($"store: {storePath} ({storeWhy})");
                 else global::Truedat.Store.StoreLog.Info($"store: {storePath} ({storeWhy})");
-                // The adoption banner is a SCAN's line (it says what this run will write to); on a read verb it is noise and its
-                // "--no-edges leaves it alone" clause means nothing (operator's MB3 EV3 pass, 2026-10-22). The resolution INFO line above stays:
+                // The adoption banner is a SCAN's line (it says what this run will write to); on a read verb it is noise
+                // and says nothing about what the verb does (operator's MB3 EV3 pass, 2026-10-22). The resolution INFO line above stays:
                 // a read verb answering from a store should say which one.
                 bool readVerb = statsMode || duplicatesMode || storeVerb || verifyMode || previewMode || listReviewMode || listSpeechMode
                                 || reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0;   // decides a review record; the store is not its business
                 if (storeAdopted && storePath != null && !readVerb)
-                    (jsonOutput && (analyzeFileMode || fileListMode) ? Console.Error : Console.Out).WriteLine($"  Store:      using the store already at \"{storePath}\"{(_stageOpts.Edges ? " with edges" : "")} (--no-store / --no-edges, or truedat --config store false, leaves it alone)");
+                    (jsonOutput && (analyzeFileMode || fileListMode) ? Console.Error : Console.Out).WriteLine($"  Store:      using the store already at \"{storePath}\"{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
                 if (storePath != null) ApplyStoreLocation(storePath, storeCatalog);
                 // Nothing named and nothing discovered: the resolved catalog is the cwd GUESS. With the store named explicitly, --store-info
                 // must not report (or recommend publishing) against a catalog nobody named — it reads beside the store, as it did before
@@ -26983,7 +26983,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 _storePath = derived;
                 if (ShouldAdoptEdgesWithStore(true, _noEdgesTyped, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
                 ApplyStoreLocation(derived, catalogPath);
-                Console.WriteLine($"  Store:      using the store already at \"{derived}\"{(_stageOpts.Edges ? " with edges" : "")} (--no-store / --no-edges, or truedat --config store false, leaves it alone)");
+                Console.WriteLine($"  Store:      using the store already at \"{derived}\"{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
                 return SeedResult.StoreInForce;
             }
 
@@ -27054,7 +27054,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // Edges ride with it, softly: an extractor older than .5 skips them with a note instead of refusing the scan. A typed
             // --edges is already on and stays HARD (it refuses on an old extractor, as asked), so it is left exactly as it is.
             if (!_stageOpts.Edges && !_noEdgesTyped && !ConfigSaysOff("edges")) { _stageOpts.Edges = true; _edgesFromConfig = true; }
-            Console.WriteLine($"              on by default{(_stageOpts.Edges ? ", with edges" : "")}; --no-store, or truedat --config store false, turns it off");
+            Console.WriteLine($"              on by default{(_stageOpts.Edges ? ", with edges" : "")}; see truedat --config for settings");
             return SeedResult.StoreInForce;
         }
 
