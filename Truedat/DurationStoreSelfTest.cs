@@ -99,6 +99,14 @@ namespace Truedat
             using (var db = SqliteDb.Open(store, create: false)) afterGone = Dump(db, string.Format(table, all));
             assert(gone.Removed == 1 && afterGone == "", $"duration-store: a file the library now gives no length loses its library row ({gone.Removed} removed, left '{afterGone}')");
 
+            // A length of zero or less is no length: a header that states one, or a decode that measured none, has no row.
+            var neg = Path.Combine(music, "negative.wma"); var zero = Path.Combine(music, "zero.mp3");
+            Scan(store, music, neg, Entry('c', -1579, -0.5));
+            Scan(store, music, zero, Entry('d', 0, 0.0));
+            string negView, zeroView;
+            using (var db = SqliteDb.Open(store, create: false)) { negView = Dump(db, string.Format(view, neg)); zeroView = Dump(db, string.Format(view, zero)); }
+            assert(negView == "" && zeroView == "", $"duration-store: a negative or zero length from the header or the decode is not a length and has no row ('{negView}', '{zeroView}')");
+
             // The catalog is unchanged by any of it.
             Scan(store, music, none, Entry('b', 5000, 5.001));
             DurationStore.WriteLibrary(store, new Dictionary<string, int>(PathComparer.Instance) { [none] = 5100 });

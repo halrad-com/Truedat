@@ -169,7 +169,7 @@ namespace Truedat.Store
             T("audioStreamSha256Source", e => e.AudioStreamSha256Source, (e, v) => e.AudioStreamSha256Source = v),
             I("fingerprint_v1_fileSize", e => e.FingerprintV1?.FileSize, (e, v) => Fp(e).FileSize = v),
             T("fingerprint_v1_pathTail", e => e.FingerprintV1?.PathTail, (e, v) => Fp(e).PathTail = v),
-            I("fingerprint_v1_durationMs", e => e.FingerprintV1?.DurationMs, (e, v) => Fp(e).DurationMs = (int)v),
+            I("fingerprint_v1_durationMs", e => e.FingerprintV1?.DurationMs > 0 ? e.FingerprintV1!.DurationMs : (int?)null, (e, v) => Fp(e).DurationMs = (int)v),   // zero or less is no length
             I("fingerprint_v1_sampleRate", e => e.FingerprintV1?.SampleRate, (e, v) => Fp(e).SampleRate = (int)v),
             I("fingerprint_v1_channels", e => e.FingerprintV1?.Channels, (e, v) => Fp(e).Channels = (int)v),
             I("fingerprint_v1_bitDepth", e => e.FingerprintV1?.BitDepth, (e, v) => Fp(e).BitDepth = (int)v),

@@ -31344,7 +31344,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     FileSize = fileSize,
                     PathTail = tail,
-                    DurationMs = (int)props.Duration.TotalMilliseconds,
+                    DurationMs = Math.Max(0, (int)props.Duration.TotalMilliseconds),   // a header can state a negative length; that is no length
                     SampleRate = props.AudioSampleRate,
                     Channels = props.AudioChannels,
                     BitDepth = props.BitsPerSample,
