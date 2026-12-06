@@ -106,9 +106,10 @@ order found. The values are what the file says and nothing checks them.
 
 - **Named facts (`mapped` = 1).** An item a known spelling names is kept under one name whatever the container: `title`,
   `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,
-  `musicbrainz_albumid`, `acoustid_fingerprint` and the rest. The names are MusicBrainz Picard's tag names. The spellings
-  were written from the names taggers are known to use, not checked against Picard's published mapping; an item a spelling
-  misses is still kept, under its own name.
+  `musicbrainz_albumid`, `acoustid_fingerprint` and the rest. The names are MusicBrainz Picard's tag names, and the spellings follow
+  Picard's published tag mapping (read 2026-12-05). Where one item carries two facts, such as `3/12`, it is the first one's
+  (`tracknumber`). ID3v2's people-list frames and the MP4 atoms that hold a number (`trkn`, `disk`, `tmpo`, `cpil`) keep their
+  own names; an MP4 number is shown as its bytes in hex.
 - **An item's own name (`mapped` = 0).** An item no spelling names is kept under its on-disk name: `TXXX:LOVE RATING`,
   `ZuneMediaID`, `UFID:<owner>`, a Vorbis field's name. Such a value longer than 1,024 characters is not a fact; `tag_item`
   still lists the item.

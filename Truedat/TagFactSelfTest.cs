@@ -73,6 +73,15 @@ namespace Truedat
                           "language=eng | language=deu | language=fra | barcode=0123456789012 | catalognumber=CAT 1 | encodersettings=LAME 3.100",
                 $"tag-fact: identifiers, the language tag and the encoder's own words are read under their names ({ids})");
 
+            string published = Plain(TagFacts.FromItems(new[]
+            {
+                Item("ID3v2.4", "GRP1", "", "g"), Item("APE", "MixArtist", "", "r"), Item("ASF", "WM/OriginalReleaseTime", "", "1969-09-26"), Item("ID3v2.4", "TXXX", "WORK", "w"),
+                Item("Vorbis comment", "REPLAYGAIN_TRACK_GAIN", "", "-6.5 dB"), Item("ID3v2.3", "TRCK", "", "3/12"), Item("ID3v2.3", "TPOS", "", "1/2"), Item("Vorbis comment", "TOTALTRACKS", "", "12"),
+                Item("MP4", "trkn", "", "0x00000003000c0000"), Item("ID3v2.3", "TIPL", "", "producer / Someone"),
+            }));
+            assert(published == "grouping=g | remixer=r | originaldate=1969-09-26 | work=w | replaygain_track_gain=-6.5 dB | tracknumber=3/12 | discnumber=1/2 | totaltracks=12 | ~trkn=0x00000003000c0000 | ~TIPL=producer / Someone",
+                $"tag-fact: the spellings are the published ones; a number with its total is the number's fact, and a number atom or a people list keeps its own name ({published})");
+
             var raw = TagFacts.FromItems(new[]
             {
                 Item("ID3v2.3", "TXXX", "LOVE RATING", "L"), Item("ASF", "ZuneMediaID", "", "{guid}"), Item("Vorbis comment", "MY_FIELD", "", "v"),
