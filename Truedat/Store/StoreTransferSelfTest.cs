@@ -191,7 +191,7 @@ namespace Truedat.Store
                 // about the installed store is the installed store's schema, not the archive's.
                 var older = d.P("older.db");
                 Mint(older, Lib(@"D:\music", ("a.flac", 120, 'a')), @"D:\music");
-                using (var w = SqliteDb.Open(older, create: false)) w.Exec($"DELETE FROM schema_version WHERE version >= {StoreSchema.CurrentVersion};");
+                using (var w = SqliteDb.Open(older, create: false)) SchemaMigrator.DowngradeToV6ForTest(w);
                 var destOlder = d.P("restored-older.db");
                 StoreTransfer.RestoreResult fromOlder;
                 using (StoreLog.Quiet()) fromOlder = StoreTransfer.RestoreStore(older, destOlder, keepBackups: 5);

@@ -156,6 +156,7 @@ namespace Truedat
                     using (var db = global::Truedat.Store.SqliteDb.Open(store, false))
                     {
                         foreach (var name in changed.Keys) db.Exec($"UPDATE track_content SET \"{name}\" = 7;");
+                        global::Truedat.Store.SchemaMigrator.DowngradeToV6ForTest(db);
                         db.Exec("DELETE FROM schema_version WHERE version >= 6;");
                         raw = db.ExecScalar("SELECT beatsLoudness FROM track_content;") ?? "";
                     }
@@ -233,6 +234,7 @@ namespace Truedat
                     using (var db = global::Truedat.Store.SqliteDb.Open(store, false))
                     {
                         db.Exec("UPDATE track_content SET beatsLoudness = 7;");
+                        global::Truedat.Store.SchemaMigrator.DowngradeToV6ForTest(db);
                         db.Exec("DELETE FROM schema_version WHERE version >= 6;");
                     }
                     string failure = "";

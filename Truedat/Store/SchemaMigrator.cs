@@ -101,7 +101,7 @@ namespace Truedat.Store
                 for (int v = current + 1; v <= target; v++)
                 {
                     StoreLog.Info($"applying schema v{v} to {db.Path}");
-                    db.Exec(v >= 7 ? WithoutColumnsHeld(db, LoadScript(v)) : LoadScript(v));   // v7 onward is safe to run again over tables that hold its columns
+                    db.Exec(LoadScript(v));
                     SchemaV2Migration.RunDataStep(db, v);
                     SchemaV3Migration.RunDataStep(db, v);
                     SchemaV4Migration.RunDataStep(db, v);
@@ -140,14 +140,21 @@ namespace Truedat.Store
         /// write-ahead log, which a table rebuild grows to about the store's size too (keeper's real MB3 v3 -> v4: WAL 101.5 MB on a 139.9 MB
         /// store), plus 10 % margin (TDA F10).</summary>
         internal static long SpaceNeededForMigration(long storeBytes) => storeBytes * 2 + storeBytes / 10;
-        /// <summary>The script less each <c>ALTER TABLE t ADD COLUMN c</c> whose column the store already holds, so the v7 script can be
-        /// applied over tables that already hold its columns (the self-tests relabel a current store as an older one). Every other statement in it is CREATE ... IF NOT EXISTS.</summary>
-        static string WithoutColumnsHeld(SqliteDb db, string script)
+        /// <summary>Self-tests only: undo what the v7 script added, read from the script itself so it cannot drift from it (views,
+        /// indexes, tables, then columns), and remove the v7 version row. What is left is a real v6 store, for the tests that
+        /// migrate one. Unreleased schemas are never upgraded in place by the product (CLAUDE.md), so nothing else calls this.</summary>
+        internal static void DowngradeToV6ForTest(SqliteDb db)
         {
-            var rx = new System.Text.RegularExpressions.Regex(@"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)[^;]*;\s*$",
+            var script = LoadScript(7);
+            System.Text.RegularExpressions.MatchCollection M(string p) => System.Text.RegularExpressions.Regex.Matches(script, p,
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
-            return rx.Replace(script, m =>
-                db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{m.Groups[1].Value}') WHERE name = '{m.Groups[2].Value}';") == "0" ? m.Value : "");
+            foreach (System.Text.RegularExpressions.Match m in M(@"^\s*CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+(\w+)")) db.Exec($"DROP VIEW IF EXISTS {m.Groups[1].Value};");
+            foreach (System.Text.RegularExpressions.Match m in M(@"^\s*CREATE\s+INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)")) db.Exec($"DROP INDEX IF EXISTS {m.Groups[1].Value};");
+            foreach (System.Text.RegularExpressions.Match m in M(@"^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\w+)")) db.Exec($"DROP TABLE IF EXISTS {m.Groups[1].Value};");
+            foreach (System.Text.RegularExpressions.Match m in M(@"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)"))
+                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{m.Groups[1].Value}';") == "1")
+                    db.Exec($"ALTER TABLE {m.Groups[1].Value} DROP COLUMN {m.Groups[2].Value};");
+            db.Exec("DELETE FROM schema_version WHERE version >= 7;");
         }
 
         static string LoadScript(int version)
