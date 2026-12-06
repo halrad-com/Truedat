@@ -26,7 +26,7 @@ namespace Truedat.Store
 
         /// <summary>Columns of track_content / track_copy that are not catalog JSON keys (v2 split).</summary>
         internal static readonly string[] TrackContentMetaColumns = { "entity_id", "content_key", "content_key_kind", "run_id", "updated_utc" };
-        internal static readonly string[] TrackCopyMetaColumns = { "location_id", "run_id", "updated_utc" };
+        internal static readonly string[] TrackCopyMetaColumns = { "location_id", "run_id", "updated_utc", "tags_read_utc", "tags_read_run_id", "change_seq" };   // v7 added the last three: the copy's stamps, not catalog keys
 
         /// <summary>The one flattening rule: nested blocks join with '_', and '.' in a key becomes '_'
         /// (<c>fingerprint.v1</c> → <c>fingerprint_v1</c>). Used by the drift test and the mapper so they
@@ -146,21 +146,21 @@ namespace Truedat.Store
         internal static void CompleteCurrent(SqliteDb db)
         {
             if (ReadVersion(db) != 7) return;
-            if (db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == "0")
-            {
-                db.Exec(WithoutColumnsHeld(db, LoadScript(7)));
-                StoreLog.Notice("The store gained the table for what comments and lyrics hold (tag_found); --verify --backfill --backfill-level identity fills it for files already scanned.");
-            }
-            if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact') WHERE name = 'mapped';") == "0")
+            bool hadFound = db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") != "0";
+            bool hadStamps = db.ExecScalar("SELECT count(*) FROM pragma_table_info('track_copy') WHERE name = 'change_seq';") != "0";
+            // Before the script: its view tag_fact_typed reads mapped.
+            if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact');") != "0" && db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact') WHERE name = 'mapped';") == "0")
             {
                 db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
                 StoreLog.Info("tag_fact gained its mapped column");
             }
-            if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('track_content') WHERE name = 'notMeasured';") == "0")
-            {
-                db.Exec("ALTER TABLE track_content ADD COLUMN notMeasured TEXT;");
-                StoreLog.Info("track_content gained its notMeasured column (NULL, unknown, until a track is analyzed again)");
-            }
+            // Every statement in the v7 script is CREATE ... IF NOT EXISTS, or an ADD COLUMN skipped when the column is held, so running
+            // it again adds exactly what an earlier unreleased build's v7 lacked.
+            db.Exec(WithoutColumnsHeld(db, LoadScript(7)));
+            if (!hadFound)
+                StoreLog.Notice("The store gained the table for what comments and lyrics hold (tag_found); --verify --backfill --backfill-level identity fills it for files already scanned.");
+            if (!hadStamps)
+                StoreLog.Info("track_copy gained tags_read_utc, tags_read_run_id and change_seq, and the views present_copy and tag_fact_typed were added");
         }
 
         /// <summary>The script less each <c>ALTER TABLE t ADD COLUMN c</c> whose column the store already holds, so the v7 script can be

@@ -205,6 +205,27 @@ it existed (the extractor's output is deleted at parse), so NULL rows become kno
 only: the catalog never carries it, and no saved value changes, so `chromaFold` is unchanged. A store an earlier build left
 at schema 7 gains the column, all NULL, when it is next opened for writing.
 
+**Per copy: tags read, and what changed since (schema v7).** `track_copy` carries three stamps:
+- `tags_read_utc` and `tags_read_run_id`: when the copy's tags were last read, and the run that read them (NULL run = read by
+  `--verify --backfill`, which records no run). With them a reader can tell three cases apart: no stamp means the tags were not
+  read by a build that keeps them; a stamp and no `tag_fact` rows means read, declaring none; a stamp and rows means read,
+  declaring these.
+- `change_seq`: the number of the last change to anything kept for the copy: its tags, the tag inventory, what was found in
+  comments and lyrics, its lengths, its copy facts, or the description of its media (which numbers every copy of that media).
+  The numbers come from `store_meta` key `change_seq` and only go up, so a reader keeps the highest it has seen and asks for
+  `WHERE change_seq > N`. A copy arriving unchanged keeps its number. It is not the generation: the generation moves when
+  what the catalog shows moves, and the hub reloads on it.
+
+Two views, so a reader does not write these joins for itself:
+- `present_copy`: one row per copy present on disk (`track_location.state = 'present'`), whatever the state of its media
+  (`entity_state`), with its path, the media's primary audio hash (`audio_sha256`, NULL when it has none), the machine and
+  root it sits under, and the three stamps.
+- `tag_fact_typed`: every `tag_fact` row with the `type`, `multi` and `level` that `tag_fact_name` declares for its name. A
+  name kept under its own on-disk spelling (`mapped` = 0) has no declaration and stays, with those three NULL.
+
+A store an earlier build left at schema 7 gains the columns and views when it is next opened for writing; its copies carry no
+stamps until their files are read or changed again.
+
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with
 beats and regularity, start / end / mean LUFS, fade, silence and its source, RMS crest and transition, the

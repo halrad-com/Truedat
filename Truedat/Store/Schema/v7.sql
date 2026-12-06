@@ -104,3 +104,34 @@ CREATE TABLE IF NOT EXISTS tag_found (
 -- -20 and the rest): a comma-separated list of this table's column names, in a fixed order. '' = every one measured; NULL =
 -- unknown, a description written before this column or by something that measured nothing (a catalog import). Store only.
 ALTER TABLE track_content ADD COLUMN notMeasured TEXT;
+
+-- Per copy: when its tags were last read and by which run (NULL run = read by --verify --backfill, which records no run), and
+-- the number of the last change to anything kept for the copy: its tags, the inventory, what was found in comments and lyrics,
+-- its lengths, its copy facts, or the description of its media (a description change numbers every copy of that media). The
+-- numbers come from store_meta 'change_seq', which only goes up, so "WHERE change_seq > N" is exactly what changed after a
+-- reader saw N. It is not the generation: the generation moves when what the catalog shows moves, and the hub reloads on it.
+-- tags_read_utc NULL = the tags were not read by a build that keeps them; set with no tag_fact rows = read, declaring none.
+ALTER TABLE track_copy ADD COLUMN tags_read_utc TEXT;
+ALTER TABLE track_copy ADD COLUMN tags_read_run_id INTEGER;
+ALTER TABLE track_copy ADD COLUMN change_seq INTEGER;
+CREATE INDEX IF NOT EXISTS ix_copy_change_seq ON track_copy(change_seq);
+
+-- One row per copy present on disk (track_location.state = 'present'), whatever the state of its media (entity_state), with
+-- the media's primary audio hash (NULL when it has none), the machine and root the copy sits under, and its stamps.
+CREATE VIEW IF NOT EXISTS present_copy AS
+SELECT l.id AS location_id, l.display_path, l.entity_id, e.state AS entity_state, f.value AS audio_sha256,
+       m.id AS machine_id, m.hostname, r.id AS root_id, r.path AS root_path, r.role AS root_role,
+       l.last_modified_utc, l.last_seen_utc, c.tags_read_utc, c.tags_read_run_id, c.change_seq
+FROM track_location l
+JOIN file_entity e ON e.id = l.entity_id
+JOIN library_root r ON r.id = l.root_id
+JOIN machine m ON m.id = r.machine_id
+LEFT JOIN identity_facet f ON f.entity_id = l.entity_id AND f.kind = 'content_hash:audio-stream-sha256' AND f.is_primary = 1
+LEFT JOIN track_copy c ON c.location_id = l.id
+WHERE l.state = 'present';
+
+-- Every tag fact with what tag_fact_name declares about its name. A name kept under its own on-disk spelling (mapped = 0) has
+-- no declaration, and stays, with type, multi and level NULL.
+CREATE VIEW IF NOT EXISTS tag_fact_typed AS
+SELECT f.location_id, f.name, f.seq, f.value, f.source, f.mapped, n.type, n.multi, n.level, f.updated_utc
+FROM tag_fact f LEFT JOIN tag_fact_name n ON n.name = f.name;

@@ -646,12 +646,15 @@ namespace Truedat.Store
                 ? dal.InsertRun(producerKey, producerVersion, res.EntityId, sha, sha != null ? kind : null, loc, now,
                     entry.AnalysisDurationSecs.HasValue ? (long?)(entry.AnalysisDurationSecs.Value * 1000) : null, Environment.MachineName, VersionInfo.Display, "ok", null, null, null, source)
                 : sharedRun;
-            WriteDescriptionAndCopy(dal, loc, res.EntityId, contentKey, contentKeyKind, runId, producerKey, producerVersion, entry, key, now, r, locationChanged, replaceCopy,
+            var wrote = WriteDescriptionAndCopy(dal, loc, res.EntityId, contentKey, contentKeyKind, runId, producerKey, producerVersion, entry, key, now, r, locationChanged, replaceCopy,
                 scanCacheHit: source.StartsWith(ScanCachePrefix, StringComparison.Ordinal));
-            DurationStore.WriteDecoded(dal, loc, runId, entry, replaceCopy, now);   // v7: the length this analysis decoded, when it is one
-            TagFoundStore.Write(dal, loc, entry.TagFound);      // v7: what was found in this copy's comments and lyrics
-            TagItemStore.Write(dal, loc, entry.TagItems);       // v7: the inventory of this copy's tag items, from the same read
-            TagFactStore.Write(dal, loc, entry.TagFacts, now);   // v7: what this copy's tags declare, when they were read this run
+            bool copyChanged = wrote.Any;
+            copyChanged |= DurationStore.WriteDecoded(dal, loc, runId, entry, replaceCopy, now);   // v7: the length this analysis decoded, when it is one
+            copyChanged |= TagFoundStore.Write(dal, loc, entry.TagFound);      // v7: what was found in this copy's comments and lyrics
+            copyChanged |= TagItemStore.Write(dal, loc, entry.TagItems);       // v7: the inventory of this copy's tag items, from the same read
+            copyChanged |= TagFactStore.Write(dal, loc, entry.TagFacts, now);   // v7: what this copy's tags declare, when they were read this run
+            if (entry.TagFacts != null) CopyChange.TagsRead(dal, loc, runId, now);   // v7: read, even when they declare nothing
+            if (copyChanged) CopyChange.Changed(dal, loc, wrote.Content ? res.EntityId : null);   // v7: the copy's change number
             if (entry.Chromaprint != null) ChromaprintStore.Write(dal, contentKey, contentKeyKind, runId, entry.Chromaprint);   // the fingerprint fpcalc gave this run
             // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).
             VerdictStore.DeriveForEntity(dal, res.EntityId, now);
@@ -707,7 +710,8 @@ namespace Truedat.Store
         /// that ever carried information. A different producer/version replaces the description (the old run stays as history).
         /// Copy facts describe the file, so the newer observation wins, exactly — per column, for the columns the arrival observed
         /// (<see cref="TrackEntryMapper.MergeCopy"/>). Equal arrivals write nothing at all.</summary>
-        internal static void WriteDescriptionAndCopy(StoreDal dal, long locationId, string entityId, string contentKey, string contentKeyKind,
+        /// <returns>Content: the media's description was written; Any: the description, a copy fact or a drift record changed.</returns>
+        internal static (bool Content, bool Any) WriteDescriptionAndCopy(StoreDal dal, long locationId, string entityId, string contentKey, string contentKeyKind,
             long runId, string producerKey, string producerVersion, TrackEntry entry, string displayPath, string now, ImportReport r, bool locationChanged = false, bool replaceCopy = false,
             bool scanCacheHit = false)
         {
@@ -909,6 +913,7 @@ namespace Truedat.Store
                 r.VisibleChanges++;   // T07: a description, copy fact or drift record a reader can see
                 if (!contentWritten && !drifted) r.CopyOnly++;   // only copy facts moved (mtime, size, tags): its own bucket, never unnamed
             }
+            return (contentWritten, contentWritten || copyWritten || drifted);
         }
 
         /// <summary>True when both are the same producer and both versions are known extractor builds (<c>output-x64.N</c>) with

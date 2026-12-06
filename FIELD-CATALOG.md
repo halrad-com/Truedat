@@ -149,6 +149,7 @@ scan without a store keeps none of it. `STORE.md` describes the tables; `truedat
 | What was found in the file's comments and lyrics (links, ids, named stores, lyrics counts and hash, a `.lrc` beside the file, or what `--lyrics-files` names); never the text | `tag_found` | TagLib, the file beside it |
 | The inventory of the file's tag items: block, id, declared encoding, size, picture type / dimensions / hash; no values | `tag_item` | TagLib |
 | Which always-present fields hold a stand-in because the extractor gave none (`danceability` 0.5, `loudness` -20, …); `''` = all measured, NULL = unknown | `track_content.notMeasured` | the analysis |
+| When the file's tags were last read and by which run, and the number of the last change to anything kept for it (`WHERE change_seq > N`) | `track_copy.tags_read_utc`, `tags_read_run_id`, `change_seq`; view `present_copy` | the scan, `--verify --backfill` |
 | The Chromaprint fingerprint truedat computes | `value`, producer `fpcalc` | `fpcalc.exe` (optional) |
 | The AcoustID fingerprint a tagger wrote into the file | `tag_fact`, name `acoustid_fingerprint` | TagLib |
 | Edge rows (head and tail of each track) | `edge` | Essentia frames |

@@ -18162,6 +18162,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
+            CopyChangeSelfTest.Run(Assert);                          // store v7: per-copy change numbers, the tags-read stamp, two views
             NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in
             TagMiningSelfTest.Run(Assert);                           // store v7: what is found in comments and lyrics
             TagItemSelfTest.Run(Assert);                             // store v7: the inventory of a file's tag items
