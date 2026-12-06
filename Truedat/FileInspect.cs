@@ -98,6 +98,20 @@ namespace Truedat
 
         static string Words(Exception ex) => ex.GetType().Name + ": " + ex.Message;
 
+        /// <summary>The tag blocks and their items only: no file facts, no FLAC header, no fingerprint files. Null when the file
+        /// could not be opened as a tagged file.</summary>
+        internal static Report? ReadTags(string path)
+        {
+            var r = new Report { Path = path };
+            try
+            {
+                using var f = TagLib.File.Create(path);
+                ReadBlocks(r, f);
+            }
+            catch { return null; }
+            return r;
+        }
+
         static void ReadAudio(Report r, TagLib.File f)
         {
             void Add(string k, string? v) { if (!string.IsNullOrWhiteSpace(v)) r.Audio.Add(new KeyValuePair<string, string>(k, v!)); }

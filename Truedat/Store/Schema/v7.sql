@@ -33,3 +33,21 @@ CREATE VIEW IF NOT EXISTS duration AS
     FROM track_copy WHERE fingerprint_v1_durationMs IS NOT NULL
   UNION ALL
   SELECT location_id, source, ms, run_id, updated_utc FROM track_duration;
+
+-- What a copy's own tags declare, under one name per fact whatever the container (the names are MusicBrainz Picard's tag
+-- names). Per copy: two copies of one recording can be tagged differently. A fact a file states more than once has a row
+-- per value, in the order found. `source` is the block and item it was read from. The values are what the file says;
+-- nothing checks them. A copy with no rows either declares none or has not had its tags read by a build that keeps them.
+-- `name` is free text on purpose: reading another fact is a new value, not a new schema.
+--
+-- First fact kept: acoustid_fingerprint, the fingerprint a tagger wrote into the file. The fingerprint truedat computes
+-- itself is elsewhere (value, producer 'fpcalc'): what is in the file and what truedat measured are two things.
+CREATE TABLE IF NOT EXISTS tag_fact (
+  location_id INTEGER NOT NULL REFERENCES track_location(id),
+  name        TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  value       TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  updated_utc TEXT NOT NULL,
+  PRIMARY KEY (location_id, name, seq)
+) WITHOUT ROWID;

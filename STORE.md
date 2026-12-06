@@ -53,6 +53,7 @@ One row of file facts per copy, one audio description per media:
 | `track_content` | media | every Essentia descriptor, bitUsage, the HF signals, the content key — once however many copies |
 | `track_copy` | copy | tags as found in the copy, `fingerprint.v1`, `fileMd5`, SMFM, `analysisDuration` |
 | `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
+| `tag_fact` | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
 | `edge` | (content key, producer version, head / tail) | the typed edge row (below): scalars + the edge's HPCP; the opt-in arrays when captured. One version per track: when a fold at the current producer version lands, the track's rows at every other version (`edge`, `segment`, whole-track `value`) are pruned, and every scan sweeps the store for residue an earlier version bump left — the `run` rows are the history. Every library scan and `--folder` scan ends with a routine compaction (a plain VACUUM in WAL mode, safe with the hub attached), so the file shrinks on its own; per-file runs (`--file-list`, `--analyze-file`) leave it to the next one; `--store-vacuum` is for changing the page size |
@@ -74,7 +75,7 @@ The store keeps each one beside where it came from:
 | `library` | what the music library (the iTunes XML) states for the file | by every library scan, for every file the library lists |
 | `decoded` | how much audio the extractor decoded when it analyzed the copy | only by an analysis; replaced by the next one |
 
-`track_duration` holds the `library` and `decoded` rows (`location_id`, `source`, `ms`, the measuring `run_id` for a decoded
+`track_duration` (schema v7) holds the `library` and `decoded` rows (`location_id`, `source`, `ms`, the measuring `run_id` for a decoded
 length, `updated_utc`). The view `duration` lists all three in one shape: `SELECT source, ms FROM duration WHERE location_id = ?`.
 A source with nothing to say has no row, so an absent row means "no length from this source" and never zero. The values are
 kept as read; the store does not compare them or pick one. Neither the library's length nor the decoded length is in
@@ -95,6 +96,21 @@ write at one tool version removes the rows of any other. `--verify --backfill` (
 computes it for present files whose audio has none, under one run row with source `backfill`. It is what truedat computed,
 not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
 before this, or fpcalc gave nothing.
+
+**What a file's own tags declare (schema v7, 2026-12-05).** `tag_fact` holds, per copy, facts read from the file's tags
+under one name whatever the container (`location_id`, `name`, `seq`, `value`, `source`, `updated_utc`). The names are
+MusicBrainz Picard's tag names, and each container's spelling is the one Picard reads. `source` is the block and item the
+value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the order found. The values
+are what the file says and nothing checks them. One fact is kept today:
+
+| `name` | Read from |
+|---|---|
+| `acoustid_fingerprint` | ID3v2 `TXXX:Acoustid Fingerprint`, Vorbis and APE `ACOUSTID_FINGERPRINT`, MP4 `----:com.apple.iTunes:Acoustid Fingerprint`, ASF `Acoustid/Fingerprint` |
+
+This is the fingerprint a tagger wrote into the file. The fingerprint truedat computes is the `fpcalc` rows of `value`
+(above): what is in the file and what truedat measured are two things, in two places. A copy's set is replaced whole each
+time its tags are read: when it is analyzed, when a scan finds its tags or times changed, and by `--verify --backfill`
+(identity tier). A copy with no rows declares none, or has not been read by a build that keeps them. Not in `mbxmoods.json`.
 
 **More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
 `zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,

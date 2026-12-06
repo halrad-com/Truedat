@@ -105,7 +105,7 @@ namespace Truedat
 
         // ---- whole files
 
-        static byte[] StubMp3()
+        internal static byte[] StubMp3()
         {
             var asm = Assembly.GetExecutingAssembly();
             var name = asm.GetManifestResourceNames().First(n => n.EndsWith("stub.mp3", StringComparison.OrdinalIgnoreCase));

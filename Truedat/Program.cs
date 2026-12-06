@@ -294,6 +294,9 @@ namespace Truedat
         // Transient, never written to the catalog: the Chromaprint fingerprint fpcalc gave for this file in this run, for the store.
         // Null = not computed (no fpcalc, no store, a cache hit) or fpcalc gave none.
         public Fpcalc.Result? Chromaprint;
+        // Transient, never written to the catalog: what this file's own tags declare, read in this run, for the store (TagFacts).
+        // Null = the tags were not read this run; an empty list = read, and they declare none.
+        public List<TagFacts.Fact>? TagFacts;
     }
 
     class AudioDetails
@@ -7059,7 +7062,7 @@ namespace Truedat
                                         var mtimeSmfmTag = _refreshSmfm && ApplySmfmInPlace(mtimeEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                         if (mtimeSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                         allTracks[t.Location] = mtimeEntry;
-                                        if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, mtimeEntry);   // T18: the store holds every catalog change
+                                        if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, mtimeEntry);   // T18: the store holds every catalog change
                                         ClearReviewRecord(t.Location);
                                         Interlocked.Increment(ref cachedCount);
                                         trackClass = "cached";
@@ -7096,7 +7099,7 @@ namespace Truedat
                                                 var headSmfmTag = _refreshSmfm && ApplySmfmInPlace(headEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (headSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = headEntry;
-                                                if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, headEntry);   // T18: the store holds every catalog change
+                                                if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, headEntry);   // T18: the store holds every catalog change
                                                 ClearReviewRecord(t.Location);
                                                 Interlocked.Increment(ref cachedCount);
                                                 Interlocked.Increment(ref cachedByHeadPath);
@@ -7142,7 +7145,7 @@ namespace Truedat
                                                 var shaPathSmfmTag = _refreshSmfm && ApplySmfmInPlace(shaPathEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (shaPathSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = shaPathEntry;
-                                                if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, shaPathEntry);   // T18: the store holds every catalog change
+                                                if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, shaPathEntry);   // T18: the store holds every catalog change
                                                 ClearReviewRecord(t.Location);
                                                 Interlocked.Increment(ref cachedCount);
                                                 Interlocked.Increment(ref cachedByShaPath);
@@ -7181,7 +7184,7 @@ namespace Truedat
                                                     var rekeySmfmTag = _refreshSmfm && ApplySmfmInPlace(rekeyEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                     if (rekeySmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                     allTracks[t.Location] = rekeyEntry;
-                                                    if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, rekeyEntry);   // T18: the store holds every catalog change
+                                                    if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, rekeyEntry);   // T18: the store holds every catalog change
                                                     ClearReviewRecord(t.Location);
                                                     Interlocked.Increment(ref cachedCount);
                                                     Interlocked.Increment(ref flacRekeyed);
@@ -7247,7 +7250,7 @@ namespace Truedat
                                         var crossShaSmfmTag = _refreshSmfm && crossShaEntry.Features.HasSmfm && !xs.Entry.Features.HasSmfm ? " +smfm" : "";
                                         if (crossShaSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                         allTracks[t.Location] = crossShaEntry;
-                                        if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, crossShaEntry);   // T18: the store holds every catalog change
+                                        if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, crossShaEntry);   // T18: the store holds every catalog change
                                         ClearReviewRecord(t.Location);
                                         RemoveIfMoved(allTracks, xs.OldKey!);
                                         Interlocked.Increment(ref cachedByShaCross);
@@ -7450,7 +7453,7 @@ namespace Truedat
                         };
                         if (_storePath != null)
                         {
-                            AttachChromaprint(allTracks[t.Location], msStagedSrc!.Path, scanPath);
+                            AttachStoreFacts(allTracks[t.Location], msStagedSrc!.Path, scanPath);
                             global::Truedat.Store.ScanSink.Record(t.Location, allTracks[t.Location], msStagedSrc!.Path);   // S2 C3/C-A: analysed this run, with its stashed aggregate
                         }
                         // Duration throughput: numerator is what was ACTUALLY decoded
@@ -10474,7 +10477,10 @@ namespace Truedat
             if (level == BackfillLevel.Fingerprint) { ApplyBackfillChromaprint(path); return null; }
 
             if (level != BackfillLevel.Features)
+            {
                 ApplyBackfillIdentity(path, fileSize, entry, filled);
+                ApplyBackfillTagFacts(path);
+            }
 
             if (level != BackfillLevel.Identity)
                 ApplyBackfillFeatures(path, entry, filled);
@@ -10486,14 +10492,35 @@ namespace Truedat
 
         // ---- The Chromaprint fingerprint (fpcalc). Kept in the store only, so none of it touches the catalog or the verify CSV. ----
 
-        /// <summary>The scan's hook: fingerprints a file that was just analyzed, when a store is in force and fpcalc is found.
-        /// <paramref name="file"/> is the copy at hand (a staged copy when there is one); the entry carries the result to the store.</summary>
-        internal static void AttachChromaprint(TrackEntry entry, string? file, string fallback)
+        /// <summary>The scan's hook for what only a store keeps about a file that was just analyzed: what its tags declare, and its
+        /// fingerprint when fpcalc is found. <paramref name="file"/> is the copy at hand (a staged copy when there is one); the entry
+        /// carries the results to the store.</summary>
+        internal static void AttachStoreFacts(TrackEntry entry, string? file, string fallback)
         {
-            if (_storePath == null || Fpcalc.Path == null) return;
+            if (_storePath == null) return;
             string target = !string.IsNullOrEmpty(file) && File.Exists(file) ? file! : fallback;
+            entry.TagFacts = TagFacts.Read(target);
+            if (Fpcalc.Path == null) return;
             entry.Chromaprint = Fpcalc.Run(target, out var error);
             if (entry.Chromaprint == null) global::Truedat.Store.StoreLog.Debug($"no fingerprint for {fallback}: {error}");
+        }
+
+        /// <summary>A library scan's cache hit that changed the entry (the file's tags or times moved): recorded into the store with
+        /// what the file's tags declare now, since a tag edit is exactly what such a hit is.</summary>
+        static void RecordLibraryCacheHit(string file, string key, TrackEntry entry)
+        {
+            entry.TagFacts = TagFacts.Read(file);
+            global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
+        }
+
+        /// <summary>What each walked file's tags declare, read by the backfill's identity tier for the store.</summary>
+        static readonly ConcurrentDictionary<string, List<TagFacts.Fact>> _tagFactsBackfilled = new ConcurrentDictionary<string, List<TagFacts.Fact>>(PathComparer.Instance);
+
+        static void ApplyBackfillTagFacts(string path)
+        {
+            if (_storePath == null) return;
+            var facts = TagFacts.Read(path.Length >= 260 ? ExtendedLengthPath(path) : path);
+            if (facts != null) _tagFactsBackfilled[path] = facts;
         }
 
         /// <summary>Files the store has no fingerprint for, read once before a backfill walk; null = the tier is not running.</summary>
@@ -10502,7 +10529,7 @@ namespace Truedat
 
         static void BeginChromaprintBackfill(BackfillLevel level)
         {
-            _chromaprintLacking = null; _chromaprintBackfilled.Clear();
+            _chromaprintLacking = null; _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear();
             if (level != BackfillLevel.All && level != BackfillLevel.Fingerprint) return;
             if (_storePath == null || Fpcalc.Path == null)
             {
@@ -10533,8 +10560,18 @@ namespace Truedat
         {
             var lacking = _chromaprintLacking;
             _chromaprintLacking = null;
-            if (lacking == null || _storePath == null) return;
-            if (verifyExit == 3) { _chromaprintBackfilled.Clear(); return; }
+            if (_storePath == null || verifyExit == 3) { _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear(); return; }
+            if (_tagFactsBackfilled.Count > 0)
+            {
+                try
+                {
+                    int changed = global::Truedat.Store.TagFactStore.WriteByPath(_storePath, _tagFactsBackfilled);
+                    if (changed > 0) Console.WriteLine($"Tags: what {changed:N0} file(s) declare was updated in the store");
+                }
+                catch (Exception ex) { Console.WriteLine($"ERROR: what the files' tags declare was not written to the store: {ex.Message}"); }
+                _tagFactsBackfilled.Clear();
+            }
+            if (lacking == null) return;
             int written = 0;
             try { if (_chromaprintBackfilled.Count > 0) written = global::Truedat.Store.ChromaprintStore.WriteByPath(_storePath, _chromaprintBackfilled, "backfill"); }
             catch (Exception ex) { Console.WriteLine($"ERROR: the fingerprints were not written to the store: {ex.Message}"); _chromaprintBackfilled.Clear(); return; }
@@ -18082,6 +18119,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SummaryAdviceSelfTest.Run(Assert);                       // the scan summary's advice for entries lacking the newest fields
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
+            TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
@@ -28639,13 +28677,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static void RecordPerFileCacheHit(string key, TrackEntry entry)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
+            if (_storePath != null) entry.TagFacts = TagFacts.Read(key.Length >= 260 ? ExtendedLengthPath(key) : key);
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }
 
         internal static void RecordPerFileScanEntry(string key, TrackEntry entry, string? analysedPath)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
-            AttachChromaprint(entry, analysedPath, key);
+            AttachStoreFacts(entry, analysedPath, key);
             global::Truedat.Store.ScanSink.Record(key, entry, analysedPath);
         }
 
