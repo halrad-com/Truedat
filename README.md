@@ -45,10 +45,10 @@ Optional. With `fpcalc.exe` beside `truedat.exe` and a store in force, Truedat k
 
 | File | SHA-256 | MD5 |
 |------|---------|-----|
-| `fpcalc.exe` | `b5545bdf655b50e368a1844a4c13baf444e405ea5d5662396ff0292eaf9bf9e9` | `a52876ecafa75362f790f0daa315ab1e` |
+| `fpcalc.exe` | `1fff0e00387ae96eb461f9913511e3adfd4f634cf80c67c761fc88f69027251e` | `f70b80a920ac3b024d668222b94db281` |
 
-- **Version**: `fpcalc version 1.6.0 (FFmpeg Lavc62.11.100 Lavf62.3.100 SwR6.1.100)`
+- **Version**: `fpcalc version 1.6.2 (FFmpeg Lavc62.11.100 Lavf62.3.100 SwR6.1.100)`
 - **Architecture**: Windows x86-64
 - **License**: LGPL-2.1 (Chromaprint's own source is MIT; the binary includes FFmpeg code)
-- **Download**: [Chromaprint 1.6.0](https://github.com/acoustid/chromaprint/releases/tag/v1.6.0) — `chromaprint-fpcalc-1.6.0-windows-x86_64.zip`
+- **Download**: [Chromaprint 1.6.2](https://github.com/acoustid/chromaprint/releases/tag/v1.6.2) — `chromaprint-fpcalc-1.6.2-windows-x86_64.zip`
 - **Upstream**: [Chromaprint](https://acoustid.org/chromaprint) by Lukáš Lalinský
