@@ -80,7 +80,7 @@ namespace Truedat
             error = null;
             var exe = Path;
             if (exe == null) { error = ExeName + " not found"; return null; }
-            string? output = Exec(exe, "-json -length " + LengthSec.ToString(CultureInfo.InvariantCulture) + " \"" + file + "\"", out error);
+            string? output = Exec(exe, "-json -length " + LengthSec.ToString(CultureInfo.InvariantCulture) + " " + PathHelper.QuoteArg(file), out error);
             if (output == null) return null;
             var r = Parse(output, _producerVersion.Value);
             if (r == null) error = error ?? "no fingerprint in the output";

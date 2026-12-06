@@ -106,6 +106,26 @@ the recorded ones. (The extractor on that branch is **not** current — it is MD
 
 **Note:** FFmpeg is an optional external dependency. Without it, multi-channel audio files are skipped with a warning and the bitUsage / HF-analysis fields are omitted. Truedat itself (MIT) does not link against FFmpeg — it invokes the executables as subprocesses.
 
+### Chromaprint fpcalc (Optional Dependency)
+
+With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is a separate download, not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
+
+Source: [Chromaprint](https://acoustid.org/chromaprint) ([acoustid/chromaprint](https://github.com/acoustid/chromaprint))
+
+| Component  | Version                                               | License  | Purpose                                    |
+| ---------- | ----------------------------------------------------- | -------- | ------------------------------------------ |
+| fpcalc.exe | 1.6.0 (`chromaprint-fpcalc-1.6.0-windows-x86_64.zip`) | LGPL-2.1 | Chromaprint fingerprint, kept in the store |
+
+**Binary:** the exact copy used is carried on the repo's `truedat-deps` branch (Git LFS):
+
+| File         | SHA-256                                                            |
+| ------------ | ------------------------------------------------------------------ |
+| `fpcalc.exe` | `b5545bdf655b50e368a1844a4c13baf444e405ea5d5662396ff0292eaf9bf9e9` |
+
+**Licensing:** Chromaprint's own source is MIT; it includes parts of FFmpeg, and the binary links FFmpeg's libraries, so the binary as a whole is LGPL-2.1. Truedat itself (MIT) does not link against it — it invokes the executable as a subprocess.
+
+**Note:** Without `fpcalc.exe`, or without a store, no fingerprint is computed and nothing else changes. truedat sends the fingerprint nowhere.
+
 ## Output Files
 
 Everything truedat writes for a library is written beside its catalog: the catalog, its sidecar, the edges file, the
@@ -211,6 +231,6 @@ Python dependencies for catalog-prep are listed in `src/requirements-catalog.txt
 - SQLite comes from the OS (`winsqlite3.dll`) via P/Invoke; no database engine is shipped, and the
   library is version-probed at open rather than assumed
 - No telemetry or external services
-- Child process arguments (ffmpeg, ffprobe, Essentia) are sanitized via `PathHelper.QuoteArg()` to prevent command injection from malicious file paths in the iTunes XML
+- Child process arguments (ffmpeg, ffprobe, Essentia, fpcalc) are sanitized via `PathHelper.QuoteArg()` to prevent command injection from malicious file paths in the iTunes XML
 - iTunes XML parser uses `DtdProcessing.Ignore` to prevent XXE entity expansion
 - Video files and structurally non-analyzable inputs (DSD, remote stream URLs) are filtered out before processing; speech content (podcasts, talk) is analyzed by default and skipped only by an explicit exclusion rule
