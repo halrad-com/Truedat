@@ -12,7 +12,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - `--inspect <file>`: a read-only report of everything one file says about itself. It prints what the file's header states (format, length, sample rate, channels, bits, bitrate), every tag block on disk, and each item in those blocks with the text encoding it declares, its size and its value — lyrics, ratings, private frames and embedded pictures included, with a picture's dimensions read from the image itself. For a FLAC it prints the audio MD5 in the header and whether a fingerprint file (`.ffp`) in the same folder lists it. It ends with the identity a scan records for the file and, when a catalog is found, what the catalog holds for it. It lists what is there and judges none of it, needs no library, and writes nothing. Long values are cut with their full length stated; add `--inspect-full` to print them whole.
 - A scan with a store keeps each file's lengths separately: what the file's header states, what the library lists, and what was decoded when the file was analyzed.
-- With `fpcalc.exe` beside truedat, a scan with a store keeps each analyzed file's Chromaprint fingerprint in the store. `--verify --backfill` computes it for files analyzed earlier; `--backfill-level fingerprint` does that alone. `fpcalc.exe` 1.6.0 is in the full download.
+- With `fpcalc.exe` beside truedat, a scan with a store keeps each analyzed file's Chromaprint fingerprint in the store. `--verify --backfill` computes it for files analyzed earlier; `--backfill-level fingerprint` does that alone. `fpcalc.exe` 1.6.2 is in the full download.
 - A scan with a store keeps the AcoustID fingerprint a file's own tags carry, apart from the one truedat computes.
 
 ### Changed

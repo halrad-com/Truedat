@@ -114,13 +114,13 @@ Source: [Chromaprint](https://acoustid.org/chromaprint) ([acoustid/chromaprint](
 
 | Component  | Version                                               | License  | Purpose                                    |
 | ---------- | ----------------------------------------------------- | -------- | ------------------------------------------ |
-| fpcalc.exe | 1.6.0 (`chromaprint-fpcalc-1.6.0-windows-x86_64.zip`) | LGPL-2.1 | Chromaprint fingerprint, kept in the store |
+| fpcalc.exe | 1.6.2 (`chromaprint-fpcalc-1.6.2-windows-x86_64.zip`) | LGPL-2.1 | Chromaprint fingerprint, kept in the store |
 
 **Binary:** the exact copy used is carried on the repo's `truedat-deps` branch (Git LFS):
 
 | File         | SHA-256                                                            |
 | ------------ | ------------------------------------------------------------------ |
-| `fpcalc.exe` | `b5545bdf655b50e368a1844a4c13baf444e405ea5d5662396ff0292eaf9bf9e9` |
+| `fpcalc.exe` | `1fff0e00387ae96eb461f9913511e3adfd4f634cf80c67c761fc88f69027251e` |
 
 **Licensing:** Chromaprint's own source is MIT; it includes parts of FFmpeg, and the binary links FFmpeg's libraries, so the binary as a whole is LGPL-2.1. Truedat itself (MIT) does not link against it — it invokes the executable as a subprocess.
 

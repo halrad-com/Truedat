@@ -91,7 +91,7 @@ result is kept in `value` under the audio's content key, producer `fpcalc`:
 | `chromaprint.fingerprint` | `txt` | the fingerprint as fpcalc prints it |
 | `chromaprint.durationSec` | `num` | the file's length as fpcalc reports it, in seconds |
 
-`producer_version` is the tool's version and the length asked for (`1.6.0;len120`). There is one fingerprint per audio: a
+`producer_version` is the tool's version and the length asked for (`1.6.2;len120`). There is one fingerprint per audio: a
 write at one tool version removes the rows of any other. `--verify --backfill` (the `fingerprint` tier, part of the default)
 computes it for present files whose audio has none, under one run row with source `backfill`. It is what truedat computed,
 not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
