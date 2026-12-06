@@ -1062,6 +1062,9 @@ namespace Truedat
             Console.WriteLine("  --browse            Read-only. A prompt for looking through what the store holds about each file: its");
             Console.WriteLine("                      lengths, what its tags declare, the items in its tags, pictures and fingerprints.");
             Console.WriteLine("                      Type help at the prompt. Commands can also be piped in.");
+            Console.WriteLine("  --tag-matrix <file.csv>  Read-only over the store. A spreadsheet of which tags each file has: a row per");
+            Console.WriteLine("                      file, a column per tag name, the count of values in each cell; 0 = read, not there;");
+            Console.WriteLine("                      blank = the file's tags were not read, so not known.");
             Console.WriteLine("  --store-info        Measurements (bytes/track, speed, coverage, conflicts, edges) and state");
             Console.WriteLine("                      (generation, whether the published files are behind it, the command that closes it).");
             Console.WriteLine("  --store-summary     Read-only. A short block you can paste in public: how often the three key profiles");
@@ -1171,7 +1174,7 @@ namespace Truedat
             // v2 store (S1): the store path is explicit, never guessed (a default beside a mirror
             // catalog would put SQLite on SMB).
             "store", "store-import", "library-root", "root-role", "machine-adopt",
-            "store-export", "export-root", "store-roundtrip", "store-info", "browse", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
+            "store-export", "export-root", "store-roundtrip", "store-info", "browse", "tag-matrix", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
             // v2 S2: the edges producer rides on a scan; opt-in, store-only output. --edges-export writes the companion file; --budget caps a library scan.
             // --no-store / --no-edges are the one-run overrides of the config keys `store` / `edges`.
             "edges", "budget", "edges-export", "no-store", "no-edges",
@@ -1206,7 +1209,7 @@ namespace Truedat
             // "store" is deliberately absent: its value is optional (bare --store = the default location, S2 C0).
             "library-root", "root-role", "store-export", "export-root", "store-roundtrip", "page-size", "store-dir",
             "budget",   // "edges-export" is deliberately absent: its value is optional (bare = beside the catalog).
-            "split-mb", "lyrics-files",
+            "split-mb", "lyrics-files", "tag-matrix",
         };
 
         /// <summary>True when <paramref name="canonical"/> consumes the next token as its value.</summary>
@@ -2834,6 +2837,7 @@ namespace Truedat
             string? storeExportPath = null;      // --store-export <out.json>: the store -> catalog, through the unchanged writer
             string? storeExportRoot = null;      // --export-root <path>: which root to export when the store has several
             string? storeRoundtripCatalog = null; // --store-roundtrip <catalog>: per-entry byte-equality of store vs catalog
+            string? tagMatrixPath = null;         // --tag-matrix <file.csv>: which tags each file has, from the store
             bool browseMode = false;              // --browse: the store browser, a prompt over what the store holds per file
             bool storeInfoMode = false;           // --store-info: measurements (bytes/track, RTF, coverage, dupes, key moves)
             bool storeSummaryMode = false;        // --store-summary: read-only, paste-sized — key agreement, edges at a join, feature range
@@ -3026,6 +3030,7 @@ namespace Truedat
                 else if (canonical == "store-roundtrip" && i + 1 < args.Length) storeRoundtripCatalog = args[++i];
                 else if (canonical == "store-info") storeInfoMode = true;
                 else if (canonical == "browse") browseMode = true;
+                else if (canonical == "tag-matrix" && i + 1 < args.Length) tagMatrixPath = args[++i];
                 else if (canonical == "store-summary") storeSummaryMode = true;
                 else if (canonical == "store-summary-min") { storeSummaryMode = true; storeSummaryMinimal = true; }
                 else if (canonical == "store-vacuum") storeVacuumMode = true;
@@ -3298,7 +3303,7 @@ namespace Truedat
             WorkFolder.Configure(AppDomain.CurrentDomain.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
             WorkFolder.BeginOnFirstUse = null;
-            if (!IsReadingRun(statsMode, storeInfoMode || browseMode, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
+            if (!IsReadingRun(statsMode, storeInfoMode || browseMode || tagMatrixPath != null, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
                               noLibrary: transcodeMode || convertDirMode || synthesize || seedMoods || inspectPath != null))
                 // The first working-file path a writing verb asks for settles that library's folder and moves what is beside the
                 // catalog — keyed on the folder the verb actually touches, never on a guess. The library scan settles its own
@@ -3349,7 +3354,7 @@ namespace Truedat
                 Environment.ExitCode = 2;
                 return;
             }
-            bool storeVerb = storeImportMode || storeExportPath != null || storeRoundtripCatalog != null || storeInfoMode || browseMode || storeSummaryMode || storeVacuumMode || edgesExportMode;
+            bool storeVerb = storeImportMode || storeExportPath != null || storeRoundtripCatalog != null || storeInfoMode || browseMode || tagMatrixPath != null || storeSummaryMode || storeVacuumMode || edgesExportMode;
             // Store and edges are ON by default (operator 2026-10-18), but this block only RESOLVES a store the command line or the
             // config file asked for, or adopts one that exists. Making one when there is none happens at each scan's entry
             // (EnsureDefaultStore), so no read or maintenance verb that passes through here can create a store.
@@ -3986,6 +3991,11 @@ namespace Truedat
             if (storeInfoMode)
             {
                 Environment.ExitCode = global::Truedat.Store.StoreInfoCommand.Run(storePath, auditLog, _storeCatalogPath);
+                return;
+            }
+            if (tagMatrixPath != null)
+            {
+                Environment.ExitCode = global::Truedat.Store.TagMatrixCommand.Run(storePath, Path.GetFullPath(tagMatrixPath), Console.Out);
                 return;
             }
             if (browseMode)
@@ -15463,7 +15473,7 @@ namespace Truedat
             ["sample-rate"] = "a number",         ["seed"] = "a value",
             ["seed-catalog"] = "a path",          ["seed-target"] = "a path",
             ["split-mb"] = "a number",            ["stage-dir"] = "a path",            ["lyrics-files"] = "a list such as lrc,txt",
-            ["stats-detail"] = "a value",         ["store-dir"] = "a path",
+            ["stats-detail"] = "a value",         ["store-dir"] = "a path",            ["tag-matrix"] = "a .csv path",
             ["store-export"] = "a path",          ["store-roundtrip"] = "a path",
             ["synth-moods"] = "a path",           ["synth-output"] = "a path",
             ["transcode"] = "a path",             ["transcode-out"] = "a path",
@@ -18162,6 +18172,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
+            TagMatrixSelfTest.Run(Assert);                           // --tag-matrix: which tags each file has
             CopyChangeSelfTest.Run(Assert);                          // store v7: per-copy change numbers, the tags-read stamp, two views
             NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in
             TagMiningSelfTest.Run(Assert);                           // store v7: what is found in comments and lyrics
