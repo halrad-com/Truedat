@@ -8,6 +8,10 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ## [0.5.5.5-DV1] — 2026-12-04
 
+### Added
+
+- `--inspect <file>`: a read-only report of everything one file says about itself. It prints what the file's header states (format, length, sample rate, channels, bits, bitrate), every tag block on disk, and each item in those blocks with the text encoding it declares, its size and its value — lyrics, ratings, private frames and embedded pictures included, with a picture's dimensions read from the image itself. For a FLAC it prints the audio MD5 in the header and whether a fingerprint file (`.ffp`) in the same folder lists it. It ends with the identity a scan records for the file and, when a catalog is found, what the catalog holds for it. It lists what is there and judges none of it, needs no library, and writes nothing. Long values are cut with their full length stated; add `--inspect-full` to print them whole.
+
 ### Changed
 
 - A scan no longer prints a line for every file it skips on purpose — short files, DSD and video, and files over `--max-duration` — nor for a file that failed in an earlier scan. They are still in the log (`--audit`) and `mbxmoods-skipped.csv`, and the summary's Skipped row now says the files failed before and points at `--list-review`.

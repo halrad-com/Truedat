@@ -601,6 +601,12 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
   --file-list <path>    Analyze files listed in a text file (one path per line, UTF-8, # comments)
                         Mutually exclusive with --analyze-file; -p sets parallelism
   --check-filenames       Scan for filenames with characters that break Essentia tools
+  --inspect <file>        Read-only: everything one file says about itself — header facts, every tag
+                          block on disk, each item with its declared text encoding, size and value,
+                          pictures with their dimensions, a FLAC's audio MD5 and whether a fingerprint
+                          file (.ffp) beside it lists it, the identity a scan records, and the catalog
+                          entry when a catalog is found. Needs no library; writes nothing.
+  --inspect-full          With --inspect: print long values (lyrics, long comments) whole.
   --transcode <input>     Standalone: ffmpeg-transcode <input> to uncompressed FLAC.
                           Requires --transcode-out. Mutually exclusive with all scan modes.
   --transcode-out <path>  Output FLAC path for --transcode mode.
