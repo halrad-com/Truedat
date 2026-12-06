@@ -103,7 +103,7 @@ MBXHub consumes the whole record: mood features drive AutoQ vibe selection; iden
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
-Walks an existing `mbxmoods.json` and either reports drift (read-only) or repairs missing fields in place (no Essentia re-run). Two backfill tiers — identity (TagLib + cheap IO) and features (ffmpeg-driven `bitUsage` / `hfEnergyRatio` / `hfSpectralStructure`) — both gated by an SHA drift check so drifted entries are flagged for re-analysis rather than touched. See [Verify & Backfill](#large-libraries) for tier scoping via `--backfill-level`.
+Walks an existing `mbxmoods.json` and either reports drift (read-only) or repairs missing fields in place (no Essentia re-run). Two backfill tiers — identity (TagLib + cheap IO) and features (ffmpeg-driven `bitUsage` / `hfEnergyRatio` / `hfSpectralStructure`) — both gated by an SHA drift check so drifted entries are flagged for re-analysis rather than touched. A third tier, fingerprint, computes the Chromaprint fingerprint for files the store has none for (needs a store and `fpcalc.exe`; kept in the store, not the catalog). See [Verify & Backfill](#large-libraries) for tier scoping via `--backfill-level`.
 
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
@@ -428,9 +428,12 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
                               sourceSampleRate > 44.1k only). Silently skipped when
                               ffmpeg is absent.
   --backfill-level <name> With --verify --backfill: scope which tier runs.
-                            all       (default) identity + features
+                            all       (default) identity + features + fingerprint
                             identity  fast tier only (TagLib + cheap file IO)
                             features  ffmpeg tier only (bitUsage / hfEnergyRatio / hfSpectralStructure)
+                            fingerprint  the Chromaprint fingerprint only, for files the store
+                                      has none for (needs a store and fpcalc.exe beside truedat;
+                                      kept in the store, not the catalog)
   --stats [path]          Read-only catalog summary: Essentia-analyzed count, hash coverage
                           per kind, and SMFM track count. Path defaults to ./mbxmoods.json.
                           Also printed at end of every scan. With --audit, written to the log.
@@ -742,6 +745,8 @@ source, so it leans on those two guards. To scale across *machines*, use `--chun
 - Auto-downmix of multi-channel (5.1+) audio files during scans (without ffmpeg, multi-channel files are skipped with a warning).
 - Auto-retry of files essentia can't decode natively — e.g. `.opus`, which this essentia build lacks. The file is transcoded to a stereo WAV and essentia is re-run against it, all transparently.
 - Standalone `--transcode` mode for converting opus/etc. to uncompressed FLAC.
+
+**Optional:** Place `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) alongside `truedat.exe` and run with a store to keep each file's Chromaprint fingerprint. truedat runs `fpcalc -json -length 120`, the call MusicBrainz Picard makes, on every file it analyzes, and `--verify --backfill` computes it for files analyzed earlier. The fingerprint is kept in the store only (see `STORE.md`); truedat sends it nowhere. Without `fpcalc.exe`, or without a store, nothing is computed.
 
 ### Large Libraries
 

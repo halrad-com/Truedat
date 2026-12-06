@@ -81,6 +81,21 @@ kept as read; the store does not compare them or pick one. Neither the library's
 `mbxmoods.json`, so a scan with no store keeps neither, and a file analyzed before v7 has no decoded row until it is analyzed
 again. A store at v6 gains the table when it is opened, after a backup (`truedat.db.bak.v6.<time>`).
 
+**The Chromaprint fingerprint (no schema change, 2026-12-05).** When `fpcalc.exe` sits beside truedat, every file a scan
+analyzes is also given to `fpcalc -json -length 120` (the first 120 seconds, the call MusicBrainz Picard makes), and the
+result is kept in `value` under the audio's content key, producer `fpcalc`:
+
+| `field` | Column | Holds |
+|---|---|---|
+| `chromaprint.fingerprint` | `txt` | the fingerprint as fpcalc prints it |
+| `chromaprint.durationSec` | `num` | the file's length as fpcalc reports it, in seconds |
+
+`producer_version` is the tool's version and the length asked for (`1.6.0;len120`). There is one fingerprint per audio: a
+write at one tool version removes the rows of any other. `--verify --backfill` (the `fingerprint` tier, part of the default)
+computes it for present files whose audio has none, under one run row with source `backfill`. It is what truedat computed,
+not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
+before this, or fpcalc gave nothing.
+
 **More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
 `zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,
 `spectralEnergyMidLow`, `spectralEnergyMidHigh`, `spectralEnergyHigh`, `spectralEnergyStdev` and `hfEnergyRatio` hold nine

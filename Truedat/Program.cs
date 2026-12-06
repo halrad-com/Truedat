@@ -214,8 +214,9 @@ namespace Truedat
     }
 
     /// <summary>--backfill-level scope. Identity = TagLib + cheap file IO; Features =
-    /// ffmpeg-driven bitUsage / hfEnergyRatio / hfSpectralStructure; All = both (default).</summary>
-    public enum BackfillLevel { Identity, Features, All }
+    /// ffmpeg-driven bitUsage / hfEnergyRatio / hfSpectralStructure; Fingerprint = the Chromaprint fingerprint from fpcalc,
+    /// kept in the store; All = every one (default).</summary>
+    public enum BackfillLevel { Identity, Features, All, Fingerprint }
 
     /// <summary>One tonal key-profile vote (krumhansl / temperley / edma):
     /// detected key + scale + confidence 0..1. Persisted in the keyVotes block;
@@ -290,6 +291,9 @@ namespace Truedat
         // Likewise for the CONTENT columns (TrackEntryMapper.ObservedContentMask, ContentIdx order): set beside CopyObserved when a catalog
         // is read for the store, so a merge can tell an omitted field from a supplied zero or empty string. Null = not recorded.
         public ulong[]? ContentObserved;
+        // Transient, never written to the catalog: the Chromaprint fingerprint fpcalc gave for this file in this run, for the store.
+        // Null = not computed (no fpcalc, no store, a cache hit) or fpcalc gave none.
+        public Fpcalc.Result? Chromaprint;
     }
 
     class AudioDetails
@@ -824,9 +828,11 @@ namespace Truedat
             Console.WriteLine("                      cheap IO) AND features (bitUsage, hfEnergyRatio, hfSpectralStructure —");
             Console.WriteLine("                      requires ffmpeg, ~30s per applicable track). --backfill-level scopes down.");
             Console.WriteLine("  --backfill-level    With --backfill: which tier runs. Values:");
-            Console.WriteLine("                        all       (default) identity + features");
+            Console.WriteLine("                        all       (default) identity + features + fingerprint");
             Console.WriteLine("                        identity  fast tier only (TagLib + cheap file IO)");
             Console.WriteLine("                        features  ffmpeg tier only (bitUsage / hfEnergyRatio / hfSpectralStructure)");
+            Console.WriteLine("                        fingerprint  the Chromaprint fingerprint only, for files the store has none for");
+            Console.WriteLine("                                  (needs a store and fpcalc.exe beside truedat; kept in the store, not the catalog)");
             Console.WriteLine("  --accept-flac-tag-drift  With --verify --backfill: re-key FLAC entries whose stored sha");
             Console.WriteLine("                      predates the frame-anchored hash AND whose tags were rewritten after");
             Console.WriteLine("                      scan (audio props must still match) instead of REANALYZE_NEEDED.");
@@ -3033,6 +3039,7 @@ namespace Truedat
                     {
                         "identity" => BackfillLevel.Identity,
                         "features" => BackfillLevel.Features,
+                        "fingerprint" => BackfillLevel.Fingerprint,
                         "all" => BackfillLevel.All,
                         _ => BackfillLevel.All,
                     };
@@ -3642,8 +3649,12 @@ namespace Truedat
                     return;
                 }
                 if (_storePath != null && verifyBackfill)
+                {
+                    int walkExit = 0;
                     Environment.ExitCode = RunStoreBackedVerb("backfill", "--verify --backfill", verifyPath!,
-                        () => RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));   // store-v3 T06
+                        () => walkExit = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));   // store-v3 T06
+                    FinishChromaprintBackfill(walkExit);   // after the verb has closed the store
+                }
                 else
                     Environment.ExitCode = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal);
                 return;
@@ -6257,6 +6268,7 @@ namespace Truedat
             Console.WriteLine($"  Store:      {_storePath ?? "none — this scan writes the catalog only"}");
             Console.WriteLine($"  Essentia:   {essentiaExe ?? "NOT FOUND"}");
             Console.WriteLine($"  ffmpeg:     {_ffmpegPath.Value ?? "not found (multi-channel files will be skipped)"}");
+            if (Fpcalc.Path != null) Console.WriteLine($"  fpcalc:     {Fpcalc.Path}{(_storePath == null ? " (not used: fingerprints are kept in a store, and this run has none)" : "")}");
 
             // --- Source staging config summary + validation -----------------
             if (_stageOpts.NoStage)
@@ -7436,7 +7448,11 @@ namespace Truedat
                             AudioStreamSha256Source = audioStreamSha256Source,
                             FingerprintV1 = fingerprintV1,
                         };
-                        if (_storePath != null) global::Truedat.Store.ScanSink.Record(t.Location, allTracks[t.Location], msStagedSrc!.Path);   // S2 C3/C-A: analysed this run, with its stashed aggregate
+                        if (_storePath != null)
+                        {
+                            AttachChromaprint(allTracks[t.Location], msStagedSrc!.Path, scanPath);
+                            global::Truedat.Store.ScanSink.Record(t.Location, allTracks[t.Location], msStagedSrc!.Path);   // S2 C3/C-A: analysed this run, with its stashed aggregate
+                        }
                         // Duration throughput: numerator is what was ACTUALLY decoded
                         // (Essentia's reported length), falling back to the claimed
                         // duration when the extractor didn't emit it.
@@ -9769,11 +9785,13 @@ namespace Truedat
                 {
                     BackfillLevel.Identity => "identity only (TagLib + cheap file IO)",
                     BackfillLevel.Features => "features only (ffmpeg — bitUsage / hfEnergyRatio / hfSpectralStructure)",
+                    BackfillLevel.Fingerprint => "fingerprint only (fpcalc — kept in the store)",
                     _ => "identity + features (ffmpeg engaged; ~30s per applicable lossless 24-bit track)",
                 };
                 Console.WriteLine($"Backfill scope: {scope}");
-                if (level != BackfillLevel.Identity && string.IsNullOrEmpty(_ffmpegPath.Value))
+                if (level != BackfillLevel.Identity && level != BackfillLevel.Fingerprint && string.IsNullOrEmpty(_ffmpegPath.Value))
                     Console.WriteLine("WARNING: ffmpeg not found on PATH — features tier will silently skip every entry.");
+                BeginChromaprintBackfill(level);
             }
             Console.WriteLine();
 
@@ -10453,13 +10471,75 @@ namespace Truedat
             var skip = ReviewSkipReason(path);
             if (skip != null) return skip;
 
+            if (level == BackfillLevel.Fingerprint) { ApplyBackfillChromaprint(path); return null; }
+
             if (level != BackfillLevel.Features)
                 ApplyBackfillIdentity(path, fileSize, entry, filled);
 
             if (level != BackfillLevel.Identity)
                 ApplyBackfillFeatures(path, entry, filled);
 
+            if (level == BackfillLevel.All) ApplyBackfillChromaprint(path);
+
             return null;
+        }
+
+        // ---- The Chromaprint fingerprint (fpcalc). Kept in the store only, so none of it touches the catalog or the verify CSV. ----
+
+        /// <summary>The scan's hook: fingerprints a file that was just analyzed, when a store is in force and fpcalc is found.
+        /// <paramref name="file"/> is the copy at hand (a staged copy when there is one); the entry carries the result to the store.</summary>
+        internal static void AttachChromaprint(TrackEntry entry, string? file, string fallback)
+        {
+            if (_storePath == null || Fpcalc.Path == null) return;
+            string target = !string.IsNullOrEmpty(file) && File.Exists(file) ? file! : fallback;
+            entry.Chromaprint = Fpcalc.Run(target, out var error);
+            if (entry.Chromaprint == null) global::Truedat.Store.StoreLog.Debug($"no fingerprint for {fallback}: {error}");
+        }
+
+        /// <summary>Files the store has no fingerprint for, read once before a backfill walk; null = the tier is not running.</summary>
+        static HashSet<string>? _chromaprintLacking;
+        static readonly ConcurrentDictionary<string, Fpcalc.Result> _chromaprintBackfilled = new ConcurrentDictionary<string, Fpcalc.Result>(PathComparer.Instance);
+
+        static void BeginChromaprintBackfill(BackfillLevel level)
+        {
+            _chromaprintLacking = null; _chromaprintBackfilled.Clear();
+            if (level != BackfillLevel.All && level != BackfillLevel.Fingerprint) return;
+            if (_storePath == null || Fpcalc.Path == null)
+            {
+                // Said only when the fingerprint was asked for by name; under the default it is one tier of several.
+                if (level == BackfillLevel.Fingerprint)
+                    Console.WriteLine(_storePath == null
+                        ? "No fingerprints will be computed: they are kept in the store, and this run has none (add --store)."
+                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found beside truedat.");
+                return;
+            }
+            try { _chromaprintLacking = global::Truedat.Store.ChromaprintStore.Lacking(_storePath); }
+            catch (Exception ex) { Console.WriteLine($"No fingerprints will be computed: the store could not be read ({ex.Message})."); return; }
+            Console.WriteLine($"Fingerprints: {_chromaprintLacking.Count:N0} file(s) in the store have none ({Fpcalc.Path})");
+        }
+
+        static void ApplyBackfillChromaprint(string path)
+        {
+            var lacking = _chromaprintLacking;
+            if (lacking == null || !lacking.Contains(path)) return;
+            var r = Fpcalc.Run(path.Length >= 260 ? ExtendedLengthPath(path) : path, out var error);
+            if (r != null) _chromaprintBackfilled[path] = r;
+            else global::Truedat.Store.StoreLog.Debug($"no fingerprint for {path}: {error}");
+        }
+
+        /// <summary>After the walk: writes what the backfill computed into the store. A run that refused because the library went
+        /// away (exit 3) writes nothing, like the rest of that run.</summary>
+        static void FinishChromaprintBackfill(int verifyExit)
+        {
+            var lacking = _chromaprintLacking;
+            _chromaprintLacking = null;
+            if (lacking == null || _storePath == null) return;
+            if (verifyExit == 3) { _chromaprintBackfilled.Clear(); return; }
+            int written = 0;
+            try { if (_chromaprintBackfilled.Count > 0) written = global::Truedat.Store.ChromaprintStore.WriteByPath(_storePath, _chromaprintBackfilled, "backfill"); }
+            catch (Exception ex) { Console.WriteLine($"ERROR: the fingerprints were not written to the store: {ex.Message}"); _chromaprintBackfilled.Clear(); return; }
+            Console.WriteLine($"Fingerprints: {written:N0} computed and written to the store; {lacking.Count - written:N0} file(s) still have none");
+            _chromaprintBackfilled.Clear();
         }
 
         /// <summary>Identity-tier backfill (Tier A fileMd5, Tier B whole fingerprint.v1,
@@ -18002,6 +18082,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SummaryAdviceSelfTest.Run(Assert);                       // the scan summary's advice for entries lacking the newest fields
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
+            FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
@@ -28564,6 +28645,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static void RecordPerFileScanEntry(string key, TrackEntry entry, string? analysedPath)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
+            AttachChromaprint(entry, analysedPath, key);
             global::Truedat.Store.ScanSink.Record(key, entry, analysedPath);
         }
 
