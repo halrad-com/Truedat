@@ -15,6 +15,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - With `fpcalc.exe` beside truedat, a scan with a store keeps each analyzed file's Chromaprint fingerprint in the store. `--verify --backfill` computes it for files analyzed earlier; `--backfill-level fingerprint` does that alone. `fpcalc.exe` 1.6.2 is in the full download.
 - A scan with a store keeps what each file's tags declare: titles, artists, the language tag, ISRC, barcode, MusicBrainz ids, the encoder's own words, and any other tag under its own name. The AcoustID fingerprint a file carries is kept apart from the one truedat computes. Comments and lyrics text are not kept.
 - A scan with a store keeps an inventory of each file's tags: every item, the tag block it is in, the text encoding it declares and its size, and each picture's type, dimensions and hash. This shows which files have lyrics, which tag versions and encodings they use, and how much artwork they carry. `--verify --backfill` fills both for files already scanned.
+- `--browse`: a read-only prompt for looking through the store. Find a file, open it, and see its lengths, what its tags declare, the items in its tags, its pictures and its fingerprints; or list the tag names and values across the library. Type `help` at the prompt.
 
 ### Changed
 

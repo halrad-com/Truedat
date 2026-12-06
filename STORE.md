@@ -148,6 +148,8 @@ Whether a file has lyrics, which blocks and encodings it uses, and how many pict
 queries on this table. It is written from the same read as `tag_fact`, at the same times, and is not in `mbxmoods.json`.
 A tag block that holds no items has no row.
 
+`truedat --browse` shows all of the above per file at a prompt, read-only (see the README).
+
 **More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
 `zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,
 `spectralEnergyMidLow`, `spectralEnergyMidHigh`, `spectralEnergyHigh`, `spectralEnergyStdev` and `hfEnergyRatio` hold nine

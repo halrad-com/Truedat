@@ -367,13 +367,46 @@ Flags: `--store [db]` (bare = the default location), `--store-dir <dir>`, `--edg
 `--budget <time>`, `--store-import`, `--library-root <path>` (else inferred per volume and
 reported), `--root-role primary|mirror|endpoint`, `--machine-adopt` (the library lives on this
 computer now: makes a store another computer created this one's, once; a scan does the same), `--store-export <out.json>`, `--export-root <path>` (when the
-store has several roots), `--store-roundtrip <catalog>`, `--store-info` (measurements **and** state:
+store has several roots), `--store-roundtrip <catalog>`, `--browse` (a read-only prompt over what the store holds per file), `--store-info` (measurements **and** state:
 generation, whether the published files are at that generation, edge-array capture, the next command),
 `--store-vacuum`
 (`--page-size <N>`, a power of two 512..65536; default 16384). New stores use 16 KB pages: a feature
 row is ~2 KB, so at SQLite's 4 KB default every row took a page of its own; vacuuming a 4 KB-page store
 shrank it by about a third. A store migrated from an older schema also keeps its pre-migration backup
 beside it.
+
+#### Looking through the store (`--browse`)
+
+`truedat --browse` opens a prompt over the store. It reads only: nothing is written, and a store from an older build is not
+updated. It shows what the store holds about each file and passes no judgement on it.
+
+```
+truedat --browse
+truedat> find kind of blue
+truedat> open 3
+truedat [03 Blue in Green.flac]> tags
+truedat [03 Blue in Green.flac]> lengths
+truedat [03 Blue in Green.flac]> exit
+```
+
+| Command | Shows |
+|---|---|
+| `summary` | how many files, and what is held about them |
+| `find <text>` | files whose path contains the text, numbered; `more` shows the next page |
+| `open <n>` or `open <text>` | opens a file by its number in the last list, or by text only its path contains |
+| `show` | the open file at a glance |
+| `lengths` | its length from each source: the file's header, the library, the decoded audio |
+| `tags` | what its tags declare, and where each value was read |
+| `items` | every item in its tags, with the block, declared encoding and size, without the values |
+| `pictures` | the pictures it carries, and how many files carry the same one |
+| `fingerprint` | the fingerprint truedat computed, and the one in its tags |
+| `names [text]` | the tag fact names, with how many files carry each |
+| `values <name>` | the values of one fact, with how many files carry each |
+| `where <name>` or `where <name> = <value>` | the files that carry a fact, or one value of it |
+| `blocks`, `encodings` | the tag blocks in use, and the text encodings the tags declare |
+| `help`, `close`, `exit` | the command list; close the file; leave |
+
+Commands can be piped in, one per line, and then no prompt is printed: `echo names | truedat --browse`.
 
 ## Quick Start
 

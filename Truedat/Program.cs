@@ -1054,6 +1054,9 @@ namespace Truedat
             Console.WriteLine("                      precision; key-moves.json beside it when hashes moved.");
             Console.WriteLine("  --store-roundtrip <catalog>");
             Console.WriteLine("                      Per-entry equality of store vs catalog at the store's precision; exit 1 on any difference.");
+            Console.WriteLine("  --browse            Read-only. A prompt for looking through what the store holds about each file: its");
+            Console.WriteLine("                      lengths, what its tags declare, the items in its tags, pictures and fingerprints.");
+            Console.WriteLine("                      Type help at the prompt. Commands can also be piped in.");
             Console.WriteLine("  --store-info        Measurements (bytes/track, speed, coverage, conflicts, edges) and state");
             Console.WriteLine("                      (generation, whether the published files are behind it, the command that closes it).");
             Console.WriteLine("  --store-summary     Read-only. A short block you can paste in public: how often the three key profiles");
@@ -1163,7 +1166,7 @@ namespace Truedat
             // v2 store (S1): the store path is explicit, never guessed (a default beside a mirror
             // catalog would put SQLite on SMB).
             "store", "store-import", "library-root", "root-role", "machine-adopt",
-            "store-export", "export-root", "store-roundtrip", "store-info", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
+            "store-export", "export-root", "store-roundtrip", "store-info", "browse", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
             // v2 S2: the edges producer rides on a scan; opt-in, store-only output. --edges-export writes the companion file; --budget caps a library scan.
             // --no-store / --no-edges are the one-run overrides of the config keys `store` / `edges`.
             "edges", "budget", "edges-export", "no-store", "no-edges",
@@ -2824,6 +2827,7 @@ namespace Truedat
             string? storeExportPath = null;      // --store-export <out.json>: the store -> catalog, through the unchanged writer
             string? storeExportRoot = null;      // --export-root <path>: which root to export when the store has several
             string? storeRoundtripCatalog = null; // --store-roundtrip <catalog>: per-entry byte-equality of store vs catalog
+            bool browseMode = false;              // --browse: the store browser, a prompt over what the store holds per file
             bool storeInfoMode = false;           // --store-info: measurements (bytes/track, RTF, coverage, dupes, key moves)
             bool storeSummaryMode = false;        // --store-summary: read-only, paste-sized — key agreement, edges at a join, feature range
             bool storeSummaryMinimal = false;     // --store-summary-min: the same rows without the sentences that explain them
@@ -3014,6 +3018,7 @@ namespace Truedat
                 else if (canonical == "export-root" && i + 1 < args.Length) storeExportRoot = args[++i];
                 else if (canonical == "store-roundtrip" && i + 1 < args.Length) storeRoundtripCatalog = args[++i];
                 else if (canonical == "store-info") storeInfoMode = true;
+                else if (canonical == "browse") browseMode = true;
                 else if (canonical == "store-summary") storeSummaryMode = true;
                 else if (canonical == "store-summary-min") { storeSummaryMode = true; storeSummaryMinimal = true; }
                 else if (canonical == "store-vacuum") storeVacuumMode = true;
@@ -3274,7 +3279,7 @@ namespace Truedat
             WorkFolder.Configure(AppDomain.CurrentDomain.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
             WorkFolder.BeginOnFirstUse = null;
-            if (!IsReadingRun(statsMode, storeInfoMode, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
+            if (!IsReadingRun(statsMode, storeInfoMode || browseMode, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
                               noLibrary: transcodeMode || convertDirMode || synthesize || seedMoods || inspectPath != null))
                 // The first working-file path a writing verb asks for settles that library's folder and moves what is beside the
                 // catalog — keyed on the folder the verb actually touches, never on a guess. The library scan settles its own
@@ -3325,7 +3330,7 @@ namespace Truedat
                 Environment.ExitCode = 2;
                 return;
             }
-            bool storeVerb = storeImportMode || storeExportPath != null || storeRoundtripCatalog != null || storeInfoMode || storeSummaryMode || storeVacuumMode || edgesExportMode;
+            bool storeVerb = storeImportMode || storeExportPath != null || storeRoundtripCatalog != null || storeInfoMode || browseMode || storeSummaryMode || storeVacuumMode || edgesExportMode;
             // Store and edges are ON by default (operator 2026-10-18), but this block only RESOLVES a store the command line or the
             // config file asked for, or adopts one that exists. Making one when there is none happens at each scan's entry
             // (EnsureDefaultStore), so no read or maintenance verb that passes through here can create a store.
@@ -3962,6 +3967,12 @@ namespace Truedat
             if (storeInfoMode)
             {
                 Environment.ExitCode = global::Truedat.Store.StoreInfoCommand.Run(storePath, auditLog, _storeCatalogPath);
+                return;
+            }
+            if (browseMode)
+            {
+                // Commands come from the keyboard at a prompt, or from a pipe or a file with no prompt printed.
+                Environment.ExitCode = global::Truedat.Store.StoreBrowser.Run(storePath, Console.In, Console.Out, prompt: !Console.IsInputRedirected);
                 return;
             }
             if (storeSummaryMode)
@@ -18130,6 +18141,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SummaryAdviceSelfTest.Run(Assert);                       // the scan summary's advice for entries lacking the newest fields
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
+            StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
             TagItemSelfTest.Run(Assert);                             // store v7: the inventory of a file's tag items
             TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
