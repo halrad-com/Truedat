@@ -786,7 +786,7 @@ namespace Truedat.Store
                     else if (b == null) continue;                        // not observed this time: never a change, never a wipe
                     else
                     {
-                        if (!TrackEntryMapper.ContentEqualWithinNoise(k, a, b)) drift.Add(k);
+                        if (!TrackEntryMapper.ContentEqualWithinNoise(k, a, b) && !TrackEntryMapper.IsNotMeasuredContent(k)) drift.Add(k);
                         if (!TrackEntryMapper.ContentEqualExact(k, a, b)) changed.Add(k);
                     }
                 }

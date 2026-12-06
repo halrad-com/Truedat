@@ -155,6 +155,7 @@ namespace Truedat
         public double? DynamicComplexity { get; set; }        // lowlevel.dynamic_complexity, 4dp
         public double[]? Thpcp12 { get; set; }                // tonal.thpcp folded 36->12 (key-invariant), unit-max, 4dp
         public int? ChromaFold { get; set; }                  // which grouping hpcp12 / thpcp12 were folded with (Program.ChromaFoldCurrent); null = written before the marker
+        public string? NotMeasured { get; set; }              // STORE ONLY (track_content.notMeasured), never in the catalog: the stand-in fields the extractor gave nothing for; "" = all measured, null = unknown
         public double? BeatsIntervalMean { get; set; }        // inter-beat interval mean (s), from rhythm.beats_position
         public double? BeatsIntervalStdev { get; set; }       // inter-beat interval stdev (s) — beatgrid steadiness
         public double? BeatsIntervalMin { get; set; }         // shortest inter-beat interval (s)
@@ -18161,6 +18162,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
+            NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in
             TagMiningSelfTest.Run(Assert);                           // store v7: what is found in comments and lyrics
             TagItemSelfTest.Run(Assert);                             // store v7: the inventory of a file's tag items
             TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)
@@ -30185,6 +30187,23 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // preset has it enabled. NaN signals "block absent"; plugin side falls back.
                 var loudnessRange = NavDbl(root, "lowlevel.loudness_ebu128.loudness_range", double.NaN);
 
+                // The always-present fields above whose value is a stand-in because the extractor gave none (danceability 0.5,
+                // loudness -20, ...). Kept in the store only (track_content.notMeasured), under the store's column names, in this
+                // order. bpm 0 is no tempo whether the extractor gave none or found fewer than two beats.
+                var notMeasured = new List<string>();
+                void NotGiven(string field, string path) { if (double.IsNaN(NavDbl(root, path, double.NaN))) notMeasured.Add(field); }
+                if (double.IsNaN(NavDbl(root, "rhythm.bpm", double.NaN)) || bpm == 0) notMeasured.Add("bpm");
+                if (loudnessSource != "ebu128") notMeasured.Add("loudness");
+                NotGiven("spectralCentroid", "lowlevel.spectral_centroid.mean");
+                NotGiven("spectralFlux", "lowlevel.spectral_flux.mean");
+                NotGiven("danceability", "rhythm.danceability");
+                NotGiven("onsetRate", "rhythm.onset_rate");
+                NotGiven("zeroCrossingRate", "lowlevel.zerocrossingrate.mean");
+                NotGiven("spectralRms", "lowlevel.spectral_rms.mean");
+                NotGiven("dissonance", "lowlevel.dissonance.mean");
+                NotGiven("pitchSalience", "lowlevel.pitch_salience.mean");
+                NotGiven("chordsChangesRate", "tonal.chords_changes_rate");
+
                 // Extended features — all nullable, propagate NaN/missing as null so legacy
                 // consumers don't see bogus zeros. Precision is picked per field: dB/LU values
                 // at 2 dp, Hz at 1 dp, tiny spectral energies at 6 dp, everything else at 4 dp.
@@ -30426,6 +30445,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     TuningNontemperedEnergyRatio = tuningNontemperedEnergyRatio,
                     AverageLoudness = averageLoudness,
                     ChromaFold = ChromaFoldCurrent,   // every analysis by this build, chroma or not
+                    NotMeasured = string.Join(",", notMeasured),
                     Hpcp12 = hpcp12,
                     DynamicComplexity = dynamicComplexity,
                     Thpcp12 = thpcp12,
@@ -32206,6 +32226,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     DynamicComplexity = sf.DynamicComplexity,
                     Thpcp12 = sf.Thpcp12,
                     ChromaFold = sf.ChromaFold,          // the marker travels with the values it describes
+                    NotMeasured = sf.NotMeasured,        // and so does the list of fields that were not measured
                     BeatsIntervalMean = sf.BeatsIntervalMean,
                     BeatsIntervalStdev = sf.BeatsIntervalStdev,
                     BeatsIntervalMin = sf.BeatsIntervalMin,

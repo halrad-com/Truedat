@@ -189,6 +189,22 @@ carries chroma or beat energy keeps its own marker, a missing one included. A tr
 takes the new values and writes no `value-drift` rows to `conflict`: those rows are for two measurements under the same
 rules that disagree.
 
+**What was not measured (schema v7).** When the extractor gives no value for one of eleven always-present fields, the
+saved value is a stand-in that reads like a measurement: `bpm` 0, `loudness` -20, `spectralCentroid` 2000, `spectralFlux`
+0.1, `danceability` 0.5, and 0 for `onsetRate`, `zeroCrossingRate`, `spectralRms`, `dissonance`, `pitchSalience` and
+`chordsChangesRate`. `track_content.notMeasured` lists the ones that hold a stand-in, by their column names, comma-separated,
+in that order. `bpm` is listed for no tempo either way: none given, or fewer than two beats found. Three states:
+- a list: those fields were not measured;
+- `''` (empty): every one was measured;
+- NULL: unknown. The description was written before the column existed, or by something that measured nothing (a catalog
+  import).
+An analysis writes its own list. An arrival that measured nothing keeps the stored list while the values it supplies equal
+the stored ones, and sets it back to NULL when they differ, since the list describes the values beside it. A change in the
+list is not a measurement that drifted and makes no `conflict` row. The list cannot be recovered for a track analyzed before
+it existed (the extractor's output is deleted at parse), so NULL rows become known only as tracks are analyzed again. Store
+only: the catalog never carries it, and no saved value changes, so `chromaFold` is unchanged. A store an earlier build left
+at schema 7 gains the column, all NULL, when it is next opened for writing.
+
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with
 beats and regularity, start / end / mean LUFS, fade, silence and its source, RMS crest and transition, the

@@ -101,7 +101,7 @@ namespace Truedat.Store
                 for (int v = current + 1; v <= target; v++)
                 {
                     StoreLog.Info($"applying schema v{v} to {db.Path}");
-                    db.Exec(LoadScript(v));
+                    db.Exec(v >= 7 ? WithoutColumnsHeld(db, LoadScript(v)) : LoadScript(v));   // v7 onward may run over tables an unreleased build made
                     SchemaV2Migration.RunDataStep(db, v);
                     SchemaV3Migration.RunDataStep(db, v);
                     SchemaV4Migration.RunDataStep(db, v);
@@ -148,7 +148,7 @@ namespace Truedat.Store
             if (ReadVersion(db) != 7) return;
             if (db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == "0")
             {
-                db.Exec(LoadScript(7));
+                db.Exec(WithoutColumnsHeld(db, LoadScript(7)));
                 StoreLog.Notice("The store gained the table for what comments and lyrics hold (tag_found); --verify --backfill --backfill-level identity fills it for files already scanned.");
             }
             if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact') WHERE name = 'mapped';") == "0")
@@ -156,6 +156,21 @@ namespace Truedat.Store
                 db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
                 StoreLog.Info("tag_fact gained its mapped column");
             }
+            if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('track_content') WHERE name = 'notMeasured';") == "0")
+            {
+                db.Exec("ALTER TABLE track_content ADD COLUMN notMeasured TEXT;");
+                StoreLog.Info("track_content gained its notMeasured column (NULL, unknown, until a track is analyzed again)");
+            }
+        }
+
+        /// <summary>The script less each <c>ALTER TABLE t ADD COLUMN c</c> whose column the store already holds, so the v7 script can be
+        /// run again over a store an earlier unreleased build left at 7. Every other statement in it is CREATE ... IF NOT EXISTS.</summary>
+        static string WithoutColumnsHeld(SqliteDb db, string script)
+        {
+            var rx = new System.Text.RegularExpressions.Regex(@"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)[^;]*;\s*$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+            return rx.Replace(script, m =>
+                db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{m.Groups[1].Value}') WHERE name = '{m.Groups[2].Value}';") == "0" ? m.Value : "");
         }
 
         static string LoadScript(int version)

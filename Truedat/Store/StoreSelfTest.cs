@@ -2755,7 +2755,8 @@ namespace Truedat.Store
                     var dead = new List<string>();
                     // A column the writer does not emit is dead UNLESS the emission registry (FieldPolicy) is what
                     // cuts it: trackId and bpmHistogram are TrackFeatures fields the store still captures.
-                    foreach (var c in columns) if (!emitted.Contains(c) && !FieldPolicy.IsExcluded(c) && c != "lastModified") dead.Add(c);
+                    // notMeasured is store-only by design (schema v7): it is never a catalog key.
+                    foreach (var c in columns) if (!emitted.Contains(c) && !FieldPolicy.IsExcluded(c) && c != "lastModified" && c != "notMeasured") dead.Add(c);
                     assert(dead.Count == 0, "DRIFT: every content/copy column is an emitted catalog key" + (dead.Count == 0 ? "" : " — dead: " + string.Join(", ", dead)));
                     // The mapper's own split must be the DDL's split (the C4 pin, both directions).
                     var mapperContent = new HashSet<string>(TrackEntryMapper.ContentColumnNames, StringComparer.Ordinal);

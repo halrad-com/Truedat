@@ -190,6 +190,9 @@ namespace Truedat.Store
             T("fingerprint_v1_audioHead64kMd5Source", e => e.FingerprintV1?.AudioHead64kMd5Source, (e, v) => Fp(e).AudioHead64kMd5Source = v),
             // ---- columns added after schema v4, in the order they were added
             Later(5, I("chromaFold", e => F(e).ChromaFold, (e, v) => F(e).ChromaFold = (int)v)),   // how hpcp12 / thpcp12 were grouped
+            // Store only, never in the catalog: the always-present fields whose value is a stand-in because the extractor gave none.
+            // "" = all measured; NULL = unknown (written before the column, or by something that measured nothing).
+            Later(7, T("notMeasured", e => F(e).NotMeasured, (e, v) => F(e).NotMeasured = v)),
         };
 
         static readonly string[] Names = Array.ConvertAll(Cols, c => c.Name);
@@ -227,6 +230,25 @@ namespace Truedat.Store
             get { for (int k = 0; k < LegacyContentIdx.Length; k++) if (LegacyContentIdx[k] != ContentIdx[k]) return false; return true; }
         }
         static readonly int ChromaFoldCol = Array.FindIndex(Cols, c => c.Name == "chromaFold");
+        static readonly int NotMeasuredCol = Array.FindIndex(Cols, c => c.Name == "notMeasured");
+
+        /// <summary>True for the content column that lists the fields not measured. A change in it is a change in what is known about
+        /// the values, not a measurement that drifted, so it never makes a drift record.</summary>
+        internal static bool IsNotMeasuredContent(int k) => ContentIdx[k] == NotMeasuredCol;
+
+        /// <summary>True when every content value the arrival supplies equals the stored one exactly — the list of fields not measured
+        /// and the chroma marker aside. An arrival with no list of its own keeps the stored list only then: the list describes the
+        /// values beside it, and once they change it describes nothing (back to NULL, unknown).</summary>
+        static bool SuppliedValuesMatch(object?[] row, object?[] storedContent)
+        {
+            for (int k = 0; k < ContentIdx.Length; k++)
+            {
+                int i = ContentIdx[k];
+                if (i == NotMeasuredCol || i == ChromaFoldCol || row[i] == null) continue;
+                if (!ValueEqual(Cols[i].Kind, storedContent[k], row[i], exact: true)) return false;
+            }
+            return true;
+        }
         static readonly int Hpcp12Col = Array.FindIndex(Cols, c => c.Name == "hpcp12");
         static readonly int Thpcp12Col = Array.FindIndex(Cols, c => c.Name == "thpcp12");
         static readonly int BeatsLoudnessCol = Array.FindIndex(Cols, c => c.Name == "beatsLoudness");
@@ -459,6 +481,7 @@ namespace Truedat.Store
             for (int k = 0; k < ContentIdx.Length; k++)
             {
                 if (ContentIdx[k] == ChromaFoldCol && ownMarker) continue;
+                if (ContentIdx[k] == NotMeasuredCol && merged[NotMeasuredCol] == null && !SuppliedValuesMatch(row, storedContent)) continue;
                 if (merged[ContentIdx[k]] == null) merged[ContentIdx[k]] = storedContent[k];
             }
             return merged;

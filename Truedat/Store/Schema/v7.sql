@@ -99,3 +99,8 @@ CREATE TABLE IF NOT EXISTS tag_found (
   origin      TEXT NOT NULL,
   PRIMARY KEY (location_id, seq)
 ) WITHOUT ROWID;
+
+-- Which always-present fields of the description hold a stand-in because the extractor gave none (danceability 0.5, loudness
+-- -20 and the rest): a comma-separated list of this table's column names, in a fixed order. '' = every one measured; NULL =
+-- unknown, a description written before this column or by something that measured nothing (a catalog import). Store only.
+ALTER TABLE track_content ADD COLUMN notMeasured TEXT;
