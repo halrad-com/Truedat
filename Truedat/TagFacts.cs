@@ -6,8 +6,7 @@ namespace Truedat
     /// <summary>What a file's own tags declare, under one name per fact whatever the container. The names are MusicBrainz
     /// Picard's tag names, and each container's spelling is Picard's too. A fact is what the file says; nothing here checks it.
     /// The spellings follow Picard's published tag mapping (its documentation's "Appendix A: Tag Mapping", read 2026-12-05).
-    /// Left to the item's own name: ID3v2's people-list frames (TIPL, TMCL, IPLS), and the MP4 atoms that hold a number
-    /// instead of text (trkn, disk, tmpo, cpil and the like).
+    /// Left to the item's own name: ID3v2's people-list frames (TIPL, TMCL, IPLS).
     /// <c>acoustid_fingerprint</c>, the fingerprint a tagger wrote into the file, is one of them; it is kept apart from the
     /// fingerprint truedat computes (<see cref="Fpcalc"/>).</summary>
     internal static class TagFacts
@@ -46,7 +45,7 @@ namespace Truedat
             ("conductor", "text", true, "track"), ("copyright", "text", false, "track"), ("date", "date", false, "album"),
             ("director", "text", true, "track"), ("discnumber", "text", false, "track"), ("discsubtitle", "text", false, "album"),
             ("djmixer", "text", true, "track"), ("encodedby", "text", false, "track"), ("encodersettings", "text", false, "track"),
-            ("engineer", "text", true, "track"), ("genre", "text", true, "track"), ("grouping", "text", false, "track"),
+            ("engineer", "text", true, "track"), ("gapless", "int", false, "track"), ("genre", "text", true, "track"), ("grouping", "text", false, "track"),
             ("isrc", "code", true, "track"), ("itunes_cddb_1", "id", false, "album"), ("key", "text", false, "track"),
             ("label", "text", true, "album"), ("language", "code", true, "track"), ("license", "text", false, "track"),
             ("lyricist", "text", true, "track"), ("media", "text", false, "album"), ("mixer", "text", true, "track"), ("mood", "text", true, "track"),
@@ -148,6 +147,8 @@ namespace Truedat
             ("Original Artist", null, "originalartist"), ("Year", null, "date"), ("MUSICBRAINZ_ALBUMSTATUS", null, "releasestatus"),
             ("MUSICBRAINZ_ALBUMTYPE", null, "releasetype"), ("MixArtist", null, "remixer"), ("Weblink", null, "website"),
             // MP4 atoms
+            ("trkn", null, "tracknumber"), ("disk", null, "discnumber"), ("tmpo", null, "bpm"), ("cpil", null, "compilation"), ("pgap", null, "gapless"),
+            ("shwm", null, "showmovement"), ("©mvi", null, "movementnumber"), ("©mvc", null, "movementtotal"),
             ("©grp", null, "grouping"), ("©nam", null, "title"), ("©ART", null, "artist"), ("©alb", null, "album"),
             ("----:com.apple.iTunes:Acoustid Id", null, "acoustid_id"), ("----:com.apple.iTunes:Acoustid Fingerprint", null, "acoustid_fingerprint"),
             ("aART", null, "albumartist"), ("soaa", null, "albumartistsort"), ("----:com.apple.iTunes:ALBUMARTISTS", null, "albumartists"),

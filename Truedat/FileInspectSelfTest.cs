@@ -52,6 +52,13 @@ namespace Truedat
             assert(FileInspect.ImageSize(Jpeg(200, 300), out w, out h) && w == 200 && h == 300, $"inspect: a JPEG's frame header gives its size, past the segment before it ({w}x{h})");
             var gif = Encoding.ASCII.GetBytes("GIF89a").Concat(new byte[] { 0x40, 0x01, 0xF0, 0x00, 0, 0, 0 }).ToArray();
             assert(FileInspect.ImageSize(gif, out w, out h) && w == 320 && h == 240, $"inspect: a GIF header gives its size ({w}x{h})");
+            string n1 = FileInspect.Mp4Number("trkn", new byte[] { 0, 0, 0, 3, 0, 12, 0, 0 }) + " | " + FileInspect.Mp4Number("trkn", new byte[] { 0, 0, 0, 3, 0, 0, 0, 0 })
+                      + " | " + FileInspect.Mp4Number("disk", new byte[] { 0, 0, 0, 1, 0, 2 }) + " | " + FileInspect.Mp4Number("tmpo", new byte[] { 0, 120 })
+                      + " | " + FileInspect.Mp4Number("cpil", new byte[] { 1 }) + " | " + FileInspect.Mp4Number("pgap", new byte[] { 0 })
+                      + " | " + (FileInspect.Mp4Number("trkn", new byte[] { 0, 3 }) ?? "null") + " | " + (FileInspect.Mp4Number("xyzw", new byte[] { 0, 120 }) ?? "null")
+                      + " | " + (FileInspect.Mp4Number("tmpo", new byte[0]) ?? "null");
+            assert(n1 == "3/12 | 3 | 1/2 | 120 | 1 | 0 | null | null | null",
+                $"inspect: an MP4 number atom reads as its number, with its total when it has one; an atom not known to hold a number, or one too short, gives none ({n1})");
             assert(!FileInspect.ImageSize(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, out w, out h) && w == 0 && h == 0, "inspect: bytes that are no known image give no size");
             assert(!FileInspect.ImageSize(Png(10, 10).Take(18).ToArray(), out _, out _), "inspect: a PNG cut off inside its header gives no size");
             assert(!FileInspect.ImageSize(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0, 0 }, out _, out _), "inspect: a JPEG with no frame header gives no size");

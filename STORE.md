@@ -108,8 +108,8 @@ order found. The values are what the file says and nothing checks them.
   `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,
   `musicbrainz_albumid`, `acoustid_fingerprint` and the rest. The names are MusicBrainz Picard's tag names, and the spellings follow
   Picard's published tag mapping (read 2026-12-05). Where one item carries two facts, such as `3/12`, it is the first one's
-  (`tracknumber`). ID3v2's people-list frames and the MP4 atoms that hold a number (`trkn`, `disk`, `tmpo`, `cpil`) keep their
-  own names; an MP4 number is shown as its bytes in hex.
+  (`tracknumber`). ID3v2's people-list frames keep their own names. An MP4 atom that holds a number is read as
+  that number (`trkn` gives `tracknumber` `3/12`, `tmpo` gives `bpm` `120`).
 - **An item's own name (`mapped` = 0).** An item no spelling names is kept under its on-disk name: `TXXX:LOVE RATING`,
   `ZuneMediaID`, `UFID:<owner>`, a Vorbis field's name. Such a value longer than 1,024 characters is not a fact; `tag_item`
   still lists the item.

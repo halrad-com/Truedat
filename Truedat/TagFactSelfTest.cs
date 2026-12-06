@@ -77,10 +77,10 @@ namespace Truedat
             {
                 Item("ID3v2.4", "GRP1", "", "g"), Item("APE", "MixArtist", "", "r"), Item("ASF", "WM/OriginalReleaseTime", "", "1969-09-26"), Item("ID3v2.4", "TXXX", "WORK", "w"),
                 Item("Vorbis comment", "REPLAYGAIN_TRACK_GAIN", "", "-6.5 dB"), Item("ID3v2.3", "TRCK", "", "3/12"), Item("ID3v2.3", "TPOS", "", "1/2"), Item("Vorbis comment", "TOTALTRACKS", "", "12"),
-                Item("MP4", "trkn", "", "0x00000003000c0000"), Item("ID3v2.3", "TIPL", "", "producer / Someone"),
+                Item("MP4", "trkn", "", "3/12"), Item("MP4", "tmpo", "", "120"), Item("MP4", "cpil", "", "1"), Item("MP4", "pgap", "", "1"), Item("ID3v2.3", "TIPL", "", "producer / Someone"),
             }));
-            assert(published == "grouping=g | remixer=r | originaldate=1969-09-26 | work=w | replaygain_track_gain=-6.5 dB | tracknumber=3/12 | discnumber=1/2 | totaltracks=12 | ~trkn=0x00000003000c0000 | ~TIPL=producer / Someone",
-                $"tag-fact: the spellings are the published ones; a number with its total is the number's fact, and a number atom or a people list keeps its own name ({published})");
+            assert(published == "grouping=g | remixer=r | originaldate=1969-09-26 | work=w | replaygain_track_gain=-6.5 dB | tracknumber=3/12 | discnumber=1/2 | totaltracks=12 | tracknumber=3/12 | bpm=120 | compilation=1 | gapless=1 | ~TIPL=producer / Someone",
+                $"tag-fact: the spellings are the published ones; a number with its total is the number's fact, an MP4 number atom has its name, and a people list keeps its own ({published})");
 
             var raw = TagFacts.FromItems(new[]
             {

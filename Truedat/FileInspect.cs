@@ -409,9 +409,29 @@ namespace Truedat
                         Text(r, block, id, "", "UTF-8", bytes.Length, data.Text, IsLyricsName(type) ? "lyrics" : "text");
                     else
                         r.Items.Add(new Item { Block = block, Id = id, Kind = "binary", Bytes = bytes.Length,
-                                               Value = bytes.Length > 0 && bytes.Length <= 16 ? "0x" + string.Concat(bytes.Select(b => b.ToString("x2", Inv))) : null });
+                                               Value = Mp4Number(type, bytes) ?? (bytes.Length > 0 && bytes.Length <= 16 ? "0x" + string.Concat(bytes.Select(b => b.ToString("x2", Inv))) : null) });
                 }
             }
+        }
+
+        static readonly HashSet<string> Mp4Integers = new HashSet<string>(StringComparer.Ordinal)
+            { "tmpo", "cpil", "pgap", "pcst", "shwm", "©mvi", "©mvc", "stik", "rtng", "tvsn", "tves" };
+
+        /// The number an MP4 atom holds, as text: "3/12" for a track or disc number with its total, "3" without one, and the
+        /// plain integer for the atoms that hold one. Null for any other atom and for a payload of the wrong length; the caller
+        /// then shows the bytes.
+        internal static string? Mp4Number(string type, byte[] d)
+        {
+            if (type == "trkn" || type == "disk")
+            {
+                if (d.Length < 6) return null;
+                int n = (d[2] << 8) | d[3], of = (d[4] << 8) | d[5];
+                return of > 0 ? n.ToString(Inv) + "/" + of.ToString(Inv) : n.ToString(Inv);
+            }
+            if (!Mp4Integers.Contains(type) || d.Length < 1 || d.Length > 8) return null;
+            long v = 0;
+            foreach (byte b in d) v = (v << 8) | b;
+            return v.ToString(Inv);
         }
 
         static void ReadAsf(Report r, TagLib.Asf.Tag tag)
