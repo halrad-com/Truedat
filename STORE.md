@@ -144,9 +144,10 @@ time its tags are read: when it is analyzed, when a scan finds its tags or times
 - `source` `lyrics`: lyrics in the tags. `language` when an ID3v2 lyrics frame declares one, `lines` (lines that hold
   something), `chars`, `timed_lines` (lines that begin with a time stamp such as `[01:02.50]`; every line of a synchronized
   lyrics frame), and `sha256` of the text.
-- `source` `lyrics-file`: a `.lrc` or `.txt` beside the audio file with the audio file's name. `bytes`, `lines`, `chars`,
-  `timed_lines`, and `sha256` of the file's bytes. A file over 1 MB gives `bytes` alone. A `.txt` is recorded whatever it
-  holds; nothing checks that it is lyrics.
+- `source` `lyrics-file`: a `.lrc` beside the audio file with the audio file's name. `bytes`, `lines`, `chars`,
+  `timed_lines`, and `sha256` of the file's bytes. A file over 1 MB gives `bytes` alone. `--lyrics-files` (also a config
+  key, default `lrc`) names other extensions to read the same way, such as `lrc,txt`; a file under any of them is recorded
+  whatever it holds, and nothing checks that it is lyrics.
 
 Nothing here judges what it finds, and none of it is in `mbxmoods.json`. A scan writes the rows for each file it analyzes
 or whose tags changed; `--verify --backfill --backfill-level identity --store` writes them for files analyzed earlier.

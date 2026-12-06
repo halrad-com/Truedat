@@ -116,6 +116,8 @@ namespace Truedat
             // Operator 2026-10-25: a store-only install. With a store in force, false writes the store only — no catalog, sidecar or
             // edges file (files already there are kept once in a .retired zip and removed). Default true: today's behaviour.
             new Setting { Key = "publish",         Kind = Kind.Bool, Default = "true", Help = "write catalog files beside the store" },
+            // Operator 2026-12-06: .txt lyrics parked; adding an extension later should not need a build.
+            new Setting { Key = "lyrics-files",    Kind = Kind.Text, Default = "lrc", Help = "extensions of a lyrics file beside a track (e.g. lrc,txt)" },
             new Setting { Key = "split-mb",        Kind = Kind.Int,  Min = 16, Max = 1900, Default = "1900", Help = "catalog part size (MB)" },
         };
 

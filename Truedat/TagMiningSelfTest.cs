@@ -77,16 +77,36 @@ namespace Truedat
             File.WriteAllBytes(audio, FileInspectSelfTest.Flac(new byte[16])); File.Copy(audio, staged);
             byte[] lrc = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Encoding.UTF8.GetBytes("[00:01.00]un\n[00:02.00]deux\n")).ToArray();
             File.WriteAllBytes(Path.Combine(dir, "song.lrc"), lrc);
-            File.WriteAllBytes(Path.Combine(dir, "song.txt"), new byte[TagMining.FileLimit + 1]);
+            File.WriteAllText(Path.Combine(dir, "song.txt"), "a rip log, or anything else");
+            string big = Path.Combine(dir, "big.flac");
+            File.WriteAllBytes(big, FileInspectSelfTest.Flac(new byte[16]));
+            File.WriteAllBytes(Path.Combine(dir, "big.lrc"), new byte[TagMining.FileLimit + 1]);
             File.WriteAllText(Path.Combine(dir, "other.lrc"), "not this song's");
 
             string direct = Show(TagFacts.ReadAll(audio)?.Found ?? new List<TagMining.Found>());
-            string want = "lyrics-file:bytes=" + lrc.Length + " <song.lrc> | lyrics-file:lines=2 <song.lrc> | lyrics-file:chars=28 <song.lrc> | lyrics-file:timed_lines=2 <song.lrc> | lyrics-file:sha256=" + Sha(lrc) + " <song.lrc>"
-                        + " | lyrics-file:bytes=" + (TagMining.FileLimit + 1) + " <song.txt>";
-            assert(direct == want, $"tag-mining: a .lrc or .txt with the audio file's name gives its size, counts and the hash of its bytes; one over the limit gives its size alone; another song's file is not read ({direct})");
+            string want = "lyrics-file:bytes=" + lrc.Length + " <song.lrc> | lyrics-file:lines=2 <song.lrc> | lyrics-file:chars=28 <song.lrc> | lyrics-file:timed_lines=2 <song.lrc> | lyrics-file:sha256=" + Sha(lrc) + " <song.lrc>";
+            assert(direct == want, $"tag-mining: a .lrc with the audio file's name gives its size, counts and the hash of its bytes; a .txt of the same name is not read; another song's file is not read ({direct})");
+            string bigFound = Show(TagFacts.ReadAll(big)?.Found ?? new List<TagMining.Found>());
+            assert(bigFound == "lyrics-file:bytes=" + (TagMining.FileLimit + 1) + " <big.lrc>", $"tag-mining: a .lrc over the limit gives its size alone ({bigFound})");
             string viaStaged = Show(TagFacts.ReadAll(staged, audio)?.Found ?? new List<TagMining.Found>());
             assert(viaStaged == want, $"tag-mining: when a staged copy is read, the lyrics file is looked for beside the file itself ({viaStaged})");
             assert((TagFacts.ReadAll(staged)?.Found.Count ?? -1) == 0, "tag-mining: a file with no comment, no lyrics and no lyrics file beside it gives an empty set");
+
+            // --lyrics-files / config lyrics-files: which files beside the audio are read, without a new build.
+            var saved = TagMining.LyricsFileExtensions;
+            try
+            {
+                assert(TagMining.TrySetLyricsFiles("lrc, .TXT", out var e1) && string.Join(",", TagMining.LyricsFileExtensions) == ".lrc,.txt" && e1 == null,
+                    $"tag-mining: --lyrics-files takes a list, with or without dots, any case ({string.Join(",", TagMining.LyricsFileExtensions)})");
+                string withTxt = Show(TagFacts.ReadAll(audio)?.Found ?? new List<TagMining.Found>());
+                assert(withTxt.Contains("<song.txt>") && withTxt.Contains("<song.lrc>"), $"tag-mining: a .txt is read once --lyrics-files names it ({withTxt})");
+                TagMining.LyricsFileExtensions = saved;
+                assert(!TagMining.TrySetLyricsFiles("lrc,a/b", out var e2) && e2 != null && TagMining.LyricsFileExtensions == saved,
+                    "tag-mining: an extension holding a path character is refused and changes nothing");
+                assert(!TagMining.TrySetLyricsFiles(" , ", out var e3) && e3 != null, "tag-mining: an empty list is refused");
+                assert(string.Join(",", saved) == ".lrc", "tag-mining: the default is .lrc alone");
+            }
+            finally { TagMining.LyricsFileExtensions = saved; }
 
             string mp3 = Path.Combine(dir, "real.mp3");
             TagItemSelfTest.TaggedMp3(mp3, FileInspectSelfTest.Png(4, 4));

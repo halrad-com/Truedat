@@ -10,11 +10,32 @@ namespace Truedat
 {
     /// <summary>What is found in a file's comments and lyrics, for the store (tag_found). The text itself is never kept: a
     /// comment gives a row per thing a pattern below finds in it, and lyrics give their counts and a hash. Lyrics can also sit
-    /// beside the audio file, as a .lrc or .txt of the same name. Nothing here judges what it finds.</summary>
+    /// beside the audio file, as a file of the same name with an extension --lyrics-files names (.lrc by default). Nothing here judges what it finds.</summary>
     internal static class TagMining
     {
         internal const string Comment = "comment", Lyrics = "lyrics", LyricsFile = "lyrics-file";
         internal const long FileLimit = 1024 * 1024;   // a larger file beside the audio is recorded by its size alone
+
+        /// <summary>The extensions of a lyrics file beside the audio file. .lrc alone by default; --lyrics-files (also a config key)
+        /// adds others, such as .txt, without a new build (operator 2026-12-06: .txt parked until it is known to be needed).</summary>
+        internal static string[] LyricsFileExtensions = { ".lrc" };
+
+        /// <summary>Sets <see cref="LyricsFileExtensions"/> from a comma-separated list ("lrc,.txt"). A list that is empty or names
+        /// an extension holding anything but letters and digits is refused and changes nothing.</summary>
+        internal static bool TrySetLyricsFiles(string list, out string? error)
+        {
+            var exts = new List<string>();
+            foreach (var raw in (list ?? "").Split(','))
+            {
+                string e = raw.Trim().TrimStart('.').ToLowerInvariant();
+                if (e.Length == 0) continue;
+                if (e.Length > 16 || !e.All(char.IsLetterOrDigit)) { error = $"--lyrics-files: '{raw.Trim()}' is not a file extension"; return false; }
+                if (!exts.Contains("." + e)) exts.Add("." + e);
+            }
+            if (exts.Count == 0) { error = "--lyrics-files: give at least one extension, such as lrc or lrc,txt"; return false; }
+            LyricsFileExtensions = exts.ToArray(); error = null;
+            return true;
+        }
 
         internal sealed class Found
         {
@@ -115,12 +136,12 @@ namespace Truedat
             found.Add(new Found { Source = source, Name = "timed_lines", Value = timed.ToString(), Origin = origin });
         }
 
-        /// <summary>A .lrc or .txt beside the audio file with the audio file's own name. Its size, counts and hash; a file over
+        /// <summary>A file beside the audio file with the audio file's own name and an extension in <see cref="LyricsFileExtensions"/>. Its size, counts and hash; a file over
         /// <see cref="FileLimit"/> gives its size alone, and one that cannot be read gives nothing.</summary>
         internal static List<Found> FromLyricsFiles(string audioPath)
         {
             var found = new List<Found>();
-            foreach (var ext in new[] { ".lrc", ".txt" })
+            foreach (var ext in LyricsFileExtensions)
             {
                 try
                 {

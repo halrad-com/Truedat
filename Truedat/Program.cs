@@ -1008,6 +1008,8 @@ namespace Truedat
             Console.WriteLine("                      A review prompt only — it never excludes anything by itself.");
             Console.WriteLine("  --no-stage          Disable UNC source staging; workers read source directly");
             Console.WriteLine("  --stage-dir <path>  Override staging dir (default %TEMP%\\.truedat-stage)");
+            Console.WriteLine("  --lyrics-files <list>  Extensions of a lyrics file beside a track, read with the store (default lrc;");
+            Console.WriteLine("                      e.g. lrc,txt). Also a config key.");
             Console.WriteLine("  --no-quick-cache    Disable the tags-only quick cache tier (head-64k check);");
             Console.WriteLine("                      mtime-drifted files always take the full audio-hash check");
             Console.WriteLine("  --no-dir-batch      Stat each file individually instead of enumerating its folder once");
@@ -1183,6 +1185,8 @@ namespace Truedat
             // --clear and --reset archive the library's truedat files, remove them and scan from nothing (--clear keeps the
             // operator's own files, --reset takes them too); --imeanit confirms either when nobody is at the console. None is a config key.
             "clear", "reset", "imeanit",
+            // which files beside a track are read as its lyrics (config key `lyrics-files`, default lrc)
+            "lyrics-files",
         };
 
         /// <summary>Flags that consume the next token as a value. Used to turn a
@@ -1201,7 +1205,7 @@ namespace Truedat
             // "store" is deliberately absent: its value is optional (bare --store = the default location, S2 C0).
             "library-root", "root-role", "store-export", "export-root", "store-roundtrip", "page-size", "store-dir",
             "budget",   // "edges-export" is deliberately absent: its value is optional (bare = beside the catalog).
-            "split-mb",
+            "split-mb", "lyrics-files",
         };
 
         /// <summary>True when <paramref name="canonical"/> consumes the next token as its value.</summary>
@@ -3217,6 +3221,15 @@ namespace Truedat
                 else if (canonical == "refresh-chroma") _refreshChroma = true;
                 else if (canonical == "refresh-authenticity") _refreshAuthenticity = true;   // plan row R: opt-in remeasure of an older bitUsage method
                 else if (canonical == "stage-dir" && i + 1 < args.Length) { _stageOpts.StageDir = args[++i]; }
+                else if (canonical == "lyrics-files" && i + 1 < args.Length)
+                {
+                    if (!TagMining.TrySetLyricsFiles(args[++i], out var lyricsError))
+                    {
+                        Console.Error.WriteLine($"Error: {lyricsError}");
+                        Environment.ExitCode = 1;
+                        return;
+                    }
+                }
                 else if (canonical == "max-duration" && i + 1 < args.Length)
                 {
                     if (!int.TryParse(args[++i], out _maxEssentiaDurationSecs) || _maxEssentiaDurationSecs <= 0)
@@ -15448,7 +15461,7 @@ namespace Truedat
             ["restore"] = "a path",               ["root-role"] = "a role",
             ["sample-rate"] = "a number",         ["seed"] = "a value",
             ["seed-catalog"] = "a path",          ["seed-target"] = "a path",
-            ["split-mb"] = "a number",            ["stage-dir"] = "a path",
+            ["split-mb"] = "a number",            ["stage-dir"] = "a path",            ["lyrics-files"] = "a list such as lrc,txt",
             ["stats-detail"] = "a value",         ["store-dir"] = "a path",
             ["store-export"] = "a path",          ["store-roundtrip"] = "a path",
             ["synth-moods"] = "a path",           ["synth-output"] = "a path",

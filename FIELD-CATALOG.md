@@ -146,7 +146,7 @@ scan without a store keeps none of it. `STORE.md` describes the tables; `truedat
 |---|---|---|
 | A file's lengths, each with its source (`container`, `library`, `decoded`) | view `duration` (`track_duration`) | file header, library XML, the analysis decode |
 | What the file's tags declare, under one name per fact (`title`, `language`, `isrc`, `musicbrainz_albumid`, …) or the item's own name | `tag_fact`, names declared in `tag_fact_name` | TagLib |
-| What was found in the file's comments and lyrics (links, ids, named stores, lyrics counts and hash, a `.lrc` / `.txt` beside the file); never the text | `tag_found` | TagLib, the file beside it |
+| What was found in the file's comments and lyrics (links, ids, named stores, lyrics counts and hash, a `.lrc` beside the file, or what `--lyrics-files` names); never the text | `tag_found` | TagLib, the file beside it |
 | The inventory of the file's tag items: block, id, declared encoding, size, picture type / dimensions / hash; no values | `tag_item` | TagLib |
 | The Chromaprint fingerprint truedat computes | `value`, producer `fpcalc` | `fpcalc.exe` (optional) |
 | The AcoustID fingerprint a tagger wrote into the file | `tag_fact`, name `acoustid_fingerprint` | TagLib |
