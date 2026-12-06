@@ -24,7 +24,6 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - A scan no longer prints a line for every file it skips on purpose — short files, DSD and video, and files over `--max-duration` — nor for a file that failed in an earlier scan. They are still in the log (`--audit`) and `mbxmoods-skipped.csv`, and the summary's Skipped row now says the files failed before and points at `--list-review`.
 - The summary's Processed count adds up only the rows it prints.
 - The scan's Store line points to `truedat --config` for its settings instead of listing the flags that turn the store off.
-- Tag names in the store follow the spellings MusicBrainz Picard publishes for each tag format.
 
 ### Fixed
 
