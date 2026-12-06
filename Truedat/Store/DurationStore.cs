@@ -16,7 +16,8 @@ namespace Truedat.Store
         {
             if (contentChanged) dal.ExecBound("DELETE FROM track_duration WHERE location_id = ? AND source = ?;", locationId, Decoded);
             double? sec = entry.Features?.AnalyzedLengthSec;
-            if (!sec.HasValue || double.IsNaN(sec.Value) || double.IsInfinity(sec.Value) || sec.Value <= 0) return;   // zero or less is no length
+            if (!sec.HasValue || double.IsNaN(sec.Value) || double.IsInfinity(sec.Value)) return;
+            if (sec.Value <= 0) { StoreLog.Debug($"decoded length {sec.Value} s for location {locationId} is not a length; no row written"); return; }
             long ms = (long)Math.Round(sec.Value * 1000.0, MidpointRounding.AwayFromZero);
             dal.ExecBound("INSERT INTO track_duration(location_id, source, ms, run_id, updated_utc) VALUES (?, ?, ?, ?, ?) " +
                           "ON CONFLICT(location_id, source) DO UPDATE SET ms = excluded.ms, run_id = excluded.run_id, updated_utc = excluded.updated_utc;",

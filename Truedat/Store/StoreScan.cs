@@ -356,7 +356,7 @@ namespace Truedat.Store
             }
             // The WHOLE library, always (StoreDal.LibraryRoots): a scan or a verb publishes every entry it holds, wherever the files are.
             // Passing the root the scan loaded made it publish one drive's tracks — or refuse, with the library under two roots.
-            try { ExportCommand.Execute(new ExportOptions { StorePath = storePath, OutPath = catalogPath }, report); return null; }
+            try { ExportCommand.Execute(new ExportOptions { StorePath = storePath, OutPath = catalogPath, Audit = StoreLog.Threshold == StoreLogLevel.Trace }, report); return null; }
             catch (Exception ex) { return ex; }
         }
     }

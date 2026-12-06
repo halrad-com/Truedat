@@ -62,6 +62,8 @@ namespace Truedat
         {
             var found = FromItems(items);
             if (audioPath != null) found.AddRange(FromLyricsFiles(audioPath));
+            if (found.Count > 0)
+                Truedat.Store.StoreLog.Trace($"found in comments and lyrics: {found.Count} rows ({string.Join(", ", found.GroupBy(f => f.Source).Select(g => g.Key + " " + g.Count()))}) for {audioPath ?? "(no path)"}");
             return found;
         }
 
@@ -127,17 +129,22 @@ namespace Truedat
                     if (!fi.Exists) continue;
                     string origin = fi.Name;
                     found.Add(new Found { Source = LyricsFile, Name = "bytes", Value = fi.Length.ToString(), Origin = origin });
-                    if (fi.Length > FileLimit) continue;
+                    if (fi.Length > FileLimit)
+                    {
+                        Truedat.Store.StoreLog.Debug($"lyrics file {p}: {fi.Length} bytes, over {FileLimit}; its size alone is kept");
+                        continue;
+                    }
+                    Truedat.Store.StoreLog.Trace($"lyrics file {p}: {fi.Length} bytes");
                     byte[] data = File.ReadAllBytes(p);
                     string text;
                     using (var r = new StreamReader(new MemoryStream(data), Encoding.UTF8, detectEncodingFromByteOrderMarks: true)) text = r.ReadToEnd();
                     TextFacts(found, LyricsFile, origin, text, allTimed: false);
                     found.Add(new Found { Source = LyricsFile, Name = "sha256", Value = Hash(data), Origin = origin });
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-                catch (ArgumentException) { }
-                catch (NotSupportedException) { }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is NotSupportedException)
+                {
+                    Truedat.Store.StoreLog.Warn($"lyrics file beside {audioPath} ({ext}) could not be read: {ex.GetType().Name}: {ex.Message}");
+                }
             }
             return found;
         }

@@ -3266,6 +3266,9 @@ namespace Truedat
             }
 
             _audit = auditLog;
+            // The store's log follows --audit for every verb, not only those that set it themselves: under --verify --backfill
+            // and a scan's tag read its lines were never written.
+            global::Truedat.Store.StoreLog.SetVerbose(auditLog);
             // S2 C0: the store location is resolved ONCE, here, for every verb that touches a store — the
             // store-only verbs always, --stats/--duplicates only when --store was given (they stay JSON-backed
             // otherwise). Default = beside the catalog when local, a local per-library path when the catalog

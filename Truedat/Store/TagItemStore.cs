@@ -34,6 +34,7 @@ namespace Truedat.Store
             bool same = held.Count == rows.Count;
             for (int i = 0; same && i < rows.Count; i++) same = held[i] == Key(rows[i]);
             if (same) return false;
+            StoreLog.Trace($"tag_item: location {locationId} {held.Count} -> {rows.Count} rows");
             Forget(dal, locationId);
             long seq = 0;
             foreach (var r in rows)

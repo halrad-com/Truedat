@@ -146,9 +146,16 @@ namespace Truedat.Store
         internal static void CompleteCurrent(SqliteDb db)
         {
             if (ReadVersion(db) != 7) return;
-            if (db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == "0") db.Exec(LoadScript(7));
+            if (db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == "0")
+            {
+                db.Exec(LoadScript(7));
+                StoreLog.Notice("The store gained the table for what comments and lyrics hold (tag_found); --verify --backfill --backfill-level identity fills it for files already scanned.");
+            }
             if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact') WHERE name = 'mapped';") == "0")
+            {
                 db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
+                StoreLog.Info("tag_fact gained its mapped column");
+            }
         }
 
         static string LoadScript(int version)
