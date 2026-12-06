@@ -3,7 +3,8 @@
 Date: 2026-05-23 (updated 2026-07-11 — legacy fingerprint pipeline removed; updated 2026-07-26 —
 re-verified against `Program.cs`, including staging/sweep behavior changed the same day; re-verified
 2026-08-09 for v0.5.4.7 — the harmonic + capture-once field wave added NO new runtime dependencies:
-every new field derives from the existing Essentia output, parsed in-process)
+every new field derives from the existing Essentia output, parsed in-process; updated 2026-12-05 —
+`fpcalc.exe` is back as an optional tool for one purpose, the fingerprint kept in the store)
 Scope: runtime dependencies of `dist/truedat/truedat.exe` and what happens when each is absent. Authoritative source: `Truedat/Program.cs` + `dist/truedat/` contents.
 
 ## Lookup mechanism
@@ -17,9 +18,10 @@ All native helpers are located via `FindTool(exeName, params searchDirs)` in `Pr
 | **`essentia_streaming_extractor_music.exe`** | **HARD** (default scan) | `MoodsMode`, `--file-list`, `--analyze-file`, `--folder` | `Console.Error.WriteLine("Error: essentia_streaming_extractor_music.exe not found")` and the mode aborts. No fallback — moods cannot be computed without it. |
 | **`ffmpeg.exe`** | **SOFT** for default scan / **HARD** for some modes | `ComputeBitUsage`, `ComputeHfAnalysis` (Phase 2.5+3+5 signals), multi-channel downmix retry, `Unsupported codec` retry (e.g. `.opus`), `--transcode`, backfill features tier | Lazy-resolved via `_ffmpegPath`. On null: every helper that consumes it returns `null` and the worker continues — affected features simply omit from JSON. Status banner prints `not found (multi-channel files will be skipped)`. **Hard fail** in `--transcode` and the backfill features tier prints `WARNING: ffmpeg not found on PATH — features tier will silently skip every entry.` Phase 4 verdict block downgrades to `"unknown"`/`"n/a"` because Signal F (`hfSpectralStructure`) and `bitUsage` vote weights vanish. **Same omission shape can be requested explicitly** via `--no-bitusage` (drops `ComputeBitUsage` only) or `--no-hf-analysis` (drops `ComputeHfAnalysis` only) — both flags are orthogonal to ffmpeg presence and skip the subprocess regardless. |
 | **`ffprobe.exe`** | **SOFT** | `--transcode` (source-rate matching) | Lazy. `--transcode` still works without it but loses native-rate matching. Default scan does not call ffprobe. |
+| **`fpcalc.exe`** | **SOFT**, and only with a store | A scan with a store (each analyzed file), `--verify --backfill` (fingerprint tier) | Looked for beside the exe, then in the current directory. Without it, or without a store, no Chromaprint fingerprint is computed and nothing else changes. A file it fails on is logged and has no fingerprint. |
 | **NuGet: `TagLibSharp`, `System.Text.Json`** | Merged into exe via ILRepack | All TagLib reads, all JSON I/O | Not separable at runtime — already inside `truedat.exe`. |
 
-The legacy fingerprint binaries (`essentia_streaming_md5.exe`, `fpcalc.exe`, `essentia_standard_chromaprinter.exe`) and the modes that invoked them (`--fingerprint` / `--md5-only` / `--quick-fingerprint` / `--details`) were removed on 2026-07-11 (v5.4.0).
+The legacy fingerprint binaries (`essentia_streaming_md5.exe`, `fpcalc.exe`, `essentia_standard_chromaprinter.exe`) and the modes that invoked them (`--fingerprint` / `--md5-only` / `--quick-fingerprint` / `--details`) were removed on 2026-07-11 (v5.4.0). `fpcalc.exe` returned on 2026-12-05 for the store-only fingerprint in the row above; none of those modes came back, and the catalog still carries no fingerprint from it.
 
 ## Source staging
 

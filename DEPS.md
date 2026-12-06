@@ -2,32 +2,46 @@
 
 Binary dependencies not built by this project. Place alongside `truedat.exe` in `dist/truedat/`.
 
-FFmpeg binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
+The FFmpeg and Chromaprint binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
 
 ## FFmpeg (Optional)
 
-Enables multi-channel audio downmixing, the `Unsupported codec` decode retry (e.g. `.opus`), the `bitUsage` / HF-analysis authenticity signals, and the standalone `--transcode` utility (`ffprobe.exe` matches source rate/depth for `--transcode`).
+Enables multi-channel audio downmixing, the `Unsupported codec` decode retry (e.g. `.opus`), the `bitUsage` / HF-analysis authenticity signals, and the standalone `--transcode` utility (`ffprobe.exe` matches source rate/depth).
 
 | File | Size | SHA-256 |
 |------|------|---------|
-| `ffmpeg.exe` | 224 MB | `9c6b03ec0c5b5efc6c471ec81d3bdc99b50d88c0cdefbfe0cb6e1b55e28cd331` |
-| `ffprobe.exe` | 224 MB | `307a1f169d1e3c0c099aa3eb384a5de53b1a489ccb9b9a4c2d3082b8bf1d2188` |
-| `ffplay.exe` | 225 MB | `8c268f0046fe9f1c31e55bd37d038907823221c92f90986b653d60d5a8ba14c3` |
+| `ffmpeg.exe` | 209 MB | `59c8a17f012f148bdce12b93f8cba2d37f281a3e0e856d505608ca5eaa4520ed` |
+| `ffprobe.exe` | 208 MB | `2fac541ccf404a600c62c9f7be14600dd98ae5679defb31f5ed2fe71e3a388a8` |
+| `ffplay.exe` | 210 MB | `21f5d5880eddfc5dab0f0dedb1d21a0c3ce1dba62ae8776d227739a3521d25f6` |
 
-- **Version**: `2026-08-20-git-7d77562d2a-full_build-www.gyan.dev`
-- **Compiler**: gcc 16.1.0 (Rev2, MSYS2)
+- **Version**: `2026-10-08-git-ec420ba161-full_build-www.gyan.dev`
+- **Compiler**: gcc 16.2.0 (Rev4, MSYS2)
 - **License**: GPL-3.0+ (`--enable-gpl --enable-version3`)
 - **Download**: https://www.gyan.dev/ffmpeg/builds/ — "git master full" build (`ffmpeg-<date>-git-<hash>-full_build.7z`)
 - **Branch**: [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps)
 - **Note**: Only `ffmpeg.exe` and `ffprobe.exe` are used by truedat. `ffplay.exe` ships with the FFmpeg distribution but is not needed.
 
+## Chromaprint fpcalc (Optional)
+
+With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat keeps each analyzed file's Chromaprint fingerprint in the store. The unmodified Windows x86-64 binary from the Chromaprint release.
+
+| File | Size | SHA-256 |
+|------|------|---------|
+| `fpcalc.exe` | 4 MB | `1fff0e00387ae96eb461f9913511e3adfd4f634cf80c67c761fc88f69027251e` |
+
+- **Version**: 1.6.2 (`chromaprint-fpcalc-1.6.2-windows-x86_64.zip`)
+- **License**: LGPL-2.1 (Chromaprint's own source is MIT; the binary includes FFmpeg code)
+- **Download**: https://acoustid.org/chromaprint
+- **Branch**: [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps)
+
 ## Essentia
 
-The x64 extractor built from `essentia-build/` (see `bringup.md`) is carried on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch as well as in [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat) — the two copies are byte-identical.
+The x64 extractor is built from `essentia-build/` (see `bringup.md`). The current build, `output-x64.8`, is in [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat). The [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch carries an older one, `output-x64.5`.
 
-| File | SHA-256 |
-|------|---------|
-| `essentia_streaming_extractor_music.exe` | `6441e29e5e6ed180d0d6ba78f4ee94240571eb38a657210a83a76756892e7229` |
+| File | Build | SHA-256 |
+|------|-------|---------|
+| `essentia_streaming_extractor_music.exe` (`dist/truedat/`) | `output-x64.8` | `902159370d4d6e85f850ae94b2d735e15820af517d587e212225248ceb57d837` |
+| `essentia_streaming_extractor_music.exe` (`truedat-deps`) | `output-x64.5` | `5114426816ef64f11cb3b8c53844dc324cf420272ba9d757e148bc7edf224a98` |
 
 ### i686 (superseded)
 

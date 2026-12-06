@@ -64,7 +64,7 @@ high level — what MBXHub uses it for.
 | `hpcp12[12]` | `tonal.hpcp.mean` folded 36→12 (the three bins nearest each semitone), unit-max. Index 0 is A at the track's own estimated tuning; the cells ascend by semitone (A, A#, B … G#). Entries analyzed before 2026-11-13 grouped the bins one position off, which put a quarter of each note into the cell below; analyzing the track again corrects it | num[] | harmonic-texture matching (chroma) |
 | `dynamicComplexity` | `lowlevel.dynamic_complexity` | num | dynamics feature; re-scan wave marker |
 | `thpcp12[12]` | `tonal.thpcp` folded 36→12, unit-max | num[] | harmonic-texture (transposition-invariant chroma: rotated so the STRONGEST pitch class is at index 0 — often the tonic, not always; it is not key-transposed) |
-| `chromaFold` | set by truedat, not read from the extractor | int | which grouping `hpcp12` / `thpcp12` were folded with: `2` = each note's three bins in one cell (the corrected grouping). Absent on a track written before the marker existed, so its grouping is not recorded. Written for every analyzed track, with or without chroma. `--refresh-chroma` re-analyzes tracks whose marker is absent or older |
+| `chromaFold` | set by truedat, not read from the extractor | int | which rules produced this track's saved values. `2` = the corrected chroma grouping (each note's three bins in one cell); `3` = also beat energy and the energy fields kept at their full decimal places (the current number). Absent on a track written before the marker existed, so its rules are not recorded. Written for every analyzed track, with or without chroma. `--refresh-chroma` re-analyzes tracks whose marker is absent or older |
 | `beatsIntervalMean/Stdev/Min/Max` | diffs of `rhythm.beats_position` (s) | num | beat-regularity feature |
 | `spectralCentroidStdev` | `lowlevel.spectral_centroid.stdev` | num | within-track variability |
 | `spectralEnergyStdev` | `lowlevel.spectral_energy.stdev` | num | within-track variability |
@@ -136,6 +136,20 @@ high level — what MBXHub uses it for.
 | `fingerprint.v1{...}` | composite identity (codec/props/LAME tag) | dedup, verify; authenticity verdict input |
 | `fileMd5` | whole-file MD5 (only written under `--file-md5`) | none (MBXHub indexes `audioStreamSha256`) |
 | `lastModified`, `analysisDuration` | housekeeping | scan cache / ETA |
+
+## Kept in the store only (not in `mbxmoods.json`)
+
+A scan with a store keeps more about each file than the catalog carries. None of the following is a catalog field, and a
+scan without a store keeps none of it. `STORE.md` describes the tables; `truedat --browse` shows them per file.
+
+| What | Where in the store | Source |
+|---|---|---|
+| A file's lengths, each with its source (`container`, `library`, `decoded`) | view `duration` (`track_duration`) | file header, library XML, the analysis decode |
+| What the file's tags declare, under one name per fact (`title`, `language`, `isrc`, `musicbrainz_albumid`, …) or the item's own name | `tag_fact`, names declared in `tag_fact_name` | TagLib |
+| The inventory of the file's tag items: block, id, declared encoding, size, picture type / dimensions / hash; no values | `tag_item` | TagLib |
+| The Chromaprint fingerprint truedat computes | `value`, producer `fpcalc` | `fpcalc.exe` (optional) |
+| The AcoustID fingerprint a tagger wrote into the file | `tag_fact`, name `acoustid_fingerprint` | TagLib |
+| Edge rows (head and tail of each track) | `edge` | Essentia frames |
 
 ---
 
