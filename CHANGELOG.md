@@ -29,9 +29,6 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Fixed
 
 - A copy of the store kept from before a store update was counted under Reports in the summary's size block. It has its own "Old stores" line now, which says what it is and that you can delete it.
-- An MP4 track or disc number, tempo and similar number tags are kept as their numbers instead of raw bytes.
-- A WMA file's comment was not read, so it was missing from `--inspect` and the store.
-- A length of zero or less is no longer saved as the file's length.
 
 ## [0.5.5.4-EV9] — 2026-12-03
 
