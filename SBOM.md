@@ -108,7 +108,7 @@ the recorded ones. (The extractor on that branch is **not** current — it is MD
 
 ### Chromaprint fpcalc (Optional Dependency)
 
-With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is a separate download, not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
+With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
 
 Source: [Chromaprint](https://acoustid.org/chromaprint) ([acoustid/chromaprint](https://github.com/acoustid/chromaprint))
 

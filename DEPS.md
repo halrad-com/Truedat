@@ -2,7 +2,7 @@
 
 Binary dependencies not built by this project. Place alongside `truedat.exe` in `dist/truedat/`.
 
-The FFmpeg and Chromaprint binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
+`fpcalc.exe` is in `dist/truedat/` and on the deps branch. The FFmpeg binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
 
 ## FFmpeg (Optional)
 
