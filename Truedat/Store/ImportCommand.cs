@@ -648,6 +648,7 @@ namespace Truedat.Store
                 : sharedRun;
             WriteDescriptionAndCopy(dal, loc, res.EntityId, contentKey, contentKeyKind, runId, producerKey, producerVersion, entry, key, now, r, locationChanged, replaceCopy,
                 scanCacheHit: source.StartsWith(ScanCachePrefix, StringComparison.Ordinal));
+            DurationStore.WriteDecoded(dal, loc, runId, entry, replaceCopy, now);   // v7: the length this analysis decoded, when it is one
             // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).
             VerdictStore.DeriveForEntity(dal, res.EntityId, now);
 

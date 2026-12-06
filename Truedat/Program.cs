@@ -1515,6 +1515,9 @@ namespace Truedat
         /// flushes, beside the catalog's keys. The catalog alone is not enough on a FRESH scan — at the first checkpoint it holds only
         /// the few tracks analysed by then, so the root was inferred from whichever sub-folder those shared (MTest, 2026-10-18).</summary>
         static string[]? _scanWorkPaths;
+        /// <summary>What the library states as each listed file's length, in milliseconds (0 = it states none) — a library scan's
+        /// input to the store's lengths table (store schema v7). Null in a run with no library.</summary>
+        static Dictionary<string, int>? _scanLibraryLengths;
 
         /// <summary>The root hint for a store flush: the catalog's keys plus the scan's whole work list (<see cref="_scanWorkPaths"/>).</summary>
         internal static IEnumerable<string> ScanRootHints(IEnumerable<string> catalogKeys, IReadOnlyCollection<string>? workPaths)
@@ -5394,6 +5397,7 @@ namespace Truedat
                 if (!folderMode)
                     global::Truedat.Store.StoreResult.BeginList(fileListPaths.Count > 1 ? string.Join("|", fileListPaths) : (fileListPath ?? ""), filePaths.Count);
                 _scanWorkPaths = filePaths.ToArray();   // the store's root hint: the whole list, never just what is analysed so far
+                _scanLibraryLengths = null;
 
                 // Find Essentia (mirror MoodsMode resolution).
                 var flBaseDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -7485,6 +7489,8 @@ namespace Truedat
                 // The store's root hint: the whole work list, so a fresh scan's first checkpoint cannot infer its root from the
                 // few tracks finished by then.
                 _scanWorkPaths = tracks.Where(t => !string.IsNullOrEmpty(t.Location)).Select(t => t.Location!).ToArray();
+                _scanLibraryLengths = new Dictionary<string, int>(PathComparer.Instance);
+                foreach (var t in tracks) if (!string.IsNullOrEmpty(t.Location)) _scanLibraryLengths[t.Location!] = t.TotalTimeMs;
                 var msLikelyCached = new List<ITunesTrack>();
                 var msLikelyWork = new List<ITunesTrack>();
                 foreach (var t in tracks)
@@ -12694,6 +12700,12 @@ namespace Truedat
                 if (r.Ok) { if (r.Entries + r.Failures > 0) Console.WriteLine($"  [store checkpoint: {r.Entries} entries{(_stageOpts.Edges ? $", {r.Edges} tracks folded" : "")}, {r.Failures} failures · {r.ElapsedMs / 1000.0:F1}s]"); }
                 else Console.Error.WriteLine($"  WARNING: store checkpoint not written ({r.Error}); its entries stay queued for the next commit");
                 return r;
+            }
+            // Store v7: what the library states as each listed file's length. After the flush, so a file first stored by this run has its row.
+            if (r.Ok && _scanLibraryLengths != null)
+            {
+                try { global::Truedat.Store.DurationStore.WriteLibrary(_storePath, _scanLibraryLengths); }
+                catch (Exception ex) { global::Truedat.Store.StoreLog.Warn($"the library's lengths were not written to the store: {ex.Message}"); }
             }
             // T18: the publication that follows writes the companion with the catalog and sidecar, so the store step does not write it too.
             FinishScanStore(_storePath, r, global::Truedat.Store.ScanSink.Total, _stageOpts.Edges, null, _edgeSettings, _scanStartedUtc);
@@ -17990,6 +18002,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SummaryAdviceSelfTest.Run(Assert);                       // the scan summary's advice for entries lacking the newest fields
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
+            DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good

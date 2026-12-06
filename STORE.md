@@ -52,6 +52,7 @@ One row of file facts per copy, one audio description per media:
 | `track_location` | copy | path (relative, canonical, display), the catalog's `lastModified`, present / missing / retired |
 | `track_content` | media | every Essentia descriptor, bitUsage, the HF signals, the content key — once however many copies |
 | `track_copy` | copy | tags as found in the copy, `fingerprint.v1`, `fileMd5`, SMFM, `analysisDuration` |
+| `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
 | `edge` | (content key, producer version, head / tail) | the typed edge row (below): scalars + the edge's HPCP; the opt-in arrays when captured. One version per track: when a fold at the current producer version lands, the track's rows at every other version (`edge`, `segment`, whole-track `value`) are pruned, and every scan sweeps the store for residue an earlier version bump left — the `run` rows are the history. Every library scan and `--folder` scan ends with a routine compaction (a plain VACUUM in WAL mode, safe with the hub attached), so the file shrinks on its own; per-file runs (`--file-list`, `--analyze-file`) leave it to the next one; `--store-vacuum` is for changing the page size |
@@ -61,8 +62,24 @@ One row of file facts per copy, one audio description per media:
 | `work_item` | (entity, producer) | review records imported from the scan ledgers (review state, attempts) |
 | `conflict`, `check_result` | event | drift between runs, sha collisions, split disagreements; checks |
 
-Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v6.sql`); an older store migrates
+Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v7.sql`); an older store migrates
 forward on first open by a newer build (backup first), and an older build refuses a newer store.
+
+**A file's lengths, each with its source (schema v7, 2026-12-05).** A file has more than one length, and they can differ.
+The store keeps each one beside where it came from:
+
+| `source` | What it is | Written |
+|---|---|---|
+| `container` | what the file's own header states (the catalog's `fingerprint.v1.durationMs`) | with the copy's other facts; held in `track_copy`, not copied |
+| `library` | what the music library (the iTunes XML) states for the file | by every library scan, for every file the library lists |
+| `decoded` | how much audio the extractor decoded when it analyzed the copy | only by an analysis; replaced by the next one |
+
+`track_duration` holds the `library` and `decoded` rows (`location_id`, `source`, `ms`, the measuring `run_id` for a decoded
+length, `updated_utc`). The view `duration` lists all three in one shape: `SELECT source, ms FROM duration WHERE location_id = ?`.
+A source with nothing to say has no row, so an absent row means "no length from this source" and never zero. The values are
+kept as read; the store does not compare them or pick one. Neither the library's length nor the decoded length is in
+`mbxmoods.json`, so a scan with no store keeps neither, and a file analyzed before v7 has no decoded row until it is analyzed
+again. A store at v6 gains the table when it is opened, after a backup (`truedat.db.bak.v6.<time>`).
 
 **More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
 `zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,

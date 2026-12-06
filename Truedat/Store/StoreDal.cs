@@ -534,6 +534,7 @@ namespace Truedat.Store
             Exec("UPDATE check_result SET location_id = ? WHERE location_id = ?;", keep, drop);
             Exec("DELETE FROM verdict WHERE location_id = ?;", drop);
             Exec("DELETE FROM track_copy WHERE location_id = ?;", drop);
+            DurationStore.Forget(this, drop);
             Exec("DELETE FROM track_location WHERE id = ?;", drop);
         }
 

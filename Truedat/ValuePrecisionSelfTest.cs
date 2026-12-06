@@ -118,7 +118,7 @@ namespace Truedat
                 using (global::Truedat.Store.StoreLog.Quiet())
                 {
                     int schemaNow = global::Truedat.Store.StoreSchema.CurrentVersion;
-                    assert(schemaNow == 6, $"precision-store: the store's schema is version 6 ({schemaNow})");
+                    assert(schemaNow >= 6, $"precision-store: the store's schema is version 6 or later, the one that changed the places ({schemaNow})");
                     var changed = FieldPrecision.StoreDpBeforeV6;
                     assert(changed.Count == 10 && changed.TryGetValue("beatsLoudness", out int was) && was == 2 && FieldPrecision.StoreDp("beatsLoudness") == 6,
                         $"precision-store: ten fields hold more places than a version 5 store did, beat energy 2 -> 6 among them ({changed.Count} listed)");
@@ -176,7 +176,7 @@ namespace Truedat
                             { wrong++; if (firstWrong == "") firstWrong = $"{kv.Key}: stored {stored}, reads {R(now)}, was {R(was5)}"; }
                         }
                     }
-                    assert(version == "6", $"precision-store: a version 5 store is brought to version 6 when opened ({version})");
+                    assert(version == schemaNow.ToString(), $"precision-store: a version 5 store is brought to the current version when opened ({version})");
                     assert(wrong == 0, $"precision-store: and every value in it reads exactly as it did before ({wrong} of {changed.Count} differ; first: {firstWrong})");
                     assert(Directory.GetFiles(Path.Combine(root, "lib"), "truedat.db.bak.v5.*").Length == 1, "precision-store: with a backup of the version 5 store beside it first");
 
