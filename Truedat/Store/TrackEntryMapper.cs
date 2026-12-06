@@ -775,6 +775,7 @@ namespace Truedat.Store
             var e = new TrackEntry { Features = new TrackFeatures(), LastModified = lastModified };
             for (int i = 0; i < Cols.Length; i++)
                 if (values[i] != null) Cols[i].Set(e, values[i]!);
+            if (e.FingerprintV1 != null) Program.RelabelCodec(e.FingerprintV1);   // as the catalog reader does: a codec this build names, stored as 'other' by an earlier one
             return e;
         }
 

@@ -1093,7 +1093,8 @@ namespace Truedat
             Console.WriteLine("  --refresh-chroma    Re-analyze every track that does not carry the current marker (chromaFold): tracks");
             Console.WriteLine("                      analyzed before a correction to how values are saved (the chroma grouping; beat energy");
             Console.WriteLine("                      and the energy fields kept in full). On an older library that is every track, so it");
-            Console.WriteLine("                      is a full pass. Opt-in.");
+            Console.WriteLine("                      is a full pass. Opt-in. Not needed for marker 4 (the codec names for .asf, AIFF,");
+            Console.WriteLine("                      WavPack): any scan relabels those without analyzing.");
             Console.WriteLine("  --refresh           Re-analyze entries missing the newest feature fields; with the store and");
             Console.WriteLine("                      edges on (config or flags), also tracks the store lists as lacking edge rows:");
             Console.WriteLine("                      one scan, the scan's workers and progress, edges written as each track lands.");
@@ -2588,8 +2589,10 @@ namespace Truedat
         ///   1 = the first chroma grouping (a note's energy split across two cells)
         ///   2 = the corrected chroma grouping (2026-11-13)
         ///   3 = beat energy, the chord-number rate, the zero-crossing spread, the energy fields and the HF energy share kept at
-        ///       their full places (FieldPrecision; store schema v6). Until then beat energy kept one digit.</summary>
-        internal const int ChromaFoldCurrent = 3;
+        ///       their full places (FieldPrecision; store schema v6). Until then beat energy kept one digit.
+        ///   4 = .asf audio, AIFF and WavPack get their codec name (wma, aiff, wavpack) instead of 'other' (2026-12-06). An entry
+        ///       written earlier is relabeled when the catalog is read (RelabelCodec), so it needs no new analysis for this.</summary>
+        internal const int ChromaFoldCurrent = 4;
         /// <summary><c>--refresh-chroma</c>: re-analyze every track that does not carry the current marker. Opt-in — on
         /// a library scanned before the marker's current number that is every track, a full pass.</summary>
         internal static bool _refreshChroma;
@@ -15028,6 +15031,7 @@ namespace Truedat
         internal static string FormatKind(string? codec) => (codec ?? "").Trim().ToLowerInvariant() switch
         {
             "flac" or "alac" or "wav" or "aiff" or "ape" => "lossless",
+            "wavpack" => "lossless, or lossy in WavPack's hybrid mode",
             "mp3" or "aac" or "opus" or "vorbis" or "ogg" or "mpc" => "lossy",
             "wma" => "lossy or lossless (TagLib cannot tell them apart)",
             "m4a" => "lossy or lossless (ALAC vs AAC undetermined)",
@@ -20696,6 +20700,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(FormatKind("").StartsWith("not recorded", StringComparison.Ordinal),
                     "formats: no fingerprint means no codec, not an inferred one");
                 Assert(FormatKind("other") == "unrecognized container", "formats: NormalizeCodec's own catch-all");
+                // 2026-12-06: .asf, AIFF and WavPack were 'other'; an AIFF never had its hi-res check.
+                Assert(CodecFromMime("taglib/asf", null).Codec == "wma" && CodecFromMime("taglib/aiff", null).Codec == "aiff" && CodecFromMime("taglib/aif", null).Codec == "aiff"
+                       && CodecFromMime("taglib/wv", null).Codec == "wavpack", "formats: .asf is wma, AIFF is aiff, WavPack is wavpack");
+                Assert(CodecFromMime("taglib/xyz", null) == ("other", "taglib/xyz"), "formats: a type no case names stays 'other' and keeps the raw type");
+                Assert(IsLosslessCodecForHiresCheck("aiff") && IsLosslessCodecForHiresCheck("wavpack"), "formats: AIFF and WavPack take the hi-res check");
+                var asfOld = new FingerprintV1 { Codec = "other", CodecRaw = "taglib/asf" }; RelabelCodec(asfOld);
+                var unknownOld = new FingerprintV1 { Codec = "other", CodecRaw = "taglib/xyz" }; RelabelCodec(unknownOld);
+                Assert(asfOld.Codec == "wma" && asfOld.CodecRaw == "taglib/asf" && unknownOld.Codec == "other" && unknownOld.CodecRaw == "taglib/xyz",
+                    "formats: an entry labeled 'other' whose recorded type is now named takes the name when read; an unnamed one stays");
 
                 // FolderRollup: levelsUp 1 = the file's folder, 2 = one above it.
                 Assert(FolderRollup(@"X:\Music\Sarah\Surfacing\01.wma", 1) == @"X:\Music\Sarah\Surfacing",
@@ -28261,7 +28274,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         static bool IsLosslessCodecForHiresCheck(string? codec) => codec switch
         {
-            "flac" => true, "alac" => true, "wav" => true, "aiff" => true, _ => false,
+            "flac" => true, "alac" => true, "wav" => true, "aiff" => true, "wavpack" => true, _ => false,
         };
         static bool IsLossyCodecForTranscodeCheck(string? codec) => codec switch
         {
@@ -30947,9 +30960,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>Canonical codec string from TagLibSharp MimeType. Falls back to 'other' + codecRaw.</summary>
-        static (string Codec, string? CodecRaw) NormalizeCodec(TagLib.File file)
+        static (string Codec, string? CodecRaw) NormalizeCodec(TagLib.File file) => CodecFromMime(file.MimeType, file.Properties?.Description);
+
+        /// <summary>An entry an earlier build labeled 'other' whose recorded TagLib type this build names (.asf, AIFF and WavPack were
+        /// 'other' until 2026-12-06) takes the name a fresh read would give, from the type it already records: no file is read, so
+        /// every verb that reads the catalog or the store and writes it back (a scan, --fixup) relabels it. codecRaw is kept: it is
+        /// what the name was decided from, and the store would keep it anyway (an absent value never clears a stored one).</summary>
+        internal static void RelabelCodec(FingerprintV1 fp)
         {
-            var raw = file.MimeType ?? "";
+            if (fp.Codec != "other" || string.IsNullOrEmpty(fp.CodecRaw)) return;
+            var c = CodecFromMime(fp.CodecRaw, null).Codec;
+            if (c != "other") fp.Codec = c;
+        }
+
+        /// <summary>The codec for a TagLib MIME type (and, for MP4 and Ogg, the stream description). 'other' + the raw type when
+        /// the type is not one listed here — kept so a later build that lists it can relabel the entry without reading the file.</summary>
+        internal static (string Codec, string? CodecRaw) CodecFromMime(string? mime, string? description)
+        {
+            var raw = mime ?? "";
             switch (raw.ToLowerInvariant())
             {
                 case "audio/mpeg":
@@ -30969,7 +30997,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 case "taglib/mp4":
                     // TagLib doesn't cheaply distinguish ALAC vs AAC inside MP4.
                     // Inspect Properties.Description (e.g. "MPEG-4 Audio (alac)") when available.
-                    var desc4 = file.Properties?.Description ?? "";
+                    var desc4 = description ?? "";
                     if (desc4.IndexOf("alac", StringComparison.OrdinalIgnoreCase) >= 0) return ("alac", null);
                     if (desc4.IndexOf("aac", StringComparison.OrdinalIgnoreCase) >= 0) return ("aac", null);
                     return ("m4a", string.IsNullOrEmpty(desc4) ? null : desc4);
@@ -30977,7 +31005,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 case "audio/ogg":
                 case "taglib/opus":
                 case "taglib/ogg":
-                    var descOgg = file.Properties?.Description ?? "";
+                    var descOgg = description ?? "";
                     if (descOgg.IndexOf("opus", StringComparison.OrdinalIgnoreCase) >= 0) return ("opus", null);
                     if (descOgg.IndexOf("vorbis", StringComparison.OrdinalIgnoreCase) >= 0) return ("vorbis", null);
                     return ("ogg", string.IsNullOrEmpty(descOgg) ? null : descOgg);
@@ -30989,7 +31017,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 case "audio/x-ms-wma":
                 case "audio/wma":
                 case "taglib/wma":
+                case "taglib/asf":          // an .asf holding audio is Windows Media Audio, read by the same TagLib reader
+                case "audio/x-ms-asf":
+                case "video/x-ms-asf":
                     return ("wma", null);
+                case "taglib/aif":
+                case "taglib/aiff":
+                case "audio/x-aiff":
+                case "audio/aiff":
+                    return ("aiff", null);
+                case "taglib/wv":
+                case "audio/x-wavpack":
+                    return ("wavpack", null);
                 case "audio/x-ape":
                 case "taglib/ape":
                     return ("ape", null);
@@ -31954,7 +31993,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 long fileSize = fp.TryGetProperty("fileSize", out var fs) && fs.ValueKind == JsonValueKind.Number ? fs.GetInt64() : 0L;
                 long invStart = fp.TryGetProperty("invariantStart", out var iS) && iS.ValueKind == JsonValueKind.Number ? iS.GetInt64() : 0L;
                 long invEnd   = fp.TryGetProperty("invariantEnd",   out var iE) && iE.ValueKind == JsonValueKind.Number ? iE.GetInt64() : 0L;
-                return new FingerprintV1
+                var parsed = new FingerprintV1
                 {
                     FileSize = fileSize,
                     PathTail = GetStr(fp, "pathTail"),
@@ -31980,6 +32019,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     InvariantStart = invStart,
                     InvariantEnd = invEnd
                 };
+                RelabelCodec(parsed);   // a type this build names, labeled 'other' by an earlier one
+                return parsed;
             }
             catch
             {

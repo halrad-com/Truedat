@@ -96,12 +96,12 @@ namespace Truedat
 
         static void TestMarker(Action<bool, string> assert)
         {
-            assert(Program.ChromaFoldCurrent == 3, $"marker: this build's value rules are number 3 ({Program.ChromaFoldCurrent})");
+            assert(Program.ChromaFoldCurrent == 4, $"marker: this build's value rules are number 4 (4 = the codec names for .asf, AIFF, WavPack) ({Program.ChromaFoldCurrent})");
             bool saved = Program._refreshChroma;
             try
             {
                 Program._refreshChroma = true;
-                assert(!Program.HasCurrentFeatures(Entry(2, 0.03, true).Features), "marker: a track analyzed under the previous rules (2) is found by --refresh-chroma");
+                assert(!Program.HasCurrentFeatures(Entry(3, 0.03, true).Features), "marker: a track analyzed under the previous rules (3) is found by --refresh-chroma");
                 assert(Program.HasCurrentFeatures(Entry(Program.ChromaFoldCurrent, 0.027075, true).Features), "marker: one analyzed by this build is left alone");
                 Program._refreshChroma = false;
                 assert(Program.HasCurrentFeatures(Entry(2, 0.03, true).Features), "marker: without the switch nothing is re-analyzed for it");

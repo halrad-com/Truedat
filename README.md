@@ -687,7 +687,9 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
   --refresh-chroma        Re-analyze every track that does not carry the current marker (chromaFold):
                           tracks analyzed before a correction to how values are saved (the chroma
                           grouping; beat energy and the energy fields kept in full). On an older library that is
-                          every track, so it is a full pass; a second run finds nothing to do.
+                          every track, so it is a full pass; a second run finds nothing to do. Not
+                          needed for marker 4 (the codec names for .asf, AIFF and WavPack): any scan
+                          relabels those from the type already recorded, without analyzing.
                           Opt-in, also a config key. Works with a library scan, --folder and
                           --file-list alike.
   --refresh-authenticity
@@ -1516,6 +1518,8 @@ When the source file carries a Sony SMFM block (embedded by Sony Music Center) a
 truedat only ever *reads* SMFM, never writes it, so a missing block means the file has not been through Sony's tagger and no rescan can close that gap. Reporting is `--list-smfm` (every entry, one row, three states — `data`, `no-data`, `no-smfm`) and the narrower `--list-missing-smfm`; removal is `--strip-smfm`, which stays removed because SMFM is off by default. See [Options](#options) for each, and [`smfm-tools/`](smfm-tools/) for the format itself.
 
 ### `fingerprint.v1.codec` — two buckets that refuse to guess
+
+The names: `mp3`, `aac`, `m4a`, `alac`, `flac`, `wav`, `aiff`, `wma`, `opus`, `vorbis`, `ogg`, `ape`, `mpc`, `wavpack`, and `other` with the container type kept in `codecRaw`. An `.asf` file holding audio is `wma`. `.asf`, AIFF and WavPack files were `other` before `chromaFold` 4; an entry labeled that way is renamed from its `codecRaw` whenever the catalog is read and written back (any scan, `--fixup`), with no new analysis; `codecRaw` keeps the type it was named from. `wavpack` is lossless unless the file was made in WavPack's hybrid (lossy) mode.
 
 `wma` covers both WMA and WMA Lossless, and `m4a` covers both AAC and ALAC. The label comes from TagLib's MIME type, which cannot cheaply tell those pairs apart, so the catalog does not carry the distinction — and `--list-formats` printing a confident "lossy" over a folder of WMA Lossless would assert what it has no evidence for. Resolving it needs ffprobe on the bytes, which is what `--convert-dir <folder> --wma-lossless-only` does on the machine holding the audio. Entries predating `fingerprint.v1` carry no codec at all and get a `(not recorded)` row rather than one inferred from the file extension — the extension is precisely what a mislabelled file lies about.
 

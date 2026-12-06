@@ -25,8 +25,9 @@ Four I/O surfaces must stay in sync: `AnalyzeWithEssentiaCore` (extract), `Write
 
 **`chromaFold` is THE marker for how a build turns the extractor's output into saved values — the only one, and a contract
 with the hub** (2026-11-21; made the general marker 2026-11-29). The name is from its first use. Every analyzed track carries
-`Program.ChromaFoldCurrent` (3 today: 2 = the corrected chroma grouping, 3 = beat energy and the energy fields kept at their
-full places). **Raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
+`Program.ChromaFoldCurrent` (4 today: 2 = the corrected chroma grouping, 3 = beat energy and the energy fields kept at their
+full places, 4 = `.asf` audio, AIFF and WavPack named `wma` / `aiff` / `wavpack` instead of `other` — an older entry is relabeled
+from its recorded `codecRaw` when the catalog is read, so marker 4 needs no new analysis). **Raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
 would have saved for the same audio** — a fold, a count of decimal places, which key a field is read from — **and never add
 a second marker beside it.** A track without the current number was analyzed before such a change; `--refresh-chroma`
 (opt-in, also a config key) re-analyzes those. A marker per fix was the mistake this replaces: the chroma fix got its own
