@@ -38,3 +38,17 @@ Optional. Enables multi-channel downmixing, the `Unsupported codec` decode retry
 - **License**: GPL-3.0+ (`--enable-gpl --enable-version3`)
 - **Download**: [GyanD release 2026-10-08-git-ec420ba161](https://github.com/GyanD/codexffmpeg/releases/tag/2026-10-08-git-ec420ba161) — "git master full" build (`ffmpeg-2026-10-08-git-ec420ba161-full_build.7z`)
 - **Note**: Truedat uses `ffmpeg.exe` (downmix / retry / authenticity / `--transcode`) and `ffprobe.exe` (`--transcode` source-property matching). `ffplay.exe` ships with the FFmpeg distribution and is unused.
+
+## Chromaprint
+
+Optional. With `fpcalc.exe` beside `truedat.exe` and a store in force, Truedat keeps each analyzed file's Chromaprint fingerprint in the store. Pre-built binary downloaded from the project below — not built by Truedat, and not modified.
+
+| File | SHA-256 | MD5 |
+|------|---------|-----|
+| `fpcalc.exe` | `b5545bdf655b50e368a1844a4c13baf444e405ea5d5662396ff0292eaf9bf9e9` | `a52876ecafa75362f790f0daa315ab1e` |
+
+- **Version**: `fpcalc version 1.6.0 (FFmpeg Lavc62.11.100 Lavf62.3.100 SwR6.1.100)`
+- **Architecture**: Windows x86-64
+- **License**: LGPL-2.1 (Chromaprint's own source is MIT; the binary includes FFmpeg code)
+- **Download**: [Chromaprint 1.6.0](https://github.com/acoustid/chromaprint/releases/tag/v1.6.0) — `chromaprint-fpcalc-1.6.0-windows-x86_64.zip`
+- **Upstream**: [Chromaprint](https://acoustid.org/chromaprint) by Lukáš Lalinský
