@@ -166,11 +166,6 @@ namespace Truedat
             string after = Rows(store);
             assert(changed == 1 && again == 0 && after == "a.flac#0:lyrics-file/bytes=40@a.lrc", $"tag-mining: a later read replaces the file's set whole, and the same read again changes nothing ({changed}, {again}: {after})");
 
-            // A store an earlier build left at schema 7 without the table gets it on open.
-            using (var db = SqliteDb.Open(store, create: false)) db.Exec("DROP TABLE tag_found;");
-            Scan(store, music, a, Entry('a', set));
-            assert(Rows(store) == rows, $"tag-mining: a schema 7 store made before the table existed gains it when it is next opened for writing ({Rows(store)})");
-
             var publishError = StoreScan.Publish(store, catalog, out _);
             string text = File.Exists(catalog) ? File.ReadAllText(catalog) : "";
             assert(publishError == null && text.Length > 0 && !text.Contains("x.example") && !text.Contains("tagFound"), "tag-mining: none of it is in the catalog");

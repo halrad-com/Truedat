@@ -548,7 +548,11 @@ namespace Truedat.Store
         internal bool RetireLocation(long locationId, string nowUtc)
         {
             bool present = Row("SELECT state FROM track_location WHERE id = ?;", s => s.GetString(0), null, locationId) == "present";
-            if (present) Exec("UPDATE track_location SET state = 'retired', last_seen_utc = ? WHERE id = ?;", nowUtc, locationId);
+            if (present)
+            {
+                Exec("UPDATE track_location SET state = 'retired', last_seen_utc = ? WHERE id = ?;", nowUtc, locationId);
+                CopyChange.Changed(this, locationId);   // S7-2: leaving the disk is a change; the copy row stays, with state in track_location
+            }
             return present;
         }
 

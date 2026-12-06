@@ -236,18 +236,31 @@ namespace Truedat.Store
         /// the values, not a measurement that drifted, so it never makes a drift record.</summary>
         internal static bool IsNotMeasuredContent(int k) => ContentIdx[k] == NotMeasuredCol;
 
-        /// <summary>True when every content value the arrival supplies equals the stored one exactly — the list of fields not measured
-        /// and the chroma marker aside. An arrival with no list of its own keeps the stored list only then: the list describes the
-        /// values beside it, and once they change it describes nothing (back to NULL, unknown).</summary>
-        static bool SuppliedValuesMatch(object?[] row, object?[] storedContent)
+        /// <summary>The columns notMeasured speaks for, in its order (Program.NotMeasuredFields).</summary>
+        static readonly int[] DescribedCols = Array.ConvertAll(Program.NotMeasuredFields, n => Array.FindIndex(Cols, c => c.Name == n));
+        static readonly int[] DescribedContentK = Array.ConvertAll(DescribedCols, i => Array.IndexOf(ContentIdx, i));
+
+        /// <summary>The list of fields not measured belongs to the eleven values it describes (S7-1). An arrival with a list keeps its
+        /// own. One without takes <paramref name="other"/>'s only when each of the eleven values it carries equals the other's exactly;
+        /// otherwise the list is NULL, unknown, because a list describing other values would be false. Both rows in ToRow() order.</summary>
+        internal static object? NotMeasuredFor(object?[] row, object?[]? other)
         {
-            for (int k = 0; k < ContentIdx.Length; k++)
-            {
-                int i = ContentIdx[k];
-                if (i == NotMeasuredCol || i == ChromaFoldCol || row[i] == null) continue;
-                if (!ValueEqual(Cols[i].Kind, storedContent[k], row[i], exact: true)) return false;
-            }
-            return true;
+            if (row[NotMeasuredCol] != null || other == null || other[NotMeasuredCol] == null) return row[NotMeasuredCol];
+            foreach (int i in DescribedCols)
+                if (row[i] != null && !ValueEqual(Cols[i].Kind, other[i], row[i], exact: true)) return null;
+            return other[NotMeasuredCol];
+        }
+
+        /// <summary><see cref="NotMeasuredFor"/> against a stored description in content-column order.</summary>
+        internal static object?[] WithNotMeasuredFromStored(object?[] row, object?[] storedContent)
+        {
+            if (row[NotMeasuredCol] != null) return row;
+            var stored = (object?[])row.Clone();   // only the described columns and the list are read from it
+            foreach (var k in DescribedContentK) stored[ContentIdx[k]] = storedContent[k];
+            stored[NotMeasuredCol] = storedContent[Array.IndexOf(ContentIdx, NotMeasuredCol)];
+            var list = NotMeasuredFor(row, stored);
+            if (list == null) return row;
+            var r = (object?[])row.Clone(); r[NotMeasuredCol] = list; return r;
         }
         static readonly int Hpcp12Col = Array.FindIndex(Cols, c => c.Name == "hpcp12");
         static readonly int Thpcp12Col = Array.FindIndex(Cols, c => c.Name == "thpcp12");
@@ -481,7 +494,7 @@ namespace Truedat.Store
             for (int k = 0; k < ContentIdx.Length; k++)
             {
                 if (ContentIdx[k] == ChromaFoldCol && ownMarker) continue;
-                if (ContentIdx[k] == NotMeasuredCol && merged[NotMeasuredCol] == null && !SuppliedValuesMatch(row, storedContent)) continue;
+                if (ContentIdx[k] == NotMeasuredCol) { merged = WithNotMeasuredFromStored(merged, storedContent); continue; }
                 if (merged[ContentIdx[k]] == null) merged[ContentIdx[k]] = storedContent[k];
             }
             return merged;
@@ -708,6 +721,13 @@ namespace Truedat.Store
                 bool carried = observed != null ? ContentIsObserved(observed, k) : row[i] != null;
                 if (carried) continue;
                 if (i == ChromaFoldCol && ownMarker) continue;
+                if (i == NotMeasuredCol)
+                {
+                    // Bound to the values (S7-1): from whichever source describes the same eleven values, else unknown.
+                    var list = NotMeasuredFor(row, f) ?? NotMeasuredFor(row, s);
+                    if (list != null) { row[i] = list; any = true; }
+                    continue;
+                }
                 var v = f?[i] ?? s?[i];
                 if (v != null) { row[i] = v; any = true; }
                 else if (observed != null && row[i] != null) { row[i] = null; any = true; }   // a parser default with nothing to supply is not a value

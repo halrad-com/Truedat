@@ -19,7 +19,6 @@ namespace Truedat
                 using (StoreLog.Quiet())
                 {
                     Stamps(assert, root);
-                    Migration(assert, root);
                 }
             }
             catch (Exception ex) { assert(false, "copy-change: threw " + ex.GetType().Name + ": " + ex.Message); }
@@ -77,10 +76,45 @@ namespace Truedat
             string since = Q(store, $"SELECT group_concat(location_id) FROM (SELECT location_id FROM track_copy WHERE change_seq > {s2} ORDER BY location_id);");
             assert(since.Split(',').Length == 2, $"copy-change: 'changed since N' finds exactly the copies changed after N ({since})");
 
-            string view = Q(store, $"SELECT display_path || '|' || audio_sha256 || '|' || entity_state || '|' || (hostname IS NOT NULL) || '|' || root_role FROM present_copy WHERE display_path = '{b}';");
-            assert(view == $"{b}|{new string('b', 64)}|active|1|primary", $"copy-change: present_copy lists a copy with its audio hash, media state, machine and root ({view})");
+            // S7-2: the first read of a copy's tags is a change, even when it finds none ("not known" became "known").
+            long before = long.Parse(Seq(store, b));
+            Scan(store, music, b, Entry('b', 0.7), producer: "import");
+            long firstRead = long.Parse(Seq(store, b));
+            assert(firstRead > before, $"copy-change: a copy's first tags read is a change, even with no tags found ({before} -> {firstRead})");
+            Scan(store, music, b, Entry('b', 0.7), producer: "import");
+            assert(long.Parse(Seq(store, b)) == firstRead, "copy-change: reading the same tags again is no change");
+
+            // S7-2: leaving the disk is a change; the copy row stays and track_location says retired.
+            string retired;
+            using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
+            using (var tx = os.Db.BeginTransaction())
+            {
+                long loc = long.Parse(os.Db.ExecScalar($"SELECT id FROM track_location WHERE display_path = '{a2}';")!);
+                os.Dal.RetireLocation(loc, DateTime.UtcNow.ToString("o"));
+                tx.Complete();
+                retired = os.Db.ExecScalar($"SELECT l.state || ':' || (c.change_seq > {firstRead}) FROM track_location l JOIN track_copy c ON c.location_id = l.id WHERE l.id = {loc};") ?? "";
+            }
+            assert(retired == "retired:1", $"copy-change: a retired copy gets the next change number and leaves present_copy ({retired})");
+
+            // S7-3: the numbers belong to an epoch; a restored store starts a new one.
+            string epoch = Q(store, "SELECT value FROM store_meta WHERE key = 'change_epoch';");
+            assert(epoch.Length == 32, $"copy-change: the store names the epoch of its change numbers ({epoch})");
+            var restored = Path.Combine(root, "restored", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(restored)!);
+            StoreTransfer.RestoreStore(store, restored, keepBackups: 1);
+            string epoch2 = Q(restored, "SELECT value FROM store_meta WHERE key = 'change_epoch';");
+            assert(epoch2.Length == 32 && epoch2 != epoch, $"copy-change: a restored store starts a new epoch, so a reader's kept number is not reused ({epoch} -> {epoch2})");
+
+            // S7-4: exactly one hash per copy, with its kind; a whole-file fallback hash is not left blank.
+            string w = Path.Combine(music, "w.flac");
+            var whole = Entry('e', 0.5); whole.AudioStreamSha256Source = "whole-file";
+            Scan(store, music, w, whole);
+            string wv = Q(store, $"SELECT audio_sha256 || '|' || audio_sha256_kind FROM present_copy WHERE display_path = '{w}';");
+            assert(wv == new string('e', 64) + "|content_hash:audio-stream-sha256:whole-file", $"copy-change: present_copy gives a whole-file hash and says so ({wv})");
+
+            string view = Q(store, $"SELECT display_path || '|' || audio_sha256 || '|' || audio_sha256_kind || '|' || entity_state || '|' || (hostname IS NOT NULL) || '|' || root_role FROM present_copy WHERE display_path = '{b}';");
+            assert(view == $"{b}|{new string('b', 64)}|content_hash:audio-stream-sha256|active|1|primary", $"copy-change: present_copy lists a copy with its audio hash, media state, machine and root ({view})");
             string count = Q(store, "SELECT count(*) FROM present_copy;");
-            assert(count == "3", $"copy-change: present_copy has one row per present copy ({count})");
+            assert(count == "3", $"copy-change: present_copy has one row per present copy: a and b, and w; the retired copy is gone ({count})");
 
             using (var db = SqliteDb.Open(store, create: false))
             {
@@ -89,22 +123,6 @@ namespace Truedat
             }
             string typed = Q(store, "SELECT group_concat(name || ':' || coalesce(type, 'NULL') || ':' || mapped, ',') FROM (SELECT * FROM tag_fact_typed ORDER BY name);");
             assert(typed == "DISCOGS_RELEASE_ID:NULL:0,isrc:code:1", $"copy-change: tag_fact_typed gives each fact its declared type and keeps a name with none ({typed})");
-        }
-
-        static void Migration(Action<bool, string> assert, string root)
-        {
-            string music = Path.Combine(root, "music2"); Directory.CreateDirectory(music);
-            string a = Path.Combine(music, "a.flac");
-            var store = Path.Combine(root, "lib2", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "lib2"));
-            Scan(store, music, a, Entry('a', 0.5));
-            using (var db = SqliteDb.Open(store, create: false))
-            {
-                db.Exec("DROP VIEW present_copy; DROP VIEW tag_fact_typed; DROP INDEX ix_copy_change_seq;");
-                db.Exec("ALTER TABLE track_copy DROP COLUMN change_seq; ALTER TABLE track_copy DROP COLUMN tags_read_utc; ALTER TABLE track_copy DROP COLUMN tags_read_run_id;");
-            }
-            using (var db = SqliteDb.Open(store, create: false)) SchemaMigrator.CompleteCurrent(db);
-            string got = Q(store, "SELECT count(*) || ':' || coalesce(max(change_seq), 'NULL') || ':' || coalesce(max(tags_read_utc), 'NULL') FROM present_copy;");
-            assert(got == "1:NULL:NULL", $"copy-change: a schema 7 store from an earlier build gains the columns and views, its copies unstamped ({got})");
         }
     }
 }

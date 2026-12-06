@@ -198,37 +198,45 @@ in that order. `bpm` is listed for no tempo either way: none given, or fewer tha
 - `''` (empty): every one was measured;
 - NULL: unknown. The description was written before the column existed, or by something that measured nothing (a catalog
   import).
-An analysis writes its own list. An arrival that measured nothing keeps the stored list while the values it supplies equal
-the stored ones, and sets it back to NULL when they differ, since the list describes the values beside it. A change in the
-list is not a measurement that drifted and makes no `conflict` row. The list cannot be recovered for a track analyzed before
-it existed (the extractor's output is deleted at parse), so NULL rows become known only as tracks are analyzed again. Store
-only: the catalog never carries it, and no saved value changes, so `chromaFold` is unchanged. A store an earlier build left
-at schema 7 gains the column, all NULL, when it is next opened for writing.
+The list belongs to the eleven values it describes. An analysis writes its own. Anything else that writes the description (a
+catalog import, a store-backed verb's edit, a merge, a re-key) keeps a list only from a source whose eleven values are exactly
+the ones written, and otherwise writes NULL: a list describing other values would be false, and unknown is honest. A change in
+the list is not a measurement that drifted and makes no `conflict` row. The list cannot be recovered for a track analyzed
+before it existed (the extractor's output is deleted at parse), so NULL rows become known only as tracks are analyzed again.
+Store only: the catalog never carries it, and no saved value changes, so `chromaFold` is unchanged.
 
 **Per copy: tags read, and what changed since (schema v7).** `track_copy` carries three stamps:
 - `tags_read_utc` and `tags_read_run_id`: when the copy's tags were last read, and the run that read them (NULL run = read by
   `--verify --backfill`, which records no run). With them a reader can tell three cases apart: no stamp means the tags were not
   read by a build that keeps them; a stamp and no `tag_fact` rows means read, declaring none; a stamp and rows means read,
   declaring these.
-- `change_seq`: the number of the last change to anything kept for the copy: its tags, the tag inventory, what was found in
-  comments and lyrics, its lengths, its copy facts, or the description of its media (which numbers every copy of that media).
-  The numbers come from `store_meta` key `change_seq` and only go up, so a reader keeps the highest it has seen and asks for
-  `WHERE change_seq > N`. A copy arriving unchanged keeps its number. It is not the generation: the generation moves when
-  what the catalog shows moves, and the hub reloads on it.
+- `change_seq`: the number of the last change to the copy. These are changes: its tags, the tag inventory, what was found in
+  comments and lyrics, its lengths, its copy facts or location, the description of its media (which gives every copy of that
+  media the same number), its tags being read for the first time (not known became known, even when no tags were found), and
+  the copy leaving the disk (retired: the row stays, `track_location.state` says so, and it leaves `present_copy`). A copy
+  arriving unchanged keeps its number.
+
+How a reader follows changes:
+- The numbers come from `store_meta` key `change_seq` and only go up within an epoch, `store_meta` key `change_epoch`. Keep the
+  pair (epoch, highest number seen). A different epoch means the store was restored and its numbers can repeat ones you saw for
+  another state: read everything again.
+- Ask `WHERE change_seq > N ORDER BY change_seq, location_id`. Several copies can share one number (one description change),
+  so when reading in pages, finish each number before moving the kept N to it.
+- It is not a deletion feed. A copy whose location row is removed outright (two locations folded into one) leaves no row to
+  carry a number; a reader that must know every removal compares the full `present_copy` list now and then.
+- It is not the generation: the generation moves when what the catalog shows moves, and the hub reloads on it.
 
 Three views, so a reader does not write these queries for itself:
 - `present_copy`: one row per copy present on disk (`track_location.state = 'present'`), whatever the state of its media
-  (`entity_state`), with its path, the media's primary audio hash (`audio_sha256`, NULL when it has none), the machine and
-  root it sits under, and the three stamps.
+  (`entity_state`), with its path, the machine and root it sits under, the three stamps, and exactly one audio hash: the
+  media's primary audio-stream hash (`audio_sha256`) and which kind it is (`audio_sha256_kind`), ranked as the resolver ranks
+  them (the current hash, then the whole-file fallback, then the pre-2026-07-21 FLAC region hash). NULL when the media has none.
 - `tag_fact_typed`: every `tag_fact` row with the `type`, `multi` and `level` that `tag_fact_name` declares for its name. A
   name kept under its own on-disk spelling (`mapped` = 0) has no declaration and stays, with those three NULL.
-- `tag_presence`: which tags each copy has. A row per copy and tag name it holds, with `value_count` and `mapped`; no row for a
-  tag it does not have. Whether no row means "not there" or "not known" is the copy's `tags_read_utc`: set, the tags were read
-  and the tag is not there; NULL, not read, so not known (a copy holding tag rows from an earlier v7 build was read).
-  `--tag-matrix <file.csv>` writes this view as a sheet, a row per file and a column per tag name.
-
-A store an earlier build left at schema 7 gains the columns and views when it is next opened for writing; its copies carry no
-stamps until their files are read or changed again.
+- `tag_presence`: which tags each copy has, for every copy, on disk or not (join `present_copy` for the ones on disk now). A
+  row per copy and tag name it holds, with `value_count` and `mapped`; no row for a tag it does not have. Whether no row means
+  "not there" or "not known" is the copy's `tags_read_utc`: set, the tags were read and the tag is not there; NULL, not read,
+  so not known. `--tag-matrix <file.csv>` writes it for the copies on disk as a sheet, a row per file and a column per tag name.
 
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with

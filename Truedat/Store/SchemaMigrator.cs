@@ -101,7 +101,7 @@ namespace Truedat.Store
                 for (int v = current + 1; v <= target; v++)
                 {
                     StoreLog.Info($"applying schema v{v} to {db.Path}");
-                    db.Exec(v >= 7 ? WithoutColumnsHeld(db, LoadScript(v)) : LoadScript(v));   // v7 onward may run over tables an unreleased build made
+                    db.Exec(v >= 7 ? WithoutColumnsHeld(db, LoadScript(v)) : LoadScript(v));   // v7 onward is safe to run again over tables that hold its columns
                     SchemaV2Migration.RunDataStep(db, v);
                     SchemaV3Migration.RunDataStep(db, v);
                     SchemaV4Migration.RunDataStep(db, v);
@@ -140,31 +140,8 @@ namespace Truedat.Store
         /// write-ahead log, which a table rebuild grows to about the store's size too (keeper's real MB3 v3 -> v4: WAL 101.5 MB on a 139.9 MB
         /// store), plus 10 % margin (TDA F10).</summary>
         internal static long SpaceNeededForMigration(long storeBytes) => storeBytes * 2 + storeBytes / 10;
-
-        /// <summary>Schema 7 gained tables across builds made before it was released. A store one of those builds left at 7 gets
-        /// the rest here: the script only creates what is missing.</summary>
-        internal static void CompleteCurrent(SqliteDb db)
-        {
-            if (ReadVersion(db) != 7) return;
-            bool hadFound = db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") != "0";
-            bool hadStamps = db.ExecScalar("SELECT count(*) FROM pragma_table_info('track_copy') WHERE name = 'change_seq';") != "0";
-            // Before the script: its view tag_fact_typed reads mapped.
-            if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact');") != "0" && db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact') WHERE name = 'mapped';") == "0")
-            {
-                db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
-                StoreLog.Info("tag_fact gained its mapped column");
-            }
-            // Every statement in the v7 script is CREATE ... IF NOT EXISTS, or an ADD COLUMN skipped when the column is held, so running
-            // it again adds exactly what an earlier unreleased build's v7 lacked.
-            db.Exec(WithoutColumnsHeld(db, LoadScript(7)));
-            if (!hadFound)
-                StoreLog.Notice("The store gained the table for what comments and lyrics hold (tag_found); --verify --backfill --backfill-level identity fills it for files already scanned.");
-            if (!hadStamps)
-                StoreLog.Info("track_copy gained tags_read_utc, tags_read_run_id and change_seq, and the views present_copy and tag_fact_typed were added");
-        }
-
         /// <summary>The script less each <c>ALTER TABLE t ADD COLUMN c</c> whose column the store already holds, so the v7 script can be
-        /// run again over a store an earlier unreleased build left at 7. Every other statement in it is CREATE ... IF NOT EXISTS.</summary>
+        /// applied over tables that already hold its columns (the self-tests relabel a current store as an older one). Every other statement in it is CREATE ... IF NOT EXISTS.</summary>
         static string WithoutColumnsHeld(SqliteDb db, string script)
         {
             var rx = new System.Text.RegularExpressions.Regex(@"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)[^;]*;\s*$",

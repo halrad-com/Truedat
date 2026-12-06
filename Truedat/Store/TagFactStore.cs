@@ -87,8 +87,8 @@ namespace Truedat.Store
                     foreach (var kv in byPath)
                     {
                         if (kv.Key == null || kv.Value == null || !ids.TryGetValue(kv.Key, out long loc)) continue;
-                        CopyChange.TagsRead(os.Dal, loc, null, now);   // a backfill records no run
-                        if (Write(os.Dal, loc, kv.Value.Facts, now) | TagItemStore.Write(os.Dal, loc, kv.Value.Items) | TagFoundStore.Write(os.Dal, loc, kv.Value.Found))
+                        bool firstRead = CopyChange.TagsRead(os.Dal, loc, null, now);   // a backfill records no run
+                        if (Write(os.Dal, loc, kv.Value.Facts, now) | TagItemStore.Write(os.Dal, loc, kv.Value.Items) | TagFoundStore.Write(os.Dal, loc, kv.Value.Found) | firstRead)
                         {
                             CopyChange.Changed(os.Dal, loc);
                             changed++;

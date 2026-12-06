@@ -202,6 +202,7 @@ namespace Truedat.Store
                 {
                     installedSchema = SchemaMigrator.ReadVersion(os.Db);
                     generation = os.Dal.AdvanceGeneration();
+                    CopyChange.NewEpoch(os.Dal);   // S7-3: the restored numbers can repeat ones a reader saw for another state
                     if (generation <= floor)
                     {
                         generation = floor + 1;

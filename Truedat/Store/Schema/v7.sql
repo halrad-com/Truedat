@@ -117,16 +117,24 @@ ALTER TABLE track_copy ADD COLUMN change_seq INTEGER;
 CREATE INDEX IF NOT EXISTS ix_copy_change_seq ON track_copy(change_seq);
 
 -- One row per copy present on disk (track_location.state = 'present'), whatever the state of its media (entity_state), with
--- the media's primary audio hash (NULL when it has none), the machine and root the copy sits under, and its stamps.
+-- the media's audio hash and its kind, the machine and root the copy sits under, and its stamps. Exactly one hash per copy: the
+-- media's primary audio-stream hash, in the resolver's rank (FacetKinds.Rank): frame-anchored FLAC or the TagLib invariant region
+-- (content_hash:audio-stream-sha256), then the whole-file fallback (:whole-file), then the pre-2026-07-21 FLAC region hash
+-- (:taglib-region), then the lowest facet id; audio_sha256_kind says which. NULL hash and kind = the media has no audio-stream hash.
 CREATE VIEW IF NOT EXISTS present_copy AS
-SELECT l.id AS location_id, l.display_path, l.entity_id, e.state AS entity_state, f.value AS audio_sha256,
+SELECT l.id AS location_id, l.display_path, l.entity_id, e.state AS entity_state,
+       (SELECT f.value FROM identity_facet f WHERE f.entity_id = l.entity_id AND f.is_primary = 1 AND f.kind LIKE 'content_hash:audio-stream-sha256%'
+        ORDER BY CASE f.kind WHEN 'content_hash:audio-stream-sha256' THEN 0 WHEN 'content_hash:audio-stream-sha256:whole-file' THEN 1
+                             WHEN 'content_hash:audio-stream-sha256:taglib-region' THEN 2 ELSE 3 END, f.id LIMIT 1) AS audio_sha256,
+       (SELECT f.kind FROM identity_facet f WHERE f.entity_id = l.entity_id AND f.is_primary = 1 AND f.kind LIKE 'content_hash:audio-stream-sha256%'
+        ORDER BY CASE f.kind WHEN 'content_hash:audio-stream-sha256' THEN 0 WHEN 'content_hash:audio-stream-sha256:whole-file' THEN 1
+                             WHEN 'content_hash:audio-stream-sha256:taglib-region' THEN 2 ELSE 3 END, f.id LIMIT 1) AS audio_sha256_kind,
        m.id AS machine_id, m.hostname, r.id AS root_id, r.path AS root_path, r.role AS root_role,
        l.last_modified_utc, l.last_seen_utc, c.tags_read_utc, c.tags_read_run_id, c.change_seq
 FROM track_location l
 JOIN file_entity e ON e.id = l.entity_id
 JOIN library_root r ON r.id = l.root_id
 JOIN machine m ON m.id = r.machine_id
-LEFT JOIN identity_facet f ON f.entity_id = l.entity_id AND f.kind = 'content_hash:audio-stream-sha256' AND f.is_primary = 1
 LEFT JOIN track_copy c ON c.location_id = l.id
 WHERE l.state = 'present';
 
@@ -136,7 +144,7 @@ CREATE VIEW IF NOT EXISTS tag_fact_typed AS
 SELECT f.location_id, f.name, f.seq, f.value, f.source, f.mapped, n.type, n.multi, n.level, f.updated_utc
 FROM tag_fact f LEFT JOIN tag_fact_name n ON n.name = f.name;
 
--- Which tags each copy has: a row per copy and tag name it holds, with how many values (value_count) and whether the name is
+-- Which tags each copy has, present or not (join present_copy for the copies on disk now): a row per copy and tag name it holds, with how many values (value_count) and whether the name is
 -- one of tag_fact_name's (mapped). No row for a tag the copy does not have. Whether that means 'not there' or 'not known' is
 -- the copy's tags_read_utc (present_copy): set = its tags were read, so the tag is not there; NULL = not read, so not known
 -- (a copy read by an earlier v7 build before the stamp, but holding tag rows, was read). --tag-matrix writes this as a sheet.

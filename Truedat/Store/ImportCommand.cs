@@ -653,7 +653,7 @@ namespace Truedat.Store
             copyChanged |= TagFoundStore.Write(dal, loc, entry.TagFound);      // v7: what was found in this copy's comments and lyrics
             copyChanged |= TagItemStore.Write(dal, loc, entry.TagItems);       // v7: the inventory of this copy's tag items, from the same read
             copyChanged |= TagFactStore.Write(dal, loc, entry.TagFacts, now);   // v7: what this copy's tags declare, when they were read this run
-            if (entry.TagFacts != null) CopyChange.TagsRead(dal, loc, runId, now);   // v7: read, even when they declare nothing
+            if (entry.TagFacts != null && CopyChange.TagsRead(dal, loc, runId, now)) copyChanged = true;   // v7: read, even when they declare nothing; a first read is a change
             if (copyChanged) CopyChange.Changed(dal, loc, wrote.Content ? res.EntityId : null);   // v7: the copy's change number
             if (entry.Chromaprint != null) ChromaprintStore.Write(dal, contentKey, contentKeyKind, runId, entry.Chromaprint);   // the fingerprint fpcalc gave this run
             // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).
@@ -753,6 +753,7 @@ namespace Truedat.Store
             }
             else if (!string.Equals(existing.ContentKey, contentKey, StringComparison.Ordinal))
             {
+                row = TrackEntryMapper.WithNotMeasuredFromStored(row, existing.Values);   // the same media re-keyed: the list stays while its values do
                 // A key move (the resolver already superseded the old hash facet): the same media now has a new content hash,
                 // so the arriving entry IS the fresher observation of it — the description is re-keyed and rewritten, no drift.
                 dal.UpsertContent(entityId, contentKey, contentKeyKind, runId, row, now);
@@ -763,6 +764,8 @@ namespace Truedat.Store
             {
                 // T06: a catalog-changing VERB's edit (strip, migrate, backfill, ...) is the new value of the description, exactly —
                 // a NULL arriving is a clear, not "not observed", and no noise rule applies. Equal rows write nothing.
+                // Except the list of fields not measured, which no catalog carries: it stays while the eleven values it describes do (S7-1).
+                row = TrackEntryMapper.WithNotMeasuredFromStored(row, existing.Values);
                 bool anyDiffers = false;
                 for (int k = 0; k < TrackEntryMapper.ContentColumnCount && !anyDiffers; k++)
                     if (!TrackEntryMapper.ContentEqualExact(k, existing.Values[k], TrackEntryMapper.ContentValue(row, k))) anyDiffers = true;

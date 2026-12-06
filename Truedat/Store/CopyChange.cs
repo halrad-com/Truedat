@@ -8,9 +8,17 @@ namespace Truedat.Store
     internal static class CopyChange
     {
         internal const string CounterKey = "change_seq";
+        /// <summary>store_meta: which run of numbers change_seq belongs to. Minted with the first number and minted again when the
+        /// store is restored, because a restored store's numbers can repeat ones a reader already saw for a different state. A
+        /// reader keeps (epoch, number); a different epoch means its number says nothing here, and it reads everything again.</summary>
+        internal const string EpochKey = "change_epoch";
+
+        /// <summary>A new epoch: the numbers so far are not comparable with any a reader kept before (a restore).</summary>
+        internal static void NewEpoch(StoreDal dal) => dal.MetaSet(EpochKey, System.Guid.NewGuid().ToString("N"));
 
         static long Next(StoreDal dal)
         {
+            if (dal.MetaGet(EpochKey) == null) NewEpoch(dal);
             long.TryParse(dal.MetaGet(CounterKey), NumberStyles.None, CultureInfo.InvariantCulture, out var n);
             n++;
             dal.MetaSet(CounterKey, n.ToString(CultureInfo.InvariantCulture));
@@ -28,8 +36,14 @@ namespace Truedat.Store
             StoreLog.Trace($"change {n}: location {locationId}{(entityId != null ? " and every copy of its media" : "")}");
         }
 
-        /// <summary>Inside the caller's transaction: the copy's tags were read now, by <paramref name="runId"/> (null = a backfill).</summary>
-        internal static void TagsRead(StoreDal dal, long locationId, long? runId, string nowUtc)
-            => dal.ExecBound("UPDATE track_copy SET tags_read_utc = ?, tags_read_run_id = ? WHERE location_id = ?;", nowUtc, runId, locationId);
+        /// <summary>Inside the caller's transaction: the copy's tags were read now, by <paramref name="runId"/> (null = a backfill).
+        /// True when they had not been read before: "not known" became "known" (S7-2), which is a change for a reader even when the
+        /// read found no tags.</summary>
+        internal static bool TagsRead(StoreDal dal, long locationId, long? runId, string nowUtc)
+        {
+            bool first = dal.Db.ExecScalar($"SELECT count(*) FROM track_copy WHERE location_id = {locationId} AND tags_read_utc IS NULL;") == "1";
+            dal.ExecBound("UPDATE track_copy SET tags_read_utc = ?, tags_read_run_id = ? WHERE location_id = ?;", nowUtc, runId, locationId);
+            return first;
+        }
     }
 }

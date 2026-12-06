@@ -16137,6 +16137,10 @@ namespace Truedat
         /// <summary>What <c>loudness</c> (LUFS) holds when the extractor's output carries no EBU integrated level: a stand-in in the
         /// field's own unit, as the other always-present fields have. Never a different measurement in its place.</summary>
         internal const double LoudnessWhenNotMeasured = -20;
+        /// <summary>The always-present fields whose value is a stand-in when the extractor gives none, in the order
+        /// track_content.notMeasured lists them. The store's column names.</summary>
+        internal static readonly string[] NotMeasuredFields = { "bpm", "loudness", "spectralCentroid", "spectralFlux", "danceability", "onsetRate",
+            "zeroCrossingRate", "spectralRms", "dissonance", "pitchSalience", "chordsChangesRate" };
         internal const double FakeHiresShareBelow = 5e-7;
         internal static bool IsFakeHires(TrackEntry? e)
         {

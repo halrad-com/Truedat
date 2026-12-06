@@ -21,7 +21,6 @@ namespace Truedat
                 {
                     Parse(assert);
                     Rows(assert, root);
-                    Migration(assert, root);
                 }
             }
             catch (Exception ex) { assert(false, "not-measured: threw " + ex.GetType().Name + ": " + ex.Message); }
@@ -88,17 +87,28 @@ namespace Truedat
             assert(Held(store, a) == "danceability", $"not-measured: a later arrival that measured nothing keeps what the analysis recorded ({Held(store, a)})");
             Scan(store, music, a, Entry('a', "", dance: 1.4));
             assert(Held(store, a) == "", $"not-measured: a new analysis replaces the list with its own ({Held(store, a)})");
-        }
 
-        static void Migration(Action<bool, string> assert, string root)
-        {
-            string music = Path.Combine(root, "music2"); Directory.CreateDirectory(music);
-            string a = Path.Combine(music, "a.flac");
-            var store = Path.Combine(root, "lib2", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "lib2"));
-            Scan(store, music, a, Entry('a', "bpm"));
-            using (var db = SqliteDb.Open(store, create: false)) db.Exec("ALTER TABLE track_content DROP COLUMN notMeasured;");
-            using (var db = SqliteDb.Open(store, create: false)) SchemaMigrator.CompleteCurrent(db);
-            assert(Held(store, a) == "NULL", $"not-measured: a schema 7 store from an earlier build gains the column, its rows unknown ({Held(store, a)})");
+            // S7-1, a store-backed verb's exact write: no catalog carries the list, so it stays while the eleven values do.
+            Scan(store, music, b, Entry('b', "bpm"));
+            ImportCommand.ExactArrival = true;
+            try
+            {
+                var same = Entry('b', null); same.Features!.Title = "retitled";
+                Scan(store, music, b, same, producer: "import");
+                assert(Held(store, b) == "bpm", $"not-measured: a verb that changes other fields keeps the list ({Held(store, b)})");
+                Scan(store, music, b, Entry('b', null, dance: 0.9), producer: "import");
+                assert(Held(store, b) == "NULL", $"not-measured: a verb that changes one of the eleven values makes the list unknown ({Held(store, b)})");
+            }
+            finally { ImportCommand.ExactArrival = false; }
+
+            // S7-1, a merge: the winner takes a source's list only when it carries the same eleven values.
+            var winner = TrackEntryMapper.ToRow(Entry('d', null, dance: 0.9));
+            var sameValues = TrackEntryMapper.ToRow(Entry('d', "spectralRms", dance: 0.9));
+            var otherValues = TrackEntryMapper.ToRow(Entry('d', "spectralRms", dance: 0.5));
+            assert((string?)TrackEntryMapper.NotMeasuredFor(winner, sameValues) == "spectralRms", "not-measured: a merge source describing the same values lends its list");
+            assert(TrackEntryMapper.NotMeasuredFor(winner, otherValues) == null, "not-measured: a merge source describing other values does not; the list is unknown");
+            var merged = TrackEntryMapper.WithContentWhereUnobservedFrom(Entry('d', null, dance: 0.9), null, Entry('d', "onsetRate", dance: 0.5), null);
+            assert(merged.Features?.NotMeasured == null, $"not-measured: the merge fill never pairs new values with an old list ({merged.Features?.NotMeasured ?? "null"})");
         }
     }
 }
