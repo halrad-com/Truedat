@@ -216,12 +216,16 @@ at schema 7 gains the column, all NULL, when it is next opened for writing.
   `WHERE change_seq > N`. A copy arriving unchanged keeps its number. It is not the generation: the generation moves when
   what the catalog shows moves, and the hub reloads on it.
 
-Two views, so a reader does not write these joins for itself:
+Three views, so a reader does not write these queries for itself:
 - `present_copy`: one row per copy present on disk (`track_location.state = 'present'`), whatever the state of its media
   (`entity_state`), with its path, the media's primary audio hash (`audio_sha256`, NULL when it has none), the machine and
   root it sits under, and the three stamps.
 - `tag_fact_typed`: every `tag_fact` row with the `type`, `multi` and `level` that `tag_fact_name` declares for its name. A
   name kept under its own on-disk spelling (`mapped` = 0) has no declaration and stays, with those three NULL.
+- `tag_presence`: which tags each copy has. A row per copy and tag name it holds, with `value_count` and `mapped`; no row for a
+  tag it does not have. Whether no row means "not there" or "not known" is the copy's `tags_read_utc`: set, the tags were read
+  and the tag is not there; NULL, not read, so not known (a copy holding tag rows from an earlier v7 build was read).
+  `--tag-matrix <file.csv>` writes this view as a sheet, a row per file and a column per tag name.
 
 A store an earlier build left at schema 7 gains the columns and views when it is next opened for writing; its copies carry no
 stamps until their files are read or changed again.

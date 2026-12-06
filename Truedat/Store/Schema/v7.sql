@@ -135,3 +135,10 @@ WHERE l.state = 'present';
 CREATE VIEW IF NOT EXISTS tag_fact_typed AS
 SELECT f.location_id, f.name, f.seq, f.value, f.source, f.mapped, n.type, n.multi, n.level, f.updated_utc
 FROM tag_fact f LEFT JOIN tag_fact_name n ON n.name = f.name;
+
+-- Which tags each copy has: a row per copy and tag name it holds, with how many values (value_count) and whether the name is
+-- one of tag_fact_name's (mapped). No row for a tag the copy does not have. Whether that means 'not there' or 'not known' is
+-- the copy's tags_read_utc (present_copy): set = its tags were read, so the tag is not there; NULL = not read, so not known
+-- (a copy read by an earlier v7 build before the stamp, but holding tag rows, was read). --tag-matrix writes this as a sheet.
+CREATE VIEW IF NOT EXISTS tag_presence AS
+SELECT location_id, name, count(*) AS value_count, max(mapped) AS mapped FROM tag_fact GROUP BY location_id, name;

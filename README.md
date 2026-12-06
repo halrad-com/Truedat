@@ -411,7 +411,7 @@ Commands can be piped in, one per line, and then no prompt is printed: `echo nam
 
 #### Which tags each file has (`--tag-matrix`)
 
-`truedat --tag-matrix tags.csv` writes a spreadsheet from the store: a row per file present on disk (its path, audio hash and
+The store keeps this as the view `tag_presence` (see `STORE.md`); `truedat --tag-matrix tags.csv` writes it as a spreadsheet: a row per file present on disk (its path, audio hash and
 when its tags were read), a column per tag name found in the library, most common first, and a second row counting the files
 that have each tag. A cell is how many values the file has for that tag. `0` means the file's tags were read and that tag is
 not there; a blank cell means the file's tags were not read by a build that keeps them, so it is not known. It reads the store

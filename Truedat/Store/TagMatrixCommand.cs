@@ -6,7 +6,7 @@ using System.Text;
 
 namespace Truedat.Store
 {
-    /// <summary>--tag-matrix &lt;file.csv&gt;: which tags each file has, as a spreadsheet. One row per copy present on disk, one
+    /// <summary>--tag-matrix &lt;file.csv&gt;: the view tag_presence written out as a spreadsheet. One row per copy present on disk, one
     /// column per tag name found anywhere in the library (truedat's name, or the item's own when it has none), most files first.
     /// A cell is how many values the file has under that name; 0 when its tags were read and it has none; blank when its tags were
     /// not read by a build that keeps them, so not known. Read-only over the store; never migrates it.</summary>
@@ -34,15 +34,15 @@ namespace Truedat.Store
                 using (var tx = db.BeginRead())   // one consistent state of the store for every read below
                 {
                     var names = new List<(string Name, long Files)>();
-                    using (var st = db.Prepare("SELECT f.name, count(DISTINCT f.location_id) FROM tag_fact f JOIN track_location l ON l.id = f.location_id " +
-                                               "WHERE l.state = 'present' GROUP BY f.name;"))
+                    using (var st = db.Prepare("SELECT p.name, count(*) FROM tag_presence p JOIN track_location l ON l.id = p.location_id " +
+                                               "WHERE l.state = 'present' GROUP BY p.name;"))
                         while (st.Step()) names.Add((st.GetString(0) ?? "", st.GetInt64(1)));
                     names = names.OrderByDescending(n => n.Files).ThenBy(n => n.Name, StringComparer.Ordinal).ToList();
                     var col = new Dictionary<string, int>(StringComparer.Ordinal);
                     for (int i = 0; i < names.Count; i++) col[names[i].Name] = i;
 
                     var counts = new Dictionary<long, int[]>();
-                    using (var st = db.Prepare("SELECT location_id, name, count(*) FROM tag_fact GROUP BY location_id, name;"))
+                    using (var st = db.Prepare("SELECT location_id, name, value_count FROM tag_presence;"))
                         while (st.Step())
                         {
                             if (!col.TryGetValue(st.GetString(1) ?? "", out int c)) continue;

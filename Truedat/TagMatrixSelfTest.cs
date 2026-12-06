@@ -46,6 +46,13 @@ namespace Truedat
             };
             ImportCommand.ExecuteEntries(store, entries, music, "primary", true, "essentia", "tagmatrix-selftest", "fixture", null, null);
 
+            string view;
+            using (var db = SqliteDb.Open(store, create: false))
+                view = db.ExecScalar("SELECT group_concat(x, ',') FROM (SELECT substr(l.display_path, -6) || ':' || p.name || '=' || p.value_count || '/' || p.mapped AS x " +
+                    "FROM tag_presence p JOIN track_location l ON l.id = p.location_id ORDER BY l.display_path, p.name);") ?? "";
+            assert(view == "a.flac:DISCOGS_RELEASE_ID=1/0,a.flac:artist=2/1,a.flac:title=1/1",
+                $"tag-matrix: the view tag_presence has a row per file and tag it has, with the count of values; no row for a tag not there ({view})");
+
             string csv = Path.Combine(root, "matrix.csv");
             var log = new StringWriter();
             int rc = TagMatrixCommand.Run(store, csv, log);
