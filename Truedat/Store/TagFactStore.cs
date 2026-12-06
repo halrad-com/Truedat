@@ -3,29 +3,47 @@ using System.Collections.Generic;
 
 namespace Truedat.Store
 {
-    /// <summary>Schema v7: what each copy's own tags declare (tag_fact). Per copy, because two copies of one recording can be
+    /// <summary>Schema v7: what each copy's own tags declare (tag_fact), and the declared names (tag_fact_name). Per copy, because two copies of one recording can be
     /// tagged differently. A set of facts replaces the copy's earlier set whole; a null set (the tags were not read) changes nothing.</summary>
     internal static class TagFactStore
     {
-        static List<(string Name, string Value, string Source)> Held(StoreDal dal, long locationId)
+        static List<(string Name, string Value, string Source, bool Mapped)> Held(StoreDal dal, long locationId)
         {
-            var held = new List<(string, string, string)>();
-            using (var st = dal.Db.Prepare("SELECT name, value, source FROM tag_fact WHERE location_id = ? ORDER BY name, seq;"))
+            var held = new List<(string, string, string, bool)>();
+            using (var st = dal.Db.Prepare("SELECT name, value, source, mapped FROM tag_fact WHERE location_id = ? ORDER BY name, seq;"))
             {
                 st.Bind(1, locationId);
-                while (st.Step()) held.Add((st.GetString(0) ?? "", st.GetString(1) ?? "", st.GetString(2) ?? ""));
+                while (st.Step()) held.Add((st.GetString(0) ?? "", st.GetString(1) ?? "", st.GetString(2) ?? "", st.GetInt64(3) != 0));
             }
             return held;
         }
 
-        /// <summary>The set in the order it is stored: by name, and within a name the order found.</summary>
-        static List<(string Name, string Value, string Source)> Ordered(IReadOnlyList<TagFacts.Fact> facts)
+        /// <summary>Makes tag_fact_name say what <see cref="TagFacts.Names"/> says. Written only when they differ.</summary>
+        internal static void SyncNames(StoreDal dal)
         {
-            var o = new List<(string, string, string)>();
+            var want = new List<string>();
+            foreach (var n in TagFacts.Names) want.Add(n.Name + "|" + n.Type + "|" + (n.Multi ? "1" : "0") + "|" + n.Level);
+            want.Sort(StringComparer.Ordinal);
+            var held = new List<string>();
+            using (var st = dal.Db.Prepare("SELECT name, type, multi, level FROM tag_fact_name;"))
+                while (st.Step()) held.Add(st.GetString(0) + "|" + st.GetString(1) + "|" + st.GetInt64(2) + "|" + st.GetString(3));
+            held.Sort(StringComparer.Ordinal);
+            bool same = want.Count == held.Count;
+            for (int i = 0; same && i < want.Count; i++) same = want[i] == held[i];
+            if (same) return;
+            dal.ExecBound("DELETE FROM tag_fact_name;");
+            foreach (var n in TagFacts.Names)
+                dal.ExecBound("INSERT INTO tag_fact_name(name, type, multi, level) VALUES (?, ?, ?, ?);", n.Name, n.Type, n.Multi ? 1L : 0L, n.Level);
+        }
+
+        /// <summary>The set in the order it is stored: by name, and within a name the order found.</summary>
+        static List<(string Name, string Value, string Source, bool Mapped)> Ordered(IReadOnlyList<TagFacts.Fact> facts)
+        {
+            var o = new List<(string, string, string, bool)>();
             var names = new List<string>();
             foreach (var f in facts) if (!names.Contains(f.Name)) names.Add(f.Name);
             names.Sort(StringComparer.Ordinal);
-            foreach (var n in names) foreach (var f in facts) if (f.Name == n) o.Add((f.Name, f.Value, f.Source));
+            foreach (var n in names) foreach (var f in facts) if (f.Name == n) o.Add((f.Name, f.Value, f.Source, f.Mapped));
             return o;
         }
 
@@ -33,6 +51,7 @@ namespace Truedat.Store
         internal static bool Write(StoreDal dal, long locationId, IReadOnlyList<TagFacts.Fact>? facts, string nowUtc)
         {
             if (facts == null) return false;
+            if (!dal.TagNamesSynced) { SyncNames(dal); dal.TagNamesSynced = true; }
             var want = Ordered(facts);
             var held = Held(dal, locationId);
             bool same = want.Count == held.Count;
@@ -43,7 +62,7 @@ namespace Truedat.Store
             foreach (var f in want)
             {
                 if (f.Name != name) { name = f.Name; seq = 0; }
-                dal.ExecBound("INSERT INTO tag_fact(location_id, name, seq, value, source, updated_utc) VALUES (?, ?, ?, ?, ?, ?);", locationId, f.Name, seq++, f.Value, f.Source, nowUtc);
+                dal.ExecBound("INSERT INTO tag_fact(location_id, name, seq, value, source, mapped, updated_utc) VALUES (?, ?, ?, ?, ?, ?, ?);", locationId, f.Name, seq++, f.Value, f.Source, f.Mapped ? 1L : 0L, nowUtc);
             }
             return true;
         }
@@ -53,7 +72,7 @@ namespace Truedat.Store
 
         /// <summary>Writes sets read outside a scan (the backfill), by path, in one transaction. A path the store does not hold is
         /// skipped. Returns how many copies' rows changed.</summary>
-        internal static int WriteByPath(string storePath, IEnumerable<KeyValuePair<string, List<TagFacts.Fact>>> byPath)
+        internal static int WriteByPath(string storePath, IEnumerable<KeyValuePair<string, TagFacts.TagRead>> byPath)
         {
             string now = DateTime.UtcNow.ToString("o");
             int changed = 0;
@@ -65,7 +84,7 @@ namespace Truedat.Store
                 using (var tx = os.Db.BeginTransaction())
                 {
                     foreach (var kv in byPath)
-                        if (kv.Key != null && kv.Value != null && ids.TryGetValue(kv.Key, out long loc) && Write(os.Dal, loc, kv.Value, now)) changed++;
+                        if (kv.Key != null && kv.Value != null && ids.TryGetValue(kv.Key, out long loc) && (Write(os.Dal, loc, kv.Value.Facts, now) | TagItemStore.Write(os.Dal, loc, kv.Value.Items))) changed++;
                     tx.Complete();
                 }
             }

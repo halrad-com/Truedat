@@ -649,6 +649,7 @@ namespace Truedat.Store
             WriteDescriptionAndCopy(dal, loc, res.EntityId, contentKey, contentKeyKind, runId, producerKey, producerVersion, entry, key, now, r, locationChanged, replaceCopy,
                 scanCacheHit: source.StartsWith(ScanCachePrefix, StringComparison.Ordinal));
             DurationStore.WriteDecoded(dal, loc, runId, entry, replaceCopy, now);   // v7: the length this analysis decoded, when it is one
+            TagItemStore.Write(dal, loc, entry.TagItems);       // v7: the inventory of this copy's tag items, from the same read
             TagFactStore.Write(dal, loc, entry.TagFacts, now);   // v7: what this copy's tags declare, when they were read this run
             if (entry.Chromaprint != null) ChromaprintStore.Write(dal, contentKey, contentKeyKind, runId, entry.Chromaprint);   // the fingerprint fpcalc gave this run
             // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).

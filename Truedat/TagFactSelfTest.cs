@@ -44,16 +44,78 @@ namespace Truedat
             assert(cased.StartsWith("acoustid_fingerprint=AQ1 ") && cased.Contains("acoustid_fingerprint=AQ2 "), $"tag-fact: the spelling is matched without regard to case ({cased})");
             string none = Show(TagFacts.FromItems(new[]
             {
-                Item("ID3v2.3", "TXXX", "Acoustid Id", "not-a-fingerprint"), Item("ID3v2.3", "TIT2", "", "Acoustid Fingerprint"),
-                Item("ID3v2.3", "TXXX", "Acoustid Fingerprint", ""), Item("Vorbis comment", "TITLE", "", "x"),
+                Item("ID3v2.3", "TXXX", "Acoustid Id", "not-a-fingerprint"), Item("ID3v2.3", "TIT2", "", "Acoustid Fingerprint"), Item("Vorbis comment", "TITLE", "", "x"),
+            }).Where(f => f.Name == TagFacts.AcoustidFingerprint));
+            assert(none == "", $"tag-fact: other items are not the tagged fingerprint ({none})");
+            Mapping(assert);
+        }
+
+        static string Plain(IEnumerable<TagFacts.Fact> f) => string.Join(" | ", f.Select(x => (x.Mapped ? "" : "~") + x.Name + "=" + x.Value));
+
+        static void Mapping(Action<bool, string> assert)
+        {
+            string titles = Plain(TagFacts.FromItems(new[]
+            {
+                Item("ID3v2.4", "TIT2", "", "a"), Item("ID3v1", "title", "", "b"), Item("Vorbis comment", "TITLE", "", "c"), Item("MP4", "©nam", "", "d"),
+                Item("ASF", "Title", "content description", "e"), Item("APE", "Title", "", "f"),
             }));
-            assert(none == "", $"tag-fact: other items, and an empty value, are not the fact ({none})");
+            assert(titles == "title=a | title=b | title=c | title=d | title=e | title=f", $"tag-fact: one name for a fact whatever the container spells it ({titles})");
+
+            string ids = Plain(TagFacts.FromItems(new[]
+            {
+                new FileInspect.Item { Block = "ID3v2.3", Id = "UFID", Detail = "http://musicbrainz.org", Kind = "binary", Value = "rec-1" },
+                Item("Vorbis comment", "MUSICBRAINZ_TRACKID", "", "rec-2"), Item("ID3v2.3", "TXXX", "MusicBrainz Album Id", "alb-1"), Item("ASF", "MusicBrainz/Album Id", "", "alb-2"),
+                Item("ID3v2.3", "TSRC", "", "USABC0100001"), Item("MP4", "----:com.apple.iTunes:ISRC", "", "USABC0100002"),
+                Item("ID3v2.3", "TLAN", "", "eng"), Item("Vorbis comment", "LANGUAGE", "", "deu"), Item("ASF", "WM/Language", "", "fra"),
+                Item("ID3v2.3", "TXXX", "BARCODE", "0123456789012"), Item("Vorbis comment", "CATALOGNUMBER", "", "CAT 1"), Item("ID3v2.3", "TSSE", "", "LAME 3.100"),
+            }));
+            assert(ids == "musicbrainz_recordingid=rec-1 | musicbrainz_recordingid=rec-2 | musicbrainz_albumid=alb-1 | musicbrainz_albumid=alb-2 | isrc=USABC0100001 | isrc=USABC0100002 | " +
+                          "language=eng | language=deu | language=fra | barcode=0123456789012 | catalognumber=CAT 1 | encodersettings=LAME 3.100",
+                $"tag-fact: identifiers, the language tag and the encoder's own words are read under their names ({ids})");
+
+            var raw = TagFacts.FromItems(new[]
+            {
+                Item("ID3v2.3", "TXXX", "LOVE RATING", "L"), Item("ASF", "ZuneMediaID", "", "{guid}"), Item("Vorbis comment", "MY_FIELD", "", "v"),
+                new FileInspect.Item { Block = "ID3v2.3", Id = "UFID", Detail = "http://www.cddb.com/id3/taginfo1.html", Kind = "binary", Value = "3CD3N" },
+            });
+            assert(Plain(raw) == "~TXXX:LOVE RATING=L | ~ZuneMediaID={guid} | ~MY_FIELD=v | ~UFID:http://www.cddb.com/id3/taginfo1.html=3CD3N",
+                $"tag-fact: an item no spelling names is kept under its own on-disk name and marked as such ({Plain(raw)})");
+
+            string empty = Plain(TagFacts.FromItems(new[] { Item("ID3v2.3", "TIT2", "", ""), Item("Vorbis comment", "MY_FIELD", "", "") }));
+            assert(empty == "title= | ~MY_FIELD=", $"tag-fact: an item that is present and empty is a fact with an empty value ({empty})");
+
+            var several = new FileInspect.Item { Block = "ID3v2.4", Id = "TPE1", Kind = "text", Value = "A / B", Values = new[] { "A", "B" } };
+            string many = Plain(TagFacts.FromItems(new[] { several, Item("Vorbis comment", "ARTIST", "", "C, D") }));
+            assert(many == "artist=A | artist=B | artist=C, D", $"tag-fact: a frame holding several strings gives a fact for each, and a joined value is kept as written ({many})");
+
+            string free = Plain(TagFacts.FromItems(new[]
+            {
+                Item("ID3v2.3", "COMM", "[eng]", "a note"), Item("Vorbis comment", "COMMENT", "", "a note"), Item("Vorbis comment", "DESCRIPTION", "", "a note"), Item("MP4", "©cmt", "", "a note"),
+                new FileInspect.Item { Block = "ID3v2.3", Id = "USLT", Kind = "lyrics", Value = "la la" }, new FileInspect.Item { Block = "Vorbis comment", Id = "LYRICS", Kind = "lyrics", Value = "la" },
+                new FileInspect.Item { Block = "ID3v2.3", Id = "APIC", Kind = "picture" }, new FileInspect.Item { Block = "ID3v2.3", Id = "PRIV", Detail = "owner", Kind = "binary" },
+            }));
+            assert(free == "", $"tag-fact: comments, lyrics, pictures and bytes with no reading are not facts ({free})");
+
+            string big = new string('x', TagFacts.UnmappedValueLimit + 1), atLimit = new string('y', TagFacts.UnmappedValueLimit);
+            var sized = TagFacts.FromItems(new[] { Item("Vorbis comment", "COVERART", "", big), Item("Vorbis comment", "MY_FIELD", "", atLimit), Item("Vorbis comment", "ACOUSTID_FINGERPRINT", "", big) });
+            assert(sized.Count == 2 && sized[0].Name == "MY_FIELD" && sized[0].Value.Length == TagFacts.UnmappedValueLimit && sized[1].Name == TagFacts.AcoustidFingerprint && sized[1].Value.Length == big.Length,
+                $"tag-fact: an unnamed item longer than {TagFacts.UnmappedValueLimit} characters is left to the inventory; a named fact is kept whatever its length ({string.Join(",", sized.Select(f => f.Name + ":" + f.Value.Length))})");
+
+            var names = TagFacts.Names.Select(n => n.Name).ToList();
+            var spelled = TagFacts.SpelledNames().ToList();
+            string missing = string.Join(",", spelled.Where(n => !names.Contains(n))), unused = string.Join(",", names.Where(n => !spelled.Contains(n)));
+            string badType = string.Join(",", TagFacts.Names.Where(n => !new[] { "text", "id", "code", "date", "int" }.Contains(n.Type) || !new[] { "track", "album" }.Contains(n.Level)).Select(n => n.Name));
+            assert(names.Count > 20 && names.Distinct().Count() == names.Count && missing == "" && unused == "" && badType == "",
+                $"tag-fact: every name a spelling gives is declared once, with its type and level ({names.Count} names; undeclared: {missing}; unspelled: {unused}; bad: {badType})");
+            var album = TagFacts.Names.Where(n => n.Level == "album").Select(n => n.Name).ToList();
+            assert(album.Contains("barcode") && album.Contains("catalognumber") && album.Contains("musicbrainz_albumid") && album.Contains("albumartist") && !album.Contains("title") && !album.Contains("isrc"),
+                $"tag-fact: the facts that describe the album are declared as such ({string.Join(",", album)})");
         }
 
         static void RealFiles(Action<bool, string> assert, string root)
         {
-            string mp3 = Path.Combine(root, "tagged.mp3"), plain = Path.Combine(root, "plain.mp3"), flac = Path.Combine(root, "tagged.flac");
-            File.WriteAllBytes(mp3, FileInspectSelfTest.StubMp3()); File.WriteAllBytes(plain, FileInspectSelfTest.StubMp3());
+            string mp3 = Path.Combine(root, "tagged.mp3"), plain = Path.Combine(root, "plain.flac"), flac = Path.Combine(root, "tagged.flac");
+            File.WriteAllBytes(mp3, FileInspectSelfTest.StubMp3()); File.WriteAllBytes(plain, FileInspectSelfTest.Flac(new byte[16]));
             using (var f = TagLib.File.Create(mp3))
             {
                 var tag = (TagLib.Id3v2.Tag)f.GetTag(TagLib.TagTypes.Id3v2, true);
@@ -69,7 +131,7 @@ namespace Truedat
                 f.Save();
             }
             string a = Show(TagFacts.Read(mp3)), b = Show(TagFacts.Read(flac)), c = Show(TagFacts.Read(plain));
-            assert(a.StartsWith("acoustid_fingerprint=AQADtagged <ID3v2.") && a.EndsWith(" TXXX:Acoustid Fingerprint>"), $"tag-fact: an MP3's tagged fingerprint is read from the file ({a})");
+            assert(a.StartsWith("encodersettings=") && a.Contains(" | acoustid_fingerprint=AQADtagged <ID3v2.") && a.EndsWith(" TXXX:Acoustid Fingerprint>"), $"tag-fact: an MP3's facts are read from the file, the tagged fingerprint and the encoder's own words among them ({a})");
             assert(b == "acoustid_fingerprint=AQADflac <Vorbis comment ACOUSTID_FINGERPRINT>", $"tag-fact: a FLAC's tagged fingerprint is read from the file ({b})");
             assert(c == "", $"tag-fact: a file that was read and declares none gives an empty set ({c})");
             assert(TagFacts.Read(Path.Combine(root, "missing.mp3")) == null, "tag-fact: a file that cannot be read gives no set at all");
@@ -85,6 +147,8 @@ namespace Truedat
 
         static List<TagFacts.Fact> Facts(params string[] values)
             => values.Select(v => new TagFacts.Fact { Name = TagFacts.AcoustidFingerprint, Value = v, Source = "Vorbis comment ACOUSTID_FINGERPRINT" }).ToList();
+
+        static TagFacts.TagRead Read(params string[] values) => new TagFacts.TagRead { Facts = Facts(values) };
 
         static void Scan(string store, string music, string path, TrackEntry e, string producer = "essentia")
             => ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [path] = e },
@@ -126,13 +190,25 @@ namespace Truedat
             Scan(store, music, a, Entry('a', Facts()));
             assert(Rows(store) == "", $"tag-fact: a copy read again that declares none loses its rows ({Rows(store)})");
 
-            int wrote = TagFactStore.WriteByPath(store, new Dictionary<string, List<TagFacts.Fact>>(PathComparer.Instance)
+            int wrote = TagFactStore.WriteByPath(store, new Dictionary<string, TagFacts.TagRead>(PathComparer.Instance)
             {
-                [a] = Facts(), [b] = Facts("AQbackfilled"), [Path.Combine(music, "not-stored.flac")] = Facts("AQnowhere"),
+                [a] = Read(), [b] = Read("AQbackfilled"), [Path.Combine(music, "not-stored.flac")] = Read("AQnowhere"),
             });
             string after = Rows(store);
             assert(wrote == 1 && after == "b.flac:acoustid_fingerprint#0=AQbackfilled", $"tag-fact: a backfill writes only the copies whose set differs, and only copies the store holds ({wrote} changed; {after})");
-            assert(TagFactStore.WriteByPath(store, new Dictionary<string, List<TagFacts.Fact>>(PathComparer.Instance) { [b] = Facts("AQbackfilled") }) == 0, "tag-fact: the same set again writes nothing");
+            assert(TagFactStore.WriteByPath(store, new Dictionary<string, TagFacts.TagRead>(PathComparer.Instance) { [b] = Read("AQbackfilled") }) == 0, "tag-fact: the same set again writes nothing");
+
+            var unnamed = Facts("AQbackfilled"); unnamed.Add(new TagFacts.Fact { Name = "TXXX:LOVE RATING", Value = "L", Source = "ID3v2.3 TXXX:LOVE RATING", Mapped = false });
+            Scan(store, music, b, Entry('b', unnamed));
+            string flags, registry;
+            using (var db = SqliteDb.Open(store, create: false))
+            {
+                flags = db.ExecScalar("SELECT group_concat(name || '=' || mapped, ' ') FROM (SELECT name, mapped FROM tag_fact ORDER BY name);") ?? "";
+                registry = db.ExecScalar("SELECT count(*) FROM tag_fact_name;") + "|" + db.ExecScalar("SELECT type || '/' || multi || '/' || level FROM tag_fact_name WHERE name = 'barcode';")
+                         + "|" + db.ExecScalar("SELECT count(*) FROM tag_fact_name WHERE name = 'TXXX:LOVE RATING';");
+            }
+            assert(flags == "TXXX:LOVE RATING=0 acoustid_fingerprint=1", $"tag-fact: a row says whether its name is one of the declared names or the item's own ({flags})");
+            assert(registry == TagFacts.Names.Length + "|code/0/album|0", $"tag-fact: the store lists the declared names with their type, whether several are allowed, and level ({registry})");
 
             var publishError = StoreScan.Publish(store, catalog, out _);
             string text = File.Exists(catalog) ? File.ReadAllText(catalog) : "";

@@ -48,6 +48,38 @@ CREATE TABLE IF NOT EXISTS tag_fact (
   seq         INTEGER NOT NULL,
   value       TEXT NOT NULL,
   source      TEXT NOT NULL,
+  mapped      INTEGER NOT NULL DEFAULT 1,   -- 1: name is one of tag_fact_name's; 0: the item's own on-disk name
   updated_utc TEXT NOT NULL,
   PRIMARY KEY (location_id, name, seq)
+) WITHOUT ROWID;
+
+-- What is declared about each name a tag fact can carry: the kind of value (text, id, code, date, int), whether a file can
+-- hold several, and whether it describes the track or the album. For readers; a stored value is never changed to fit it.
+CREATE TABLE IF NOT EXISTS tag_fact_name (
+  name  TEXT PRIMARY KEY,
+  type  TEXT NOT NULL,
+  multi INTEGER NOT NULL,
+  level TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- The inventory of each copy's tags: one row per item on disk, in the order found. No values. block is where the item sits
+-- (ID3v2.3, ID3v1, Vorbis comment, MP4, ASF, APE, FLAC picture block); kind is text, lyrics, picture or binary; encoding is
+-- what the item declares; non_ascii marks single-byte text holding characters above 0x7F. The picture columns are NULL for
+-- anything else; content_sha256 is the hash of the picture's data.
+CREATE TABLE IF NOT EXISTS tag_item (
+  location_id    INTEGER NOT NULL REFERENCES track_location(id),
+  seq            INTEGER NOT NULL,
+  block          TEXT NOT NULL,
+  id             TEXT NOT NULL,
+  detail         TEXT NOT NULL,
+  kind           TEXT NOT NULL,
+  encoding       TEXT,
+  bytes          INTEGER NOT NULL,
+  non_ascii      INTEGER NOT NULL,
+  mime           TEXT,
+  picture_type   TEXT,
+  width          INTEGER,
+  height         INTEGER,
+  content_sha256 TEXT,
+  PRIMARY KEY (location_id, seq)
 ) WITHOUT ROWID;

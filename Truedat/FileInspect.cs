@@ -28,6 +28,8 @@ namespace Truedat
             public string? Encoding;           // declared by the frame (ID3v2) or fixed by the format
             public long Bytes;
             public string? Value;              // null when the item is bytes with no defined reading
+            public string[]? Values;           // a text frame holding several strings: each one; Value joins them for display
+            public string? Sha256;             // picture: the hash of its data
             public bool NonAscii;              // a Latin-1 or ID3v1 text field holding characters above 0x7F
             public string? Mime;               // picture: as declared
             public string? PictureType;        // picture: as declared
@@ -186,10 +188,19 @@ namespace Truedat
             var it = new Item
             {
                 Block = block, Id = id, Kind = "picture", Detail = p.Description ?? "", Bytes = data.Length, Mime = p.MimeType, PictureType = p.Type.ToString(),
-                Width = w, Height = h, DeclaredWidth = declaredW, DeclaredHeight = declaredH,
+                Width = w, Height = h, DeclaredWidth = declaredW, DeclaredHeight = declaredH, Sha256 = DataHash(data),
             };
             r.Items.Add(it);
             return it;
+        }
+
+        /// <summary>The strings of a frame that holds more than one; null for the usual single string.</summary>
+        static string[]? Several(string[]? text) => text != null && text.Length > 1 ? text : null;
+
+        static string? DataHash(byte[] data)
+        {
+            if (data == null || data.Length == 0) return null;
+            using (var sha = System.Security.Cryptography.SHA256.Create()) return string.Concat(sha.ComputeHash(data).Select(b => b.ToString("x2", Inv)));
         }
 
         static string DescLang(string? description, string? language)
@@ -209,10 +220,10 @@ namespace Truedat
                 switch (frame)
                 {
                     case TagLib.Id3v2.UserTextInformationFrame utx:
-                        Text(r, block, id, utx.Description ?? "", EncodingName(utx.TextEncoding), size, string.Join(" / ", utx.Text ?? new string[0]));
+                        Text(r, block, id, utx.Description ?? "", EncodingName(utx.TextEncoding), size, string.Join(" / ", utx.Text ?? new string[0])).Values = Several(utx.Text);
                         break;
                     case TagLib.Id3v2.TextInformationFrame tx:
-                        Text(r, block, id, "", EncodingName(tx.TextEncoding), size, string.Join(" / ", tx.Text ?? new string[0]));
+                        Text(r, block, id, "", EncodingName(tx.TextEncoding), size, string.Join(" / ", tx.Text ?? new string[0])).Values = Several(tx.Text);
                         break;
                     case TagLib.Id3v2.UserUrlLinkFrame uurl:
                         Text(r, block, id, uurl.Description ?? "", EncodingName(uurl.TextEncoding), size, string.Join(" / ", uurl.Text ?? new string[0]));
@@ -354,7 +365,7 @@ namespace Truedat
                         int zero = Array.IndexOf(raw, (byte)0);
                         var image = zero >= 0 ? raw.Skip(zero + 1).ToArray() : raw;
                         ImageSize(image, out int w, out int h);
-                        r.Items.Add(new Item { Block = block, Id = key, Kind = "picture", Bytes = image.Length, Width = w, Height = h,
+                        r.Items.Add(new Item { Block = block, Id = key, Kind = "picture", Bytes = image.Length, Width = w, Height = h, Sha256 = DataHash(image),
                                                Detail = zero > 0 ? Encoding.UTF8.GetString(raw, 0, zero) : "" });
                     }
                     else r.Items.Add(new Item { Block = block, Id = key, Kind = "binary", Bytes = raw.Length });
@@ -391,7 +402,7 @@ namespace Truedat
                     if (type == "covr")
                     {
                         ImageSize(bytes, out int w, out int h);
-                        r.Items.Add(new Item { Block = block, Id = id, Kind = "picture", Bytes = bytes.Length, Width = w, Height = h,
+                        r.Items.Add(new Item { Block = block, Id = id, Kind = "picture", Bytes = bytes.Length, Width = w, Height = h, Sha256 = DataHash(bytes),
                                                Mime = flags == 13 ? "image/jpeg" : flags == 14 ? "image/png" : flags == 27 ? "image/bmp" : null });
                     }
                     else if (flags == 1)   // the data box says its payload is UTF-8 text

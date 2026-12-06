@@ -65,6 +65,8 @@ namespace Truedat.Store
 
         /// <summary>Parameterised statement for callers outside the DAL (the edge table, the verdict projection) — same cache, same binding.</summary>
         internal void ExecBound(string sql, params object?[] binds) => Exec(sql, binds);
+        /// <summary>Set once this open store's tag_fact_name has been brought in line with the build's names (TagFactStore.SyncNames).</summary>
+        internal bool TagNamesSynced;
         /// <summary>First column of the first row as a long (0 when no row or NULL).</summary>
         internal long ScalarLong(string sql, params object?[] binds) => Row(sql, s => s.IsNull(0) ? 0L : s.GetInt64(0), 0L, binds);
 
@@ -536,6 +538,7 @@ namespace Truedat.Store
             Exec("DELETE FROM track_copy WHERE location_id = ?;", drop);
             DurationStore.Forget(this, drop);
             TagFactStore.Forget(this, drop);
+            TagItemStore.Forget(this, drop);
             Exec("DELETE FROM track_location WHERE id = ?;", drop);
         }
 

@@ -297,6 +297,8 @@ namespace Truedat
         // Transient, never written to the catalog: what this file's own tags declare, read in this run, for the store (TagFacts).
         // Null = the tags were not read this run; an empty list = read, and they declare none.
         public List<TagFacts.Fact>? TagFacts;
+        // Transient, never written to the catalog: the inventory of this file's tag items, from the same read, for the store (TagItems).
+        public List<TagItems.Row>? TagItems;
     }
 
     class AudioDetails
@@ -10499,7 +10501,7 @@ namespace Truedat
         {
             if (_storePath == null) return;
             string target = !string.IsNullOrEmpty(file) && File.Exists(file) ? file! : fallback;
-            entry.TagFacts = TagFacts.Read(target);
+            ReadTagsInto(entry, target);
             if (Fpcalc.Path == null) return;
             entry.Chromaprint = Fpcalc.Run(target, out var error);
             if (entry.Chromaprint == null) global::Truedat.Store.StoreLog.Debug($"no fingerprint for {fallback}: {error}");
@@ -10509,17 +10511,26 @@ namespace Truedat
         /// what the file's tags declare now, since a tag edit is exactly what such a hit is.</summary>
         static void RecordLibraryCacheHit(string file, string key, TrackEntry entry)
         {
-            entry.TagFacts = TagFacts.Read(file);
+            ReadTagsInto(entry, file);
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }
 
         /// <summary>What each walked file's tags declare, read by the backfill's identity tier for the store.</summary>
-        static readonly ConcurrentDictionary<string, List<TagFacts.Fact>> _tagFactsBackfilled = new ConcurrentDictionary<string, List<TagFacts.Fact>>(PathComparer.Instance);
+        static readonly ConcurrentDictionary<string, TagFacts.TagRead> _tagFactsBackfilled = new ConcurrentDictionary<string, TagFacts.TagRead>(PathComparer.Instance);
+
+        /// <summary>One read of a file's tags for the store: what they declare and the inventory of the items. A file that cannot
+        /// be read leaves both null, which the store takes as "not read" and changes nothing.</summary>
+        internal static void ReadTagsInto(TrackEntry entry, string file)
+        {
+            var read = TagFacts.ReadAll(file);
+            entry.TagFacts = read?.Facts;
+            entry.TagItems = read?.Items;
+        }
 
         static void ApplyBackfillTagFacts(string path)
         {
             if (_storePath == null) return;
-            var facts = TagFacts.Read(path.Length >= 260 ? ExtendedLengthPath(path) : path);
+            var facts = TagFacts.ReadAll(path.Length >= 260 ? ExtendedLengthPath(path) : path);
             if (facts != null) _tagFactsBackfilled[path] = facts;
         }
 
@@ -18119,6 +18130,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SummaryAdviceSelfTest.Run(Assert);                       // the scan summary's advice for entries lacking the newest fields
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
+            TagItemSelfTest.Run(Assert);                             // store v7: the inventory of a file's tag items
             TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
@@ -28677,7 +28689,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static void RecordPerFileCacheHit(string key, TrackEntry entry)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
-            if (_storePath != null) entry.TagFacts = TagFacts.Read(key.Length >= 260 ? ExtendedLengthPath(key) : key);
+            if (_storePath != null) ReadTagsInto(entry, key.Length >= 260 ? ExtendedLengthPath(key) : key);
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }
 

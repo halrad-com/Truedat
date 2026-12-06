@@ -54,6 +54,8 @@ One row of file facts per copy, one audio description per media:
 | `track_copy` | copy | tags as found in the copy, `fingerprint.v1`, `fileMd5`, SMFM, `analysisDuration` |
 | `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
 | `tag_fact` | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below) |
+| `tag_fact_name` | fact name | what is declared about each name: its type, whether a file can hold several, track or album |
+| `tag_item` | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
 | `edge` | (content key, producer version, head / tail) | the typed edge row (below): scalars + the edge's HPCP; the opt-in arrays when captured. One version per track: when a fold at the current producer version lands, the track's rows at every other version (`edge`, `segment`, whole-track `value`) are pruned, and every scan sweeps the store for residue an earlier version bump left — the `run` rows are the history. Every library scan and `--folder` scan ends with a routine compaction (a plain VACUUM in WAL mode, safe with the hub attached), so the file shrinks on its own; per-file runs (`--file-list`, `--analyze-file`) leave it to the next one; `--store-vacuum` is for changing the page size |
@@ -97,20 +99,54 @@ computes it for present files whose audio has none, under one run row with sourc
 not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
 before this, or fpcalc gave nothing.
 
-**What a file's own tags declare (schema v7, 2026-12-05).** `tag_fact` holds, per copy, facts read from the file's tags
-under one name whatever the container (`location_id`, `name`, `seq`, `value`, `source`, `updated_utc`). The names are
-MusicBrainz Picard's tag names, and each container's spelling is the one Picard reads. `source` is the block and item the
-value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the order found. The values
-are what the file says and nothing checks them. One fact is kept today:
+**What a file's own tags declare (schema v7, 2026-12-05).** `tag_fact` holds, per copy, the facts read from the file's tags
+(`location_id`, `name`, `seq`, `value`, `source`, `mapped`, `updated_utc`). Every tag item with a reading is a fact. `source` is
+the block and item the value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the
+order found. The values are what the file says and nothing checks them.
 
-| `name` | Read from |
-|---|---|
-| `acoustid_fingerprint` | ID3v2 `TXXX:Acoustid Fingerprint`, Vorbis and APE `ACOUSTID_FINGERPRINT`, MP4 `----:com.apple.iTunes:Acoustid Fingerprint`, ASF `Acoustid/Fingerprint` |
+- **Named facts (`mapped` = 1).** An item a known spelling names is kept under one name whatever the container: `title`,
+  `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,
+  `musicbrainz_albumid`, `acoustid_fingerprint` and the rest. The names are MusicBrainz Picard's tag names. The spellings
+  were written from the names taggers are known to use, not checked against Picard's published mapping; an item a spelling
+  misses is still kept, under its own name.
+- **An item's own name (`mapped` = 0).** An item no spelling names is kept under its on-disk name: `TXXX:LOVE RATING`,
+  `ZuneMediaID`, `UFID:<owner>`, a Vorbis field's name. Such a value longer than 1,024 characters is not a fact; `tag_item`
+  still lists the item.
+- **A value is kept as written.** A value that joins two things (`3/12`, two codes with a comma) stays joined. A frame that
+  holds several strings gives a row for each. An item that is present and empty is a row with an empty value; no row means
+  the file has no such item.
+- **Not facts.** Comments and lyrics (free text), pictures, and bytes with no reading. `tag_item` lists them.
+- **A rating frame's value** (`POPM:<who>`) is truedat's reading of the frame, `rating N, play count N`.
+
+`tag_fact_name` lists the named facts (`name`, `type`, `multi`, `level`): the type is `text`, `id`, `code`, `date` or `int`;
+`multi` says a file can hold several; `level` says whether the fact describes the track or the album it is on. It is a
+statement for readers. A stored value is never changed to fit it, so a `date` row can hold `1995-03-21` or `1995`.
+
+One of the named facts is `acoustid_fingerprint`, read from ID3v2 `TXXX:Acoustid Fingerprint`, Vorbis and APE
+`ACOUSTID_FINGERPRINT`, MP4 `----:com.apple.iTunes:Acoustid Fingerprint` and ASF `Acoustid/Fingerprint`.
 
 This is the fingerprint a tagger wrote into the file. The fingerprint truedat computes is the `fpcalc` rows of `value`
 (above): what is in the file and what truedat measured are two things, in two places. A copy's set is replaced whole each
 time its tags are read: when it is analyzed, when a scan finds its tags or times changed, and by `--verify --backfill`
 (identity tier). A copy with no rows declares none, or has not been read by a build that keeps them. Not in `mbxmoods.json`.
+
+**The inventory of a file's tags (schema v7, 2026-12-05).** `tag_item` holds, per copy, one row for every item in the file's
+tags, in the order found, and no values (`location_id`, `seq`, `block`, `id`, `detail`, `kind`, `encoding`, `bytes`,
+`non_ascii`, `mime`, `picture_type`, `width`, `height`, `content_sha256`).
+
+- `block` is where the item sits: `ID3v2.3`, `ID3v2.4`, `ID3v1`, `Vorbis comment`, `FLAC picture block`, `MP4`, `ASF`, `APE`.
+  A file with two blocks has rows from both.
+- `id` is the item's own id (`TIT2`, `TITLE`, `APIC`); `detail` is what the item carries beside its value (a user frame's
+  description, a lyric's language, an identifier's owner).
+- `kind` is `text`, `lyrics`, `picture` or `binary`. `bytes` is the item's size.
+- `encoding` is the text encoding the item declares (`Latin-1`, `UTF-16`, `UTF-8`, `none declared` for ID3v1). `non_ascii` is
+  1 for single-byte text that holds a character above 0x7F.
+- A picture's row has its declared type and MIME type, the width and height read from the image, and the SHA-256 of its
+  data, so one cover carried by every track of an album has one hash.
+
+Whether a file has lyrics, which blocks and encodings it uses, and how many pictures it carries and how large, are all
+queries on this table. It is written from the same read as `tag_fact`, at the same times, and is not in `mbxmoods.json`.
+A tag block that holds no items has no row.
 
 **More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
 `zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,
