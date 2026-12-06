@@ -30,6 +30,7 @@ namespace Truedat
         {
             public List<Fact> Facts = new List<Fact>();
             public List<TagItems.Row> Items = new List<TagItems.Row>();
+            public List<TagMining.Found> Found = new List<TagMining.Found>();
         }
 
         /// <summary>What is declared about a fact's name: the kind of value, whether a file can hold several, and whether it
@@ -71,10 +72,19 @@ namespace Truedat
             ("work", "text", true, "track"), ("writer", "text", true, "track"),
         };
 
-        internal static TagRead? ReadAll(string path)
+        /// <param name="beside">Where the file really sits, when <paramref name="path"/> is a staged copy of it: a lyrics file is
+        /// looked for beside that one.</param>
+        internal static TagRead? ReadAll(string path, string? beside = null)
         {
             var r = FileInspect.ReadTags(path);
-            return r == null ? null : new TagRead { Facts = FromItems(r.Items), Items = TagItems.FromItems(r.Items) };
+            return r == null ? null : new TagRead { Facts = FromItems(r.Items), Items = TagItems.FromItems(r.Items), Found = TagMining.Read(r.Items, beside ?? path) };
+        }
+
+        /// <summary>A comment or description: free text, so not a fact. What is found in it is <see cref="TagMining"/>'s.</summary>
+        internal static bool IsFreeText(FileInspect.Item it)
+        {
+            foreach (var f in FreeText) if (string.Equals(it.Id, f, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>One container's spelling of a fact: the item's id, and for an item whose id is shared (ID3's user text frame,
@@ -229,9 +239,7 @@ namespace Truedat
             foreach (var it in items)
             {
                 if (it.Value == null || it.Kind == "lyrics" || it.Kind == "picture") continue;
-                bool free = false;
-                foreach (var f in FreeText) if (string.Equals(it.Id, f, StringComparison.OrdinalIgnoreCase)) { free = true; break; }
-                if (free) continue;
+                if (IsFreeText(it)) continue;
 
                 // In an ID3v2 block the detail is part of what the item is (a user frame's description, an identifier's owner).
                 string own = it.Block.StartsWith("ID3v2", StringComparison.Ordinal) && !string.IsNullOrEmpty(it.Detail) ? it.Id + ":" + it.Detail : it.Id;

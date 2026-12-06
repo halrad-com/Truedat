@@ -94,6 +94,7 @@ namespace Truedat.Store
                 case "lengths": if (NeedFile()) Lengths(); break;
                 case "tags": if (NeedFile()) Tags(); break;
                 case "items": if (NeedFile()) Items(); break;
+                case "found": Found(); break;
                 case "pictures": if (NeedFile()) Pictures(); break;
                 case "fingerprint": if (NeedFile()) Fingerprint(); break;
                 default: _out.WriteLine($"\"{command}\" is not a command. Type help for the list."); break;
@@ -117,6 +118,7 @@ namespace Truedat.Store
             _out.WriteLine("  lengths              its length from each source");
             _out.WriteLine("  tags                 what its tags declare");
             _out.WriteLine("  items                every item in its tags, without the values");
+            _out.WriteLine("  found                what was found in its comments and lyrics; with no file open, across the library");
             _out.WriteLine("  pictures             the pictures it carries");
             _out.WriteLine("  fingerprint          the fingerprint truedat computed, and the one in its tags");
             _out.WriteLine("  close                close the file");
@@ -335,6 +337,21 @@ namespace Truedat.Store
             if (rows.Count == 0) { _out.WriteLine("No tag inventory is held for this file."); return; }
             Table(new[] { "#", "Block", "Id", "Detail", "Kind", "Declared encoding", "Bytes", "Above 0x7F" },
                   rows.Select(r => new[] { (long.Parse(r[0]!, Inv) + 1).ToString(Inv), r[1] ?? "", r[2] ?? "", Cut(r[3]), r[4] ?? "", r[5] ?? "", N(r[6]), r[7] == "1" ? "yes" : "" }).ToList());
+        }
+
+        void Found()
+        {
+            if (Count("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == 0) { _out.WriteLine("This store was made before comments and lyrics were read; a scan adds it."); return; }
+            if (_file == null)
+            {
+                var all = Rows($"SELECT source, name, count(DISTINCT location_id), count(DISTINCT value) FROM tag_found WHERE location_id IN {Present} GROUP BY source, name ORDER BY source, name;", 4);
+                if (all.Count == 0) { _out.WriteLine("Nothing found in any file's comments or lyrics is held."); return; }
+                Table(new[] { "Found in", "Name", "Files", "Distinct values" }, all.Select(r => new[] { r[0] ?? "", r[1] ?? "", N(r[2]), N(r[3]) }).ToList());
+                return;
+            }
+            var rows = Rows("SELECT source, name, value, origin FROM tag_found WHERE location_id = ? ORDER BY seq;", 4, _file!.Value);
+            if (rows.Count == 0) { _out.WriteLine("Nothing found in this file's comments or lyrics is held."); return; }
+            Table(new[] { "Found in", "Name", "Value", "From" }, rows.Select(r => new[] { r[0] ?? "", r[1] ?? "", Cut(r[2]), r[3] ?? "" }).ToList());
         }
 
         void Pictures()

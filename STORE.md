@@ -55,6 +55,7 @@ One row of file facts per copy, one audio description per media:
 | `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
 | `tag_fact` | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below) |
 | `tag_fact_name` | fact name | what is declared about each name: its type, whether a file can hold several, track or album |
+| `tag_found` | (copy, order found) | what was found in the copy's comments and lyrics, never the text (below) |
 | `tag_item` | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
@@ -116,7 +117,8 @@ order found. The values are what the file says and nothing checks them.
 - **A value is kept as written.** A value that joins two things (`3/12`, two codes with a comma) stays joined. A frame that
   holds several strings gives a row for each. An item that is present and empty is a row with an empty value; no row means
   the file has no such item.
-- **Not facts.** Comments and lyrics (free text), pictures, and bytes with no reading. `tag_item` lists them.
+- **Not facts.** Comments and lyrics (free text), pictures, and bytes with no reading. `tag_item` lists them, and `tag_found`
+  holds what was found in the comments and lyrics.
 - **A rating frame's value** (`POPM:<who>`) is truedat's reading of the frame, `rating N, play count N`.
 
 `tag_fact_name` lists the named facts (`name`, `type`, `multi`, `level`): the type is `text`, `id`, `code`, `date` or `int`;
@@ -130,6 +132,24 @@ This is the fingerprint a tagger wrote into the file. The fingerprint truedat co
 (above): what is in the file and what truedat measured are two things, in two places. A copy's set is replaced whole each
 time its tags are read: when it is analyzed, when a scan finds its tags or times changed, and by `--verify --backfill`
 (identity tier). A copy with no rows declares none, or has not been read by a build that keeps them. Not in `mbxmoods.json`.
+
+**What is found in comments and lyrics (schema v7, 2026-12-06).** Comment and lyrics text is not copied into the store.
+`tag_found` holds, per copy, a row for each thing found in it (`location_id`, `seq`, `source`, `name`, `value`, `origin`).
+`origin` is the tag item (`ID3v2.3 COMM`) or the file's name. Every value is text; a count is its digits.
+
+- `source` `comment`: each match of a declared pattern in a comment or description item. `url` (as written), `youtube_id`,
+  `amazon_song_id`, `asin`, `ripped_by` / `encoded_by` / `uploaded_by` (the rest of that line), and `store_named` (a store
+  or service the comment names, from a fixed list). A comment that holds none of them has no row. The same thing found
+  twice in one item is one row.
+- `source` `lyrics`: lyrics in the tags. `language` when an ID3v2 lyrics frame declares one, `lines` (lines that hold
+  something), `chars`, `timed_lines` (lines that begin with a time stamp such as `[01:02.50]`; every line of a synchronized
+  lyrics frame), and `sha256` of the text.
+- `source` `lyrics-file`: a `.lrc` or `.txt` beside the audio file with the audio file's name. `bytes`, `lines`, `chars`,
+  `timed_lines`, and `sha256` of the file's bytes. A file over 1 MB gives `bytes` alone. A `.txt` is recorded whatever it
+  holds; nothing checks that it is lyrics.
+
+Nothing here judges what it finds, and none of it is in `mbxmoods.json`. A scan writes the rows for each file it analyzes
+or whose tags changed; `--verify --backfill --backfill-level identity --store` writes them for files analyzed earlier.
 
 **The inventory of a file's tags (schema v7, 2026-12-05).** `tag_item` holds, per copy, one row for every item in the file's
 tags, in the order found, and no values (`location_id`, `seq`, `block`, `id`, `detail`, `kind`, `encoding`, `bytes`,

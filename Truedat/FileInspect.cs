@@ -442,7 +442,7 @@ namespace Truedat
             Basic("Title", tag.Title);
             Basic("Author", string.Join("; ", tag.Performers ?? new string[0]));
             Basic("Copyright", tag.Copyright);
-            Basic("Description", tag.Comment);
+            Basic("Description", tag.Description);   // the content description's own field; the tag library's Comment is a different attribute (WM/Text), listed below
             foreach (TagLib.Asf.ContentDescriptor d in tag)
             {
                 if (string.Equals(d.Name, "WM/Picture", StringComparison.OrdinalIgnoreCase)) continue;   // decoded below, from every place ASF keeps one

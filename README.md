@@ -398,6 +398,7 @@ truedat [03 Blue in Green.flac]> exit
 | `lengths` | its length from each source: the file's header, the library, the decoded audio |
 | `tags` | what its tags declare, and where each value was read |
 | `items` | every item in its tags, with the block, declared encoding and size, without the values |
+| `found` | what was found in its comments and lyrics (links, ids, who ripped it, lyrics counts, a lyrics file beside it); with no file open, the same across the library |
 | `pictures` | the pictures it carries, and how many files carry the same one |
 | `fingerprint` | the fingerprint truedat computed, and the one in its tags |
 | `names [text]` | the tag fact names, with how many files carry each |

@@ -84,7 +84,7 @@ namespace Truedat.Store
                 using (var tx = os.Db.BeginTransaction())
                 {
                     foreach (var kv in byPath)
-                        if (kv.Key != null && kv.Value != null && ids.TryGetValue(kv.Key, out long loc) && (Write(os.Dal, loc, kv.Value.Facts, now) | TagItemStore.Write(os.Dal, loc, kv.Value.Items))) changed++;
+                        if (kv.Key != null && kv.Value != null && ids.TryGetValue(kv.Key, out long loc) && (Write(os.Dal, loc, kv.Value.Facts, now) | TagItemStore.Write(os.Dal, loc, kv.Value.Items) | TagFoundStore.Write(os.Dal, loc, kv.Value.Found))) changed++;
                     tx.Complete();
                 }
             }

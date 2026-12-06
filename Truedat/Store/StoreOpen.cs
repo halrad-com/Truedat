@@ -70,6 +70,7 @@ namespace Truedat.Store
             {
                 db = SqliteDb.Open(full, create, exclusiveLocking: network);
                 SchemaMigrator.Apply(db, truedatVersion);
+                SchemaMigrator.CompleteCurrent(db);
                 dal = new StoreDal(db);
                 var machine = MachineIdentity.EnsureMinted(dal, Environment.MachineName, nowUtc);
                 FoldNestedRoots(db, dal, nowUtc);   // a store left with nested primary roots is repaired before anything reads it

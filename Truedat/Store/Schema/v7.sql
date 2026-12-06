@@ -83,3 +83,19 @@ CREATE TABLE IF NOT EXISTS tag_item (
   content_sha256 TEXT,
   PRIMARY KEY (location_id, seq)
 ) WITHOUT ROWID;
+
+-- What was found in each copy's comments and lyrics. The text itself is not kept. source is where it was found: `comment`
+-- (a row per thing a declared pattern finds: url, youtube_id, asin, amazon_song_id, ripped_by, encoded_by, uploaded_by,
+-- store_named), `lyrics` (the lyrics in the tags: language when the frame declares one, lines, chars, timed_lines, sha256
+-- of the text), or `lyrics-file` (a .lrc or .txt beside the audio file with its name: bytes, lines, chars, timed_lines,
+-- sha256 of the file). origin is the tag item or the file's name. Values are text; a count is its decimal digits.
+-- `name` is free text on purpose: a later pattern is a new value, not a new schema.
+CREATE TABLE IF NOT EXISTS tag_found (
+  location_id INTEGER NOT NULL REFERENCES track_location(id),
+  seq         INTEGER NOT NULL,
+  source      TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  value       TEXT NOT NULL,
+  origin      TEXT NOT NULL,
+  PRIMARY KEY (location_id, seq)
+) WITHOUT ROWID;

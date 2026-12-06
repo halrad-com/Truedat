@@ -141,6 +141,16 @@ namespace Truedat.Store
         /// store), plus 10 % margin (TDA F10).</summary>
         internal static long SpaceNeededForMigration(long storeBytes) => storeBytes * 2 + storeBytes / 10;
 
+        /// <summary>Schema 7 gained tables across builds made before it was released. A store one of those builds left at 7 gets
+        /// the rest here: the script only creates what is missing.</summary>
+        internal static void CompleteCurrent(SqliteDb db)
+        {
+            if (ReadVersion(db) != 7) return;
+            if (db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == "0") db.Exec(LoadScript(7));
+            if (db.ExecScalar("SELECT count(*) FROM pragma_table_info('tag_fact') WHERE name = 'mapped';") == "0")
+                db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
+        }
+
         static string LoadScript(int version)
         {
             var name = $"Truedat.Store.Schema.v{version}.sql";

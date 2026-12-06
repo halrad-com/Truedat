@@ -539,6 +539,7 @@ namespace Truedat.Store
             DurationStore.Forget(this, drop);
             TagFactStore.Forget(this, drop);
             TagItemStore.Forget(this, drop);
+            TagFoundStore.Forget(this, drop);
             Exec("DELETE FROM track_location WHERE id = ?;", drop);
         }
 
