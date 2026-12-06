@@ -15,6 +15,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - With `fpcalc.exe` beside truedat, a scan with a store keeps each analyzed file's Chromaprint fingerprint in the store. `--verify --backfill` computes it for files analyzed earlier; `--backfill-level fingerprint` does that alone. `fpcalc.exe` 1.6.2 is in the full download.
 - A scan with a store keeps what each file's tags declare: titles, artists, the language tag, ISRC, barcode, MusicBrainz ids, the encoder's own words, and any other tag under its own name. The AcoustID fingerprint a file carries is kept apart from the one truedat computes. Comments and lyrics text are not kept.
 - A scan with a store keeps an inventory of each file's tags: every item, the tag block it is in, the text encoding it declares and its size, and each picture's type, dimensions and hash. This shows which files have lyrics, which tag versions and encodings they use, and how much artwork they carry. `--verify --backfill` fills both for files already scanned.
+- A scan with a store keeps what it finds in each file's comments and lyrics, never the text itself: links, YouTube and Amazon ids, the store a comment names, "ripped by", "encoded by" and "uploaded by" lines, and for lyrics their language, line count, timed lines and a hash. A `.lrc` or `.txt` with the audio file's name beside it is recorded the same way. `--verify --backfill --backfill-level identity` fills it in for files already scanned; `found` in `--browse` lists it.
 - `--browse`: a read-only prompt for looking through the store. Find a file, open it, and see its lengths, what its tags declare, the items in its tags, its pictures and its fingerprints; or list the tag names and values across the library. Type `help` at the prompt.
 
 ### Changed
@@ -23,10 +24,14 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - A scan no longer prints a line for every file it skips on purpose — short files, DSD and video, and files over `--max-duration` — nor for a file that failed in an earlier scan. They are still in the log (`--audit`) and `mbxmoods-skipped.csv`, and the summary's Skipped row now says the files failed before and points at `--list-review`.
 - The summary's Processed count adds up only the rows it prints.
 - The scan's Store line points to `truedat --config` for its settings instead of listing the flags that turn the store off.
+- Tag names in the store follow the spellings MusicBrainz Picard publishes for each tag format.
 
 ### Fixed
 
 - A copy of the store kept from before a store update was counted under Reports in the summary's size block. It has its own "Old stores" line now, which says what it is and that you can delete it.
+- An MP4 track or disc number, tempo and similar number tags are kept as their numbers instead of raw bytes.
+- A WMA file's comment was not read, so it was missing from `--inspect` and the store.
+- A length of zero or less is no longer saved as the file's length.
 
 ## [0.5.5.4-EV9] — 2026-12-03
 
