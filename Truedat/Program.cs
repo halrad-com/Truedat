@@ -4037,6 +4037,16 @@ namespace Truedat
                 return;
             }
 
+            // --duplicates with --moods reports over the named catalog, as --stats does. Without --moods it reports over the catalog
+            // beside the library it resolved, below. (It read the discovered library's catalog even when --moods named another.)
+            if (duplicatesMode && analyzeFileMoods != null)
+            {
+                string? dupPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var dupRefusal);
+                if (dupRefusal != null) { Console.Error.WriteLine(dupRefusal); Environment.ExitCode = 1; return; }
+                RunDuplicatesAt(Path.GetFullPath(dupPath!));
+                return;
+            }
+
             if (statsMode)
             {
                 string? statsPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var statsRefusal);
@@ -6282,7 +6292,7 @@ namespace Truedat
             CleanupOrphanedFiles();
 
             if (checkFilenames) { RunCheckFilenames(xmlPath, outputDir); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
-            if (duplicatesMode) { RunDuplicates(outputDir); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
+            if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, "mbxmoods.json")); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
             if (migrateMode)
             {
                 if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("migrate", "--migrate", moodsPath, () => { RunMigrate(moodsPath); return Environment.ExitCode; });   // store-v3 T06
@@ -8472,13 +8482,12 @@ namespace Truedat
             return MovedOutcome.KeptDuplicate;
         }
 
-        static void RunDuplicates(string outputDir)
+        static void RunDuplicatesAt(string moodsPath)
         {
             // --duplicates reports over mbxmoods.json (audioStreamSha256 = content
             // identity — catches same audio even when tags/path differ). Thin wrapper:
             // resolve the moods file next to the output dir and hand off to the
             // shared reporter.
-            var moodsPath = Path.Combine(outputDir, "mbxmoods.json");
             // With --store the entries come from the store and moodsPath only anchors the outputs
             // (v2 S1, C7). Without it, today's path, unchanged.
             if (_storePath != null)
@@ -17121,7 +17130,28 @@ function fileOf(p){const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));retu
 // folders and produces bogus keep-this-vs-that choices. Identity only; keep the
 // original-case folderOf() string for display.
 function folderKey(p){return folderOf(p).replace(/\//g,'\\').replace(/\\+$/,'').toLowerCase();}
-function keeperOf(g){return st.keep[g.id]||g.keeper||g.members[0].path;}
+// A track's keeper: the operator's per-track pick; else the copy in the folder its album keeps (FOLDER_OF), so a
+// whole album keeps one side by default rather than splitting on per-track tie-breaks; else the recommended keeper.
+let FOLDER_OF={};
+function keeperOf(g){
+  if(st.keep[g.id])return st.keep[g.id];
+  const f=FOLDER_OF[g.id];
+  if(f){const inF=g.members.filter(m=>folderKey(m.path)===f);if(inF.length)return (inF.find(m=>m.path===g.keeper)||inF[0]).path;}
+  return g.keeper||g.members[0].path;
+}
+// The folder each album or folder set keeps, over ALL groups (not the filtered view), so the default and the
+// playlist do not change with a filter or with album/track mode.
+function folderDefaults(){
+  FOLDER_OF={};const map=new Map();
+  D.groups.forEach(g=>{const k=albumKey(g);if(k){if(!map.has(k))map.set(k,[]);map.get(k).push(g);}});
+  map.forEach((groups,k)=>{
+    if(groups.length<2)return;
+    const fkeys=[...new Set(groups.flatMap(g=>g.members.map(m=>folderKey(m.path))))];
+    if(fkeys.length<2)return;
+    const chosen=st.folderKeep[k]||defWinner(groups,fkeys.sort());
+    groups.forEach(g=>FOLDER_OF[g.id]=chosen);
+  });
+}
 function visible(){const only=document.getElementById('onlysmfm').checked;return D.groups.filter(g=>!only||g.members.some(m=>m.smfm));}
 // A group is a folder-pair candidate when its members span exactly two folders.
 function pairKey(g){const fs=[...new Set(g.members.map(m=>folderKey(m.path)))].sort();return fs.length===2?fs.join('|'):null;}
@@ -17179,20 +17209,23 @@ function tableFor(groups){
 // folder-A copy on the left and the folder-B copy on the right, so you compare
 // them row for row. The keep radios (left=keep A, right=keep B) override the
 // folder-level choice per track.
-function pairSide(m){
+function pairSide(m,more){
   if(!m) return `<td class='muted' colspan='7'>&mdash;</td>`;
-  return `<td class='path'><button class='play' data-u='${esc(folderUrl(m.path))}' title='play'>&#9654;</button> <a class='flink' href='${esc(folderUrl(folderOf(m.path)))}' title='${esc(m.path)}'>${esc(fileOf(m.path))}</a></td>`
+  // more = other copies of this track in the same folder: the row shows one file per folder, so name the rest here
+  const extra=more&&more.length?` <span class='fnote' title='${esc(more.map(x=>fileOf(x.path)).join(String.fromCharCode(10)))}'>+${more.length} more copy here${more.length>1?' (each)':''}</span>`:'';
+  return `<td class='path'><button class='play' data-u='${esc(folderUrl(m.path))}' title='play'>&#9654;</button> <a class='flink' href='${esc(folderUrl(folderOf(m.path)))}' title='${esc(m.path)}'>${esc(fileOf(m.path))}</a>${extra}</td>`
     +`<td>${esc(m.codec)}</td><td class='num'>${m.bitrate||''}</td>`+depthCell(m)
     +`<td class='num'>${bytes(m.fileSize)}</td><td class='num'>${dur(m.durationMs)}</td><td class='smfm'>${m.smfm?'smfm':''}</td>`;
 }
 function pairTable(groups,kA,kB,disp){
   const sub=`<th>file</th><th>codec</th><th class='num'>kbps</th><th class='num'>bit</th><th class='num'>size</th><th class='num'>len</th><th>smfm</th>`;
   const rows=groups.map(g=>{
-    const A=g.members.find(m=>folderKey(m.path)===kA),B=g.members.find(m=>folderKey(m.path)===kB);
     const kp=keeperOf(g);
+    const inA=g.members.filter(m=>folderKey(m.path)===kA),inB=g.members.filter(m=>folderKey(m.path)===kB);
+    const A=inA.find(m=>m.path===kp)||inA[0],B=inB.find(m=>m.path===kp)||inB[0];   // the keeper is the one shown when it is in that folder
     const rA=A?`<input type='radio' name='kg${g.id}' data-g='${g.id}' data-p='${esc(A.path)}' ${A.path===kp?'checked':''}>`:'';
     const rB=B?`<input type='radio' name='kg${g.id}' data-g='${g.id}' data-p='${esc(B.path)}' ${B.path===kp?'checked':''}>`:'';
-    return `<tr><td class='kc'>${rA}</td>${pairSide(A)}<td class='sep'></td>${pairSide(B)}<td class='kc'>${rB}</td></tr>`;
+    return `<tr><td class='kc'>${rA}</td>${pairSide(A,inA.filter(m=>m!==A))}<td class='sep'></td>${pairSide(B,inB.filter(m=>m!==B))}<td class='kc'>${rB}</td></tr>`;
   }).join('');
   return `<div class='pairwrap'><table class='pair'><thead>`
     +`<tr><th></th><th colspan='7' class='fhdr'>${esc(fileOf(disp[kA]))}</th><th></th><th colspan='7' class='fhdr'>${esc(fileOf(disp[kB]))}</th><th></th></tr>`
@@ -17260,6 +17293,7 @@ function albumCard(key,groups){
   return div;
 }
 function render(){
+  folderDefaults();
   const list=document.getElementById('list');list.innerHTML='';
   const vis=visible();
   CLUSTERS={};
