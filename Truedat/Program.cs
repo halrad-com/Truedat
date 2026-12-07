@@ -3377,6 +3377,14 @@ namespace Truedat
                         storePath = "";
                         storeAdopted = true;
                         if (ShouldAdoptEdgesWithStore(true, noEdges, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
+                        // A per-file run that adopts the store records into the catalog that store serves. Without this, --folder run from
+                        // the library folder adopted the store, then refused its edges for want of --moods and aimed its ledgers (and the
+                        // record's workFolder) at the scanned folder (field report 2026-12-07).
+                        if (AdoptsStoreCatalog(analyzeFileMode || fileListMode || folderMode, analyzeFileMoods, hashOnlyMode))
+                        {
+                            analyzeFileMoods = probeCatalog;
+                            Console.Error.WriteLine($"  Catalog:    \"{probeCatalog}\" (the store's catalog; --moods names another)");
+                        }
                     }
                 }
             }
@@ -5118,7 +5126,7 @@ namespace Truedat
             {
                 if (!File.Exists(fileListPath!))
                 {
-                    Console.Error.WriteLine($"Error: File list not found: {fileListPath}");
+                    Console.Error.WriteLine(FileListMissingMessage(fileListPath!, Directory.Exists));
                     var flHint = PathCodepageHint(fileListPath!, File.Exists);
                     if (flHint != null) Console.Error.WriteLine(flHint);
                     Environment.ExitCode = 1;
@@ -5385,7 +5393,7 @@ namespace Truedat
                         }
                         if (!File.Exists(one))
                         {
-                            Console.Error.WriteLine($"Error: File list not found: {one}");
+                            Console.Error.WriteLine(FileListMissingMessage(one, Directory.Exists));
                             Environment.ExitCode = 1;
                             return;
                         }
@@ -5417,7 +5425,7 @@ namespace Truedat
                 {
                     if (!File.Exists(fileListPath!))
                     {
-                        Console.Error.WriteLine($"Error: File list not found: {fileListPath}");
+                        Console.Error.WriteLine(FileListMissingMessage(fileListPath!, Directory.Exists));
                         var flHint2 = PathCodepageHint(fileListPath!, File.Exists);
                         if (flHint2 != null) Console.Error.WriteLine(flHint2);
                         Environment.ExitCode = 1;
@@ -6593,6 +6601,7 @@ namespace Truedat
             else existingCount = LoadExistingMoods(moodsPath, allTracks);
             ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // keeper 083/084 N1, after the catalog load
             Console.WriteLine($"Existing moods: {existingCount}");
+            AuditMemory("after the catalog load");
 
             // Cross-index keyed by audioStreamSha256 — invariant-region hash, stable
             // across tag edits. Catches "audio bytes unchanged but tags/path drifted",
@@ -12875,7 +12884,9 @@ namespace Truedat
         {
             if (_storePath == null) return null;
             // The root hint is the whole catalog's keys AND the scan's whole work list: a root is never inferred from the analysed subset alone.
+            if (final) AuditMemory("before the store write");
             var r = global::Truedat.Store.ScanSink.Flush(_storePath, global::Truedat.Store.ScanSink.ExtractorBuild, ScanRootHints(catalogKeys, _scanWorkPaths), final);
+            if (final) AuditMemory("after the store write");
             if (!final)
             {
                 if (r.Ok) { if (r.Entries + r.Failures > 0) Console.WriteLine($"  [store checkpoint: {r.Entries} entries{(_stageOpts.Edges ? $", {r.Edges} tracks folded" : "")}, {r.Failures} failures · {r.ElapsedMs / 1000.0:F1}s]"); }
@@ -12973,11 +12984,27 @@ namespace Truedat
         /// <summary>Operator 2026-10-22: routine maintenance at the end of every scan, after the final publication — a plain VACUUM in WAL
         /// mode, every scan (see VacuumCommand.Compact for why there is no free-page gate). Printed only when the file shrank; a failure
         /// is a warning, never a failed scan (the store's contents are already committed and published).</summary>
+        /// <summary>--audit: where a run's memory goes, one line per phase. The working set and its peak are what the scan summary's
+        /// "Peak mem" reports; the managed heap is what is still referenced (it counts no garbage), so a peak far above the heap at
+        /// every line is uncollected garbage, not data the run holds. No collection is forced: that would change what is measured.</summary>
+        internal static void AuditMemory(string phase)
+        {
+            if (!_audit) return;
+            try
+            {
+                using var p = Process.GetCurrentProcess();
+                Console.WriteLine($"  DEBUG memory {phase}: working set {p.WorkingSet64 >> 20:N0} MB, peak {p.PeakWorkingSet64 >> 20:N0} MB, "
+                                  + $"managed heap {GC.GetTotalMemory(false) >> 20:N0} MB, full collections {GC.CollectionCount(2)}");
+            }
+            catch { }
+        }
+
         internal static void CompactStoreAfterScan(string storePath)
         {
             try
             {
                 var c = global::Truedat.Store.VacuumCommand.Compact(storePath);
+                AuditMemory("after compacting");
                 if (c != null && c.BytesAfter < c.BytesBefore)
                     Console.WriteLine($"  [store compacted: {c.BytesBefore:N0} -> {c.BytesAfter:N0} bytes ({100.0 * (c.BytesAfter - c.BytesBefore) / Math.Max(1, c.BytesBefore):+0.0;-0.0;0.0}%) in {c.Seconds:F1} s]");
             }
@@ -24293,6 +24320,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "arg-origin: a bare - is a value (stdin), not a flag");
                 Assert(TryValidateArgValues(new[] { "--file-list", "-" }, 0, out _),
                     "arg-required: --file-list - (the autoscan plugin's stdin form) is accepted");
+                // A folder handed to --file-list is named as one, with the two forms that work (field report 2026-12-07).
+                var flDir = FileListMissingMessage(@"E:\music\Some Artist\", _ => true);
+                Assert(flDir == "Error: E:\\music\\Some Artist\\ is a folder, not a list of paths. Scan it with --folder \"E:\\music\\Some Artist\", or give --file-list a text file with one path per line, or - to read them from stdin.",
+                    "file-list: a folder is named as a folder, with --folder and the list forms; got: " + flDir);
+                Assert(FileListMissingMessage(@"E:\lists\gone.txt", _ => false) == @"Error: File list not found: E:\lists\gone.txt",
+                    "file-list: a missing list file keeps its message");
+                // A per-file run that adopted the store and names no catalog takes the store's catalog (field report 2026-12-07:
+                // --folder from the library folder refused its edges and wrote its record's workFolder as the music folder).
+                Assert(AdoptsStoreCatalog(perFileMode: true, moods: null, hashOnly: false), "adopted store: a per-file run with no --moods takes the store's catalog");
+                Assert(!AdoptsStoreCatalog(perFileMode: true, moods: @"D:\other\mbxmoods.json", hashOnly: false), "adopted store: an explicit --moods wins");
+                Assert(!AdoptsStoreCatalog(perFileMode: false, moods: null, hashOnly: false), "adopted store: a library scan resolves its catalog its own way");
+                Assert(!AdoptsStoreCatalog(perFileMode: true, moods: null, hashOnly: true), "adopted store: --hash-only writes no catalog entry");
 
                 // What is missing, or what is unexpected — the operator must not have to guess.
                 var endMsg = MissingValueMessage("--moods", "a path", new[] { "--moods" }, 0);
@@ -26871,6 +26910,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>Adopt a store already at the resolved location when nothing on the command line asked for or refused one. The config
         /// file's standing `store false` refuses too (<paramref name="configStoreOff"/>): a false boolean renders no argument, so until
         /// 2026-10-20 it reached only the default-creation rule and an existing store was adopted over it (codex review #7).</summary>
+        /// <summary>A per-file run (--analyze-file, --file-list, --folder) that adopted an existing store and names no catalog takes
+        /// the catalog the store was found beside: the store is written after the catalog entry, so a store with no catalog target
+        /// records nothing. --hash-only writes no catalog entry and is left alone.</summary>
+        internal static bool AdoptsStoreCatalog(bool perFileMode, string? moods, bool hashOnly) => perFileMode && string.IsNullOrEmpty(moods) && !hashOnly;
+
+        /// <summary>The refusal for a --file-list argument that is not a file. A folder is named as one, with the two things that work.</summary>
+        internal static string FileListMissingMessage(string path, Func<string, bool> dirExists)
+            => dirExists(path)
+                ? $"Error: {path} is a folder, not a list of paths. Scan it with --folder \"{path.TrimEnd('\\', '/')}\", or give --file-list a text file with one path per line, or - to read them from stdin."
+                : $"Error: File list not found: {path}";
+
         internal static bool ShouldAdoptExistingStore(bool noStore, bool storeAsked, bool storeVerb, bool storeFileExists, bool configStoreOff = false)
             => !noStore && !configStoreOff && !storeAsked && !storeVerb && storeFileExists;
 
@@ -28109,6 +28159,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // file and the stale parts itself, inside the catalog step).
                 if (plan.CatalogParts == null) DeleteCatalogParts(moodsPath);
                 if (_audit) { try { Console.WriteLine($"  DEBUG publish: {moodsPath} generation {result.Generation} ({(plan.CatalogParts == null ? new FileInfo(moodsPath).Length / 1024 + " KB" : plan.CatalogParts.Count + " parts")}, {total} tracks, sidecar {result.SidecarSha256.Substring(0, 12)}…)"); } catch { } }
+                AuditMemory("after publishing");
                 return result;
             }
             catch
