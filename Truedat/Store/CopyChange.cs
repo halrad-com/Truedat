@@ -50,7 +50,7 @@ namespace Truedat.Store
         /// read found no tags.</summary>
         internal static bool TagsRead(StoreDal dal, long locationId, long? runId, string nowUtc)
         {
-            bool first = dal.Db.ExecScalar($"SELECT count(*) FROM track_copy WHERE location_id = {locationId} AND tags_read_utc IS NULL;") == "1";
+            bool first = dal.ScalarLong("SELECT count(*) FROM track_copy WHERE location_id = ? AND tags_read_utc IS NULL;", locationId) == 1;   // cached and bound: once per file
             dal.ExecBound("UPDATE track_copy SET tags_read_utc = ?, tags_read_run_id = ? WHERE location_id = ?;", nowUtc, runId, locationId);
             return first;
         }

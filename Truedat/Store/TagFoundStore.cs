@@ -13,11 +13,13 @@ namespace Truedat.Store
         {
             if (rows == null) return false;
             var held = new List<string>();
-            using (var st = dal.Db.Prepare("SELECT source, name, value, origin FROM tag_found WHERE location_id = ? ORDER BY seq;"))
+            var st = dal.Stmt("SELECT source, name, value, origin FROM tag_found WHERE location_id = ? ORDER BY seq;");   // cached: this runs once per file
+            try
             {
                 st.Bind(1, locationId);
                 while (st.Step()) held.Add(Key(st.GetString(0) ?? "", st.GetString(1) ?? "", st.GetString(2) ?? "", st.GetString(3) ?? ""));
             }
+            finally { st.Reset(); }
             bool same = held.Count == rows.Count;
             for (int i = 0; same && i < rows.Count; i++) same = held[i] == Key(rows[i].Source, rows[i].Name, rows[i].Value, rows[i].Origin);
             if (same) return false;

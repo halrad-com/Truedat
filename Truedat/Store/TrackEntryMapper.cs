@@ -400,7 +400,16 @@ namespace Truedat.Store
         /// <summary>Bit k set when the catalog entry carries copy column k (CopyIdx order): the key exists and is not JSON null. An
         /// <c>smfm*</c> column is selected by the reader's own rule, <c>Program.SelectSmfmKey</c> (modern key, else legacy). Fingerprint columns count only
         /// when the reader accepted the block (<paramref name="fingerprintParsed"/>): a block it refused yields no values to observe.</summary>
-        internal static ulong ObservedCopyMask(System.Text.Json.JsonElement track, bool fingerprintParsed)
+        internal static ulong ObservedCopyMask(System.Text.Json.JsonElement track, bool fingerprintParsed) => ObservedCopyMask(track, fingerprintParsed, new PropertyNames(track));
+
+        /// <summary>Both observed masks from one read of the entry's names (the catalog reader's call).</summary>
+        internal static (ulong Copy, ulong[] Content) ObservedMasks(System.Text.Json.JsonElement track, bool fingerprintParsed)
+        {
+            var names = new PropertyNames(track);
+            return (ObservedCopyMask(track, fingerprintParsed, names), ObservedContentMask(names));
+        }
+
+        static ulong ObservedCopyMask(System.Text.Json.JsonElement track, bool fingerprintParsed, PropertyNames names)
         {
             ulong mask = 0;
             for (int k = 0; k < CopyIdx.Length; k++)
@@ -410,18 +419,64 @@ namespace Truedat.Store
                 // SMFM: the reader's own key rule (Program.SelectSmfmKey), never a second copy of it (keeper 073).
                 bool present = path.Length == 1 && path[0].StartsWith("smfm", StringComparison.Ordinal)
                     ? track.ValueKind == System.Text.Json.JsonValueKind.Object && Program.SelectSmfmKey(track, path[0], out _)
-                    : Has(track, path);
+                    : names.Has(path);
                 if (present) mask |= 1UL << k;
             }
             return mask;
         }
-        static bool Has(System.Text.Json.JsonElement el, string[] path)
+        /// <summary>Test seam: both observed masks computed the old way (TryGetProperty down each path) agree with the masks the
+        /// readers compute. A disagreement names the first column that differs.</summary>
+        internal static string? MasksDisagreeForTest(System.Text.Json.JsonElement track, bool fingerprintParsed)
         {
-            foreach (var key in path)
+            static bool Lookup(System.Text.Json.JsonElement el, string[] path)
             {
-                if (el.ValueKind != System.Text.Json.JsonValueKind.Object || !el.TryGetProperty(key, out el)) return false;
+                foreach (var key in path)
+                    if (el.ValueKind != System.Text.Json.JsonValueKind.Object || !el.TryGetProperty(key, out el)) return false;
+                return el.ValueKind != System.Text.Json.JsonValueKind.Null;
             }
-            return el.ValueKind != System.Text.Json.JsonValueKind.Null;
+            var content = ObservedContentMask(track);
+            for (int k = 0; k < ContentIdx.Length; k++)
+                if (Lookup(track, ContentJsonPath[k]) != ContentIsObserved(content, k)) return "content " + string.Join(".", ContentJsonPath[k]);
+            var copy = ObservedCopyMask(track, fingerprintParsed);
+            for (int k = 0; k < CopyIdx.Length; k++)
+            {
+                var path = CopyJsonPath[k];
+                if (path.Length > 1 && !fingerprintParsed) continue;
+                if (path.Length == 1 && path[0].StartsWith("smfm", StringComparison.Ordinal)) continue;
+                if (Lookup(track, path) != ((copy & (1UL << k)) != 0)) return "copy " + string.Join(".", path);
+            }
+            return null;
+        }
+
+        /// <summary>An entry's property names, read once per object level, so the two observed masks (about 200 paths per entry) look
+        /// each one up instead of scanning the object's properties from the start: a JsonElement has no name index, and that scan was
+        /// 72 µs of every catalog entry read (2026-12-06). A name given twice resolves to its last value, as TryGetProperty does.
+        /// A path step that is not an object, a missing name or a null value is "not carried", as before.</summary>
+        sealed class PropertyNames
+        {
+            readonly Dictionary<string, System.Text.Json.JsonElement>? _map;
+            Dictionary<string, PropertyNames>? _children;
+
+            internal PropertyNames(System.Text.Json.JsonElement el)
+            {
+                if (el.ValueKind != System.Text.Json.JsonValueKind.Object) return;
+                _map = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal);
+                foreach (var p in el.EnumerateObject()) _map[p.Name] = p.Value;
+            }
+
+            internal bool Has(string[] path)
+            {
+                var cur = this;
+                for (int i = 0; i < path.Length; i++)
+                {
+                    if (cur._map == null || !cur._map.TryGetValue(path[i], out var v)) return false;
+                    if (i == path.Length - 1) return v.ValueKind != System.Text.Json.JsonValueKind.Null;
+                    cur._children ??= new Dictionary<string, PropertyNames>(StringComparer.Ordinal);
+                    if (!cur._children.TryGetValue(path[i], out var next)) cur._children[path[i]] = next = new PropertyNames(v);
+                    cur = next;
+                }
+                return false;
+            }
         }
 
         /// <summary>The writer's decimal places for each copy column that is a Real (FieldPrecision Dp; -1 otherwise). The store keeps
@@ -779,10 +834,12 @@ namespace Truedat.Store
         /// Recorded by the catalog reader beside <see cref="ObservedCopyMask"/> so a merge can tell an omitted field from a supplied
         /// zero or empty string after parsing has turned both into the same default (the plan's null rule: "preserve presence before
         /// parsing turns missing fields into defaults; actually supplied zero/false values remain values").</summary>
-        internal static ulong[] ObservedContentMask(System.Text.Json.JsonElement track)
+        internal static ulong[] ObservedContentMask(System.Text.Json.JsonElement track) => ObservedContentMask(new PropertyNames(track));
+
+        static ulong[] ObservedContentMask(PropertyNames names)
         {
             var mask = new ulong[(ContentIdx.Length + 63) / 64];
-            for (int k = 0; k < ContentIdx.Length; k++) if (Has(track, ContentJsonPath[k])) mask[k >> 6] |= 1UL << (k & 63);
+            for (int k = 0; k < ContentIdx.Length; k++) if (names.Has(ContentJsonPath[k])) mask[k >> 6] |= 1UL << (k & 63);
             return mask;
         }
         internal static bool ContentIsObserved(ulong[] mask, int k) => (k >> 6) < mask.Length && (mask[k >> 6] & (1UL << (k & 63))) != 0;

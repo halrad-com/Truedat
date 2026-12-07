@@ -22,10 +22,40 @@ namespace Truedat
                     Locations(assert, root);
                     Codec(assert, root);
                     Hashes(assert, root);
+                    EmbeddedNul(assert, root);
                 }
             }
             catch (Exception ex) { assert(false, "copy-change: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
+        }
+
+        // A stored text value comes back whole: SQLite keeps what was bound by its byte count, and the read must use that count too, not
+        // stop at the first NUL. A tag value holding U+0000 read back cut short compared unequal to the same value read again, so an
+        // unchanged copy took a new change number on every scan (MBXGO review DB1).
+        static void EmbeddedNul(Action<bool, string> assert, string root)
+        {
+            string music = Path.Combine(root, "m5"); Directory.CreateDirectory(music);
+            string f = Path.Combine(music, "n.flac");
+            var store = Path.Combine(root, "l5", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "l5"));
+            string value = "a" + (char)0 + "b";
+            TrackEntry WithNul() { var e = Entry('n', 0.5); e.TagFacts!.Add(new TagFacts.Fact { Name = "comment-free", Value = value, Source = "fixture", Mapped = false }); return e; }
+            Scan(store, music, f, WithNul());
+            string held;
+            using (var db = SqliteDb.Open(store, create: false))
+            using (var st = db.Prepare("SELECT value FROM tag_fact WHERE name = 'comment-free';"))
+                held = st.Step() ? st.GetString(0) ?? "NULL" : "none";
+            long first = long.Parse(Seq(store, f));
+            Scan(store, music, f, WithNul());
+            long second = long.Parse(Seq(store, f));
+            string empty;
+            using (var db = SqliteDb.Open(store, create: false))
+            using (var st = db.Prepare("SELECT ?;"))
+            {
+                st.Bind(1, "");
+                empty = st.Step() ? (st.IsNull(0) ? "NULL" : "'" + st.GetString(0) + "'") : "none";
+            }
+            assert(held == value && second == first && empty == "''",
+                $"copy-change: a text value holding U+0000 reads back whole ({held.Length} chars, want 3) and the same tags read again are no change ({first} -> {second}); '' stays '' ({empty})");
         }
 
         static TrackEntry Entry(char sha, double dance, string? title = "t", bool tagsRead = true) => new TrackEntry

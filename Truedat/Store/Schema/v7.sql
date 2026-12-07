@@ -116,6 +116,15 @@ ALTER TABLE track_copy ADD COLUMN tags_read_run_id INTEGER;
 ALTER TABLE track_copy ADD COLUMN change_seq INTEGER;
 CREATE INDEX IF NOT EXISTS ix_copy_change_seq ON track_copy(change_seq);
 
+-- Lookups by what a tag declares: "which copies carry this MusicBrainz recording id / ISRC / barcode", and a join from a
+-- reference table (MusicBrainz, Discogs) on an id. Keyed by location alone, each such lookup read every fact in the store.
+-- Exact (binary) compare, as ids are compared; a case-blind compare of the name cannot use it.
+CREATE INDEX IF NOT EXISTS ix_tag_fact_name_value ON tag_fact(name, value);
+-- A run by the copy it measured. Folding one location into another (a remap or a root fold that finds a copy stored under
+-- both paths) moves that location's runs and deletes the location, and the foreign key from run makes the delete look for
+-- runs too: without this, both read the whole run table once per folded copy.
+CREATE INDEX IF NOT EXISTS ix_run_location ON run(location_id);
+
 -- One row per copy present on disk (track_location.state = 'present'), whatever the state of its media (entity_state), with
 -- the media's audio hash and its kind, the machine and root the copy sits under, and its stamps. Exactly one hash per copy: the
 -- media's primary audio-stream hash, in the resolver's rank (FacetKinds.Rank): frame-anchored FLAC or the TagLib invariant region

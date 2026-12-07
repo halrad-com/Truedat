@@ -18215,6 +18215,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
             TagMatrixSelfTest.Run(Assert);                           // --tag-matrix: which tags each file has
+            StreamCatalogSelfTest.Run(Assert);                       // the catalog read one entry at a time equals the whole-document read
             CopyChangeSelfTest.Run(Assert);                          // store v7: per-copy change numbers, the tags-read stamp, two views
             NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in
             TagMiningSelfTest.Run(Assert);                           // store v7: what is found in comments and lyrics
@@ -19724,6 +19725,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"catalog: the part-roll threshold ({CatalogMaxBytes:N0}) stays under the load ceiling ({CatalogLoadMaxBytes:N0})");
                 // `split-mb` (operator 2026-10-25): the current 1.9 GB by default, and the largest value the setting accepts still stays under the
                 // load ceiling — so no configured size can write a catalog truedat cannot read back. The config range is the parser's.
+                // A catalog file too large to hold in one buffer stops the run (exit 2) instead of loading as empty; every part truedat
+                // writes is under the limit, so its own catalogs always read.
+                Assert(TooLargeToRead("c.json", CatalogReadMaxBytes) == null && TooLargeToRead("c.json", CatalogReadMaxBytes + 1)?.StartsWith("ERROR: the catalog ") == true
+                       && SplitMbMax * BytesPerMb < CatalogReadMaxBytes,
+                    "catalog: a file past the readable size is refused, never loaded as empty; truedat's largest part stays readable");
                 var splitSetting = global::Truedat.TruedatConfig.Settings.Single(s => s.Key == "split-mb");
                 Assert(SplitMbDefault * BytesPerMb == 1_900_000_000L && splitSetting.Default == SplitMbDefault.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     $"catalog: split-mb defaults to the 1.9 GB limit truedat always had ({SplitMbDefault} MB; config default '{splitSetting.Default}')");
@@ -29074,6 +29080,32 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// is unchanged, so the store imports exactly what every other mode loads.</summary>
         /// <summary>The catalog read the store import uses: as <see cref="LoadExistingMoods"/>, plus each entry's
         /// <see cref="TrackEntry.CopyObserved"/> mask, so a copy fact the catalog does not carry is never written as its default.</summary>
+        /// <summary>The largest catalog file this build can read: .NET Framework holds a byte array of at most this many bytes, and the
+        /// reader holds the whole file in one. truedat never writes a file this large (it splits at CatalogMaxBytes, 1.9 GB), but a
+        /// catalog joined by something else can be. Until 2026-12-06 such a file failed with an overflow inside the reader, which the
+        /// loader's last catch turned into a WARNING and zero entries, so a scan went on as if the library had never been analyzed.</summary>
+        internal const long CatalogReadMaxBytes = 0x7FFFFFC7;
+
+        /// <summary>Stops the run, before anything is read or written, when <paramref name="path"/> is too large to read.</summary>
+        internal static void RefuseIfTooLargeToRead(string path, long length)
+        {
+            var why = TooLargeToRead(path, length);
+            if (why == null) return;
+            Console.WriteLine();
+            Console.WriteLine(why);
+            Environment.Exit(2);
+        }
+
+        /// <summary>The refusal for a catalog file too large to read, or null when it can be read.</summary>
+        internal static string? TooLargeToRead(string path, long length)
+        {
+            if (length <= CatalogReadMaxBytes) return null;
+            string full; try { full = Path.GetFullPath(path); } catch { full = path; }
+            return $"ERROR: the catalog {full} is {length:N0} bytes, more than the {CatalogReadMaxBytes:N0} one file can hold here." + Environment.NewLine +
+                   "truedat writes a catalog this large as numbered parts (mbxmoods.json.1, .2, ...); this one file was written by something else." + Environment.NewLine +
+                   "Nothing was read or written. Split it into parts, or restore it from a backup or snapshot.";
+        }
+
         internal static int LoadExistingMoodsForStore(string path, ConcurrentDictionary<string, TrackEntry> allTracks) => LoadExistingMoods(path, allTracks, recordCopyObserved: true);
 
         /// <summary>
@@ -29091,13 +29123,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
                     using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
-                    using var doc = JsonDocument.Parse(fs, docOptions);
-                    var root = doc.RootElement;
-
-                    if (!root.TryGetProperty("tracks", out var tracks) || tracks.ValueKind != JsonValueKind.Object)
-                        return 0;
-
-                    MergeTracksElement(tracks, allTracks, recordCopyObserved);
+                    RefuseIfTooLargeToRead(path, fs.Length);
+                    // One entry at a time, staged: nothing reaches allTracks unless the whole file reads.
+                    var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    bool sawTracks = StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), new Dictionary<string, long>());
+                    if (!sawTracks) return 0;
+                    foreach (var kv in staged) allTracks[kv.Key] = kv.Value;
                     return allTracks.Count;
                 }
                 catch (JsonException ex)
@@ -29146,24 +29177,33 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// Shared by the single-file and multi-part loaders so both build TrackEntry identically.
         /// Returns the number of entries added.
         /// </summary>
-        static int MergeTracksElement(JsonElement tracks, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false)
+        internal static int MergeTracksElement(JsonElement tracks, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false)
         {
             if (tracks.ValueKind != JsonValueKind.Object) return 0;
             int added = 0;
             foreach (var prop in tracks.EnumerateObject())
+                if (MergeOneTrack(prop.Name, prop.Value, allTracks, recordCopyObserved)) added++;
+            return added;
+        }
+
+        /// <summary>One catalog entry into <paramref name="allTracks"/>: the body every loader shares, whether the entry came from a
+        /// parsed document or from <see cref="StreamCatalog"/>. False when the entry is skipped (no usable lastModified).</summary>
+        internal static bool MergeOneTrackForTest(string name, JsonElement track, ConcurrentDictionary<string, TrackEntry> allTracks) => MergeOneTrack(name, track, allTracks, true);
+
+        static bool MergeOneTrack(string name, JsonElement track, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved)
+        {
             {
-                var filePath = PathHelper.NormalizeSeparators(prop.Name);
-                var track = prop.Value;
+                var filePath = PathHelper.NormalizeSeparators(name);
 
                 DateTime lastMod;
                 var lastModStr = GetStr(track, "lastModified");
                 if (string.IsNullOrEmpty(lastModStr))
                 {
                     try { lastMod = File.GetLastWriteTimeUtc(filePath); }
-                    catch { continue; }
+                    catch { return false; }
                 }
                 else if (!DateTime.TryParse(lastModStr, null, System.Globalization.DateTimeStyles.RoundtripKind, out lastMod))
-                    continue;
+                    return false;
 
                 var features = ParseTrackFeaturesFromJson(track);
                 features.FilePath = filePath;
@@ -29179,12 +29219,86 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 };
                 if (recordCopyObserved)
                 {
-                    allTracks[filePath].CopyObserved = Truedat.Store.TrackEntryMapper.ObservedCopyMask(track, allTracks[filePath].FingerprintV1 != null);
-                    allTracks[filePath].ContentObserved = Truedat.Store.TrackEntryMapper.ObservedContentMask(track);
+                    var masks = Truedat.Store.TrackEntryMapper.ObservedMasks(track, allTracks[filePath].FingerprintV1 != null);   // one read of the names for both
+                    allTracks[filePath].CopyObserved = masks.Copy;
+                    allTracks[filePath].ContentObserved = masks.Content;
                 }
-                added++;
+                return true;
             }
-            return added;
+        }
+
+        /// <summary>
+        /// Reads a catalog file one entry at a time: each entry of <c>tracks</c> is parsed on its own and handed to
+        /// <paramref name="onTrack"/>, so the whole file is never held at once (2026-12-06: holding it took about 3 GB per catalog part
+        /// at a million entries, beside the entries themselves). Root-level numbers (<c>trackCount</c>, <c>totalTrackCount</c>) are
+        /// returned in <paramref name="rootNumbers"/>; other root values are skipped. Accepts what the document parse accepted
+        /// (a UTF-8 BOM, comments, trailing commas) and throws a <see cref="JsonException"/> for a damaged or truncated file, as the
+        /// parse did; a caller that must stay all-or-nothing stages the entries until this returns. True when <c>tracks</c> was an object.
+        /// </summary>
+        internal static bool StreamCatalog(Stream input, Action<string, JsonElement> onTrack, Dictionary<string, long> rootNumbers, int bufferBytes = 1 << 20)
+        {
+            var state = new JsonReaderState(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var buf = new byte[Math.Max(16, bufferBytes)];
+            int len = 0;
+            bool eof = false, first = true, sawTracks = false;
+            int phase = 0;   // 0 before the root, 1 in the root, 2 in tracks, 3 after the root
+            while (true)
+            {
+                while (!eof && len < buf.Length)
+                {
+                    int n = input.Read(buf, len, buf.Length - len);
+                    if (n == 0) eof = true; else len += n;
+                }
+                int start = 0;
+                if (first) { first = false; if (len >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) start = 3; }
+                var reader = new Utf8JsonReader(new ReadOnlySpan<byte>(buf, start, len - start), eof, state);
+                bool needMore = false;
+                while (true)
+                {
+                    var mark = reader;
+                    if (phase == 0)
+                    {
+                        if (!reader.Read()) { reader = mark; needMore = true; break; }
+                        if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException("the catalog is not a JSON object");
+                        phase = 1;
+                    }
+                    else if (phase == 3)
+                    {
+                        if (!reader.Read()) { if (!eof) { reader = mark; needMore = true; } break; }
+                        throw new JsonException("content after the end of the catalog");
+                    }
+                    else
+                    {
+                        if (!reader.Read()) { reader = mark; needMore = true; break; }
+                        if (reader.TokenType == JsonTokenType.EndObject) { phase = phase == 2 ? 1 : 3; continue; }
+                        string name = reader.GetString()!;
+                        if (phase == 1 && name == "tracks")
+                        {
+                            var head = reader;
+                            if (!head.Read()) { reader = mark; needMore = true; break; }
+                            if (head.TokenType == JsonTokenType.StartObject) { reader = head; phase = 2; sawTracks = true; continue; }
+                        }
+                        var probe = reader;
+                        if (!probe.Read() || !probe.TrySkip()) { reader = mark; needMore = true; break; }
+                        reader.Read();
+                        if (phase == 2)
+                        {
+                            using var doc = JsonDocument.ParseValue(ref reader);
+                            onTrack(name, doc.RootElement);
+                        }
+                        else if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var num)) rootNumbers[name] = num;
+                        else reader.TrySkip();   // complete: the probe skipped it
+                    }
+                }
+                if (!needMore) return sawTracks;
+                if (eof) throw new JsonException("the catalog ends before it is complete");
+                state = reader.CurrentState;
+                int consumed = start + (int)reader.BytesConsumed;
+                int rest = len - consumed;
+                if (rest > 0) Buffer.BlockCopy(buf, consumed, buf, 0, rest);
+                len = rest;
+                if (len == buf.Length) Array.Resize(ref buf, buf.Length * 2);   // one entry larger than the buffer
+            }
         }
 
         /// <summary>
@@ -29207,18 +29321,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 try
                 {
                     using var fs = new FileStream(kv.Value, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
-                    using var doc = JsonDocument.Parse(fs, docOptions);
-                    var root = doc.RootElement;
+                    RefuseIfTooLargeToRead(kv.Value, fs.Length);
+                    // One entry at a time, staged per part: a damaged part adds nothing, as it did when the part was parsed whole.
+                    var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    var numbers = new Dictionary<string, long>();
+                    StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), numbers);
                     seen.Add(kv.Key);
-                    if (root.TryGetProperty("trackCount", out var tcEl) && tcEl.ValueKind == JsonValueKind.Number)
-                        summedTrackCount += tcEl.GetInt64();
-                    if (!haveTotal && root.TryGetProperty("totalTrackCount", out var ttEl) && ttEl.ValueKind == JsonValueKind.Number)
-                    {
-                        declaredTotal = ttEl.GetInt64();
-                        haveTotal = true;
-                    }
-                    if (root.TryGetProperty("tracks", out var tracks))
-                        MergeTracksElement(tracks, allTracks, recordCopyObserved);
+                    if (numbers.TryGetValue("trackCount", out var tc)) summedTrackCount += tc;
+                    if (!haveTotal && numbers.TryGetValue("totalTrackCount", out var tt)) { declaredTotal = tt; haveTotal = true; }
+                    foreach (var e in staged) allTracks[e.Key] = e.Value;
                 }
                 catch (Exception ex)
                 {

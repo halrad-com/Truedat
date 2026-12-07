@@ -19,8 +19,8 @@ namespace Truedat.Store
             if (!sec.HasValue || double.IsNaN(sec.Value) || double.IsInfinity(sec.Value)) return contentChanged;
             if (sec.Value <= 0) { StoreLog.Debug($"decoded length {sec.Value} s for location {locationId} is not a length; no row written"); return contentChanged; }
             long ms = (long)Math.Round(sec.Value * 1000.0, MidpointRounding.AwayFromZero);
-            var held = dal.Db.ExecScalar($"SELECT ms FROM track_duration WHERE location_id = {locationId} AND source = '{Decoded}';");
-            bool lengthChanged = held != ms.ToString(System.Globalization.CultureInfo.InvariantCulture);   // the same length again is no change, though its run is the new one
+            var held = dal.ScalarLong("SELECT coalesce(max(ms), -1) FROM track_duration WHERE location_id = ? AND source = ?;", locationId, Decoded);   // cached and bound: once per file; -1 = no row (a held length is > 0)
+            bool lengthChanged = held != ms;   // the same length again is no change, though its run is the new one
             dal.ExecBound("INSERT INTO track_duration(location_id, source, ms, run_id, updated_utc) VALUES (?, ?, ?, ?, ?) " +
                           "ON CONFLICT(location_id, source) DO UPDATE SET ms = excluded.ms, run_id = excluded.run_id, updated_utc = excluded.updated_utc;",
                           locationId, Decoded, ms, runId, nowUtc);

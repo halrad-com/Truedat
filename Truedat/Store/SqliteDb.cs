@@ -189,6 +189,11 @@ namespace Truedat.Store
                 _db = IntPtr.Zero;
                 return;
             }
+            // Planner statistics: without them a join across large tables (an attached reference database included) is planned
+            // on guesses. optimize analyzes only what the planner flagged; the limit bounds each table to a sample, so a close
+            // stays quick on any size of store. Not fatal: a store without statistics still answers, only slower.
+            try { Exec("PRAGMA analysis_limit=400; PRAGMA optimize;"); }
+            catch (SqliteException ex) { StoreLog.Debug($"optimize on close skipped: {ex.Message}"); }
             try
             {
                 using var st = Prepare("PRAGMA wal_checkpoint(TRUNCATE);");
@@ -254,7 +259,18 @@ namespace Truedat.Store
         internal bool IsNull(int col) => SqliteNative.sqlite3_column_type(_stmt, col) == SqliteNative.SQLITE_NULL;
         internal long GetInt64(int col) => SqliteNative.sqlite3_column_int64(_stmt, col);
         internal double GetDouble(int col) => SqliteNative.sqlite3_column_double(_stmt, col);
-        internal string? GetString(int col) => IsNull(col) ? null : SqliteNative.Utf8(SqliteNative.sqlite3_column_text(_stmt, col));
+        /// <summary>null for SQL NULL. Read by SQLite's byte count in one copy (as MBXU's SqliteStatement does), not byte by byte to
+        /// the first NUL: faster on every text column, and a value holding U+0000 comes back whole, as it was bound.</summary>
+        internal string? GetString(int col)
+        {
+            if (IsNull(col)) return null;
+            IntPtr p = SqliteNative.sqlite3_column_text(_stmt, col);
+            int n = SqliteNative.sqlite3_column_bytes(_stmt, col);   // after column_text: the byte length of the text form
+            if (p == IntPtr.Zero || n <= 0) return "";
+            var buf = new byte[n];
+            Marshal.Copy(p, buf, 0, n);
+            return System.Text.Encoding.UTF8.GetString(buf);
+        }
         internal byte[]? GetBlob(int col)
         {
             if (IsNull(col)) return null;

@@ -231,14 +231,24 @@ namespace Truedat.Store
                     $"No file's path contains \"{text}\".");
         }
 
+        /// <summary>How to match a typed fact name. A declared name (tag_fact_name, a short list) is looked up there without regard to
+        /// case and then compared exactly, so the lookup uses tag_fact's (name, value) index; across a large store a case-blind compare
+        /// reads every fact. A name nothing declares (an item kept under its own on-disk name) is still matched without regard to case.</summary>
+        (string Sql, string Bind) NameMatch(string typed)
+        {
+            var declared = Rows("SELECT name FROM tag_fact_name WHERE name = ? COLLATE NOCASE ORDER BY name LIMIT 1;", 1, typed);
+            return declared.Count == 1 && declared[0][0] != null ? ("name = ?", declared[0][0]!) : ("name = ? COLLATE NOCASE", typed);
+        }
+
         void Where(string rest)
         {
             if (rest.Length == 0) { _out.WriteLine("where <name>, or where <name> = <value>."); return; }
             int eq = rest.IndexOf(" = ", StringComparison.Ordinal);
             string name = (eq < 0 ? rest : rest.Substring(0, eq)).Trim().TrimEnd('*').Trim();
+            var (match, bind) = NameMatch(name);
             var rows = eq < 0
-                ? Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE name = ? COLLATE NOCASE) ORDER BY display_path;", 2, name)
-                : Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE name = ? COLLATE NOCASE AND value = ?) ORDER BY display_path;", 2, name, rest.Substring(eq + 3).Trim());
+                ? Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match}) ORDER BY display_path;", 2, bind)
+                : Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match} AND value = ?) ORDER BY display_path;", 2, bind, rest.Substring(eq + 3).Trim());
             SetList(rows, eq < 0 ? $"No file carries \"{name}\"." : $"No file carries \"{name}\" with that value.");
         }
 
@@ -273,9 +283,10 @@ namespace Truedat.Store
         {
             name = name.TrimEnd('*').Trim();
             if (name.Length == 0) { _out.WriteLine("values <name>: give a fact name from names."); return; }
-            var rows = Rows($"SELECT value, count(DISTINCT location_id) FROM tag_fact WHERE name = ? COLLATE NOCASE AND location_id IN {Present} GROUP BY value ORDER BY count(DISTINCT location_id) DESC, value LIMIT {Page};", 2, name);
+            var (match, bind) = NameMatch(name);
+            var rows = Rows($"SELECT value, count(DISTINCT location_id) FROM tag_fact WHERE {match} AND location_id IN {Present} GROUP BY value ORDER BY count(DISTINCT location_id) DESC, value LIMIT {Page};", 2, bind);
             if (rows.Count == 0) { _out.WriteLine($"No file carries \"{name}\"."); return; }
-            long distinct = Count($"SELECT count(DISTINCT value) FROM tag_fact WHERE name = ? COLLATE NOCASE AND location_id IN {Present};", name);
+            long distinct = Count($"SELECT count(DISTINCT value) FROM tag_fact WHERE {match} AND location_id IN {Present};", bind);
             Table(new[] { "Value", "Files" }, rows.Select(r => new[] { r[0]!.Length == 0 ? "(empty)" : Cut(r[0]), N(r[1]) + " file(s)" }).ToList());
             if (distinct > rows.Count) _out.WriteLine($"  the {N(rows.Count)} carried by the most files, of {N(distinct)} values");
         }

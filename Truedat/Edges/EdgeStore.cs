@@ -236,11 +236,12 @@ namespace Truedat.Edges
                 r.Head.Status = r.Tail.Status = "unavailable"; r.Head.EndMs = r.Tail.StartMs = (int)Math.Round(r.DurationMs / 2.0); r.Tail.EndMs = r.DurationMs;
                 return r;
             }
-            using (var st = dal.Db.Prepare("SELECT kind, status, start_ms, end_ms, key_name, key_scale, key_code, key_strength, key_agreement, key_votes, bpm, bpm_beats, bpm_regularity, " +
+            var st = dal.Stmt("SELECT kind, status, start_ms, end_ms, key_name, key_scale, key_code, key_strength, key_agreement, key_votes, bpm, bpm_beats, bpm_regularity, " +
                 "start_lufs, end_lufs, mean_lufs, fade_ms, silence_ms, silence_source, crest_db, transition_ms, div_loudness, div_texture, div_harmony, centroid, dissonance, hpcp, arrays " +
-                "FROM edge WHERE content_hash = ? AND producer_version = ?;"))
+                "FROM edge WHERE content_hash = ? AND producer_version = ?;");   // cached: once per track at publication
+            st.Bind(1, contentKey); st.Bind(2, producerVersion);
+            try
             {
-                st.Bind(1, contentKey); st.Bind(2, producerVersion);
                 while (st.Step())
                 {
                     var kind = st.GetString(0);
@@ -255,6 +256,7 @@ namespace Truedat.Edges
                     if (row.Whole != null) { row.Whole.StartMs = startMs; row.Whole.EndMs = endMs; }
                 }
             }
+            finally { st.Reset(); }
             return r;
         }
 

@@ -105,6 +105,10 @@ before this, or fpcalc gave nothing.
 the block and item the value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the
 order found. The values are what the file says and nothing checks them.
 
+`tag_fact` is indexed by `(name, value)`, so "which copies carry this id" and a join from another database on an id
+(a MusicBrainz recording id, an ISRC, a barcode) look up only the matching rows. The compare is exact: `name = 'isrc'` uses
+the index, `name = 'ISRC' COLLATE NOCASE` reads every fact.
+
 - **Named facts (`mapped` = 1).** An item a known spelling names is kept under one name whatever the container: `title`,
   `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,
   `musicbrainz_albumid`, `acoustid_fingerprint` and the rest. The names are MusicBrainz Picard's tag names, and the spellings follow
@@ -402,6 +406,18 @@ SELECT kind, status, start_ms, end_ms, key_code, bpm, mean_lufs, arrays IS NOT N
 
 -- open conflicts by kind
 SELECT kind, count(*) FROM conflict WHERE state = 'open' GROUP BY kind;
+```
+
+A large reference database (MusicBrainz, Discogs) is best kept in its own file and attached read-only rather than copied in:
+the store stays the size of the library. Join on exact ids, which both sides index, and run `ANALYZE` on the reference file
+once after loading it (truedat keeps the store's own statistics current as it closes):
+
+```sql
+ATTACH 'musicbrainz.db' AS mb;   -- under sqlite3 -readonly, both files open read-only
+SELECT p.display_path, r.name FROM tag_fact f
+  JOIN present_copy p ON p.location_id = f.location_id
+  JOIN mb.recording r ON r.gid = f.value
+ WHERE f.name = 'musicbrainz_recordingid';
 ```
 
 The edge rows' scalars are plain columns of `edge`; the opt-in arrays' binary layout is `edge-row/1`

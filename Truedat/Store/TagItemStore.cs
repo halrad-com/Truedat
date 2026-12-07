@@ -12,7 +12,8 @@ namespace Truedat.Store
         static List<string> Held(StoreDal dal, long locationId)
         {
             var held = new List<string>();
-            using (var st = dal.Db.Prepare("SELECT block, id, detail, kind, encoding, bytes, non_ascii, mime, picture_type, width, height, content_sha256 FROM tag_item WHERE location_id = ? ORDER BY seq;"))
+            var st = dal.Stmt("SELECT block, id, detail, kind, encoding, bytes, non_ascii, mime, picture_type, width, height, content_sha256 FROM tag_item WHERE location_id = ? ORDER BY seq;");   // cached: this runs once per file
+            try
             {
                 st.Bind(1, locationId);
                 while (st.Step())
@@ -23,6 +24,7 @@ namespace Truedat.Store
                         Width = st.IsNull(9) ? 0 : (int)st.GetInt64(9), Height = st.IsNull(10) ? 0 : (int)st.GetInt64(10), Sha256 = st.IsNull(11) ? null : st.GetString(11),
                     }));
             }
+            finally { st.Reset(); }
             return held;
         }
 

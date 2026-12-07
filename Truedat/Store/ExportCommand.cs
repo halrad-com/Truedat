@@ -181,7 +181,7 @@ namespace Truedat.Store
             r.Root = string.Join(", ", roots.Select(x => x.Path)); r.RootCount = roots.Count; r.OutPath = outFull; r.Entries = dict.Count;
             r.SidecarPath = Path.ChangeExtension(outFull, ".mbxs");
             r.CompanionPath = Path.Combine(outDir ?? ".", global::Truedat.Edges.EdgeCompanion.FileName);
-            bool hasEdges = os.Dal.ContentKeysWithEdges(producerVersion).Count > 0;
+            bool hasEdges = os.Dal.HasEdgeResults(producerVersion);
             var build = os.Dal.LatestRunVersion("essentia") ?? "unknown";
             Func<string, bool>? companion = !hasEdges ? null : tmp =>
             {

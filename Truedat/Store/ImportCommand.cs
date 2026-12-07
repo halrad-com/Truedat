@@ -307,10 +307,10 @@ namespace Truedat.Store
                 throw;
             }
             r.ElapsedMs = sw.ElapsedMilliseconds;
-            dal.ResetAll();
-            try { db.Exec("PRAGMA wal_checkpoint(TRUNCATE);"); }
-            catch (SqliteException ex) { StoreLog.Warn($"WAL checkpoint did not complete ({ex.Message}); the -wal file will fold on the next open"); }
-            r.StoreBytesAfter = new FileInfo(os.Path).Length;
+            // Close now: the close is the one checkpoint (it finalizes every cached statement first, then folds the WAL and says so if a
+            // reader kept it from completing). A checkpoint here as well waited out the busy timeout twice whenever the hub held a read.
+            os.Dispose();
+            r.StoreBytesAfter = StoreBytesOnDisk(os.Path);
             if (resultPath != null) { r.ResultPath = resultPath; WriteResult(r, os.Path, role, producerKey + "@" + producerVersion); }
             StoreLog.Info($"{producerKey}@{producerVersion} wrote {r.Entries} entries: {r.EntitiesCreated} entities created, {r.LocationsNew} new locations; {r.Buckets}; {r.ErrorsRows} failures, {r.ElapsedMs} ms");
             return r;
@@ -523,21 +523,27 @@ namespace Truedat.Store
             }
 
             r.ElapsedMs = sw.ElapsedMilliseconds;
-            // Fold the WAL into the main file before measuring, so the size reported is the size on disk
-            // and the operator is left with one file, not db + wal. Every cached statement must be reset
-            // first (a statement left on a row holds a WAL read mark — the first real import failed here).
-            // A checkpoint that still cannot complete is a warning, never a failed import: the rows are
-            // committed either way.
-            dal.ResetAll();
-            try { db.Exec("PRAGMA wal_checkpoint(TRUNCATE);"); }
-            catch (SqliteException ex) { StoreLog.Warn($"WAL checkpoint did not complete ({ex.Message}); the -wal file will fold on the next open"); }
-            r.StoreBytesAfter = new FileInfo(os.Path).Length;
-            var wal = os.Path + "-wal";
-            if (File.Exists(wal)) r.StoreBytesAfter += new FileInfo(wal).Length;
+            long generation = dal.Generation();   // the committed generation after this import (each visible batch advanced it, T07)
+            // Close, then measure: the close is the one checkpoint, folding the WAL so the size reported is the size on disk and the
+            // operator is left with one file. It finalizes every cached statement first (a statement left on a row holds a WAL read
+            // mark — the first real import failed here). A checkpoint that cannot complete is a warning from the close, never a
+            // failed import: the rows are committed either way. A second checkpoint here waited out the busy timeout twice when a
+            // reader held the store.
+            os.Dispose();
+            r.StoreBytesAfter = StoreBytesOnDisk(os.Path);
             r.ResultPath = Path.Combine(Path.GetDirectoryName(os.Path) ?? ".", ResultFileName);
             WriteResult(r, os.Path, o.RootRole ?? "primary", "import@1");
-            r.Generation = dal.Generation();   // the committed generation after this import (each visible batch advanced it, T07)
+            r.Generation = generation;
             StoreLog.Info($"import done: {r.Entries} entries, {r.EntitiesCreated} entities created, {r.LocationsNew} new locations, {r.Conflicts} sha collisions, {r.Drift} value drifts, {r.ElapsedMs} ms");
+        }
+
+        /// <summary>The store's size on disk: the file and any -wal the close could not fold.</summary>
+        static long StoreBytesOnDisk(string path)
+        {
+            long n = File.Exists(path) ? new FileInfo(path).Length : 0;
+            var wal = path + "-wal";
+            if (File.Exists(wal)) n += new FileInfo(wal).Length;
+            return n;
         }
 
         static void ImportEntry(StoreDal dal, List<(string Path, long Id)> roots, bool mirror, string key, TrackEntry entry, long sharedRun,
@@ -552,7 +558,9 @@ namespace Truedat.Store
             // Keeper partial-entry defect (T04): every representation of this entry is validated BEFORE any mutation — entity, location,
             // content, copy — so a value the typed store cannot hold rejects the entry whole (one failed run, nothing changed), never a
             // changed content row beside an untouched copy row and an ok run. The throw is caught per entry by ImportEntriesCore.
-            if (TrackEntryMapper.FirstUnstorable(TrackEntryMapper.ToRow(entry)) is string unstorable)
+            // Mapped once: the row validated here is the row WriteDescriptionAndCopy stores (nothing changes the entry in between).
+            var arrivingRow = TrackEntryMapper.ToRow(entry);
+            if (TrackEntryMapper.FirstUnstorable(arrivingRow) is string unstorable)
                 throw new UnstorableEntryException(unstorable + "; the entry was not stored.");
             CanonicalPath.Split(rf.Value.Path, key, out var rel, out var canon);
             bool isFlac = key.EndsWith(".flac", StringComparison.OrdinalIgnoreCase);
@@ -566,9 +574,10 @@ namespace Truedat.Store
             string? previousKey = null, previousKind = null;
             if (existingLoc != null)
             {
-                using var prior = dal.Db.Prepare("SELECT c.content_key, c.content_key_kind FROM track_location l JOIN track_content c ON c.entity_id = l.entity_id WHERE l.id = ?;");
+                var prior = dal.Stmt("SELECT c.content_key, c.content_key_kind FROM track_location l JOIN track_content c ON c.entity_id = l.entity_id WHERE l.id = ?;");   // cached: once per file
                 prior.Bind(1, existingLoc.Value);
-                if (prior.Step()) { previousKey = prior.GetString(0); previousKind = prior.GetString(1); }
+                try { if (prior.Step()) { previousKey = prior.GetString(0); previousKind = prior.GetString(1); } }
+                finally { prior.Reset(); }
             }
             var res = EntityResolver.Resolve(dal, sha, kind, rf.Value.Id, canon, source, now, matchPathAcrossRoots: mirror);
             bool replaceCopy = sha != null && !string.IsNullOrEmpty(previousKey) && previousKind != "entity"
@@ -646,7 +655,7 @@ namespace Truedat.Store
                 ? dal.InsertRun(producerKey, producerVersion, res.EntityId, sha, sha != null ? kind : null, loc, now,
                     entry.AnalysisDurationSecs.HasValue ? (long?)(entry.AnalysisDurationSecs.Value * 1000) : null, Environment.MachineName, VersionInfo.Display, "ok", null, null, null, source)
                 : sharedRun;
-            var wrote = WriteDescriptionAndCopy(dal, loc, res.EntityId, contentKey, contentKeyKind, runId, producerKey, producerVersion, entry, key, now, r, locationChanged, replaceCopy,
+            var wrote = WriteDescriptionAndCopy(dal, loc, res.EntityId, contentKey, contentKeyKind, runId, producerKey, producerVersion, entry, key, now, r, locationChanged, replaceCopy, arrivingRow,
                 scanCacheHit: source.StartsWith(ScanCachePrefix, StringComparison.Ordinal));
             bool copyChanged = wrote.Any;
             copyChanged |= DurationStore.WriteDecoded(dal, loc, runId, entry, replaceCopy, now);   // v7: the length this analysis decoded, when it is one
@@ -657,7 +666,10 @@ namespace Truedat.Store
             if (copyChanged) CopyChange.Changed(dal, loc, wrote.Content ? res.EntityId : null);   // v7: the copy's change number
             if (entry.Chromaprint != null) ChromaprintStore.Write(dal, contentKey, contentKeyKind, runId, entry.Chromaprint);   // the fingerprint fpcalc gave this run
             // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).
-            VerdictStore.DeriveForEntity(dal, res.EntityId, now);
+            // Only when an input moved: the verdict reads the stored content, the copy and its path, and nothing else. A change of the
+            // verdict rules themselves re-derives the whole table at open (VerdictStore.EnsureCurrent). Unchanged entries were most of an
+            // import's time: each re-read its whole stored row and recomputed an identical verdict.
+            if (copyChanged || wrote.Content || locationChanged || replaceCopy) VerdictStore.DeriveForEntity(dal, res.EntityId, now);
 
             // S2 C-A: the extractor's aggregate output, kept once per content key as a compressed file beside the store.
             if (pendingArtifact != null && storeDir != null)
@@ -713,9 +725,9 @@ namespace Truedat.Store
         /// <returns>Content: the media's description was written; Any: the description, a copy fact or a drift record changed.</returns>
         internal static (bool Content, bool Any) WriteDescriptionAndCopy(StoreDal dal, long locationId, string entityId, string contentKey, string contentKeyKind,
             long runId, string producerKey, string producerVersion, TrackEntry entry, string displayPath, string now, ImportReport r, bool locationChanged = false, bool replaceCopy = false,
-            bool scanCacheHit = false)
+            object?[]? arrivingRow = null, bool scanCacheHit = false)
         {
-            var row = TrackEntryMapper.ToRow(entry);
+            var row = arrivingRow ?? TrackEntryMapper.ToRow(entry);   // the caller's row when it already mapped this entry
             // The catalog reader turns an absent bpm into 0 and an absent key into "" — the type's defaults, not values. A catalog import
             // supplies only what the catalog CARRIED (the reader's ContentObserved mask); every other content column arrives NULL, which the
             // rules below read as "not observed" (keeps the stored value). A supplied 0 or "" is in the mask and lands. Not for a verb's

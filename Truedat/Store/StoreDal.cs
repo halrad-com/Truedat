@@ -638,15 +638,18 @@ namespace Truedat.Store
 
         /// <summary>The stored description of a media with its content key and the producer that wrote it, or null when none (S2 C2).</summary>
         internal ContentRow? ReadContent(string entityId)
-            => Row("SELECT c.run_id, r.producer_key, r.producer_version, c.content_key, c.content_key_kind, " + TrackEntryMapper.ContentColumnList("c") +
-                   " FROM track_content c LEFT JOIN run r ON r.id = c.run_id WHERE c.entity_id = ?;",
+            => Row(ReadContentSql,
                    s => (ContentRow?)new ContentRow { RunId = s.IsNull(0) ? (long?)null : s.GetInt64(0), ProducerKey = s.GetString(1), ProducerVersion = s.GetString(2), ContentKey = s.GetString(3) ?? "", ContentKeyKind = s.GetString(4) ?? "", Values = TrackEntryMapper.ReadContentValues(s, 5) },
                    null, entityId);
 
         /// <summary>The stored copy facts of a location (copy-column order), or null when none (S2 C2).</summary>
         internal object?[]? ReadCopyValues(long locationId)
-            => Row("SELECT " + TrackEntryMapper.CopyColumnList("p") + " FROM track_copy p WHERE p.location_id = ?;",
-                   s => (object?[]?)TrackEntryMapper.ReadCopyValues(s, 0), null, locationId);
+            => Row(ReadCopySql, s => (object?[]?)TrackEntryMapper.ReadCopyValues(s, 0), null, locationId);
+
+        // Built once: both run once per file, and their column lists are fixed for the build (TrackEntryMapper's column table).
+        static readonly string ReadContentSql = "SELECT c.run_id, r.producer_key, r.producer_version, c.content_key, c.content_key_kind, " + TrackEntryMapper.ContentColumnList("c") +
+            " FROM track_content c LEFT JOIN run r ON r.id = c.run_id WHERE c.entity_id = ?;";
+        static readonly string ReadCopySql = "SELECT " + TrackEntryMapper.CopyColumnList("p") + " FROM track_copy p WHERE p.location_id = ?;";
 
         /// <summary>A content value that differs beyond noise under the same producer: recorded, never written over (S2 C2).</summary>
         /// <summary>Idempotent: the same open drift (entity, field, both values) is recorded once, however many times the same
@@ -682,10 +685,13 @@ namespace Truedat.Store
         List<(long, string, TrackEntry)> ReadLocationEntries(string where, string? bind)
         {
             var list = new List<(long, string, TrackEntry)>();
-            using var st = Db.Prepare(
+            // Cached: the per-entity form runs once per stored file; the whole-store form runs once, so either way one prepare.
+            var st = Stmt(
                 "SELECT l.id, l.display_path, l.last_modified_utc, " + TrackEntryMapper.SelectList +
                 " FROM track_copy p JOIN track_location l ON l.id = p.location_id JOIN track_content c ON c.entity_id = l.entity_id" + where + " ORDER BY l.id;");
             if (bind != null) st.Bind(1, bind);
+            try
+            {
             while (st.Step())
             {
                 var lm = st.GetString(2);
@@ -694,6 +700,8 @@ namespace Truedat.Store
                 var display = st.GetString(1)!;
                 list.Add((st.GetInt64(0), display, WithPath(TrackEntryMapper.FromRow(st, 3, lastModified), display)));
             }
+            }
+            finally { st.Reset(); }
             return list;
         }
 
@@ -837,10 +845,14 @@ namespace Truedat.Store
         internal Dictionary<string, StoredValue> ReadValues(string contentHash, long segmentId, string producerKey, string producerVersion)
         {
             var d = new Dictionary<string, StoredValue>(StringComparer.Ordinal);
-            using var st = Db.Prepare("SELECT field, num, txt, vec, dims, unit FROM value WHERE content_hash = ? AND segment_id = ? AND producer_key = ? AND producer_version = ?;");
+            var st = Stmt("SELECT field, num, txt, vec, dims, unit FROM value WHERE content_hash = ? AND segment_id = ? AND producer_key = ? AND producer_version = ?;");   // cached: once per track at publication
             st.Bind(1, contentHash); st.Bind(2, segmentId); st.Bind(3, producerKey); st.Bind(4, producerVersion);
-            while (st.Step())
-                d[st.GetString(0)!] = new StoredValue { Num = st.IsNull(1) ? (double?)null : st.GetDouble(1), Txt = st.GetString(2), Vec = st.GetBlob(3), Dims = st.IsNull(4) ? (long?)null : st.GetInt64(4), Unit = st.GetString(5) };
+            try
+            {
+                while (st.Step())
+                    d[st.GetString(0)!] = new StoredValue { Num = st.IsNull(1) ? (double?)null : st.GetDouble(1), Txt = st.GetString(2), Vec = st.GetBlob(3), Dims = st.IsNull(4) ? (long?)null : st.GetInt64(4), Unit = st.GetString(5) };
+            }
+            finally { st.Reset(); }
             return d;
         }
 
@@ -884,6 +896,11 @@ namespace Truedat.Store
         /// <summary>hub:H02: whether the store holds an edge result of ANY version (an 'edges.status' whole-track row) — the stamp's gate.</summary>
         internal bool HasAnyEdgeResults()
             => ScalarLong("SELECT EXISTS (SELECT 1 FROM value WHERE producer_key = 'edges' AND segment_id = 0 AND field = 'edges.status');") == 1;
+
+        /// <summary>Whether any content has edge results at <paramref name="producerVersion"/> (unlike <see cref="HasAnyEdgeResults"/>, which takes
+        /// any version): the publication's question, without listing every key to count them.</summary>
+        internal bool HasEdgeResults(string producerVersion)
+            => ScalarLong("SELECT EXISTS (SELECT 1 FROM value WHERE producer_key = 'edges' AND producer_version = ? AND segment_id = 0 AND field = 'edges.status');", producerVersion) == 1;
 
         internal List<string> ContentKeysWithEdges(string producerVersion)
         {

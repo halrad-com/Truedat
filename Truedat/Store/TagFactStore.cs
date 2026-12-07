@@ -10,11 +10,13 @@ namespace Truedat.Store
         static List<(string Name, string Value, string Source, bool Mapped)> Held(StoreDal dal, long locationId)
         {
             var held = new List<(string, string, string, bool)>();
-            using (var st = dal.Db.Prepare("SELECT name, value, source, mapped FROM tag_fact WHERE location_id = ? ORDER BY name, seq;"))
+            var st = dal.Stmt("SELECT name, value, source, mapped FROM tag_fact WHERE location_id = ? ORDER BY name, seq;");   // cached: this runs once per file
+            try
             {
                 st.Bind(1, locationId);
                 while (st.Step()) held.Add((st.GetString(0) ?? "", st.GetString(1) ?? "", st.GetString(2) ?? "", st.GetInt64(3) != 0));
             }
+            finally { st.Reset(); }
             return held;
         }
 
