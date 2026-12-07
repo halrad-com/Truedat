@@ -9840,6 +9840,11 @@ namespace Truedat
         // (one SHA per entry) and backfill features-tier already gates its ffmpeg
         // cost via the --backfill-level flag. Adding staging to verify-mode would
         // pay one File.Copy per track to save zero downstream reads.
+        /// <summary>The order a verify walks: the largest file first (its recorded size; an entry without one last), ties in the
+        /// catalog's order.</summary>
+        internal static List<KeyValuePair<string, TrackEntry>> VerifyOrder(List<KeyValuePair<string, TrackEntry>> work)
+            => work.Select((kv, i) => (kv, i)).OrderByDescending(x => x.kv.Value?.FingerprintV1?.FileSize ?? -1).ThenBy(x => x.i).Select(x => x.kv).ToList();
+
         static int RunVerify(string moodsPath, int parallelism, bool backfill, BackfillLevel level,
             int chunkIndex = 0, int chunkTotal = 0)
         {
@@ -9974,7 +9979,12 @@ namespace Truedat
             // Verify walks the whole catalog recomputing hashes (full audio reads) even
             // without --backfill, so it counts as work-bearing — not merely read-only-fast.
             KeepAwakePump(workMode: true);
-            Parallel.ForEach(workList, new ParallelOptions { MaxDegreeOfParallelism = parallelism }, (kvp, loopState) =>
+            // Biggest file first, one at a time (field report 2026-12-07: "slow at the end"). A List hands each worker a fixed
+            // contiguous slice in library order, so the worker whose slice was a run of large files finished long after the rest
+            // sat idle. The hash reads the whole file, so its size is the cost; the CSV is sorted on write and the receipt's fold
+            // does not depend on order.
+            Parallel.ForEach(Partitioner.Create(VerifyOrder(workList), EnumerablePartitionerOptions.NoBuffering),
+                new ParallelOptions { MaxDegreeOfParallelism = parallelism }, (kvp, loopState) =>
             {
                 var path = kvp.Key;
                 var entry = kvp.Value;
@@ -24332,6 +24342,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!AdoptsStoreCatalog(perFileMode: true, moods: @"D:\other\mbxmoods.json", hashOnly: false), "adopted store: an explicit --moods wins");
                 Assert(!AdoptsStoreCatalog(perFileMode: false, moods: null, hashOnly: false), "adopted store: a library scan resolves its catalog its own way");
                 Assert(!AdoptsStoreCatalog(perFileMode: true, moods: null, hashOnly: true), "adopted store: --hash-only writes no catalog entry");
+                // Verify walks the biggest file first; an entry with no recorded size goes last; ties keep the catalog's order.
+                {
+                    TrackEntry Sized(long? size) => new TrackEntry { FingerprintV1 = size == null ? null : new FingerprintV1 { FileSize = size.Value } };
+                    var vo = VerifyOrder(new List<KeyValuePair<string, TrackEntry>>
+                    {
+                        new KeyValuePair<string, TrackEntry>("a", Sized(10)), new KeyValuePair<string, TrackEntry>("b", Sized(null)),
+                        new KeyValuePair<string, TrackEntry>("c", Sized(500)), new KeyValuePair<string, TrackEntry>("d", Sized(10)),
+                    });
+                    var voKeys = string.Join(",", vo.Select(kv => kv.Key));
+                    Assert(voKeys == "c,a,d,b", "verify order: biggest first, unknown size last, ties in catalog order; got " + voKeys);
+                }
 
                 // What is missing, or what is unexpected — the operator must not have to guess.
                 var endMsg = MissingValueMessage("--moods", "a path", new[] { "--moods" }, 0);
