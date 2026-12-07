@@ -6866,6 +6866,8 @@ namespace Truedat
             Console.WriteLine();
 
             KeepAwakePump(workMode: true);   // initial assert (AC + !--allow-sleep) before the scan phase
+            // When the store last read each copy's tags: an unchanged hit reads them only where the store lacks them.
+            var tagsReadAt = _storePath != null ? global::Truedat.Store.TagsReadIndex.Load(_storePath) : null;
             try
             {
                 // Two-lane triage: the per-track body below is IDENTICAL to the single
@@ -7132,8 +7134,13 @@ namespace Truedat
                                         // T18: the store holds every catalog change. Same path, same time: the tags have not moved, so they are
                                         // not read again (null = not read; the store keeps the copy's facts). Reading them here made every cached
                                         // track a full tag read and held its tags until the store write (field 2026-12-07: 25-37 ms per cached
-                                        // track, a 6 GB heap and a 15.8 GB peak on an unchanged library).
-                                        if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, mtimeEntry);
+                                        // track, a 6 GB heap and a 15.8 GB peak on an unchanged library). Read only where the store lacks
+                                        // them: tags never read, or a lyrics file beside it written since (TagsReadIndex).
+                                        if (_storePath != null)
+                                        {
+                                            if (global::Truedat.Store.TagsReadIndex.NeedsRead(tagsReadAt, t.Location, _dirStats.Stat)) RecordLibraryCacheHit(scanPath, t.Location, mtimeEntry);
+                                            else global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, mtimeEntry);
+                                        }
                                         ClearReviewRecord(t.Location);
                                         Interlocked.Increment(ref cachedCount);
                                         trackClass = "cached";
@@ -18281,6 +18288,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
             TagMatrixSelfTest.Run(Assert);                           // --tag-matrix: which tags each file has
+            TagsReadIndexSelfTest.Run(Assert);                       // an unchanged hit reads tags only where the store lacks them
             StreamCatalogSelfTest.Run(Assert);                       // the catalog read one entry at a time equals the whole-document read
             CopyChangeSelfTest.Run(Assert);                          // store v7: per-copy change numbers, the tags-read stamp, two views
             NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in
