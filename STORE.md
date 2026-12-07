@@ -416,7 +416,7 @@ once after loading it (truedat keeps the store's own statistics current as it cl
 ATTACH 'musicbrainz.db' AS mb;   -- under sqlite3 -readonly, both files open read-only
 SELECT p.display_path, r.name FROM tag_fact f
   JOIN present_copy p ON p.location_id = f.location_id
-  JOIN mb.recording r ON r.gid = f.value
+  JOIN mb.entity r ON r.mbid = f.value AND r.kind = 'recording'
  WHERE f.name = 'musicbrainz_recordingid';
 ```
 

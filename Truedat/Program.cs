@@ -3634,9 +3634,11 @@ namespace Truedat
             // --seed-moods is independent of the XML-based modes
             if (seedMoods)
             {
+                if (string.IsNullOrEmpty(seedCatalog)) seedCatalog = DefaultCatalogAnnounced();
                 if (string.IsNullOrEmpty(seedCatalog))
                 {
-                    Console.WriteLine("Error: --seed-moods requires --seed-catalog <path>");
+                    DefaultCatalog(out var seedWhere);
+                    Console.WriteLine($"Error: --seed-moods needs a catalog: none found ({seedWhere}). Name one with --seed-catalog <path>.");
                     Environment.ExitCode = 1;
                     return;
                 }
@@ -3655,9 +3657,11 @@ namespace Truedat
             // --synthesize is independent of the XML-based modes
             if (synthesize)
             {
+                if (string.IsNullOrEmpty(synthCatalog)) synthCatalog = DefaultCatalogAnnounced();
                 if (string.IsNullOrEmpty(synthCatalog))
                 {
-                    Console.WriteLine("Error: --synthesize requires --catalog <path>");
+                    DefaultCatalog(out var synthWhere);
+                    Console.WriteLine($"Error: --synthesize needs a catalog: none found ({synthWhere}). Name one with --catalog <path>.");
                     Environment.ExitCode = 1;
                     return;
                 }
@@ -6320,8 +6324,7 @@ namespace Truedat
 
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var essentiaExe = FindTool("essentia_streaming_extractor_music.exe", baseDir, outputDir, Environment.CurrentDirectory);
-            var catalogPath = FindCatalog(baseDir, Environment.CurrentDirectory,
-                Path.GetDirectoryName(Path.GetDirectoryName(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))) ?? "");
+            var catalogPath = DefaultCatalog(out var catalogWhere);
 
             Console.WriteLine("=== Tool Check ===");
             Console.WriteLine($"  truedat:    {VersionInfo.Display}");
@@ -6369,7 +6372,7 @@ namespace Truedat
                 string sm = _noSmfm       ? "off" : "on";
                 Console.WriteLine($"  Signal extraction: bitUsage={bu} hfAnalysis={hf} smfm={sm}");
             }
-            Console.WriteLine($"  Catalog:    {(catalogPath != null ? catalogPath : "not found — only used by --synthesize to build a synthetic test library; safe to ignore for a normal scan")}");
+            Console.WriteLine($"  Catalog:    {(catalogPath != null ? catalogPath : $"not found ({catalogWhere}) — only used by --synthesize and --seed-moods; safe to ignore for a normal scan")}");
             if (essentiaExe != null) ReportExtractorBuild(essentiaExe);
             string? edgesRefusal = essentiaExe != null ? EdgesPreflight(essentiaExe) : null;   // S2 C3/C4: the run rows' producer version; the --edges gate
             Console.WriteLine();
@@ -14115,6 +14118,26 @@ namespace Truedat
         /// Search for the MusicBrainz/AcousticBrainz catalog file in standard locations.
         /// Checks data/ subdirectory and root of each search dir, for both .jsonl.gz and .jsonl.
         /// </summary>
+        /// <summary>The catalog a bare --synthesize / --seed-moods uses, and the one the startup line reports: the shared catalog
+        /// folder first (<see cref="SharedCatalogs"/>, where a downloader keeps it), then beside truedat as before.
+        /// <paramref name="where"/> says which folders were looked in.</summary>
+        internal static string? DefaultCatalog(out string where)
+        {
+            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var shared = SharedCatalogs.Folder(out var sharedNote);
+            var grand = Path.GetDirectoryName(Path.GetDirectoryName(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))) ?? "";
+            where = shared != null ? $"looked in the shared catalog folder {shared} and beside truedat" : $"looked beside truedat; {sharedNote}";
+            return FindCatalog(shared ?? "", baseDir, Environment.CurrentDirectory, grand);
+        }
+
+        /// <summary><see cref="DefaultCatalog"/>, saying on the console which file a verb that named none will read.</summary>
+        static string? DefaultCatalogAnnounced()
+        {
+            var found = DefaultCatalog(out _);
+            if (found != null) Console.WriteLine($"  Catalog:    {found} (none named; found in the shared catalog folder or beside truedat)");
+            return found;
+        }
+
         static string? FindCatalog(params string[] searchDirs)
         {
             var names = new[] { "synthlib-catalog.jsonl.gz", "synthlib-catalog.jsonl" };
@@ -24356,6 +24379,23 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     });
                     var voKeys = string.Join(",", vo.Select(kv => kv.Key));
                     Assert(voKeys == "c,a,d,b", "verify order: biggest first, unknown size last, ties in catalog order; got " + voKeys);
+                }
+                // The shared catalog folder note (operator 2026-12-07: one place for catalog downloads, shared by every tool).
+                {
+                    var scDir = Path.Combine(Path.GetTempPath(), "truedat-shared-catalogs-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(scDir);
+                    try
+                    {
+                        var note = Path.Combine(scDir, "catalogs.json");
+                        Assert(SharedCatalogs.Folder(out var n0, note) == null && n0.Contains("not present"), "shared catalogs: no note names no folder; got " + n0);
+                        File.WriteAllText(note, "{ \"catalogFolder\": \"D:/catalogs\" }");
+                        Assert(SharedCatalogs.Folder(out _, note) == "D:/catalogs", "shared catalogs: the note's catalogFolder is the folder");
+                        File.WriteAllText(note, "{ \"other\": 1 }");
+                        Assert(SharedCatalogs.Folder(out var n2, note) == null && n2.Contains("names no catalogFolder"), "shared catalogs: a note without the key names no folder; got " + n2);
+                        File.WriteAllText(note, "{ not json");
+                        Assert(SharedCatalogs.Folder(out var n3, note) == null && n3.Contains("could not be read"), "shared catalogs: a damaged note names no folder and says so; got " + n3);
+                    }
+                    finally { try { Directory.Delete(scDir, true); } catch { } }
                 }
 
                 // What is missing, or what is unexpected — the operator must not have to guess.
