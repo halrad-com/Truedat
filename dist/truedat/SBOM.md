@@ -106,6 +106,26 @@ the recorded ones. (The extractor on that branch is **not** current — it is MD
 
 **Note:** FFmpeg is an optional external dependency. Without it, multi-channel audio files are skipped with a warning and the bitUsage / HF-analysis fields are omitted. Truedat itself (MIT) does not link against FFmpeg — it invokes the executables as subprocesses.
 
+### Chromaprint fpcalc (Optional Dependency)
+
+With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
+
+Source: [Chromaprint](https://acoustid.org/chromaprint) ([acoustid/chromaprint](https://github.com/acoustid/chromaprint))
+
+| Component  | Version                                               | License  | Purpose                                    |
+| ---------- | ----------------------------------------------------- | -------- | ------------------------------------------ |
+| fpcalc.exe | 1.6.2 (`chromaprint-fpcalc-1.6.2-windows-x86_64.zip`) | LGPL-2.1 | Chromaprint fingerprint, kept in the store |
+
+**Binary:** the exact copy used is carried on the repo's `truedat-deps` branch (Git LFS):
+
+| File         | SHA-256                                                            |
+| ------------ | ------------------------------------------------------------------ |
+| `fpcalc.exe` | `1fff0e00387ae96eb461f9913511e3adfd4f634cf80c67c761fc88f69027251e` |
+
+**Licensing:** Chromaprint's own source is MIT; it includes parts of FFmpeg, and the binary links FFmpeg's libraries, so the binary as a whole is LGPL-2.1. Truedat itself (MIT) does not link against it — it invokes the executable as a subprocess.
+
+**Note:** Without `fpcalc.exe`, or without a store, no fingerprint is computed and nothing else changes. truedat sends the fingerprint nowhere.
+
 ## Output Files
 
 Everything truedat writes for a library is written beside its catalog: the catalog, its sidecar, the edges file, the
@@ -133,9 +153,9 @@ resolved location an ordinary scan uses it. See `STORE.md` for the schema and lo
 
 | File                                                               | Description                                                                                                                                                                                                                                                                                          |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `truedat.db`                                                       | The v2 SQLite store (schema 6) beside the catalog, or under `%LOCALAPPDATA%\truedat\<library-id>\` when the catalog folder is a share. With a store in force it is the authority: the scan records into it and the catalog and sidecar are published from it.                                        |
+| `truedat.db`                                                       | The v2 SQLite store (schema 7) beside the catalog, or under `%LOCALAPPDATA%\truedat\<library-id>\` when the catalog folder is a share. With a store in force it is the authority: the scan records into it and the catalog and sidecar are published from it.                                        |
 | `truedat.db-wal`, `truedat.db-shm`                                 | SQLite write-ahead log and shared-memory index. A live store's committed state spans all three files, which is why `--snapshot` bundles a `VACUUM INTO` copy rather than a file copy.                                                                                                                |
-| `truedat.db.bak.v<N>.<ts>`, `.bak.remap.<ts>`, `.bak.roots.<ts>`   | A whole copy of the store, taken before truedat changes it in bulk: before a schema update (a store from an earlier release is brought to schema 6 the first time this build opens it), before `--fixup --remap`, and before a duplicate-folder repair. Counted by `--keep-backups`.                 |
+| `truedat.db.bak.v<N>.<ts>`, `.bak.remap.<ts>`, `.bak.roots.<ts>`   | A whole copy of the store, taken before truedat changes it in bulk: before a schema update (a store from an earlier release is brought to schema 7 the first time this build opens it), before `--fixup --remap`, and before a duplicate-folder repair. Counted by `--keep-backups`.                 |
 | `mbxedges.v1.json`                                                 | Edge companion for a player's transition logic: per-track head and tail rows (key and its agreement, tempo, loudness and fade shape, centroid, dissonance, chroma, texture, and each edge's divergence from the whole track). Rewritten after any scan that added edge rows, or by `--edges-export`. |
 | `store-result.json`, `store-import-result.json`, `store-info.json` | Machine-readable records of the last store write, import and info run — read by a launcher instead of scraping stdout.                                                                                                                                                                               |
 | `pending\` in the staging folder                                   | In-flight edge data while a scan runs, under `%TEMP%\.truedat-stage` or `--stage-dir`; consumed when the scan writes the store.                                                                                                                                                                      |
@@ -211,6 +231,6 @@ Python dependencies for catalog-prep are listed in `src/requirements-catalog.txt
 - SQLite comes from the OS (`winsqlite3.dll`) via P/Invoke; no database engine is shipped, and the
   library is version-probed at open rather than assumed
 - No telemetry or external services
-- Child process arguments (ffmpeg, ffprobe, Essentia) are sanitized via `PathHelper.QuoteArg()` to prevent command injection from malicious file paths in the iTunes XML
+- Child process arguments (ffmpeg, ffprobe, Essentia, fpcalc) are sanitized via `PathHelper.QuoteArg()` to prevent command injection from malicious file paths in the iTunes XML
 - iTunes XML parser uses `DtdProcessing.Ignore` to prevent XXE entity expansion
 - Video files and structurally non-analyzable inputs (DSD, remote stream URLs) are filtered out before processing; speech content (podcasts, talk) is analyzed by default and skipped only by an explicit exclusion rule

@@ -103,7 +103,7 @@ MBXHub consumes the whole record: mood features drive AutoQ vibe selection; iden
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
-Walks an existing `mbxmoods.json` and either reports drift (read-only) or repairs missing fields in place (no Essentia re-run). Two backfill tiers — identity (TagLib + cheap IO) and features (ffmpeg-driven `bitUsage` / `hfEnergyRatio` / `hfSpectralStructure`) — both gated by an SHA drift check so drifted entries are flagged for re-analysis rather than touched. See [Verify & Backfill](#large-libraries) for tier scoping via `--backfill-level`.
+Walks an existing `mbxmoods.json` and either reports drift (read-only) or repairs missing fields in place (no Essentia re-run). Two backfill tiers — identity (TagLib + cheap IO) and features (ffmpeg-driven `bitUsage` / `hfEnergyRatio` / `hfSpectralStructure`) — both gated by an SHA drift check so drifted entries are flagged for re-analysis rather than touched. A third tier, fingerprint, computes the Chromaprint fingerprint for files the store has none for (needs a store and `fpcalc.exe`; kept in the store, not the catalog). See [Verify & Backfill](#large-libraries) for tier scoping via `--backfill-level`.
 
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
@@ -367,13 +367,55 @@ Flags: `--store [db]` (bare = the default location), `--store-dir <dir>`, `--edg
 `--budget <time>`, `--store-import`, `--library-root <path>` (else inferred per volume and
 reported), `--root-role primary|mirror|endpoint`, `--machine-adopt` (the library lives on this
 computer now: makes a store another computer created this one's, once; a scan does the same), `--store-export <out.json>`, `--export-root <path>` (when the
-store has several roots), `--store-roundtrip <catalog>`, `--store-info` (measurements **and** state:
+store has several roots), `--store-roundtrip <catalog>`, `--browse` (a read-only prompt over what the store holds per file), `--store-info` (measurements **and** state:
 generation, whether the published files are at that generation, edge-array capture, the next command),
 `--store-vacuum`
 (`--page-size <N>`, a power of two 512..65536; default 16384). New stores use 16 KB pages: a feature
 row is ~2 KB, so at SQLite's 4 KB default every row took a page of its own; vacuuming a 4 KB-page store
 shrank it by about a third. A store migrated from an older schema also keeps its pre-migration backup
 beside it.
+
+#### Looking through the store (`--browse`)
+
+`truedat --browse` opens a prompt over the store. It reads only: nothing is written, and a store from an older build is not
+updated. It shows what the store holds about each file and passes no judgement on it.
+
+```
+truedat --browse
+truedat> find kind of blue
+truedat> open 3
+truedat [03 Blue in Green.flac]> tags
+truedat [03 Blue in Green.flac]> lengths
+truedat [03 Blue in Green.flac]> exit
+```
+
+| Command | Shows |
+|---|---|
+| `summary` | how many files, and what is held about them |
+| `find <text>` | files whose path contains the text, numbered; `more` shows the next page |
+| `open <n>` or `open <text>` | opens a file by its number in the last list, or by text only its path contains |
+| `show` | the open file at a glance |
+| `lengths` | its length from each source: the file's header, the library, the decoded audio |
+| `tags` | what its tags declare, and where each value was read |
+| `items` | every item in its tags, with the block, declared encoding and size, without the values |
+| `found` | what was found in its comments and lyrics (links, ids, who ripped it, lyrics counts, a lyrics file beside it); with no file open, the same across the library |
+| `pictures` | the pictures it carries, and how many files carry the same one |
+| `fingerprint` | the fingerprint truedat computed, and the one in its tags |
+| `names [text]` | the tag fact names, with how many files carry each |
+| `values <name>` | the values of one fact, with how many files carry each |
+| `where <name>` or `where <name> = <value>` | the files that carry a fact, or one value of it |
+| `blocks`, `encodings` | the tag blocks in use, and the text encodings the tags declare |
+| `help`, `close`, `exit` | the command list; close the file; leave |
+
+Commands can be piped in, one per line, and then no prompt is printed: `echo names | truedat --browse`.
+
+#### Which tags each file has (`--tag-matrix`)
+
+The store keeps this as the view `tag_presence` (see `STORE.md`); `truedat --tag-matrix tags.csv` writes it as a spreadsheet: a row per file present on disk (its path, audio hash and
+when its tags were read), a column per tag name found in the library, most common first, and a second row counting the files
+that have each tag. A cell is how many values the file has for that tag. `0` means the file's tags were read and that tag is
+not there; a blank cell means the file's tags were not read by a build that keeps them, so it is not known. It reads the store
+only, and shows which tags are present, not their values.
 
 ## Quick Start
 
@@ -428,9 +470,12 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
                               sourceSampleRate > 44.1k only). Silently skipped when
                               ffmpeg is absent.
   --backfill-level <name> With --verify --backfill: scope which tier runs.
-                            all       (default) identity + features
+                            all       (default) identity + features + fingerprint
                             identity  fast tier only (TagLib + cheap file IO)
                             features  ffmpeg tier only (bitUsage / hfEnergyRatio / hfSpectralStructure)
+                            fingerprint  the Chromaprint fingerprint only, for files the store
+                                      has none for (needs a store and fpcalc.exe beside truedat;
+                                      kept in the store, not the catalog)
   --stats [path]          Read-only catalog summary: Essentia-analyzed count, hash coverage
                           per kind, and SMFM track count. Path defaults to ./mbxmoods.json.
                           Also printed at end of every scan. With --audit, written to the log.
@@ -601,6 +646,12 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
   --file-list <path>    Analyze files listed in a text file (one path per line, UTF-8, # comments)
                         Mutually exclusive with --analyze-file; -p sets parallelism
   --check-filenames       Scan for filenames with characters that break Essentia tools
+  --inspect <file>        Read-only: everything one file says about itself — header facts, every tag
+                          block on disk, each item with its declared text encoding, size and value,
+                          pictures with their dimensions, a FLAC's audio MD5 and whether a fingerprint
+                          file (.ffp) beside it lists it, the identity a scan records, and the catalog
+                          entry when a catalog is found. Needs no library; writes nothing.
+  --inspect-full          With --inspect: print long values (lyrics, long comments) whole.
   --transcode <input>     Standalone: ffmpeg-transcode <input> to uncompressed FLAC.
                           Requires --transcode-out. Mutually exclusive with all scan modes.
   --transcode-out <path>  Output FLAC path for --transcode mode.
@@ -636,7 +687,9 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
   --refresh-chroma        Re-analyze every track that does not carry the current marker (chromaFold):
                           tracks analyzed before a correction to how values are saved (the chroma
                           grouping; beat energy and the energy fields kept in full). On an older library that is
-                          every track, so it is a full pass; a second run finds nothing to do.
+                          every track, so it is a full pass; a second run finds nothing to do. Not
+                          needed for marker 4 (the codec names for .asf, AIFF and WavPack): any scan
+                          relabels those from the type already recorded, without analyzing.
                           Opt-in, also a config key. Works with a library scan, --folder and
                           --file-list alike.
   --refresh-authenticity
@@ -736,6 +789,8 @@ source, so it leans on those two guards. To scale across *machines*, use `--chun
 - Auto-downmix of multi-channel (5.1+) audio files during scans (without ffmpeg, multi-channel files are skipped with a warning).
 - Auto-retry of files essentia can't decode natively — e.g. `.opus`, which this essentia build lacks. The file is transcoded to a stereo WAV and essentia is re-run against it, all transparently.
 - Standalone `--transcode` mode for converting opus/etc. to uncompressed FLAC.
+
+**Optional:** Place `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) alongside `truedat.exe` and run with a store to keep each file's Chromaprint fingerprint. truedat runs `fpcalc -json -length 120`, the call MusicBrainz Picard makes, on every file it analyzes, and `--verify --backfill` computes it for files analyzed earlier. The fingerprint is kept in the store only (see `STORE.md`); truedat sends it nowhere. Without `fpcalc.exe`, or without a store, nothing is computed.
 
 ### Large Libraries
 
@@ -1175,6 +1230,7 @@ Truedat calls these tools as subprocesses. Place them alongside `truedat.exe` or
 | [Essentia](https://essentia.upf.edu/) `essentia_streaming_extractor_music.exe` | Mood analysis (default mode)                                                                           | AGPL-3.0 | [Essentia](https://github.com/MTG/essentia) / [x64 build](https://github.com/halrad-com/Truedat/tree/main/essentia-build/output-x64) / [dist](https://github.com/halrad-com/Truedat/tree/main/dist/truedat) |
 | [FFmpeg](https://ffmpeg.org/) `ffmpeg.exe`                                     | Multi-channel downmix, opus decode retry, `bitUsage` / HF-analysis authenticity signals, `--transcode` | GPL-3.0+ | [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps)                                                                                           |
 | [FFmpeg](https://ffmpeg.org/) `ffprobe.exe`                                    | `--transcode` source-property matching                                                                 | GPL-3.0+ | [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps)                                                                                           |
+| [Chromaprint](https://acoustid.org/chromaprint) `fpcalc.exe`                   | The Chromaprint fingerprint a scan with a store keeps                                                  | LGPL-2.1 | [acoustid.org](https://acoustid.org/chromaprint) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps)                                                                                          |
 
 All tools are optional — truedat runs without them but the corresponding features are unavailable. The scan's identity fields (`fingerprint.v1`, `audioStreamSha256`, and `fileMd5` with `--file-md5`) are computed in pure-managed code with no subprocess. Custom x64 Essentia builds are in [`essentia-build/`](essentia-build/), ready to use from [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat).
 
@@ -1462,6 +1518,8 @@ When the source file carries a Sony SMFM block (embedded by Sony Music Center) a
 truedat only ever *reads* SMFM, never writes it, so a missing block means the file has not been through Sony's tagger and no rescan can close that gap. Reporting is `--list-smfm` (every entry, one row, three states — `data`, `no-data`, `no-smfm`) and the narrower `--list-missing-smfm`; removal is `--strip-smfm`, which stays removed because SMFM is off by default. See [Options](#options) for each, and [`smfm-tools/`](smfm-tools/) for the format itself.
 
 ### `fingerprint.v1.codec` — two buckets that refuse to guess
+
+The names: `mp3`, `aac`, `m4a`, `alac`, `flac`, `wav`, `aiff`, `wma`, `opus`, `vorbis`, `ogg`, `ape`, `mpc`, `wavpack`, and `other` with the container type kept in `codecRaw`. An `.asf` file holding audio is `wma`. `.asf`, AIFF and WavPack files were `other` before `chromaFold` 4; an entry labeled that way is renamed from its `codecRaw` whenever the catalog is read and written back (any scan, `--fixup`), with no new analysis; `codecRaw` keeps the type it was named from. `wavpack` is lossless unless the file was made in WavPack's hybrid (lossy) mode.
 
 `wma` covers both WMA and WMA Lossless, and `m4a` covers both AAC and ALAC. The label comes from TagLib's MIME type, which cannot cheaply tell those pairs apart, so the catalog does not carry the distinction — and `--list-formats` printing a confident "lossy" over a folder of WMA Lossless would assert what it has no evidence for. Resolving it needs ffprobe on the bytes, which is what `--convert-dir <folder> --wma-lossless-only` does on the machine holding the audio. Entries predating `fingerprint.v1` carry no codec at all and get a `(not recorded)` row rather than one inferred from the file extension — the extension is precisely what a mislabelled file lies about.
 

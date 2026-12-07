@@ -52,6 +52,11 @@ One row of file facts per copy, one audio description per media:
 | `track_location` | copy | path (relative, canonical, display), the catalog's `lastModified`, present / missing / retired |
 | `track_content` | media | every Essentia descriptor, bitUsage, the HF signals, the content key — once however many copies |
 | `track_copy` | copy | tags as found in the copy, `fingerprint.v1`, `fileMd5`, SMFM, `analysisDuration` |
+| `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
+| `tag_fact` | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below) |
+| `tag_fact_name` | fact name | what is declared about each name: its type, whether a file can hold several, track or album |
+| `tag_found` | (copy, order found) | what was found in the copy's comments and lyrics, never the text (below) |
+| `tag_item` | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
 | `edge` | (content key, producer version, head / tail) | the typed edge row (below): scalars + the edge's HPCP; the opt-in arrays when captured. One version per track: when a fold at the current producer version lands, the track's rows at every other version (`edge`, `segment`, whole-track `value`) are pruned, and every scan sweeps the store for residue an earlier version bump left — the `run` rows are the history. Every library scan and `--folder` scan ends with a routine compaction (a plain VACUUM in WAL mode, safe with the hub attached), so the file shrinks on its own; per-file runs (`--file-list`, `--analyze-file`) leave it to the next one; `--store-vacuum` is for changing the page size |
@@ -61,8 +66,115 @@ One row of file facts per copy, one audio description per media:
 | `work_item` | (entity, producer) | review records imported from the scan ledgers (review state, attempts) |
 | `conflict`, `check_result` | event | drift between runs, sha collisions, split disagreements; checks |
 
-Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v6.sql`); an older store migrates
+Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v7.sql`); an older store migrates
 forward on first open by a newer build (backup first), and an older build refuses a newer store.
+
+**A file's lengths, each with its source (schema v7, 2026-12-05).** A file has more than one length, and they can differ.
+The store keeps each one beside where it came from:
+
+| `source` | What it is | Written |
+|---|---|---|
+| `container` | what the file's own header states (the catalog's `fingerprint.v1.durationMs`) | with the copy's other facts; held in `track_copy`, not copied |
+| `library` | what the music library (the iTunes XML) states for the file | by every library scan, for every file the library lists |
+| `decoded` | how much audio the extractor decoded when it analyzed the copy | only by an analysis; replaced by the next one |
+
+`track_duration` (schema v7) holds the `library` and `decoded` rows (`location_id`, `source`, `ms`, the measuring `run_id` for a decoded
+length, `updated_utc`). The view `duration` lists all three in one shape: `SELECT source, ms FROM duration WHERE location_id = ?`.
+A source with nothing to say has no row, so an absent row means "no length from this source" and never zero. The values are
+kept as read; the store does not compare them or pick one. Neither the library's length nor the decoded length is in
+`mbxmoods.json`, so a scan with no store keeps neither, and a file analyzed before v7 has no decoded row until it is analyzed
+again. A store at v6 gains the table when it is opened, after a backup (`truedat.db.bak.v6.<time>`).
+
+**The Chromaprint fingerprint (no schema change, 2026-12-05).** When `fpcalc.exe` sits beside truedat, every file a scan
+analyzes is also given to `fpcalc -json -length 120` (the first 120 seconds, the call MusicBrainz Picard makes), and the
+result is kept in `value` under the audio's content key, producer `fpcalc`:
+
+| `field` | Column | Holds |
+|---|---|---|
+| `chromaprint.fingerprint` | `txt` | the fingerprint as fpcalc prints it |
+| `chromaprint.durationSec` | `num` | the file's length as fpcalc reports it, in seconds |
+
+`producer_version` is the tool's version and the length asked for (`1.6.2;len120`). There is one fingerprint per audio: a
+write at one tool version removes the rows of any other. `--verify --backfill` (the `fingerprint` tier, part of the default)
+computes it for present files whose audio has none, under one run row with source `backfill`. It is what truedat computed,
+not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
+before this, or fpcalc gave nothing.
+
+**What a file's own tags declare (schema v7, 2026-12-05).** `tag_fact` holds, per copy, the facts read from the file's tags
+(`location_id`, `name`, `seq`, `value`, `source`, `mapped`, `updated_utc`). Every tag item with a reading is a fact. `source` is
+the block and item the value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the
+order found. The values are what the file says and nothing checks them.
+
+`tag_fact` is indexed by `(name, value)`, so "which copies carry this id" and a join from another database on an id
+(a MusicBrainz recording id, an ISRC, a barcode) look up only the matching rows. The compare is exact: `name = 'isrc'` uses
+the index, `name = 'ISRC' COLLATE NOCASE` reads every fact.
+
+- **Named facts (`mapped` = 1).** An item a known spelling names is kept under one name whatever the container: `title`,
+  `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,
+  `musicbrainz_albumid`, `acoustid_fingerprint` and the rest. The names are MusicBrainz Picard's tag names, and the spellings follow
+  Picard's published tag mapping (read 2026-12-05). Where one item carries two facts, such as `3/12`, it is the first one's
+  (`tracknumber`). ID3v2's people-list frames keep their own names. An MP4 atom that holds a number is read as
+  that number (`trkn` gives `tracknumber` `3/12`, `tmpo` gives `bpm` `120`).
+- **An item's own name (`mapped` = 0).** An item no spelling names is kept under its on-disk name: `TXXX:LOVE RATING`,
+  `ZuneMediaID`, `UFID:<owner>`, a Vorbis field's name. Such a value longer than 1,024 characters is not a fact; `tag_item`
+  still lists the item.
+- **A value is kept as written.** A value that joins two things (`3/12`, two codes with a comma) stays joined. A frame that
+  holds several strings gives a row for each. An item that is present and empty is a row with an empty value; no row means
+  the file has no such item.
+- **Not facts.** Comments and lyrics (free text), pictures, and bytes with no reading. `tag_item` lists them, and `tag_found`
+  holds what was found in the comments and lyrics.
+- **A rating frame's value** (`POPM:<who>`) is truedat's reading of the frame, `rating N, play count N`.
+
+`tag_fact_name` lists the named facts (`name`, `type`, `multi`, `level`): the type is `text`, `id`, `code`, `date` or `int`;
+`multi` says a file can hold several; `level` says whether the fact describes the track or the album it is on. It is a
+statement for readers. A stored value is never changed to fit it, so a `date` row can hold `1995-03-21` or `1995`.
+
+One of the named facts is `acoustid_fingerprint`, read from ID3v2 `TXXX:Acoustid Fingerprint`, Vorbis and APE
+`ACOUSTID_FINGERPRINT`, MP4 `----:com.apple.iTunes:Acoustid Fingerprint` and ASF `Acoustid/Fingerprint`.
+
+This is the fingerprint a tagger wrote into the file. The fingerprint truedat computes is the `fpcalc` rows of `value`
+(above): what is in the file and what truedat measured are two things, in two places. A copy's set is replaced whole each
+time its tags are read: when it is analyzed, when a scan finds its tags or times changed, and by `--verify --backfill`
+(identity tier). A copy with no rows declares none, or has not been read by a build that keeps them. Not in `mbxmoods.json`.
+
+**What is found in comments and lyrics (schema v7, 2026-12-06).** Comment and lyrics text is not copied into the store.
+`tag_found` holds, per copy, a row for each thing found in it (`location_id`, `seq`, `source`, `name`, `value`, `origin`).
+`origin` is the tag item (`ID3v2.3 COMM`) or the file's name. Every value is text; a count is its digits.
+
+- `source` `comment`: each match of a declared pattern in a comment or description item. `url` (as written), `youtube_id`,
+  `amazon_song_id`, `asin`, `ripped_by` / `encoded_by` / `uploaded_by` (the rest of that line), and `store_named` (a store
+  or service the comment names, from a fixed list). A comment that holds none of them has no row. The same thing found
+  twice in one item is one row.
+- `source` `lyrics`: lyrics in the tags. `language` when an ID3v2 lyrics frame declares one, `lines` (lines that hold
+  something), `chars`, `timed_lines` (lines that begin with a time stamp such as `[01:02.50]`; every line of a synchronized
+  lyrics frame), and `sha256` of the text.
+- `source` `lyrics-file`: a `.lrc` beside the audio file with the audio file's name. `bytes`, `lines`, `chars`,
+  `timed_lines`, and `sha256` of the file's bytes. A file over 1 MB gives `bytes` alone. `--lyrics-files` (also a config
+  key, default `lrc`) names other extensions to read the same way, such as `lrc,txt`; a file under any of them is recorded
+  whatever it holds, and nothing checks that it is lyrics.
+
+Nothing here judges what it finds, and none of it is in `mbxmoods.json`. A scan writes the rows for each file it analyzes
+or whose tags changed; `--verify --backfill --backfill-level identity --store` writes them for files analyzed earlier.
+
+**The inventory of a file's tags (schema v7, 2026-12-05).** `tag_item` holds, per copy, one row for every item in the file's
+tags, in the order found, and no values (`location_id`, `seq`, `block`, `id`, `detail`, `kind`, `encoding`, `bytes`,
+`non_ascii`, `mime`, `picture_type`, `width`, `height`, `content_sha256`).
+
+- `block` is where the item sits: `ID3v2.3`, `ID3v2.4`, `ID3v1`, `Vorbis comment`, `FLAC picture block`, `MP4`, `ASF`, `APE`.
+  A file with two blocks has rows from both.
+- `id` is the item's own id (`TIT2`, `TITLE`, `APIC`); `detail` is what the item carries beside its value (a user frame's
+  description, a lyric's language, an identifier's owner).
+- `kind` is `text`, `lyrics`, `picture` or `binary`. `bytes` is the item's size.
+- `encoding` is the text encoding the item declares (`Latin-1`, `UTF-16`, `UTF-8`, `none declared` for ID3v1). `non_ascii` is
+  1 for single-byte text that holds a character above 0x7F.
+- A picture's row has its declared type and MIME type, the width and height read from the image, and the SHA-256 of its
+  data, so one cover carried by every track of an album has one hash.
+
+Whether a file has lyrics, which blocks and encodings it uses, and how many pictures it carries and how large, are all
+queries on this table. It is written from the same read as `tag_fact`, at the same times, and is not in `mbxmoods.json`.
+A tag block that holds no items has no row.
+
+`truedat --browse` shows all of the above per file at a prompt, read-only (see the README).
 
 **More decimal places for ten fields (schema v6, 2026-11-29).** `beatsLoudness`, `chordsNumberRate` and
 `zeroCrossingRateStdev` hold six places (they held two, four and four); `spectralEnergy`, `spectralEnergyLow`,
@@ -74,12 +186,62 @@ track analyzed again does, and the marker below says which tracks those are.
 
 **The marker (schema v5, 2026-11-21).** `track_content.chromaFold` (the catalog's `chromaFold`) is the number of the rules
 the track's saved values were produced under: 2 = the corrected chroma grouping, 3 = the fields above kept at their full
-places. NULL means the track was described before the marker existed. `--refresh-chroma` re-analyzes every track below the
+places, 4 = `.asf` audio, AIFF and WavPack get a codec name (`wma`, `aiff`, `wavpack`) instead of `other` (an older entry is
+relabeled from the type it records when read, so no new analysis is needed for 4). NULL means the track was described before the marker existed. `--refresh-chroma` re-analyzes every track below the
 current number. A store at v4 gains the column when it is opened, after a backup (`truedat.db.bak.v4.<time>`; see *Backups
 of the store* below). The marker is never taken from a different source than the values it speaks for: an arrival that
 carries chroma or beat energy keeps its own marker, a missing one included. A track analyzed again under a different marker
 takes the new values and writes no `value-drift` rows to `conflict`: those rows are for two measurements under the same
 rules that disagree.
+
+**What was not measured (schema v7).** When the extractor gives no value for one of eleven always-present fields, the
+saved value is a stand-in that reads like a measurement: `bpm` 0, `loudness` -20, `spectralCentroid` 2000, `spectralFlux`
+0.1, `danceability` 0.5, and 0 for `onsetRate`, `zeroCrossingRate`, `spectralRms`, `dissonance`, `pitchSalience` and
+`chordsChangesRate`. `track_content.notMeasured` lists the ones that hold a stand-in, by their column names, comma-separated,
+in that order. `bpm` is listed for no tempo either way: none given, or fewer than two beats found. Three states:
+- a list: those fields were not measured;
+- `''` (empty): every one was measured;
+- NULL: unknown. The description was written before the column existed, or by something that measured nothing (a catalog
+  import).
+The list belongs to the eleven values it describes. An analysis writes its own. Anything else that writes the description (a
+catalog import, a store-backed verb's edit, a merge, a re-key) keeps a list only from a source whose eleven values are exactly
+the ones written, and otherwise writes NULL: a list describing other values would be false, and unknown is honest. A change in
+the list is not a measurement that drifted and makes no `conflict` row. The list cannot be recovered for a track analyzed
+before it existed (the extractor's output is deleted at parse), so NULL rows become known only as tracks are analyzed again.
+Store only: the catalog never carries it, and no saved value changes, so `chromaFold` is unchanged.
+
+**Per copy: tags read, and what changed since (schema v7).** `track_copy` carries three stamps:
+- `tags_read_utc` and `tags_read_run_id`: when the copy's tags were last read, and the run that read them (NULL run = read by
+  `--verify --backfill`, which records no run). With them a reader can tell three cases apart: no stamp means the tags were not
+  read by a build that keeps them; a stamp and no `tag_fact` rows means read, declaring none; a stamp and rows means read,
+  declaring these.
+- `change_seq`: the number of the last change to the copy. These are changes: its tags, the tag inventory, what was found in
+  comments and lyrics, its lengths, its copy facts or location, the description of its media (which gives every copy of that
+  media the same number), its tags being read for the first time (not known became known, even when no tags were found), and
+  the copy leaving the disk (retired: the row stays, `track_location.state` says so, and it leaves `present_copy`). A copy
+  arriving unchanged keeps its number.
+
+How a reader follows changes:
+- The numbers come from `store_meta` key `change_seq` and only go up within an epoch, `store_meta` key `change_epoch`. Keep the
+  pair (epoch, highest number seen). A different epoch means the store was restored and its numbers can repeat ones you saw for
+  another state: read everything again.
+- Ask `WHERE change_seq > N ORDER BY change_seq, location_id`. Several copies can share one number (one description change),
+  so when reading in pages, finish each number before moving the kept N to it.
+- It is not a deletion feed. A copy whose location row is removed outright (two locations folded into one) leaves no row to
+  carry a number; a reader that must know every removal compares the full `present_copy` list now and then.
+- It is not the generation: the generation moves when what the catalog shows moves, and the hub reloads on it.
+
+Three views, so a reader does not write these queries for itself:
+- `present_copy`: one row per copy present on disk (`track_location.state = 'present'`), whatever the state of its media
+  (`entity_state`), with its path, the machine and root it sits under, the three stamps, and exactly one audio hash: the
+  media's primary audio-stream hash (`audio_sha256`) and which kind it is (`audio_sha256_kind`), ranked as the resolver ranks
+  them (the current hash, then the whole-file fallback, then the pre-2026-07-21 FLAC region hash). NULL when the media has none.
+- `tag_fact_typed`: every `tag_fact` row with the `type`, `multi` and `level` that `tag_fact_name` declares for its name. A
+  name kept under its own on-disk spelling (`mapped` = 0) has no declaration and stays, with those three NULL.
+- `tag_presence`: which tags each copy has, for every copy, on disk or not (join `present_copy` for the ones on disk now). A
+  row per copy and tag name it holds, with `value_count` and `mapped`; no row for a tag it does not have. Whether no row means
+  "not there" or "not known" is the copy's `tags_read_utc`: set, the tags were read and the tag is not there; NULL, not read,
+  so not known. `--tag-matrix <file.csv>` writes it for the copies on disk as a sheet, a row per file and a column per tag name.
 
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with
@@ -244,6 +406,18 @@ SELECT kind, status, start_ms, end_ms, key_code, bpm, mean_lufs, arrays IS NOT N
 
 -- open conflicts by kind
 SELECT kind, count(*) FROM conflict WHERE state = 'open' GROUP BY kind;
+```
+
+A large reference database (MusicBrainz, Discogs) is best kept in its own file and attached read-only rather than copied in:
+the store stays the size of the library. Join on exact ids, which both sides index, and run `ANALYZE` on the reference file
+once after loading it (truedat keeps the store's own statistics current as it closes):
+
+```sql
+ATTACH 'musicbrainz.db' AS mb;   -- under sqlite3 -readonly, both files open read-only
+SELECT p.display_path, r.name FROM tag_fact f
+  JOIN present_copy p ON p.location_id = f.location_id
+  JOIN mb.recording r ON r.gid = f.value
+ WHERE f.name = 'musicbrainz_recordingid';
 ```
 
 The edge rows' scalars are plain columns of `edge`; the opt-in arrays' binary layout is `edge-row/1`
