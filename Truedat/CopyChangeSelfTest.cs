@@ -21,6 +21,7 @@ namespace Truedat
                     Stamps(assert, root);
                     Locations(assert, root);
                     Codec(assert, root);
+                    Hashes(assert, root);
                 }
             }
             catch (Exception ex) { assert(false, "copy-change: threw " + ex.GetType().Name + ": " + ex.Message); }
@@ -101,6 +102,37 @@ namespace Truedat
             string after = Q(store, "SELECT fingerprint_v1_codec FROM track_copy;");
             assert(first == "wma" && read == "other" && after == "wma" && long.Parse(Seq(store, w)) > before,
                 $"codec: written under its name, read as stored, and a stored 'other' renamed by the next write with a change number ({first}, read {read}, then {after})");
+        }
+
+        // S7-4 coverage: present_copy gives exactly one audio hash per copy, ranked as the resolver ranks kinds (FacetKinds.Rank):
+        // the current hash, then the whole-file fallback, then the pre-2026-07-21 FLAC region hash, then the lowest facet id.
+        static void Hashes(Action<bool, string> assert, string root)
+        {
+            string music = Path.Combine(root, "m5"); Directory.CreateDirectory(music);
+            string old = Path.Combine(music, "old.flac");
+            var store = Path.Combine(root, "l5", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "l5"));
+            var legacy = Entry('r', 0.5); legacy.AudioStreamSha256Source = null;   // a FLAC hashed before the source tag existed
+            Scan(store, music, old, legacy);
+            string View() => Q(store, $"SELECT count(*) || '|' || coalesce(max(audio_sha256), 'NULL') || '|' || coalesce(max(audio_sha256_kind), 'NULL') FROM present_copy WHERE display_path = '{old}';");
+            string region = View();
+            assert(region == "1|" + new string('r', 64) + "|content_hash:audio-stream-sha256:taglib-region",
+                $"hashes: a legacy FLAC hash is given, with its kind ({region})");
+
+            string entity = Q(store, $"SELECT entity_id FROM track_location WHERE display_path = '{old}';");
+            void Facet(string kind, char v)
+            {
+                using var db = SqliteDb.Open(store, create: false);
+                db.Exec($"INSERT INTO identity_facet (entity_id, kind, value, is_primary, source, first_seen_utc, last_seen_utc) VALUES ('{entity}', '{kind}', '{new string(v, 64)}', 1, 'selftest', '2026-12-06', '2026-12-06');");
+            }
+            Facet("content_hash:audio-stream-sha256:whole-file", 'w');
+            string whole = View();
+            assert(whole == "1|" + new string('w', 64) + "|content_hash:audio-stream-sha256:whole-file",
+                $"hashes: with two primary hashes, one row; the whole-file hash ranks above the legacy FLAC region hash ({whole})");
+            Facet("content_hash:audio-stream-sha256", 'c');
+            Facet("content_hash:audio-stream-sha256", 'b');   // two of the top kind: the lower facet id wins, not the lower value
+            string current = View();
+            assert(current == "1|" + new string('c', 64) + "|content_hash:audio-stream-sha256",
+                $"hashes: with four primary hashes, still one row; the current hash ranks first, and between two of one kind the earlier facet ({current})");
         }
 
         static void Stamps(Action<bool, string> assert, string root)
