@@ -7126,7 +7126,11 @@ namespace Truedat
                                         var mtimeSmfmTag = _refreshSmfm && ApplySmfmInPlace(mtimeEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                         if (mtimeSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                         allTracks[t.Location] = mtimeEntry;
-                                        if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, mtimeEntry);   // T18: the store holds every catalog change
+                                        // T18: the store holds every catalog change. Same path, same time: the tags have not moved, so they are
+                                        // not read again (null = not read; the store keeps the copy's facts). Reading them here made every cached
+                                        // track a full tag read and held its tags until the store write (field 2026-12-07: 25-37 ms per cached
+                                        // track, a 6 GB heap and a 15.8 GB peak on an unchanged library).
+                                        if (_storePath != null) global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, mtimeEntry);
                                         ClearReviewRecord(t.Location);
                                         Interlocked.Increment(ref cachedCount);
                                         trackClass = "cached";
