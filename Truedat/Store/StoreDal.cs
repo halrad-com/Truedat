@@ -679,17 +679,21 @@ namespace Truedat.Store
         internal List<(long LocationId, string DisplayPath, TrackEntry Entry)> ReadEntriesForEntity(string entityId)
             => ReadLocationEntries(" WHERE l.entity_id = ?", entityId);
 
+        /// <summary>T19: one copy's entry, rebuilt the same way (none when the copy has no stored description).</summary>
+        internal List<(long LocationId, string DisplayPath, TrackEntry Entry)> ReadEntriesForLocation(long locationId)
+            => ReadLocationEntries(" WHERE l.id = ?", locationId);
+
         /// <summary>T19: every entry in the store with its location id (the re-derive pass).</summary>
         internal List<(long LocationId, string DisplayPath, TrackEntry Entry)> ReadAllLocationEntries() => ReadLocationEntries("", null);
 
-        List<(long, string, TrackEntry)> ReadLocationEntries(string where, string? bind)
+        List<(long, string, TrackEntry)> ReadLocationEntries(string where, object? bind)
         {
             var list = new List<(long, string, TrackEntry)>();
             // Cached: the per-entity form runs once per stored file; the whole-store form runs once, so either way one prepare.
             var st = Stmt(
                 "SELECT l.id, l.display_path, l.last_modified_utc, " + TrackEntryMapper.SelectList +
                 " FROM track_copy p JOIN track_location l ON l.id = p.location_id JOIN track_content c ON c.entity_id = l.entity_id" + where + " ORDER BY l.id;");
-            if (bind != null) st.Bind(1, bind);
+            if (bind is long id) st.Bind(1, id); else if (bind is string text) st.Bind(1, text);
             try
             {
             while (st.Step())

@@ -131,6 +131,36 @@ namespace Truedat.Store
                         $"DeriveForEntity re-derives every copy of the media ({os.Dal.ScalarLong("SELECT count(*) FROM verdict WHERE updated_utc = 'fresh';")} of {before})");
                 }
 
+                // Through the import itself (GO review gap: the gate was only exercised by calling DeriveForEntity directly).
+                // Its own store, so the checks after this one see the fixture as it was. B's row is marked so a re-derive of it would
+                // show; A's copy facts change and nothing else does.
+                var store2 = Path.Combine(dir, "truedat-import-gate.db");
+                ImportCommand.ExecuteEntries(store2, Fixture(), @"D:\music", "primary", true, "import", "1", "fixture", null, null);
+                string BRow()
+                {
+                    using var os = OpenStore.Open(store2, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                    return os.Db.ExecScalar($"SELECT v.method || '/' || v.updated_utc FROM verdict v JOIN track_location l ON l.id = v.location_id WHERE l.display_path = '{PathB.Replace("'", "''")}';") ?? "(none)";
+                }
+                using (var os = OpenStore.Open(store2, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                    os.Db.Exec($"UPDATE verdict SET method = 'marked', updated_utc = 'marked' WHERE location_id = (SELECT id FROM track_location WHERE display_path = '{PathB.Replace("'", "''")}');");
+                var copyOnly = Fixture();
+                copyOnly[PathA].FingerprintV1!.Encoder = "LAME3.100"; copyOnly[PathA].FingerprintV1!.Mp3LameVersion = "LAME3.100"; copyOnly[PathA].FingerprintV1!.Mp3LowpassHz = 20000;
+                ImportCommand.ExecuteEntries(store2, copyOnly, @"D:\music", "primary", true, "import", "1", "fixture", null, null);
+                Dictionary<string, Row> afterCopy;
+                using (var os = OpenStore.Open(store2, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) afterCopy = ReadRows(os);
+                afterCopy.TryGetValue(PathA, out var aCopy);
+                assert(aCopy != null && aCopy.Lossy == "no" && aCopy.Method == VerdictStore.BuildMethod,
+                    $"import, copy-only change: the changed copy's verdict is re-derived (A transcode {aCopy?.Lossy}, method {aCopy?.Method})");
+                assert(BRow() == "marked/marked", $"import, copy-only change: a sibling copy's verdict is not re-derived — its inputs did not move ({BRow()})");
+
+                // A changed description moves every copy: a new producer remeasures through copy A only, and B's marked row is rewritten.
+                var content = Fixture();
+                foreach (var e in content.Values) e.Features.Bpm = 131;
+                content[PathA].FingerprintV1!.Encoder = "LAME3.100"; content[PathA].FingerprintV1!.Mp3LameVersion = "LAME3.100"; content[PathA].FingerprintV1!.Mp3LowpassHz = 20000;
+                ImportCommand.ExecuteEntries(store2, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [PathA] = content[PathA] }, @"D:\music", "primary", true, "import", "2", "fixture-2", null, null);
+                assert(BRow().StartsWith(VerdictStore.BuildMethod + "/", StringComparison.Ordinal),
+                    $"import, content change through one copy: every copy's verdict is re-derived ({BRow()})");
+
                 // Re-derive at open when EITHER tag differs from the build — first the hires/transcode method, then the speech method.
                 VerdictStore.MethodOverrideForTest = "test-method-2026-10-16";
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))

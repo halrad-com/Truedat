@@ -35,6 +35,16 @@ namespace Truedat.Store
             foreach (var loc in dal.LocationIdsOf(entityId)) if (!have.Contains(loc)) dal.ExecBound("DELETE FROM verdict WHERE location_id = ?;", loc);
         }
 
+        /// <summary>Re-derive one copy: what a change to that copy alone needs. A copy's verdict reads its media's description and its
+        /// own facts, never another copy's, so a copy-only change touches no other row. Re-deriving every copy of the media on each
+        /// copy's import made importing k copies of one audio cost k*k/2 derives (a library of identical files: minutes per thousand).</summary>
+        internal static void DeriveForLocation(StoreDal dal, long locationId, string nowUtc)
+        {
+            var rows = dal.ReadEntriesForLocation(locationId);
+            if (rows.Count == 0) { dal.ExecBound("DELETE FROM verdict WHERE location_id = ?;", locationId); return; }
+            foreach (var (loc, path, entry) in rows) Put(dal, loc, path, entry, nowUtc);
+        }
+
         /// <summary>The whole table from the stored rows, and the build's tags recorded. Caller owns the transaction. Returns rows written.</summary>
         internal static int DeriveAll(StoreDal dal, string nowUtc)
         {

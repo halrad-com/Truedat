@@ -669,7 +669,9 @@ namespace Truedat.Store
             // Only when an input moved: the verdict reads the stored content, the copy and its path, and nothing else. A change of the
             // verdict rules themselves re-derives the whole table at open (VerdictStore.EnsureCurrent). Unchanged entries were most of an
             // import's time: each re-read its whole stored row and recomputed an identical verdict.
-            if (copyChanged || wrote.Content || locationChanged || replaceCopy) VerdictStore.DeriveForEntity(dal, res.EntityId, now);
+            // A changed description moves every copy's verdict; a change to this copy alone moves only its own.
+            if (wrote.Content) VerdictStore.DeriveForEntity(dal, res.EntityId, now);
+            else if (copyChanged || locationChanged || replaceCopy) VerdictStore.DeriveForLocation(dal, loc, now);
 
             // S2 C-A: the extractor's aggregate output, kept once per content key as a compressed file beside the store.
             if (pendingArtifact != null && storeDir != null)

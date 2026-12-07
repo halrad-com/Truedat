@@ -113,7 +113,9 @@ namespace Truedat
             var publishError = StoreScan.Publish(store, catalog, out _);
             string text = File.Exists(catalog) ? File.ReadAllText(catalog) : "";
             assert(publishError == null && text.Contains("\"durationMs\": 5000") || text.Contains("\"durationMs\":5000"), $"duration-store: (fixture) the catalog publishes with the container's length ({publishError?.Message})");
-            assert(text.Length > 0 && !text.Contains("5001") && !text.Contains("5100"), "duration-store: the decoded and library lengths are not in the catalog");
+            // As a JSON number value only: a bare substring also matched a timestamp or machine id that happened to hold the digits.
+            var leaked = System.Text.RegularExpressions.Regex.Match(text, @":\s*(5001|5100)(?![0-9.])");
+            assert(text.Length > 0 && !leaked.Success, $"duration-store: the decoded and library lengths are not in the catalog ({(leaked.Success ? leaked.Value : "none")})");
         }
 
         static void Migration(Action<bool, string> assert, string root)
