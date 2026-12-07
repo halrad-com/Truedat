@@ -103,6 +103,30 @@ namespace Truedat
 
             assert(Sha(store) == before, "browse: browsing changes nothing in the store");
 
+            // GO review F3: a raw name that differs from a declared one only by case is still found. One copy carries the declared
+            // musicbrainz_recordingid, another only an unmapped MUSICBRAINZ_RECORDINGID (Picard's map has no such Vorbis field).
+            {
+                var caseStore = Path.Combine(root, "case", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(caseStore)!);
+                string declared = Path.Combine(music, "declared.flac"), raw = Path.Combine(music, "raw.flac");
+                var ce = new Dictionary<string, TrackEntry>(PathComparer.Instance) { [declared] = Entry(201, false), [raw] = Entry(202, false) };
+                ce[declared].TagFacts!.Add(Fact("musicbrainz_recordingid", "rec-declared", "ID3v2.4 UFID:http://musicbrainz.org"));
+                ce[raw].TagFacts!.Add(Fact("MUSICBRAINZ_RECORDINGID", "rec-raw", "Vorbis comment MUSICBRAINZ_RECORDINGID", mapped: false));
+                ImportCommand.ExecuteEntries(caseStore, ce, music, "primary", true, "essentia", "browse-selftest", "fixture", null, null);
+                string names = Session(caseStore, "names recording");
+                assert(names.Contains("musicbrainz_recordingid") && names.Contains("MUSICBRAINZ_RECORDINGID *"), $"browse F3: names lists both spellings, the raw one marked ({names})");
+                foreach (var typed in new[] { "MUSICBRAINZ_RECORDINGID", "musicbrainz_recordingid" })
+                {
+                    string vals = Session(caseStore, "values " + typed), where = Session(caseStore, "where " + typed);
+                    string whereRaw = Session(caseStore, "where " + typed + " = rec-raw"), whereDecl = Session(caseStore, "where " + typed + " = rec-declared");
+                    assert(vals.Contains("rec-raw") && vals.Contains("rec-declared"), $"browse F3: values {typed} shows the raw and the declared facts ({vals})");
+                    assert(where.Contains("raw.flac") && where.Contains("declared.flac"), $"browse F3: where {typed} lists both files ({where})");
+                    assert(whereRaw.Contains("raw.flac") && !whereRaw.Contains("declared.flac") && whereDecl.Contains("declared.flac") && !whereDecl.Contains("raw.flac"),
+                        $"browse F3: where {typed} = <value> finds the one file with that value ({whereRaw} / {whereDecl})");
+                }
+                string none = Session(caseStore, "values nosuchname", "where nosuchname");
+                assert(none.Contains("No file carries \"nosuchname\""), $"browse F3: a name nothing carries says so ({none})");
+            }
+
             using (var db = SqliteDb.Open(store, create: false)) db.Exec("DELETE FROM schema_version WHERE version = 7;");
             s = Session(store, "summary");
             string version;

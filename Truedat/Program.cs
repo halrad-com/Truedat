@@ -13002,8 +13002,10 @@ namespace Truedat
         /// mode, every scan (see VacuumCommand.Compact for why there is no free-page gate). Printed only when the file shrank; a failure
         /// is a warning, never a failed scan (the store's contents are already committed and published).</summary>
         /// <summary>--audit: where a run's memory goes, one line per phase. The working set and its peak are what the scan summary's
-        /// "Peak mem" reports; the managed heap is what is still referenced (it counts no garbage), so a peak far above the heap at
-        /// every line is uncollected garbage, not data the run holds. No collection is forced: that would change what is measured.</summary>
+        /// "Peak mem" reports. The managed heap is GC.GetTotalMemory(false): what the collector counts as allocated, which can still
+        /// include garbage it has not collected; the working set above it is native memory, mapped files and pages the collector keeps.
+        /// So the lines place a peak in a phase; they do not by themselves say how much of it is garbage (GO review, 2026-12-07).
+        /// No collection is forced: that would change what is measured.</summary>
         internal static void AuditMemory(string phase)
         {
             if (!_audit) return;
@@ -29242,7 +29244,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     RefuseIfTooLargeToRead(path, fs.Length);
                     // One entry at a time, staged: nothing reaches allTracks unless the whole file reads.
                     var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                    bool sawTracks = StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), new Dictionary<string, long>());
+                    bool sawTracks = StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), new Dictionary<string, string?>(), onTracksStart: staged.Clear);
                     if (!sawTracks) return 0;
                     foreach (var kv in staged) allTracks[kv.Key] = kv.Value;
                     return allTracks.Count;
@@ -29346,13 +29348,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// Reads a catalog file one entry at a time: each entry of <c>tracks</c> is parsed on its own and handed to
         /// <paramref name="onTrack"/>, so the whole file is never held at once (2026-12-06: holding it took about 3 GB per catalog part
-        /// at a million entries, beside the entries themselves). Root-level numbers (<c>trackCount</c>, <c>totalTrackCount</c>) are
-        /// returned in <paramref name="rootNumbers"/>; other root values are skipped. Accepts what the document parse accepted
-        /// (a UTF-8 BOM, comments, trailing commas) and throws a <see cref="JsonException"/> for a damaged or truncated file, as the
-        /// parse did; a caller that must stay all-or-nothing stages the entries until this returns. True when <c>tracks</c> was an object.
+        /// at a million entries, beside the entries themselves). Every other root value is given in <paramref name="rootValues"/> by
+        /// name, as its last occurrence: a number's text, or null for any other value, so a caller converts it exactly as a lookup
+        /// in the document did (<see cref="RootCount"/>). Accepts what the document parse accepted (a UTF-8 BOM, comments, trailing
+        /// commas) and throws a <see cref="JsonException"/> for a damaged or truncated file, as the parse did; a caller that must stay
+        /// all-or-nothing stages the entries until this returns.
+        /// <para>A name given twice at the root counts as the last one, as a lookup in the document read it (GO review F1/F2): each
+        /// <c>tracks</c> starts over (<paramref name="onTracksStart"/> clears what the caller staged), an entry that could not be
+        /// converted is held back and thrown only if its <c>tracks</c> is the one that stands, and the result is true when the last
+        /// <c>tracks</c> is an object.</para>
         /// </summary>
-        internal static bool StreamCatalog(Stream input, Action<string, JsonElement> onTrack, Dictionary<string, long> rootNumbers, int bufferBytes = 1 << 20)
+        internal static bool StreamCatalog(Stream input, Action<string, JsonElement> onTrack, Dictionary<string, string?> rootValues, int bufferBytes = 1 << 20, Action? onTracksStart = null)
         {
+            Exception? held = null;   // the first entry of the standing tracks that could not be converted
             var state = new JsonReaderState(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
             var buf = new byte[Math.Max(16, bufferBytes)];
             int len = 0;
@@ -29392,21 +29400,36 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         {
                             var head = reader;
                             if (!head.Read()) { reader = mark; needMore = true; break; }
-                            if (head.TokenType == JsonTokenType.StartObject) { reader = head; phase = 2; sawTracks = true; continue; }
+                            if (head.TokenType == JsonTokenType.StartObject)
+                            {
+                                onTracksStart?.Invoke(); held = null;
+                                reader = head; phase = 2; sawTracks = true; continue;
+                            }
+                            // A tracks that is not an object replaces any earlier one with nothing, once it is known to be complete.
+                            var whole = head;
+                            if (!whole.TrySkip()) { reader = mark; needMore = true; break; }
+                            onTracksStart?.Invoke(); held = null; sawTracks = false;
+                            reader = whole; continue;
                         }
                         var probe = reader;
                         if (!probe.Read() || !probe.TrySkip()) { reader = mark; needMore = true; break; }
                         reader.Read();
                         if (phase == 2)
                         {
+                            if (held != null) { reader.TrySkip(); continue; }   // this tracks already fails; a later one may replace it
                             using var doc = JsonDocument.ParseValue(ref reader);
-                            onTrack(name, doc.RootElement);
+                            try { onTrack(name, doc.RootElement); }
+                            catch (Exception ex) { held = ex; }
                         }
-                        else if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out var num)) rootNumbers[name] = num;
-                        else reader.TrySkip();   // complete: the probe skipped it
+                        else if (reader.TokenType == JsonTokenType.Number) rootValues[name] = Encoding.UTF8.GetString(reader.ValueSpan.ToArray());
+                        else { rootValues[name] = null; reader.TrySkip(); }   // complete: the probe skipped it
                     }
                 }
-                if (!needMore) return sawTracks;
+                if (!needMore)
+                {
+                    if (held != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(held).Throw();
+                    return sawTracks;
+                }
                 if (eof) throw new JsonException("the catalog ends before it is complete");
                 state = reader.CurrentState;
                 int consumed = start + (int)reader.BytesConsumed;
@@ -29415,6 +29438,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 len = rest;
                 if (len == buf.Length) Array.Resize(ref buf, buf.Length * 2);   // one entry larger than the buffer
             }
+        }
+
+        /// <summary>A root count as the document read converted it: absent or not a number = none; a number that is not a whole 64-bit
+        /// value throws, as <c>JsonElement.GetInt64</c> did.</summary>
+        internal static long? RootCount(Dictionary<string, string?> rootValues, string name)
+        {
+            if (!rootValues.TryGetValue(name, out var text) || text == null) return null;
+            if (long.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n)) return n;
+            throw new FormatException($"{name} {text} is not a whole number that fits 64 bits");   // the kind GetInt64 threw, fraction or overflow
         }
 
         /// <summary>
@@ -29440,11 +29472,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     RefuseIfTooLargeToRead(kv.Value, fs.Length);
                     // One entry at a time, staged per part: a damaged part adds nothing, as it did when the part was parsed whole.
                     var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                    var numbers = new Dictionary<string, long>();
-                    StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), numbers);
+                    var numbers = new Dictionary<string, string?>();
+                    StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), numbers, onTracksStart: staged.Clear);
                     seen.Add(kv.Key);
-                    if (numbers.TryGetValue("trackCount", out var tc)) summedTrackCount += tc;
-                    if (!haveTotal && numbers.TryGetValue("totalTrackCount", out var tt)) { declaredTotal = tt; haveTotal = true; }
+                    // In the order the document read took them: a count that is not a whole 64-bit number fails the part here, its
+                    // entries unmerged, after it was counted as seen (GO review F2).
+                    if (RootCount(numbers, "trackCount") is long tc) summedTrackCount += tc;
+                    if (!haveTotal && RootCount(numbers, "totalTrackCount") is long tt) { declaredTotal = tt; haveTotal = true; }
                     foreach (var e in staged) allTracks[e.Key] = e.Value;
                 }
                 catch (Exception ex)

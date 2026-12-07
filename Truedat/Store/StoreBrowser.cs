@@ -231,13 +231,16 @@ namespace Truedat.Store
                     $"No file's path contains \"{text}\".");
         }
 
-        /// <summary>How to match a typed fact name. A declared name (tag_fact_name, a short list) is looked up there without regard to
-        /// case and then compared exactly, so the lookup uses tag_fact's (name, value) index; across a large store a case-blind compare
-        /// reads every fact. A name nothing declares (an item kept under its own on-disk name) is still matched without regard to case.</summary>
-        (string Sql, string Bind) NameMatch(string typed)
+        /// <summary>How to match a typed fact name: every stored spelling of it, without regard to case, as it always was — a declared
+        /// name and an item kept under its own on-disk name that differs only by case (an unmapped MUSICBRAINZ_RECORDINGID beside the
+        /// declared musicbrainz_recordingid) are both found. The spellings come from one read of tag_fact's (name, value) index, and
+        /// the query then compares them exactly, so it uses that index; a case-blind compare in the query itself reads every fact.
+        /// Choosing only the declared spelling hid the other (GO review F3, 2026-12-06).</summary>
+        (string Sql, object[] Binds) NameMatch(string typed)
         {
-            var declared = Rows("SELECT name FROM tag_fact_name WHERE name = ? COLLATE NOCASE ORDER BY name LIMIT 1;", 1, typed);
-            return declared.Count == 1 && declared[0][0] != null ? ("name = ?", declared[0][0]!) : ("name = ? COLLATE NOCASE", typed);
+            var names = Rows("SELECT DISTINCT name FROM tag_fact WHERE name = ? COLLATE NOCASE;", 1, typed)
+                .Where(r => r[0] != null).Select(r => (object)r[0]!).ToArray();
+            return names.Length == 0 ? ("0", new object[0]) : ("name IN (" + string.Join(", ", names.Select(_ => "?")) + ")", names);
         }
 
         void Where(string rest)
@@ -245,10 +248,10 @@ namespace Truedat.Store
             if (rest.Length == 0) { _out.WriteLine("where <name>, or where <name> = <value>."); return; }
             int eq = rest.IndexOf(" = ", StringComparison.Ordinal);
             string name = (eq < 0 ? rest : rest.Substring(0, eq)).Trim().TrimEnd('*').Trim();
-            var (match, bind) = NameMatch(name);
+            var (match, binds) = NameMatch(name);
             var rows = eq < 0
-                ? Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match}) ORDER BY display_path;", 2, bind)
-                : Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match} AND value = ?) ORDER BY display_path;", 2, bind, rest.Substring(eq + 3).Trim());
+                ? Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match}) ORDER BY display_path;", 2, binds)
+                : Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match} AND value = ?) ORDER BY display_path;", 2, binds.Concat(new object[] { rest.Substring(eq + 3).Trim() }).ToArray());
             SetList(rows, eq < 0 ? $"No file carries \"{name}\"." : $"No file carries \"{name}\" with that value.");
         }
 
@@ -283,10 +286,10 @@ namespace Truedat.Store
         {
             name = name.TrimEnd('*').Trim();
             if (name.Length == 0) { _out.WriteLine("values <name>: give a fact name from names."); return; }
-            var (match, bind) = NameMatch(name);
-            var rows = Rows($"SELECT value, count(DISTINCT location_id) FROM tag_fact WHERE {match} AND location_id IN {Present} GROUP BY value ORDER BY count(DISTINCT location_id) DESC, value LIMIT {Page};", 2, bind);
+            var (match, binds) = NameMatch(name);
+            var rows = Rows($"SELECT value, count(DISTINCT location_id) FROM tag_fact WHERE {match} AND location_id IN {Present} GROUP BY value ORDER BY count(DISTINCT location_id) DESC, value LIMIT {Page};", 2, binds);
             if (rows.Count == 0) { _out.WriteLine($"No file carries \"{name}\"."); return; }
-            long distinct = Count($"SELECT count(DISTINCT value) FROM tag_fact WHERE {match} AND location_id IN {Present};", bind);
+            long distinct = Count($"SELECT count(DISTINCT value) FROM tag_fact WHERE {match} AND location_id IN {Present};", binds);
             Table(new[] { "Value", "Files" }, rows.Select(r => new[] { r[0]!.Length == 0 ? "(empty)" : Cut(r[0]), N(r[1]) + " file(s)" }).ToList());
             if (distinct > rows.Count) _out.WriteLine($"  the {N(rows.Count)} carried by the most files, of {N(distinct)} values");
         }
