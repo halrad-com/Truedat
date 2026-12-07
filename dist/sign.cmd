@@ -1,3 +1,5 @@
+set 
+pause
 @echo off
 REM Sign dist\truedat\truedat.exe with the Halrad LLC certificate.
 REM Run after build-truedat.cmd, before make-zips.cmd - the zips must carry the signed bytes.
