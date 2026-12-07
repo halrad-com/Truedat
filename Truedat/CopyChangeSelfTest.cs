@@ -19,6 +19,8 @@ namespace Truedat
                 using (StoreLog.Quiet())
                 {
                     Stamps(assert, root);
+                    Locations(assert, root);
+                    Codec(assert, root);
                 }
             }
             catch (Exception ex) { assert(false, "copy-change: threw " + ex.GetType().Name + ": " + ex.Message); }
@@ -46,6 +48,60 @@ namespace Truedat
         }
 
         static string Seq(string store, string path) => Q(store, $"SELECT coalesce(c.change_seq, 'NULL') FROM track_copy c JOIN track_location l ON l.id = c.location_id WHERE l.display_path = '{path}';");
+
+        // C1: a change to where a copy sits is a change. A root folded into the one around it, and a root moved to a new path, give
+        // the copies they touch new numbers, so a reader asking for changes after N sees the new path.
+        static void Locations(Action<bool, string> assert, string root)
+        {
+            string music = Path.Combine(root, "m2"), sub = Path.Combine(music, "sub"); Directory.CreateDirectory(sub);
+            string x = Path.Combine(music, "x.flac"), y = Path.Combine(sub, "y.flac");
+            var store = Path.Combine(root, "l2", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "l2"));
+            Scan(store, sub, y, Entry('y', 0.6));   // y's root first: the inner folder
+            long beforeFold = long.Parse(Seq(store, y));
+            string rootsBefore = Q(store, "SELECT count(*) FROM library_root;");
+            Scan(store, music, x, Entry('x', 0.5));  // then the folder around it, which folds the inner root; y itself is not written
+            using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o"))) { }   // and a writing open folds what is left
+            string rootsAfter = Q(store, "SELECT count(*) FROM library_root;");
+            long afterFold = long.Parse(Seq(store, y));
+            assert(rootsBefore == "1" && rootsAfter == "1" && afterFold > beforeFold && Q(store, $"SELECT root_path FROM present_copy WHERE display_path = '{y}';") == music,
+                $"copy-change: a copy whose root is folded into the root around it gets a new number and shows the outer root (roots {rootsBefore} -> {rootsAfter}, {beforeFold} -> {afterFold})");
+
+            long beforeMove = long.Parse(Seq(store, x));
+            string moved = Path.Combine(root, "m3");
+            using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
+            using (var tx = os.Db.BeginTransaction())
+            {
+                long rootId = long.Parse(os.Db.ExecScalar("SELECT id FROM library_root;")!);
+                os.Dal.MoveRoot(rootId, moved);
+                tx.Complete();
+            }
+            string xMoved = Path.Combine(moved, "x.flac"), yMoved = Path.Combine(moved, "sub", "y.flac");
+            string after = Seq(store, xMoved) + "/" + Seq(store, yMoved);
+            assert(after != "NULL/NULL" && long.Parse(Seq(store, xMoved)) > beforeMove && Seq(store, xMoved) == Seq(store, yMoved),
+                $"copy-change: moving a root numbers every copy under it, all with one number ({beforeMove} -> {after})");
+            string pc = Q(store, $"SELECT root_path || '|' || display_path FROM present_copy WHERE display_path = '{xMoved}';");
+            assert(pc.StartsWith(moved + "|", StringComparison.OrdinalIgnoreCase), $"copy-change: present_copy shows the moved path ({pc})");
+        }
+
+        // A codec an earlier build held as 'other' (its raw TagLib type now has a name) is renamed when the copy is next written, and
+        // the stored 'other' is not hidden by the reader, so a write sees the difference and makes it.
+        static void Codec(Action<bool, string> assert, string root)
+        {
+            string music = Path.Combine(root, "m4"); Directory.CreateDirectory(music);
+            string w = Path.Combine(music, "w.asf");
+            var store = Path.Combine(root, "l4", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "l4"));
+            TrackEntry E() { var e = Entry('w', 0.5); e.FingerprintV1 = new Program.FingerprintV1 { AudioHead64kMd5 = new string('0', 32), Codec = "other", CodecRaw = "taglib/asf" }; return e; }
+            Scan(store, music, w, E());
+            string first = Q(store, "SELECT fingerprint_v1_codec FROM track_copy;");
+            using (var db = SqliteDb.Open(store, create: false)) db.Exec("UPDATE track_copy SET fingerprint_v1_codec = 'other';");   // as an earlier build left it
+            var loaded = global::Truedat.Store.StoreDictionary.Load(store, null, out _);
+            string read = loaded.TryGetValue(w, out var le) ? le.FingerprintV1?.Codec ?? "none" : "missing";
+            long before = long.Parse(Seq(store, w));
+            Scan(store, music, w, E());
+            string after = Q(store, "SELECT fingerprint_v1_codec FROM track_copy;");
+            assert(first == "wma" && read == "other" && after == "wma" && long.Parse(Seq(store, w)) > before,
+                $"codec: written under its name, read as stored, and a stored 'other' renamed by the next write with a change number ({first}, read {read}, then {after})");
+        }
 
         static void Stamps(Action<bool, string> assert, string root)
         {

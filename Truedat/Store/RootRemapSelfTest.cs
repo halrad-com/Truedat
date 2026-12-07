@@ -338,7 +338,7 @@ namespace Truedat.Store
         {
             var columns = new List<string>();
             using (var info = db.Prepare("PRAGMA table_info(" + Sql(table) + ");"))
-                while (info.Step()) if (info.GetString(1) != omit) columns.Add(info.GetString(1)!);
+                while (info.Step()) if (info.GetString(1) != omit && !(table == "track_copy" && info.GetString(1) == "change_seq")) columns.Add(info.GetString(1)!);   // a location change is expected to number the copy (C1); every value is still compared
             string Field(string c) => "quote(\"" + c.Replace("\"", "\"\"") + "\")";
             var expression = string.Join(" || '|' || ", columns.Select(c => "length(" + Field(c) + ") || ':' || " + Field(c)));
             var result = new StringBuilder(table + "\n");

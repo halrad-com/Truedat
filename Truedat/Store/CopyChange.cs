@@ -36,6 +36,15 @@ namespace Truedat.Store
             StoreLog.Trace($"change {n}: location {locationId}{(entityId != null ? " and every copy of its media" : "")}");
         }
 
+        /// <summary>Inside the caller's transaction: every copy under <paramref name="rootId"/> changed together (the root's path moved,
+        /// which every one of them shows as root_path and display_path), so they share one number.</summary>
+        internal static void ChangedUnderRoot(StoreDal dal, long rootId)
+        {
+            long n = Next(dal);
+            dal.ExecBound("UPDATE track_copy SET change_seq = ? WHERE location_id IN (SELECT id FROM track_location WHERE root_id = ?);", n, rootId);
+            StoreLog.Trace($"change {n}: every copy under root {rootId}");
+        }
+
         /// <summary>Inside the caller's transaction: the copy's tags were read now, by <paramref name="runId"/> (null = a backfill).
         /// True when they had not been read before: "not known" became "known" (S7-2), which is a change for a reader even when the
         /// read found no tags.</summary>

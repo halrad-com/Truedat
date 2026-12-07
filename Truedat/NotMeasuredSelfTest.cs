@@ -109,6 +109,20 @@ namespace Truedat
             assert(TrackEntryMapper.NotMeasuredFor(winner, otherValues) == null, "not-measured: a merge source describing other values does not; the list is unknown");
             var merged = TrackEntryMapper.WithContentWhereUnobservedFrom(Entry('d', null, dance: 0.9), null, Entry('d', "onsetRate", dance: 0.5), null);
             assert(merged.Features?.NotMeasured == null, $"not-measured: the merge fill never pairs new values with an old list ({merged.Features?.NotMeasured ?? "null"})");
+
+            // C2: a rejected (older) arrival fills a NULL list. Stored: danceability 0.9, list unknown. Arrival: 0.5, "danceability".
+            // The stored 0.9 is kept, so the arrival's list must not be attached to it.
+            var storedRow = TrackEntryMapper.ToRow(Entry('e', null, dance: 0.9));
+            var storedContent = TrackEntryMapper.ContentOfRowForTest(storedRow);
+            var rejected = TrackEntryMapper.ToRow(Entry('e', "danceability", dance: 0.5));
+            var fills = new List<int> { TrackEntryMapper.ContentIndexForTest("notMeasured") };
+            var kept = TrackEntryMapper.WithStoredContentExcept(rejected, storedContent, fills);
+            assert(kept[TrackEntryMapper.ColumnIndexForTest("notMeasured")] == null,
+                $"not-measured: a rejected arrival's list is not attached to the stored values it does not describe ({kept[TrackEntryMapper.ColumnIndexForTest("notMeasured")] ?? "null"})");
+            var agreeing = TrackEntryMapper.ToRow(Entry('e', "spectralRms", dance: 0.9));
+            var keptAgreeing = TrackEntryMapper.WithStoredContentExcept(agreeing, storedContent, fills);
+            assert((string?)keptAgreeing[TrackEntryMapper.ColumnIndexForTest("notMeasured")] == "spectralRms",
+                "not-measured: a filling arrival with the same eleven values gives its list");
         }
     }
 }

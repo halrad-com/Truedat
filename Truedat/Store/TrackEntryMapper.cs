@@ -263,6 +263,8 @@ namespace Truedat.Store
             var r = (object?[])row.Clone(); r[NotMeasuredCol] = list; return r;
         }
         static readonly int Hpcp12Col = Array.FindIndex(Cols, c => c.Name == "hpcp12");
+        static readonly int CodecCol = Array.FindIndex(Cols, c => c.Name == "fingerprint_v1_codec");
+        static readonly int CodecRawCol = Array.FindIndex(Cols, c => c.Name == "fingerprint_v1_codecRaw");
         static readonly int Thpcp12Col = Array.FindIndex(Cols, c => c.Name == "thpcp12");
         static readonly int BeatsLoudnessCol = Array.FindIndex(Cols, c => c.Name == "beatsLoudness");
         /// <summary>The marker says which rules produced the values beside it, so it is never taken from a different source than
@@ -306,6 +308,10 @@ namespace Truedat.Store
 
         /// <summary>The content column k of a ToRow() row.</summary>
         internal static object? ContentValue(object?[] row, int k) => row[ContentIdx[k]];
+        // Self-test seams: a ToRow() row's content in stored (content-column) order, and where a named column sits in each.
+        internal static object?[] ContentOfRowForTest(object?[] row) => Array.ConvertAll(ContentIdx, i => row[i]);
+        internal static int ContentIndexForTest(string name) => Array.IndexOf(ContentIdx, Array.FindIndex(Cols, c => c.Name == name));
+        internal static int ColumnIndexForTest(string name) => Array.FindIndex(Cols, c => c.Name == name);
 
         /// <summary>Reads the copy columns (in <see cref="CopyColumnNames"/> order) starting at <paramref name="firstColumn"/>.</summary>
         internal static object?[] ReadCopyValues(SqliteStmt st, int firstColumn) => ReadIdx(st, firstColumn, CopyIdx);
@@ -481,7 +487,29 @@ namespace Truedat.Store
         {
             var merged = (object?[])row.Clone();
             for (int k = 0; k < ContentIdx.Length; k++) if (!fills.Contains(k)) merged[ContentIdx[k]] = storedContent[k];
+            // C2: the list is judged against the row as it will be stored. Whichever side it came from (a fill takes the arrival's
+            // list when the stored one was NULL), it stands only if that side carried exactly the eleven values the row keeps; an
+            // arrival rejected as older must not label the stored values with its own list.
+            if (merged[NotMeasuredCol] != null)
+            {
+                object?[] source;
+                if (fills.Contains(Array.IndexOf(ContentIdx, NotMeasuredCol))) source = row;
+                else { source = (object?[])row.Clone(); for (int k = 0; k < ContentIdx.Length; k++) source[ContentIdx[k]] = storedContent[k]; }
+                if (!Describes(source, merged)) merged[NotMeasuredCol] = null;
+            }
             return merged;
+        }
+
+        /// <summary>True when <paramref name="source"/> carried each of the eleven values the not-measured list describes exactly as
+        /// <paramref name="kept"/> holds it (both absent counts as the same). Both rows in ToRow() order.</summary>
+        static bool Describes(object?[] source, object?[] kept)
+        {
+            foreach (int i in DescribedCols)
+            {
+                if (source[i] == null && kept[i] == null) continue;
+                if (source[i] == null || kept[i] == null || !ValueEqual(Cols[i].Kind, source[i], kept[i], exact: true)) return false;
+            }
+            return true;
         }
 
         /// <summary>A ToRow() row whose content columns are the ARRIVING values wherever the arrival observed one, and the STORED
@@ -669,6 +697,14 @@ namespace Truedat.Store
                     default: row[i] = v; break;
                 }
             }
+            // A codec this build names, held as 'other' by an earlier one, is written under its name (RelabelCodec's rule). Done on the
+            // way IN, never when the store is read: a reader that renamed would make the stored 'other' look already renamed, and a
+            // verb comparing before with after (--fixup) would see no change and never write it.
+            if (row[CodecCol] is string codecHeld && codecHeld == "other" && row[CodecRawCol] is string raw && raw.Length > 0)
+            {
+                var named = Program.CodecFromMime(raw, null).Codec;
+                if (named != "other") row[CodecCol] = named;
+            }
             return row;
         }
 
@@ -775,7 +811,6 @@ namespace Truedat.Store
             var e = new TrackEntry { Features = new TrackFeatures(), LastModified = lastModified };
             for (int i = 0; i < Cols.Length; i++)
                 if (values[i] != null) Cols[i].Set(e, values[i]!);
-            if (e.FingerprintV1 != null) Program.RelabelCodec(e.FingerprintV1);   // as the catalog reader does: a codec this build names, stored as 'other' by an earlier one
             return e;
         }
 

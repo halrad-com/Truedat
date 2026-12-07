@@ -338,6 +338,7 @@ namespace Truedat.Store
                 if (keep == locId)
                 {
                     Exec("UPDATE track_location SET root_id = ?, rel_path = ?, canonical_path = ? WHERE id = ?;", outerId, rel, canon, locId);
+                    CopyChange.Changed(this, locId);   // C1: its root moved, which present_copy shows
                     fold.Moved++;
                 }
             }
@@ -458,7 +459,10 @@ namespace Truedat.Store
             var owner = Row("SELECT machine_id FROM library_root WHERE id = ?;", s => s.GetString(0), null, rootId)
                 ?? throw new StoreException($"Root {rootId} no longer exists.");
             FindRootForRole(owner, newRootPath, "primary");
+            var oldRootPath = Row("SELECT path FROM library_root WHERE id = ?;", s => s.GetString(0), null, rootId);
             Exec("UPDATE library_root SET path = ? WHERE id = ?;", newRootPath, rootId);
+            // C1: every copy under the root now shows the new root path (and display path), so each is a change; the same spelling is none.
+            if (!string.Equals(oldRootPath, newRootPath, StringComparison.Ordinal)) CopyChange.ChangedUnderRoot(this, rootId);
             // rel_path already records the suffix. Raw display-prefix slicing loses separators on trailing-root spellings,
             // and SQLite lower() cannot match Unicode casing. Neither spelling should decide whether a location moves.
             // Only the rows whose display path actually changes count (review 2026-10-24 #7): a remap to the spelling the root already has is
@@ -522,6 +526,7 @@ namespace Truedat.Store
                 if (duplicate.HasValue && duplicate.Value != w.Id) { FoldLocationInto(w.Id, duplicate.Value); collisions++; }
                 Exec("UPDATE track_location SET root_id = ?, rel_path = ?, canonical_path = ?, display_path = ? WHERE id = ?;",
                     rootId, relative, canonical, CanonicalPath.Root(path) + "\\" + relative.Replace('/', '\\'), w.Id);
+                CopyChange.Changed(this, w.Id);   // C1: its path moved
             }
             var folds = FoldNestedRoots();
             if (collisions > 0 || folds.Any(f => f.Merged > 0)) VerdictStore.DeriveAll(this, nowUtc);
@@ -541,6 +546,7 @@ namespace Truedat.Store
             TagItemStore.Forget(this, drop);
             TagFoundStore.Forget(this, drop);
             Exec("DELETE FROM track_location WHERE id = ?;", drop);
+            CopyChange.Changed(this, keep);   // C1: the survivor now stands for both; the dropped row is gone (not a deletion feed)
         }
 
         /// <summary>T18 / T06 D1: retire a location (the file moved away or the entry was removed) — its media, description, copy row
