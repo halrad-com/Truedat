@@ -613,13 +613,28 @@ apart. The flag survives the link-time optimization: the object's LTO record car
 19 packed multiplies and 18 packed adds (`mulps` / `addps`), where the same file compiled at `-O2`
 has none.
 
-`essentia_streaming_extractor_music.exe`: MD5 **`136655f07abb984327565059e778d656`**.
+`essentia_streaming_extractor_music.exe`: MD5 **`501b0788433623d3eb1043b7726de305`**.
 Recipe: `run-x9-build.sh`, which checks the build id and hands over to `run-x8-build.sh`
 (`.8`'s profile-guided + LTO recipe, unchanged, the same 29 training files). Profile:
-`output-x64.9/profile-gcda.tar.gz`, MD5 `c1915ce8f2562d5d6db34fb23807f228`, the profile this
-binary was built from. Rebuilt from that profile into a fresh out dir: a different file
-(`eb34c3c0b45c5909f1a9ddb6b3517928`), byte-identical in output on the rows that repeat
-exactly — values reproduce, bytes do not, as for `.8`.
+`output-x64.9/profile-gcda.tar.gz`, MD5 `a36bac92bdc3480d2c189d56f0d3482c`, the profile this
+binary was built from.
+
+**First landed as `136655f07abb984327565059e778d656`, the same day, and replaced.** With
+`ESSENTIA_PROFILE` set, that binary's profile booked time under the wrong phase: the TempoCNN
+phase began before network 2's closing total was recorded, so `5 network2` read 0 and the
+`5b tempocnn` total also carried network 2's tail and the tuning-system step. No saved value
+was affected (the profiler is off unless that variable is set, and truedat never sets it), but
+the operator ruled it fixed at once rather than in a later build. The fix is in
+`musicextractor.cpp` only and changes no output; the build is the same recipe with a newly
+recorded profile, because the old one's counters belong to the old source. Gated as a
+profiler-only change: on the six rows that repeat exactly, main output and frames file
+byte-identical to `136655f0`; the synthetic clips give the same answers, three runs each; and
+a check that each phase carries its own total, once, with nothing counted twice, passes on all
+29 tracks with the branch on and off — and fails on all 29 for `136655f0` with the branch on.
+The network is still at `-O3` in the new binary (the same LTO record; `Net::predict` 19 packed
+multiplies, 18 packed adds). `136655f0` was rebuilt from its own profile once, as `.8` was: a
+different file (`eb34c3c0b45c5909f1a9ddb6b3517928`), byte-identical in output on those rows —
+values reproduce, bytes do not. The gates below were run on `136655f0`.
 
 **Verification** (gate order as the task set it; every timed figure on a machine with no
 other extractor or build running):
@@ -666,14 +681,6 @@ other extractor or build running):
     layout of the standard containers, the prebuilt TagLib was compiled without them, and the
     metadata reader takes a `TagLib::PropertyMap` by value out of it, so every file stops with
     an access violation in metadata reading, before any TempoCNN code.
-
-**Profiler note.** With `ESSENTIA_PROFILE` set, this build's profile books time under the
-wrong phase: the TempoCNN phase begins before network 2's closing total is recorded, so
-`5 network2` shows 0 and the `5b tempocnn` **phase total** also carries network 2's tail and
-the tuning-system step. Read the algorithm rows (`TempoCNNNative`, and the branch's
-`AudioLoader`, `Resample`, `MonoMixer`), which are booked correctly. No saved value is
-affected, and truedat never sets the variable. Fixed in the next extractor build, not here — a
-rebuild would need gating again.
 
 Not verified: another machine; a library scan; any codec outside the 29-track corpus and the
 two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
