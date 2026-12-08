@@ -84,7 +84,15 @@ fail() { echo "run-x8-build.sh: $1" | tee -a "$LOG"; echo "EXIT=${2:-4}" >> "$LO
 # X8_LOG_APPEND=1, so they are kept rather than truncated away.
 [ "${X8_LOG_APPEND:-0}" = 1 ] || : > "$LOG"
 [ -n "${1:-}" ] && [ -n "${2:-}" ] || fail "usage: run-x8-build.sh <dest dir> <training list | profile.tar.gz> [<log file>]"
-DEST="$1"
+# The dest: relative = under ROOT, absolute = as given - the log's rule. Resolved once
+# here and used as is below. (Until 2026-12-08 the copy wrote to ROOT/DEST
+# whatever DEST was, so an absolute dest - which run-x9-build.sh passes - put the
+# exe and the profile under essentia-build/mnt/c/..., while the overwrite guard
+# above them checked the real path. Found by the .9 candidate build.)
+case "$1" in
+  /*) DEST="$1" ;;
+  *)  DEST="$ROOT/$1" ;;
+esac
 LIST="$2"
 [ -f "$LIST" ] || fail "training list or profile archive not found: $LIST"
 LISTDIR="$(cd "$(dirname "$LIST")" && pwd)"
@@ -206,9 +214,9 @@ cp -a "$SRC/." "$BUILD/" >> "$LOG" 2>&1 || { echo "EXIT=6" >> "$LOG"; exit 6; }
 echo "counters in the build tree: $(find "$BUILD" -name '*.gcda' | wc -l)" >> "$LOG"
 # keep the profile with the binary it produced: sorted names and fixed metadata,
 # so the same counters always make the same archive
-mkdir -p "$ROOT/$DEST"
-( cd "$BUILD" && find . -name '*.gcda' | LC_ALL=C sort | tar --no-recursion --mtime='2000-01-01 00:00:00' --owner=0 --group=0 --numeric-owner -cf - -T - | gzip -n > "$ROOT/$DEST/profile-gcda.tar.gz" ) >> "$LOG" 2>&1
-PROFILE_MD5="$(md5sum < "$ROOT/$DEST/profile-gcda.tar.gz" | cut -d' ' -f1)"
+mkdir -p "$DEST"
+( cd "$BUILD" && find . -name '*.gcda' | LC_ALL=C sort | tar --no-recursion --mtime='2000-01-01 00:00:00' --owner=0 --group=0 --numeric-owner -cf - -T - | gzip -n > "$DEST/profile-gcda.tar.gz" ) >> "$LOG" 2>&1
+PROFILE_MD5="$(md5sum < "$DEST/profile-gcda.tar.gz" | cut -d' ' -f1)"
 echo "$PROFILE_MD5" > "$STAMP"   # the optimized build below compiles from this profile
 echo "profile kept: $DEST/profile-gcda.tar.gz md5 $PROFILE_MD5" >> "$LOG"
 fi
@@ -217,11 +225,11 @@ fi
 build optimized "-fprofile-use -fprofile-correction -Wno-missing-profile -flto=$JOBS -ffat-lto-objects" \
                 "-fprofile-use -fprofile-correction -flto=$JOBS -O2 -ffp-contract=off"
 
-mkdir -p "$ROOT/$DEST"
+mkdir -p "$DEST"
 rc=0
-cp "$BUILD/src/examples/essentia_streaming_extractor_music.exe" "$ROOT/$DEST/" >> "$LOG" 2>&1 || rc=3
+cp "$BUILD/src/examples/essentia_streaming_extractor_music.exe" "$DEST/" >> "$LOG" 2>&1 || rc=3
 echo "COPIED extractor to $DEST (rc $rc)" >> "$LOG"
-md5sum "$ROOT/$DEST/essentia_streaming_extractor_music.exe" >> "$LOG" 2>&1
+md5sum "$DEST/essentia_streaming_extractor_music.exe" >> "$LOG" 2>&1
 rm -rf "$TRAIN" "$GCOV"
 echo "END $(date)" >> "$LOG"
 echo "EXIT=$rc" >> "$LOG"
