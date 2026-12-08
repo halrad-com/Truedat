@@ -99,6 +99,7 @@ example_sources_truedat = [
     ('standard_x7_hpcp_bench', ),   # x7 step 0: HPCP sizing (measurement only)
     ('test_audioloader_spool', ),   # x7: the in-memory shared-decode spool
     ('test_b5_streaming', ),        # x7 B5: streaming Danceability / DynamicComplexity == standard, bit for bit
+    ('test_tempocnn_native', ),     # x9: TempoCNNNative == Essentia's own TensorFlow run
 ]
 
 
@@ -189,9 +190,11 @@ def build(ctx):
 
         if 'streaming_extractor_music' in ctx.env.EXAMPLE_LIST:
             # the truedat tests may include an algorithm's own header (test_b5_streaming subclasses the
-            # streaming Danceability / DynamicComplexity), whose quoted includes resolve in these two
+            # streaming Danceability / DynamicComplexity, test_tempocnn_native the TempoCNN one), whose
+            # quoted includes resolve in these three
             for e in example_sources_truedat:
-                build_example(e[0], extra_includes=['../essentia', '../essentia/streaming'])
+                build_example(e[0], extra_includes=['../essentia', '../essentia/streaming',
+                                                    '../essentia/utils'])
 
 
     if ctx.env.WITH_VAMP:

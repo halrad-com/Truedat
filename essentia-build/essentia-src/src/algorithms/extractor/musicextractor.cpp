@@ -22,6 +22,7 @@
 #include "extractor_music/x6options.h"
 #include "x6profile.h"
 #include "audioloader_spool.h"
+#include "tempocnn_net.h"
 #include "devnull.h"
 #include <sstream>
 
@@ -160,6 +161,11 @@ void MusicExtractor::setExtractorDefaultOptions() {
   options.set("rhythm.method", rhythmMethod);
   options.set("rhythm.minTempo", rhythmMinTempo);
   options.set("rhythm.maxTempo", rhythmMaxTempo);
+
+  // x9: which TempoCNN model rhythm.bpm_tempocnn comes from, of those this
+  // build carries. A profile may name another; the algorithm says what it has
+  // if it is asked for one that is not there.
+  options.set("x9.model", string("deeptemp"));
 
   // statistics
   options.set("lowlevel.stats", lowlevelStats); 
@@ -324,6 +330,35 @@ void MusicExtractor::compute() {
 
   scheduler::Network network_2(loader_2);
   network_2.run();
+
+  // x9: TempoCNN's tempo, beside rhythm.bpm. Off with x9.tempocnn: 0.
+  //
+  // Its own loader, not the analysis signal: the model wants mono at 11025 Hz,
+  // and the one resample from the file's rate is exactly what Essentia's
+  // recommended MonoLoader(sampleRate=11025, resampleQuality=4) >> TempoCNN
+  // pipeline does - which is what this is gated against. The analysis signal
+  // would be the wrong audio twice over: it is at 44100, and EasyLoader has
+  // replay-gained and CLIPPED it (Scale clips at 1.0 by default). A plain gain
+  // would not matter, because the per-patch standardization divides it out, but
+  // clipping is not a gain.
+  //
+  // No second decode: this reads the same x7 spool the other passes replay, so
+  // it must run before the release below.
+  if (x6on(options, "x9.tempocnn")) {
+    x6profile::setPhase("5b tempocnn");
+    x6t0 = x6profile::enabled() ? x6profile::now() : 0;
+    streaming::Algorithm* loader_t = factory.create("MonoLoader",
+                                         "filename",        audioFilename,
+                                         "sampleRate",      (Real)essentia::tempocnn::kSampleRate,
+                                         "resampleQuality", 4,
+                                         "downmix",         downmix,
+                                         "spoolKey",        _spoolKey,
+                                         "spoolMode",       _replayMode);
+    rhythm->createNetworkTempoCNN(loader_t->output("audio"), results);
+    scheduler::Network network_t(loader_t);
+    network_t.run();
+    if (x6profile::enabled()) x6profile::addStep("total", x6profile::now() - x6t0);
+  }
 
   // x7: the last replay is done - free the spool before aggregation and output
   if (!_spoolKey.empty()) audioloader_spool::release(_spoolKey);

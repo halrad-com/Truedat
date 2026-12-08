@@ -13,6 +13,14 @@
  *                    descriptors still consume them in-graph either way
  *   x6.md5           MD5 over the encoded packets
  *                    (metadata.audio_properties.md5_encoded)
+ *
+ * output-x64.9 adds one:
+ *
+ *   x9.tempocnn      run TempoCNN (rhythm.bpm_tempocnn and
+ *                    rhythm.bpm_tempocnn_agreement). Its own pass over the
+ *                    shared decode at 11025 Hz; off, the two keys are absent
+ *                    and the extractor does exactly .8's work. Which model it
+ *                    runs is the string key x9.model, not a switch.
  */
 
 #ifndef ESSENTIA_X6OPTIONS_H

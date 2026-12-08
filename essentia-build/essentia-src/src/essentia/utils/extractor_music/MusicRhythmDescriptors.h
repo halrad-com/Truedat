@@ -39,6 +39,14 @@ class MusicRhythmDescriptors : public MusicDescriptorSet {
 
  	void createNetwork(SourceBase& source, Pool& pool);
 	void createNetworkBeatsLoudness(SourceBase& source, Pool& pool);
+
+  // x9: TempoCNN's tempo, beside rhythm.bpm. The source must be MONO at
+  // 11025 Hz - the model's own rate, resampled from the file in one step the
+  // way Essentia's own MonoLoader(sampleRate=11025) does, not from the
+  // analysis signal, which EasyLoader has replay-gained and CLIPPED (Scale
+  // clips at 1.0 by default, and clipping is not a change the per-patch
+  // standardization cancels the way a plain gain is).
+  void createNetworkTempoCNN(SourceBase& source, Pool& pool);
 };
 
  #endif

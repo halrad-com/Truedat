@@ -75,6 +75,25 @@ void  MusicRhythmDescriptors::createNetwork(SourceBase& source, Pool& pool){
   danceability->output("dfa")           >> NOWHERE;
 }
 
+void MusicRhythmDescriptors::createNetworkTempoCNN(SourceBase& source, Pool& pool){
+
+  AlgorithmFactory& factory = AlgorithmFactory::instance();
+
+  // The whole front end and the network are inside the algorithm: it frames the
+  // signal as FrameCutter does, takes TensorflowInputTempoCNN's mel bands, and
+  // runs each 256-frame patch as it completes, so a long track costs it no more
+  // memory than a short one.
+  Algorithm* tempocnn = factory.create("TempoCNNNative",
+                                       "model", options.value<string>("x9.model"));
+
+  source >> tempocnn->input("signal");
+
+  // single values: the tempo is one number for the track, not a series to take
+  // statistics of
+  connectSingleValue(tempocnn->output("globalTempo"), pool, nameSpace + "bpm_tempocnn");
+  connectSingleValue(tempocnn->output("agreement"), pool, nameSpace + "bpm_tempocnn_agreement");
+}
+
 void MusicRhythmDescriptors::createNetworkBeatsLoudness(SourceBase& source, Pool& pool){
  
   Real sampleRate = options.value<Real>("analysisSampleRate");

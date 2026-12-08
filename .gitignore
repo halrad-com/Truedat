@@ -72,6 +72,17 @@ essentia-build/output-x64/
 essentia-build/spike-*/
 essentia-build/spike-*.zip
 
+# TempoCNN weights as C++: generated at build time by essentia-build/tempocnn/
+# gen_weights.py from the committed .bin, about 4 MB of hex per model. The .bin
+# and the generator are tracked, so the weights in any exe are provably the
+# committed bytes; the generated source is derived and would only be a large
+# diff nobody can read.
+essentia-build/essentia-src/src/essentia/utils/tempocnn_models/*.inc
+# deepsquare's weights (4.8 MB) are measurement-only: output-x64.9 ships
+# deeptemp, and deepsquare exists to answer "what would the bigger model cost?".
+# Fetch it from Essentia's published models if that question comes up again.
+essentia-build/tempocnn/deepsquare.bin
+
 # Release packages and store run records stay out of the repo.
 dist/*.bin
 /store-result.json
