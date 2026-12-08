@@ -17040,6 +17040,14 @@ namespace Truedat
         /// copy is preferred), then clicks Build losers playlist to download an .m3u8 of
         /// every non-keeper in the included groups. Decisions persist in localStorage.
         /// truedat removes nothing — the playlist is reviewed/removed inside MusicBee.</summary>
+        /// <summary>The review page's folder identity for a path (its <c>folderKey</c>): the text before the last separator,
+        /// forward slashes as backslashes, no trailing separator, lower case.</summary>
+        internal static string DupPageFolderKey(string p)
+        {
+            int i = Math.Max(p.LastIndexOf('\\'), p.LastIndexOf('/'));
+            return (i < 0 ? p : p.Substring(0, i)).Replace('/', '\\').TrimEnd('\\').ToLowerInvariant();
+        }
+
         static void WriteDuplicatesHtml(string htmlPath, string moodsPath, List<DupGroup> groups, IDictionary<string, TrackEntry> tracks)
         {
             string dataJson;
@@ -17058,6 +17066,13 @@ namespace Truedat
                         jw.WriteString("tier", g.Tier);
                         jw.WriteString("scope", g.Scope);
                         jw.WriteString("keeper", g.Keeper);
+                        // Per folder, the copy the keeper ranking prefers among that folder's copies. When an album keeps a
+                        // folder that does not hold the group's recommended keeper, the page keeps this one there, not
+                        // whichever copy sorts first by name. The folder identity is the page's own folderKey.
+                        var bestInFolder = new HashSet<string>(g.Paths
+                            .GroupBy(DupPageFolderKey, StringComparer.Ordinal)
+                            .Select(f => PickKeeper(f.ToList(), p => tracks.TryGetValue(p, out var t) ? t : null)),
+                            StringComparer.Ordinal);
                         jw.WriteStartArray("members");
                         foreach (var p in g.Paths)
                         {
@@ -17065,6 +17080,7 @@ namespace Truedat
                             var fp = e?.FingerprintV1;
                             jw.WriteStartObject();
                             jw.WriteString("path", p);
+                            jw.WriteBoolean("bestInFolder", bestInFolder.Contains(p));
                             jw.WriteString("title", e?.Features?.Title ?? "");
                             jw.WriteString("artist", e?.Features?.Artist ?? "");
                             jw.WriteString("album", e?.Features?.Album ?? "");
@@ -17206,10 +17222,18 @@ function folderKey(p){return folderOf(p).replace(/\//g,'\\').replace(/\\+$/,'').
 // A track's keeper: the operator's per-track pick; else the copy in the folder its album keeps (FOLDER_OF), so a
 // whole album keeps one side by default rather than splitting on per-track tie-breaks; else the recommended keeper.
 let FOLDER_OF={},ALBUM_FOLDERS={};
+// The copy a group keeps in folder f: the recommended keeper when it is there, else the copy the keeper ranking
+// prefers among that folder's copies (bestInFolder, from the writer), never just the first by name. Null when the
+// group has no copy in f.
+function keepIn(g,f){
+  const inF=g.members.filter(m=>folderKey(m.path)===f);
+  if(!inF.length)return null;
+  return (inF.find(m=>m.path===g.keeper)||inF.find(m=>m.bestInFolder)||inF[0]).path;
+}
 function keeperOf(g){
   if(st.keep[g.id])return st.keep[g.id];
   const f=FOLDER_OF[g.id];
-  if(f){const inF=g.members.filter(m=>folderKey(m.path)===f);if(inF.length)return (inF.find(m=>m.path===g.keeper)||inF[0]).path;}
+  if(f){const p=keepIn(g,f);if(p)return p;}
   return g.keeper||g.members[0].path;
 }
 // The folder each album or folder set keeps, over ALL groups (not the filtered view), so the default and the
@@ -17301,7 +17325,8 @@ function pairTable(groups,kA,kB,disp){
   const rows=groups.map(g=>{
     const kp=keeperOf(g);
     const inA=g.members.filter(m=>folderKey(m.path)===kA),inB=g.members.filter(m=>folderKey(m.path)===kB);
-    const A=inA.find(m=>m.path===kp)||inA[0],B=inB.find(m=>m.path===kp)||inB[0];   // the keeper is the one shown when it is in that folder
+    // the keeper is the one shown when it is in that folder; else that folder's best copy by the keeper ranking
+    const A=inA.find(m=>m.path===kp)||inA.find(m=>m.bestInFolder)||inA[0],B=inB.find(m=>m.path===kp)||inB.find(m=>m.bestInFolder)||inB[0];
     const rA=A?`<input type='radio' name='kg${g.id}' data-g='${g.id}' data-p='${esc(A.path)}' ${A.path===kp?'checked':''}>`:'';
     const rB=B?`<input type='radio' name='kg${g.id}' data-g='${g.id}' data-p='${esc(B.path)}' ${B.path===kp?'checked':''}>`:'';
     return `<tr><td class='kc'>${rA}</td>${pairSide(A,inA.filter(m=>m!==A))}<td class='sep'></td>${pairSide(B,inB.filter(m=>m!==B))}<td class='kc'>${rB}</td></tr>`;
@@ -17395,7 +17420,7 @@ function render(){
 document.addEventListener('change',e=>{
   if(e.target.matches('input.inc')){if(e.target.checked)st.inc[e.target.dataset.g]=true;else delete st.inc[e.target.dataset.g];save();render();}
   else if(e.target.matches('input.cinc')){(CLUSTERS[e.target.dataset.key]||[]).forEach(g=>{if(e.target.checked)st.inc[g.id]=true;else delete st.inc[g.id];});save();render();}
-  else if(e.target.matches('input.ckeep')){const key=e.target.dataset.key,f=e.target.dataset.f;st.folderKeep[key]=f;(CLUSTERS[key]||[]).forEach(g=>{const m=g.members.find(x=>folderKey(x.path)===f);if(m)st.keep[g.id]=m.path;});save();render();}
+  else if(e.target.matches('input.ckeep')){const key=e.target.dataset.key,f=e.target.dataset.f;st.folderKeep[key]=f;(CLUSTERS[key]||[]).forEach(g=>{const p=keepIn(g,f);if(p)st.keep[g.id]=p;});save();render();}
   else if(e.target.matches('input[type=radio][data-g]')){st.keep[e.target.dataset.g]=e.target.dataset.p;save();render();}
   else if(e.target.id==='onlysmfm'){render();}
 });
@@ -19959,6 +19984,41 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Assert(PickKeeper(new[] { "C:\\m\\a.mp3", "C:\\m\\a.flac" }, kpLookup) == "C:\\m\\a.flac", "keeper: lossless beats lossy");
             Assert(PickKeeper(new[] { "C:\\m\\a.flac", "C:\\m\\hi.flac" }, kpLookup) == "C:\\m\\hi.flac", "keeper: higher bitDepth wins among lossless");
             Assert(PickKeeper(new[] { "C:\\m\\deep\\sub\\a.flac", "C:\\m\\a.flac" }, kpLookup) == "C:\\m\\a.flac", "keeper: equal quality -> shortest path wins");
+
+            // The review page's best copy per folder (2026-12-07): where an album keeps a folder that does not hold a group's
+            // recommended keeper, the page keeps the copy PickKeeper prefers among that folder's copies — the writer marks it —
+            // and not whichever copy sorts first by name. The folder identity must be the page's own folderKey.
+            Assert(DupPageFolderKey("D:\\Music\\Alb\\x.mp3") == "d:\\music\\alb", "page folder key: the folder, lower case, no separator at the end");
+            Assert(DupPageFolderKey("D:/Music/Alb/x.mp3") == DupPageFolderKey("d:\\MUSIC\\alb\\y.flac"),
+                "page folder key: separator style and case do not split one folder");
+            {
+                var bfMap = new Dictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["D:\\A\\06 (a).mp3"] = MakeKp("mp3", 0, 44100, 320, 8_000_000),
+                    ["D:\\A\\06.flac"] = MakeKp("flac", 16, 44100, 900, 30_000_000),
+                    ["E:\\B\\06.flac"] = MakeKp("flac", 24, 96000, 3000, 90_000_000),
+                };
+                var bfGroup = new DupGroup { Id = 1, Tier = "probable", Scope = "cross-folder", Key = "k",
+                    Paths = bfMap.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() };
+                bfGroup.Keeper = PickKeeper(bfGroup.Paths, p => bfMap.TryGetValue(p, out var v) ? v : null);
+                Assert(bfGroup.Paths[0] == "D:\\A\\06 (a).mp3" && bfGroup.Keeper == "E:\\B\\06.flac",
+                    "page best copy: fixture has the MP3 first by name in A and the keeper in B");
+                var bfHtml = Path.Combine(SelfTestTemp.Root, "dupes-best-in-folder-" + Guid.NewGuid().ToString("N") + ".html");
+                Directory.CreateDirectory(SelfTestTemp.Root);
+                WriteDuplicatesHtml(bfHtml, bfHtml, new List<DupGroup> { bfGroup }, bfMap);
+                const string bfOpen = "<script id='data' type='application/json'>";
+                var bfPage = File.ReadAllText(bfHtml);
+                int bfAt = bfPage.IndexOf(bfOpen, StringComparison.Ordinal) + bfOpen.Length;
+                using (var bfDoc = JsonDocument.Parse(bfPage.Substring(bfAt, bfPage.IndexOf("</script>", bfAt, StringComparison.Ordinal) - bfAt)))
+                {
+                    var bfMembers = bfDoc.RootElement.GetProperty("groups")[0].GetProperty("members").EnumerateArray().ToList();
+                    bool Best(string p) => bfMembers.First(m => m.GetProperty("path").GetString() == p).GetProperty("bestInFolder").GetBoolean();
+                    Assert(Best("D:\\A\\06.flac") && !Best("D:\\A\\06 (a).mp3"),
+                        "page best copy: in folder A the FLAC is marked, not the MP3 that sorts first by name");
+                    Assert(Best("E:\\B\\06.flac"), "page best copy: a folder's only copy is its best");
+                }
+                try { File.Delete(bfHtml); } catch { }
+            }
 
             // IsFakeHires: the hi-res CLAIM is sample rate, not bit depth (2026-08-28).
             TrackEntry MakeFh(int bitDepth, int sampleRate, double? hfRatio) => new TrackEntry
