@@ -18379,6 +18379,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
             TagMatrixSelfTest.Run(Assert);                           // --tag-matrix: which tags each file has
             TagsReadIndexSelfTest.Run(Assert);                       // an unchanged hit reads tags only where the store lacks them
+            TagMapSelfTest.Run(Assert);                              // the tag name map's JSON reader refuses a wrong kind or row
             StreamCatalogSelfTest.Run(Assert);                       // the catalog read one entry at a time equals the whole-document read
             CopyChangeSelfTest.Run(Assert);                          // store v7: per-copy change numbers, the tags-read stamp, two views
             NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in

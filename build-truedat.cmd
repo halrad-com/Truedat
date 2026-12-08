@@ -31,7 +31,7 @@ for /f "delims=" %%d in ('git describe --tags --always 2^>nul') do set TD_DESC=%
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set TD_BRANCH=%%b
 REM The same inputs the exe's own dirty stamp watches (Truedat.csproj): sources, project, targets, schema SQL, resources, the
 REM parent-dir schema — untracked included, scratch files and dist/ excluded (codex recheck 2026-10-24 C6).
-for /f "delims=" %%s in ('git status --porcelain --untracked-files=all -- "Truedat/*.cs" "Truedat/*.csproj" "Truedat/*.targets" "Truedat/Store/Schema/*.sql" "Truedat/Resources/*" "mbxmoods-schema.json" 2^>nul') do set TD_DIRTY=1
+for /f "delims=" %%s in ('git status --porcelain --untracked-files=all -- "Truedat/*.cs" "Truedat/*.csproj" "Truedat/*.targets" "Truedat/Store/Schema/*.sql" "Truedat/Resources/*" "mbxmoods-schema.json" "truedat-tag-names.json" 2^>nul') do set TD_DIRTY=1
 echo Source:  %TD_DESC%  (branch %TD_BRANCH%)
 if defined TD_DIRTY (
     echo.
@@ -107,6 +107,17 @@ if errorlevel 1 (
     exit /b 1
 )
 echo Done: mbxmoods-schema.json
+
+REM truedat-tag-names.json — the reference tag name map, shipped beside the exe as the file a
+REM tag-names reload reads by default and as the starting point to copy and edit.
+echo Copying truedat-tag-names.json...
+copy /Y truedat-tag-names.json "dist\truedat\" >nul
+if errorlevel 1 (
+    echo ERROR: truedat-tag-names.json copy failed
+    pause
+    exit /b 1
+)
+echo Done: truedat-tag-names.json
 
 echo.
 echo ========================================

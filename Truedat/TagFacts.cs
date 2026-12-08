@@ -91,7 +91,7 @@ namespace Truedat
         /// its owner-marked identifier) the description or owner that tells it apart. A null detail matches any. Matched without
         /// regard to case. Where one item carries two facts (a track number with its total), it is the first fact's.
         /// Adding a fact is adding rows here and its name to <see cref="Names"/>.</summary>
-        static readonly (string Id, string? Detail, string Name)[] Spellings =
+        internal static readonly (string Id, string? Detail, string Name)[] Spellings =
         {
             // ID3v2 frames
             ("TRCK", null, "tracknumber"), ("TPOS", null, "discnumber"), ("MVIN", null, "movementnumber"), ("TIT1", null, "grouping"),

@@ -92,6 +92,33 @@ implementation approval.
   the file, while the extractor exits with `0xC0000005` after decoding warnings. Candidate
   for a later extractor drop; current-build reproduction and closure remain unverified.
   Keep the crash visible rather than hiding it behind a bad-file exclusion.
+- **A map for tag field names — input spellings, published names, and join targets**
+  (requested 2026-12-07). The store keeps what a file's tags declare (`tag_fact`, schema 7),
+  and three different kinds of name meet there with nothing that writes the correspondence
+  down outside the source:
+  - **Input.** What a tagger wrote on disk, which differs per container: an ID3v2 frame, a
+    `TXXX` description, a Vorbis comment, an MP4 atom, an ASF attribute. `TagFacts.Spellings`
+    maps each to one declared name; an item with no entry is kept under its own on-disk name
+    with `mapped = 0`.
+  - **Output.** The declared name we publish, with the type, scope and whether it repeats
+    (`TagFacts.Names`, surfaced by `tag_fact_name` and the `tag_fact_typed` view). A reader
+    today learns the set by reading C# or by querying a store that happens to hold the name.
+  - **Links and joins.** Which declared names are identifiers into an external reference
+    database (MusicBrainz, Discogs), which table and column they join, and **in what form** —
+    an MBID is lower-case and hyphenated, an ISRC is twelve upper-case characters with no
+    hyphens. A join against the wrong form returns nothing and reports nothing, which is the
+    same silent-emptiness failure class as a name a listing offers and a query then denies.
+  Wanted: one published map carrying all three, in the shape `FIELD-CATALOG.md` already uses
+  for catalog fields, so a consumer never reads the source to learn a name or a key's form;
+  and a stated route from "an unmapped on-disk name is observed" to "it is declared, mapped,
+  and its join form written down". The observing half already exists — `tag_fact.mapped`
+  distinguishes the two, and `tag_presence` / `--tag-matrix` list the names in use — so what
+  is missing is the map, the normalization rule per join key, and the route. **A declared name
+  is a contract: its spellings come from the tagger's own published documentation, never
+  recalled and never taken from what one library happens to hold.** A library's unmapped names
+  show where to look, not what to declare. Normalizing a join key on write versus on read is an open decision; writing the
+  value as the tag carried it and normalizing at the join keeps the fact faithful, at the cost
+  of every reader knowing the rule — which is the argument for publishing it.
 
 ## Extractor build detection (parked 2026-07-30)
 

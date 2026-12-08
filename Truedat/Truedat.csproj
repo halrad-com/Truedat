@@ -74,7 +74,7 @@
          which would cost us the one case it exists for. Double quotes: MSBuild Exec runs
          through cmd.exe, where single quotes are literal; a git pathspec wildcard matches
          across directories. -->
-    <Exec Command="git status --porcelain --untracked-files=all -- &quot;*.cs&quot; &quot;*.csproj&quot; &quot;*.targets&quot; &quot;Store/Schema/*.sql&quot; &quot;Resources/*&quot; &quot;../mbxmoods-schema.json&quot;"
+    <Exec Command="git status --porcelain --untracked-files=all -- &quot;*.cs&quot; &quot;*.csproj&quot; &quot;*.targets&quot; &quot;Store/Schema/*.sql&quot; &quot;Resources/*&quot; &quot;../mbxmoods-schema.json&quot; &quot;../truedat-tag-names.json&quot;"
           ConsoleToMSBuild="true"
           ContinueOnError="true"
           IgnoreExitCode="true"
@@ -142,6 +142,8 @@ namespace Truedat { internal static class BuildInfo { internal const string Bran
     <EmbeddedResource Include="Store\Schema\v7.sql" LogicalName="Truedat.Store.Schema.v7.sql" />
     <!-- The committed field-emission registry, embedded: FieldPolicy's built-in default when no schema file sits beside the exe. -->
     <EmbeddedResource Include="..\mbxmoods-schema.json" LogicalName="Truedat.mbxmoods-schema.json" />
+    <!-- The reference tag name map (TagMap.Reference): what a new store's tag_fact_name and tag_fact_spelling start from. -->
+    <EmbeddedResource Include="..\truedat-tag-names.json" LogicalName="Truedat.truedat-tag-names.json" />
   </ItemGroup>
 
 </Project>

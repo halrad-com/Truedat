@@ -116,6 +116,13 @@ namespace Truedat
             string badType = string.Join(",", TagFacts.Names.Where(n => !new[] { "text", "id", "code", "date", "int" }.Contains(n.Type) || !new[] { "track", "album" }.Contains(n.Level)).Select(n => n.Name));
             assert(names.Count > 20 && names.Distinct().Count() == names.Count && missing == "" && unused == "" && badType == "",
                 $"tag-fact: every name a spelling gives is declared once, with its type and level ({names.Count} names; undeclared: {missing}; unspelled: {unused}; bad: {badType})");
+            // ONE-TIME: the reference file equals the compiled lists, field for field and spelling for spelling, in order.
+            var refMap = TagMap.Reference;
+            bool fieldsEqual = refMap.Fields.Count == TagFacts.Names.Length && TagFacts.Names.Select((n, i) => refMap.Fields[i].Key == n.Name && refMap.Fields[i].Preferred == n.Name
+                && refMap.Fields[i].Type == n.Type && refMap.Fields[i].Multi == n.Multi && refMap.Fields[i].Level == n.Level && refMap.Fields[i].Enabled).All(x => x);
+            bool spellingsEqual = refMap.Spellings.Count == TagFacts.Spellings.Length && TagFacts.Spellings.Select((s, i) => refMap.Spellings[i].Item == s.Id
+                && refMap.Spellings[i].Detail == s.Detail && refMap.Spellings[i].Key == s.Name).All(x => x);
+            assert(fieldsEqual && spellingsEqual, $"tag-map: the reference file equals the compiled lists ({refMap.Fields.Count}/{TagFacts.Names.Length} fields, {refMap.Spellings.Count}/{TagFacts.Spellings.Length} spellings)");
             var album = TagFacts.Names.Where(n => n.Level == "album").Select(n => n.Name).ToList();
             assert(album.Contains("barcode") && album.Contains("catalognumber") && album.Contains("musicbrainz_albumid") && album.Contains("albumartist") && !album.Contains("title") && !album.Contains("isrc"),
                 $"tag-fact: the facts that describe the album are declared as such ({string.Join(",", album)})");
