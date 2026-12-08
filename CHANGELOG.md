@@ -6,6 +6,12 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-DV2] — 2026-12-08
+
+### Added
+
+- TempoCNN for tempo, improved accuracy.
+
 ## [0.5.5.5-DV1] — 2026-12-04
 
 ### Added
