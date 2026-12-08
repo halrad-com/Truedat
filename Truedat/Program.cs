@@ -17205,7 +17205,7 @@ function fileOf(p){const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));retu
 function folderKey(p){return folderOf(p).replace(/\//g,'\\').replace(/\\+$/,'').toLowerCase();}
 // A track's keeper: the operator's per-track pick; else the copy in the folder its album keeps (FOLDER_OF), so a
 // whole album keeps one side by default rather than splitting on per-track tie-breaks; else the recommended keeper.
-let FOLDER_OF={};
+let FOLDER_OF={},ALBUM_FOLDERS={};
 function keeperOf(g){
   if(st.keep[g.id])return st.keep[g.id];
   const f=FOLDER_OF[g.id];
@@ -17213,15 +17213,21 @@ function keeperOf(g){
   return g.keeper||g.members[0].path;
 }
 // The folder each album or folder set keeps, over ALL groups (not the filtered view), so the default and the
-// playlist do not change with a filter or with album/track mode.
+// playlist do not change with a filter or with album/track mode. ALBUM_FOLDERS keeps the same decision per album
+// (its folders, their display paths, the kept one) for the album card, which must show this choice and never
+// work one out again from the groups a filter left visible: a smaller set can favor another folder, and the card
+// then showed one side kept while the playlist removed it.
 function folderDefaults(){
-  FOLDER_OF={};const map=new Map();
+  FOLDER_OF={};ALBUM_FOLDERS={};const map=new Map();
   D.groups.forEach(g=>{const k=albumKey(g);if(k){if(!map.has(k))map.set(k,[]);map.get(k).push(g);}});
   map.forEach((groups,k)=>{
     if(groups.length<2)return;
-    const fkeys=[...new Set(groups.flatMap(g=>g.members.map(m=>folderKey(m.path))))];
+    const disp={};
+    groups.forEach(g=>g.members.forEach(m=>{const fk=folderKey(m.path);if(!(fk in disp))disp[fk]=folderOf(m.path);}));
+    const fkeys=Object.keys(disp).sort();
     if(fkeys.length<2)return;
-    const chosen=st.folderKeep[k]||defWinner(groups,fkeys.sort());
+    const chosen=st.folderKeep[k]||defWinner(groups,fkeys);
+    ALBUM_FOLDERS[k]={fkeys,disp,chosen};
     groups.forEach(g=>FOLDER_OF[g.id]=chosen);
   });
 }
@@ -17331,10 +17337,11 @@ function folderChoice(key,eid,fkeys,disp,chosen){
 function albumCard(key,groups){
   const isAlbum=key.slice(0,4)==='alb:';
   const m0=groups[0].members[0];
-  // distinct folders by identity, each with a representative original-case path
-  const disp={};
-  groups.forEach(g=>g.members.forEach(m=>{const fk=folderKey(m.path);if(!(fk in disp))disp[fk]=folderOf(m.path);}));
-  const fkeys=Object.keys(disp).sort();
+  // The album's folders and kept folder as folderDefaults decided them over ALL its groups, so the card shows the
+  // choice keeperOf and the playlist use. An album with no such entry has every copy in one folder.
+  const af=ALBUM_FOLDERS[key];
+  const fkeys=af?af.fkeys:[folderKey(m0.path)];
+  const disp=af?af.disp:{[folderKey(m0.path)]:folderOf(m0.path)};
   const included=groups.every(g=>st.inc[g.id]);
   const lose=clusterFrees(groups);
   const hasSmfm=groups.some(g=>g.members.some(m=>m.smfm));
@@ -17354,11 +17361,9 @@ function albumCard(key,groups){
   const exp=inner=>`<div class='exp' id='${eid}' style='display:${expAll?'':'none'}'>${inner}</div>`;
   let body;
   if(fkeys.length===2){
-    const chosen=st.folderKeep[key]||defWinner(groups,fkeys);
-    body=folderChoice(key,eid,fkeys,disp,chosen)+exp(pairTable(groups,fkeys[0],fkeys[1],disp));
+    body=folderChoice(key,eid,fkeys,disp,af.chosen)+exp(pairTable(groups,fkeys[0],fkeys[1],disp));
   }else if(fkeys.length>=3){
-    const chosen=st.folderKeep[key]||defWinner(groups,fkeys);
-    body=folderChoice(key,eid,fkeys,disp,chosen)+exp(tableFor(groups));
+    body=folderChoice(key,eid,fkeys,disp,af.chosen)+exp(tableFor(groups));
   }else{
     body=exp(tableFor(groups));  // 1 folder: same-folder dupes, per-track keep only
   }
