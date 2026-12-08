@@ -193,6 +193,9 @@ namespace Truedat.Store
             // Store only, never in the catalog: the always-present fields whose value is a stand-in because the extractor gave none.
             // "" = all measured; NULL = unknown (written before the column, or by something that measured nothing).
             Later(7, T("notMeasured", e => F(e).NotMeasured, (e, v) => F(e).NotMeasured = v)),
+            // TempoCNN's tempo (extractor output-x64.9 and later) and the share of its patches that agreed; bpm stays the beat tracker's.
+            Later(7, R("tempo", e => F(e).Tempo, (e, v) => F(e).Tempo = v)),
+            Later(7, R("tempoAgreement", e => F(e).TempoAgreement, (e, v) => F(e).TempoAgreement = v)),
         };
 
         static readonly string[] Names = Array.ConvertAll(Cols, c => c.Name);

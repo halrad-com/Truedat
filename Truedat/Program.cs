@@ -25,6 +25,8 @@ namespace Truedat
         public string FilePath { get; set; } = "";
 
         public double Bpm { get; set; }
+        public double? Tempo { get; set; }                    // rhythm.bpm_tempocnn: TempoCNN (deeptemp-k16-3, extractor output-x64.9+), whole BPM 30-285; null = not measured (older extractor, under ~12 s, or no signal)
+        public double? TempoAgreement { get; set; }           // rhythm.bpm_tempocnn_agreement: share of TempoCNN patches that voted for Tempo, 0..1; low = the tempo varies
         public string Key { get; set; } = "";
         public string Mode { get; set; } = "";
 
@@ -18352,6 +18354,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
+            TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit
@@ -25615,7 +25618,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     CatalogSidecar.Write(scPath, cat);
                     var d = CatalogSidecar.Read(scPath);
-                    Assert(d.Version == 3 && d.TrackCount == 3, "sidecar: header version 3, 3 tracks");
+                    Assert(d.Version == 4 && d.TrackCount == 3, "sidecar: header version 4, 3 tracks");
                     bool sorted = true;
                     for (int i = 1; i < d.TrackCount; i++) if (d.PathHash[i] < d.PathHash[i - 1]) sorted = false;
                     Assert(sorted, "sidecar: records sorted ascending by PathHash");
@@ -29073,6 +29076,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             // Extended features — same omit-when-null pattern.
             static void WriteOpt(Utf8JsonWriter w, string name, double? v) { if (v.HasValue) WriteShortestNumber(w, name, v.Value); }
+            WriteOpt(jw, "tempo", f.Tempo);                     // TempoCNN's, beside bpm; absent when not measured
+            WriteOpt(jw, "tempoAgreement", f.TempoAgreement);
             WriteOpt(jw, "loudnessMomentary", f.LoudnessMomentary);
             WriteOpt(jw, "loudnessShortTerm", f.LoudnessShortTerm);
             WriteOpt(jw, "replayGain", f.ReplayGain);
@@ -29758,6 +29763,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 TuningDiatonicStrength = GetNullableDbl(track, "tuningDiatonicStrength"),
                 TuningNontemperedEnergyRatio = GetNullableDbl(track, "tuningNontemperedEnergyRatio"),
                 AverageLoudness = GetNullableDbl(track, "averageLoudness"),
+                Tempo = GetNullableDbl(track, "tempo"),
+                TempoAgreement = GetNullableDbl(track, "tempoAgreement"),
                 BitUsage = ParseBitUsageFromJson(track),
                 HfEnergyRatio = GetNullableDbl(track, "hfEnergyRatio"),
                 HfEnergyMethod = GetStr(track, "hfEnergyMethod") is var hem && hem.Length > 0 ? hem : null,
@@ -30729,6 +30736,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var tuningDiatonicStrength = OptN(root, "tonal.tuning_diatonic_strength", "tuningDiatonicStrength");
                 var tuningNontemperedEnergyRatio = OptN(root, "tonal.tuning_nontempered_energy_ratio", "tuningNontemperedEnergyRatio");
                 var averageLoudness = OptN(root, "lowlevel.average_loudness", "averageLoudness");
+                // TempoCNN (extractor output-x64.9 and later), beside the beat tracker's bpm. Absent when the extractor is older,
+                // the track is shorter than one TempoCNN patch (about 12 s) or no patch has any signal - never 0.
+                var tempo = OptN(root, "rhythm.bpm_tempocnn", "tempo");
+                var tempoAgreement = OptN(root, "rhythm.bpm_tempocnn_agreement", "tempoAgreement");
                 double[]? hpcp12 = null;
                 var hpcpEl = NavigatePath(root, "tonal.hpcp.mean");
                 if (hpcpEl.HasValue && hpcpEl.Value.ValueKind == JsonValueKind.Array)
@@ -30801,7 +30812,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return new TrackFeatures
                 {
                     AnalyzedLengthSec = ParseAnalyzedLengthSec(root),
-                    Bpm = Rd("bpm", bpm), Key = key, Mode = scale,
+                    Bpm = Rd("bpm", bpm), Tempo = tempo, TempoAgreement = tempoAgreement, Key = key, Mode = scale,
                     SpectralCentroid = Rd("spectralCentroid", spectralCentroidMean),
                     SpectralFlux = Rd("spectralFlux", spectralFluxMean),
                     Loudness = Rd("loudness", loudness),
@@ -32694,6 +32705,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     TuningDiatonicStrength = sf.TuningDiatonicStrength,
                     TuningNontemperedEnergyRatio = sf.TuningNontemperedEnergyRatio,
                     AverageLoudness = sf.AverageLoudness,
+                    Tempo = sf.Tempo,                    // TempoCNN's tempo travels with the description it belongs to
+                    TempoAgreement = sf.TempoAgreement,
                     Hpcp12 = sf.Hpcp12,                  // 2026-08-09 harmonic-texture — preserve across cache hits
                     DynamicComplexity = sf.DynamicComplexity,
                     Thpcp12 = sf.Thpcp12,

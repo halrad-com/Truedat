@@ -34,7 +34,7 @@ namespace Truedat
     ///
     /// Header (20 bytes):
     ///   char[4]  magic       = "MBXS"
-    ///   u32      version     = 3
+    ///   u32      version     = 4 (v3 = the same without the two tempo floats)
     ///   u32      trackCount  = N
     ///   u32      chromaFloats= 24            (hpcp12[12] ++ thpcp12[12])
     ///   u32      smfmSlots   = 12            (Sony 12-TONE STMO slot scores)
@@ -44,7 +44,7 @@ namespace Truedat
     ///   (u16 byteLen + UTF-8 bytes)[G]       deduped genre strings; Rec.GenreId indexes this,
     ///                                        0xFFFF = no genre.
     ///
-    /// Rec[N]  — fixed 178-byte stride (v2 was 85, first v3 cut was 133, sha/speech amend was 166), SORTED ASCENDING by PathHash
+    /// Rec[N]  — fixed 186-byte stride (v2 was 85, first v3 cut was 133, sha/speech amend was 166, v3 is 178), SORTED ASCENDING by PathHash
     ///           (O(log N) binary-search random access with no parsing):
     ///   i64  PathHash          FNV-1a 64-bit over the UTF-16 chars of the catalog key (the file
     ///                          path, exactly the JSON "tracks" key). See FnvPathHash.
@@ -103,6 +103,12 @@ namespace Truedat
     ///   f32  ChordsEntropy     the SUMMARY of chordsHistogram[24] (normalized Shannon /ln(bins)), matching
     ///                          MBXHub MoodCacheEntry.ChordsEntropy byte-for-byte. NaN when the histogram is
     ///                          absent / <2 bins / all-nonpositive. We carry the leaner summary, not the raw array.
+    ///   ---- v4 (186-byte stride, 2026-12-08: v3 is consumed, so this is a new version, not an amend) ----
+    ///   f32  Tempo             tempo: TempoCNN's tempo (extractor output-x64.9 and later), beside bpm.   (NaN if absent)
+    ///   f32  TempoAgreement    tempoAgreement: the share of TempoCNN's patches that voted for it, 0..1.   (NaN if absent)
+    ///                          The first 178 bytes are v3's, unchanged. A reader that knows only v3 declines a v4 file and
+    ///                          falls back to the JSON: correct, slower. The hub reads them because its model may: a field
+    ///                          the model reads must be here, or a sidecar boot and a catalog boot score one track two ways.
     ///
     /// Chroma  — f32[N * 24], row i (same sorted order as Rec[i]) = hpcp12[0..11] ++ thpcp12[0..11].
     ///           Missing vectors are written as 12 NaN floats and flagged via HasHpcp/HasThpcp.
@@ -122,7 +128,7 @@ namespace Truedat
     {
         internal const int ChromaFloats = 24;   // hpcp12[12] + thpcp12[12]
         internal const int SmfmSlots = 12;      // Sony 12-TONE raw STMO slot scores
-        internal const uint FormatVersion = 3;
+        internal const uint FormatVersion = 4;
         private const ushort NoGenre = 0xFFFF;
 
         /// <summary>FNV-1a 64-bit over the string's UTF-16 chars. Matches the reader; used both as
@@ -327,6 +333,8 @@ namespace Truedat
                     r.ChordsStrength = FN(f.ChordsStrength);
                     r.DynamicRange = FN(f.DynamicRange);
                     r.AverageLoudness = FN(f.AverageLoudness);
+                    r.Tempo = FN(f.Tempo);
+                    r.TempoAgreement = FN(f.TempoAgreement);
                     ChordsSummary(f.ChordsHistogram, out r.ChordsConcentration, out r.ChordsEntropy);
                     FillChroma(chroma, chOff, f.Hpcp12, out bool h);
                     FillChroma(chroma, chOff + 12, f.Thpcp12, out bool th);
@@ -346,6 +354,7 @@ namespace Truedat
                     r.SpectralSkewness = r.SpectralEntropy = r.SpectralComplexity = r.HpcpCrest =
                         r.HpcpEntropy = r.Hfc = r.BeatsLoudness = r.ChordsStrength = r.DynamicRange = float.NaN;
                     r.AverageLoudness = r.ChordsConcentration = r.ChordsEntropy = float.NaN;
+                    r.Tempo = r.TempoAgreement = float.NaN;
                     r.KeyCode = -1; r.KeyAgreement = -1; r.KeyVotesPresent = 0; r.GenreId = NoGenre;
                     FillChroma(chroma, chOff, null, out _);
                     FillChroma(chroma, chOff + 12, null, out _);
@@ -393,6 +402,8 @@ namespace Truedat
                     // v3 amend #2 (r+166..r+177 -> 178 B stride): averageLoudness + chords-density summary
                     // (concentration, entropy) — carry-not-compute; chords fields match MoodCacheEntry byte-for-byte.
                     bw.Write(r.AverageLoudness); bw.Write(r.ChordsConcentration); bw.Write(r.ChordsEntropy);
+                    // v4 (r+178..r+185 -> 186 B stride): TempoCNN's tempo and its agreement, NaN = absent.
+                    bw.Write(r.Tempo); bw.Write(r.TempoAgreement);
                 }
                 foreach (var o in order)
                 {
@@ -488,6 +499,8 @@ namespace Truedat
             public byte SpeechLikely;
             // v3 amend #2 (178-byte stride): averageLoudness + chords-density summary (both NaN = absent).
             public float AverageLoudness, ChordsConcentration, ChordsEntropy;
+            // v4 (186-byte stride): TempoCNN's tempo and its agreement (both NaN = absent).
+            public float Tempo, TempoAgreement;
         }
 
         /// <summary>Parsed sidecar, in stored (PathHash-sorted) order. Reference reader for the
@@ -529,6 +542,8 @@ namespace Truedat
             public byte[][] Sha = Array.Empty<byte[]>();       // per-row 32 raw bytes; all-zero when absent
             public byte[] SpeechLikely = Array.Empty<byte>();  // per-row u8 enum (0 none/1 yes/2 no/3 unknown/4 n-a)
             public float[] AverageLoudness = Array.Empty<float>();      // v3 amend #2; NaN = absent
+            public float[] Tempo = Array.Empty<float>();                // v4; NaN = absent
+            public float[] TempoAgreement = Array.Empty<float>();       // v4; NaN = absent
             public float[] ChordsConcentration = Array.Empty<float>();  // v3 amend #2; NaN = absent (matches MoodCacheEntry)
             public float[] ChordsEntropy = Array.Empty<float>();        // v3 amend #2; NaN = absent (matches MoodCacheEntry)
             public string?[] Genre = Array.Empty<string?>();   // resolved per-row (null when absent)
@@ -563,7 +578,8 @@ namespace Truedat
                 var magic = Encoding.ASCII.GetString(br.ReadBytes(4));
                 if (magic != "MBXS") throw new InvalidDataException($"not a .mbxs file (magic '{magic}')");
                 var d = new SidecarData { Version = (int)br.ReadUInt32() };
-                if (d.Version != FormatVersion) throw new InvalidDataException($"unsupported .mbxs version {d.Version} (this build reads v{FormatVersion})");
+                // v3 is v4 without the two tempo floats, so this reader takes both (a v3 file reads them as NaN).
+                if (d.Version != FormatVersion && d.Version != 3) throw new InvalidDataException($"unsupported .mbxs version {d.Version} (this build reads v3 and v{FormatVersion})");
                 int n = (int)br.ReadUInt32();
                 int chromaFloats = (int)br.ReadUInt32();
                 if (chromaFloats != ChromaFloats) throw new InvalidDataException($"unexpected chromaFloats {chromaFloats}");
@@ -587,6 +603,7 @@ namespace Truedat
                 d.JsonOffset = new long[n]; d.JsonLength = new int[n];
                 d.Sha = new byte[n][]; d.SpeechLikely = new byte[n];
                 d.AverageLoudness = new float[n]; d.ChordsConcentration = new float[n]; d.ChordsEntropy = new float[n];
+                d.Tempo = new float[n]; d.TempoAgreement = new float[n];
                 d.Genre = new string?[n]; d.HasHpcp = new byte[n]; d.HasThpcp = new byte[n]; d.HasSmfm = new byte[n];
                 for (int i = 0; i < n; i++)
                 {
@@ -606,6 +623,8 @@ namespace Truedat
                     d.JsonOffset[i] = br.ReadInt64(); d.JsonLength[i] = br.ReadInt32();
                     d.Sha[i] = br.ReadBytes(32); d.SpeechLikely[i] = br.ReadByte();
                     d.AverageLoudness[i] = br.ReadSingle(); d.ChordsConcentration[i] = br.ReadSingle(); d.ChordsEntropy[i] = br.ReadSingle();
+                    if (d.Version >= 4) { d.Tempo[i] = br.ReadSingle(); d.TempoAgreement[i] = br.ReadSingle(); }
+                    else d.Tempo[i] = d.TempoAgreement[i] = float.NaN;
                 }
                 d.Chroma = new float[n * ChromaFloats];
                 for (int i = 0; i < d.Chroma.Length; i++) d.Chroma[i] = br.ReadSingle();

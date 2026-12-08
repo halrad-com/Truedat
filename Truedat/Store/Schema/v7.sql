@@ -105,6 +105,12 @@ CREATE TABLE IF NOT EXISTS tag_found (
 -- unknown, a description written before this column or by something that measured nothing (a catalog import). Store only.
 ALTER TABLE track_content ADD COLUMN notMeasured TEXT;
 
+-- TempoCNN's tempo (extractor output-x64.9 and later; the catalog's `tempo`, whole BPM, scaled by 10 like bpm) and the share of
+-- its patches that voted for it (`tempoAgreement`, 0..1, scaled by 10^4). `bpm` stays the beat tracker's value. NULL = not
+-- measured: an older extractor, a track under one TempoCNN patch (about 12 s), or no patch with any signal.
+ALTER TABLE track_content ADD COLUMN tempo INTEGER;
+ALTER TABLE track_content ADD COLUMN tempoAgreement INTEGER;
+
 -- Per copy: when its tags were last read and by which run (NULL run = read by --verify --backfill, which records no run), and
 -- the number of the last change to anything kept for the copy: its tags, the inventory, what was found in comments and lyrics,
 -- its lengths, its copy facts, or the description of its media (a description change numbers every copy of that media). The

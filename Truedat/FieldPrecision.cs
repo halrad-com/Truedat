@@ -47,7 +47,7 @@ namespace Truedat
               "fingerprint_v1_bitDepth", "fingerprint_v1_bitrate", "fingerprint_v1_mp3LameTag_infoTagRevision", "fingerprint_v1_mp3LameTag_vbrMethodCode",
               "fingerprint_v1_mp3LameTag_lowpassHz", "fingerprint_v1_mp3LameTag_encoderDelay", "fingerprint_v1_mp3LameTag_encoderPadding", "fingerprint_v1_mp3LameTag_musicCrc");
             // 1 dp: Hz and bpm-like counts per minute; the frame-stdev of the centroid is Hz too; analysisDuration is the writer's own 1 dp.
-            F(1, "bpm", "spectralCentroid", "spectralRolloff", "bpmFirstPeak", "bpmSecondPeak", "spectralCentroidStdev");
+            F(1, "bpm", "tempo", "spectralCentroid", "spectralRolloff", "bpmFirstPeak", "bpmSecondPeak", "spectralCentroidStdev");
             // Writer-side fields a scan sets from an UNROUNDED source: the writer renders 1 / 3 dp, the store holds 6 (see Spec).
             t.Add("analysisDuration", new Spec(Shape.Fixed, 1, storeDp: 6));
             // 2 dp: dB / LU values and plain numbers that run from about one upward. NOT beatsLoudness: despite its name it is the
@@ -63,7 +63,7 @@ namespace Truedat
                  "melCrest", "melFlatness", "melKurtosis", "melSkewness", "melSpread",
                  "chordsStrength", "hpcpEntropy", "keyVotes_krumhansl_strength", "keyVotes_temperley_strength", "keyVotes_edma_strength",
                  "bpmFirstPeakWeight", "bpmFirstPeakSpread", "bpmSecondPeakWeight", "bpmSecondPeakSpread",
-                 "tuningEqualTemperedDeviation", "tuningDiatonicStrength", "tuningNontemperedEnergyRatio", "averageLoudness", "dynamicComplexity",
+                 "tuningEqualTemperedDeviation", "tuningDiatonicStrength", "tuningNontemperedEnergyRatio", "averageLoudness", "dynamicComplexity", "tempoAgreement",
                  "beatsIntervalMean", "beatsIntervalStdev", "beatsIntervalMin", "beatsIntervalMax",
                  "dissonanceStdev", "pitchSalienceStdev", "hpcpEntropyStdev",
                  "bitUsage_bottomBitActivity", "hfSpectralStructure_flatness", "hfSpectralStructure_imagingSymmetry");

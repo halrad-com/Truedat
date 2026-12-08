@@ -2986,7 +2986,7 @@ namespace Truedat.Store
                 ("melCrest","Fixed(4)"), ("melFlatness","Fixed(4)"), ("melKurtosis","Fixed(4)"), ("melSkewness","Fixed(4)"), ("melSpread","Fixed(4)"),
                 ("chordsStrength","Fixed(4)"), ("hpcpEntropy","Fixed(4)"), ("keyVotes_krumhansl_strength","Fixed(4)"), ("keyVotes_temperley_strength","Fixed(4)"), ("keyVotes_edma_strength","Fixed(4)"),
                 ("bpmFirstPeakWeight","Fixed(4)"), ("bpmFirstPeakSpread","Fixed(4)"), ("bpmSecondPeakWeight","Fixed(4)"), ("bpmSecondPeakSpread","Fixed(4)"),
-                ("tuningEqualTemperedDeviation","Fixed(4)"), ("tuningDiatonicStrength","Fixed(4)"), ("tuningNontemperedEnergyRatio","Fixed(4)"), ("averageLoudness","Fixed(4)"), ("dynamicComplexity","Fixed(4)"),
+                ("tuningEqualTemperedDeviation","Fixed(4)"), ("tuningDiatonicStrength","Fixed(4)"), ("tuningNontemperedEnergyRatio","Fixed(4)"), ("averageLoudness","Fixed(4)"), ("dynamicComplexity","Fixed(4)"), ("tempo","Fixed(1)"), ("tempoAgreement","Fixed(4)"),
                 ("beatsIntervalMean","Fixed(4)"), ("beatsIntervalStdev","Fixed(4)"), ("beatsIntervalMin","Fixed(4)"), ("beatsIntervalMax","Fixed(4)"),
                 ("dissonanceStdev","Fixed(4)"), ("pitchSalienceStdev","Fixed(4)"), ("hpcpEntropyStdev","Fixed(4)"),
                 ("bitUsage_bottomBitActivity","Fixed(4)"), ("hfSpectralStructure_flatness","Fixed(4)"), ("hfSpectralStructure_imagingSymmetry","Fixed(4)"),
