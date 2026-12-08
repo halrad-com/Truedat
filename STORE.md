@@ -187,12 +187,18 @@ track analyzed again does, and the marker below says which tracks those are.
 **The marker (schema v5, 2026-11-21).** `track_content.chromaFold` (the catalog's `chromaFold`) is the number of the rules
 the track's saved values were produced under: 2 = the corrected chroma grouping, 3 = the fields above kept at their full
 places, 4 = `.asf` audio, AIFF and WavPack get a codec name (`wma`, `aiff`, `wavpack`) instead of `other` (an older entry is
-relabeled from the type it records when read, so no new analysis is needed for 4). NULL means the track was described before the marker existed. `--refresh-chroma` re-analyzes every track below the
+relabeled from the type it records when read, so no new analysis is needed for 4), 5 = `tempo` and `tempoAgreement` (below)
+from extractor output-x64.9 — read from the output's own build id, so an analysis by an older extractor carries 4. NULL means the track was described before the marker existed. `--refresh-chroma` re-analyzes every track below the
 current number. A store at v4 gains the column when it is opened, after a backup (`truedat.db.bak.v4.<time>`; see *Backups
 of the store* below). The marker is never taken from a different source than the values it speaks for: an arrival that
 carries chroma or beat energy keeps its own marker, a missing one included. A track analyzed again under a different marker
 takes the new values and writes no `value-drift` rows to `conflict`: those rows are for two measurements under the same
 rules that disagree.
+
+**Tempo by TempoCNN (schema v7, 2026-12-08).** `track_content.tempo` (scaled by 10, like `bpm`) and `track_content.tempoAgreement`
+(scaled by 10^4) are the catalog's `tempo` and `tempoAgreement`: the tempo extractor output-x64.9's TempoCNN gives the track, in
+whole BPM, and the share of its patches that voted for it. They sit beside `bpm`, which stays the beat tracker's value. NULL means
+not measured: an older extractor, a track under one TempoCNN patch (about 12 s), or no patch with any signal.
 
 **What was not measured (schema v7).** When the extractor gives no value for one of eleven always-present fields, the
 saved value is a stand-in that reads like a measurement: `bpm` 0, `loudness` -20, `spectralCentroid` 2000, `spectralFlux`

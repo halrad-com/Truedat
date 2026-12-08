@@ -1256,7 +1256,7 @@ A fully analyzed track carries:
 | ------------ | --------- | ----------------------------------------------------------------------------------------------------------- |
 | Core         | 15        | Always present. 12 numeric, plus `key` and `mode` (strings) and `mfcc[]` (13 values).                        |
 | Extended     | 40        | Nullable, omit-when-missing. Loudness envelope, silence, spectral shape, Bark/ERB/Mel band statistics, rhythm/tonal. |
-| Tonal/rhythm | 16        | Nullable, Essentia-derived. `keyVotes` (3 profiles), tempo-histogram peaks, chords, tuning, `averageLoudness`. |
+| Tonal/rhythm | 18        | Nullable, Essentia-derived. `keyVotes` (3 profiles), tempo-histogram peaks, TempoCNN's `tempo` / `tempoAgreement`, chords, tuning, `averageLoudness`. |
 | Harmonic texture | 14    | Nullable, Essentia-derived (2026-08-09). `hpcp12[12]` / `thpcp12[12]` chroma, `dynamicComplexity`, beat-interval summary, within-track frame stdevs, `mfccStdev[13]`. |
 | Timbre arrays | 4        | Nullable, Essentia-derived. `spectralContrastCoeffs[6]`, `spectralContrastValleys[6]`, `beatsLoudnessBandRatio[6]`, `gfcc[13]`. |
 | Authenticity | 3 blocks  | `bitUsage`, `hfEnergyRatio` + method, `hfSpectralStructure`. Populated only where the codec and sample rate make them meaningful. |
@@ -1367,6 +1367,7 @@ All nullable, populated on fresh analysis only (legacy entries lack them until r
 | `chordsNumberRate`                                                                         | `tonal.chords_number_rate`             | Chord vocabulary richness                                                                                                                                |
 | `tuningFrequency`                                                                          | `tonal.tuning_frequency`               | Reference tuning in Hz (~440)                                                                                                                            |
 | `tuningEqualTemperedDeviation` / `tuningDiatonicStrength` / `tuningNontemperedEnergyRatio` | `tonal.tuning_*`                       | Temperament deviation / diatonic strength / non-tempered energy                                                                                          |
+| `tempo` / `tempoAgreement`                                                                 | `rhythm.bpm_tempocnn` / `rhythm.bpm_tempocnn_agreement` | TempoCNN's tempo in whole BPM, beside `bpm` (the beat tracker's), and the share of the track that agrees with it. Extractor .9 and later; absent when not measured (an older extractor, under about 12 s, or no signal) |
 | `averageLoudness`                                                                          | `lowlevel.average_loudness`            | Simple 0..1 loudness (distinct from the LUFS envelope)                                                                                                   |
 
 ## Output Format
@@ -1385,6 +1386,7 @@ All nullable, populated on fresh analysis only (legacy entries lack them until r
       "album": "Album",
       "genre": "Rock",
       "bpm": 128.0,
+      "tempo": 128, "tempoAgreement": 0.93,
       "key": "C",
       "mode": "major",
       "spectralCentroid": 2456.3,
@@ -1427,7 +1429,7 @@ All nullable, populated on fresh analysis only (legacy entries lack them until r
       "averageLoudness": 0.87,
       "hpcp12": [1.0, 0.21, 0.44, "..."],
       "thpcp12": [1.0, 0.33, 0.18, "..."],
-      "chromaFold": 3,
+      "chromaFold": 5,
       "dynamicComplexity": 3.14,
       "beatsIntervalMean": 0.469, "beatsIntervalStdev": 0.011,
       "beatsIntervalMin": 0.44, "beatsIntervalMax": 0.51,

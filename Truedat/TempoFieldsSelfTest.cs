@@ -21,6 +21,39 @@ namespace Truedat
             Parser(assert);
             Catalog(assert);
             StoreAndSidecar(assert);
+            Marker(assert);
+        }
+
+        // The analysis marker (chromaFold) says which rules made a track's values. TempoCNN's fields exist only when the output came
+        // from extractor .9 or later, so the marker is read from the output's own build id: 5 from .9 on, 4 from anything older -
+        // and --refresh-chroma re-analyzes a track only when the extractor installed now can give it a higher one, so an older
+        // extractor never loops over the same tracks.
+        static void Marker(Action<bool, string> assert)
+        {
+            assert(Program.ChromaFoldCurrent == 5 && Program.ChromaFoldBeforeTempo == 4,
+                $"tempo-marker: 5 is TempoCNN's marker, 4 the one before it ({Program.ChromaFoldCurrent}, {Program.ChromaFoldBeforeTempo})");
+            int? Stamp(string json) => Program.ParseEssentiaOutput(json)?.ChromaFold;
+            assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.9\"}}}") == 5, "tempo-marker: output from .9 carries 5");
+            assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.10\"}}}") == 5, "tempo-marker: and from .10 (a number, not a string compare)");
+            assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.8\"}}}") == 4, "tempo-marker: output from .8 carries 4, so a later refresh can fill tempo");
+            assert(Stamp("{}") == 4, "tempo-marker: output naming no build carries 4");
+
+            assert(Program.TempoCapableMd5("136655f07abb984327565059e778d656") && !Program.TempoCapableMd5("192f3cfa530f2f58f04dc2668f4d9643"),
+                "tempo-marker: extractor .9 is known to compute TempoCNN, .8 is not");
+
+            bool savedRefresh = Program._refreshChroma; int savedReach = Program._chromaFoldReachable;
+            try
+            {
+                Program._refreshChroma = true;
+                var four = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 4 };
+                var five = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5 };
+                Program._chromaFoldReachable = 5;
+                assert(!Program.HasCurrentFeatures(four) && Program.HasCurrentFeatures(five),
+                    "tempo-marker: with .9 installed, --refresh-chroma re-analyzes a track at 4 and leaves one at 5");
+                Program._chromaFoldReachable = 4;
+                assert(Program.HasCurrentFeatures(four), "tempo-marker: with an older extractor it leaves a track at 4 alone, so it cannot loop");
+            }
+            finally { Program._refreshChroma = savedRefresh; Program._chromaFoldReachable = savedReach; }
         }
 
         static TrackEntry Entry(double? tempo, double? agreement, char sha) => new TrackEntry

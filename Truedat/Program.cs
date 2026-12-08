@@ -2494,7 +2494,7 @@ namespace Truedat
                // The marker is written for every analyzed track, with or without chroma, so this cannot loop on a silent one.
                // "At least", not "equals": a later build raises the number, and this build must not take that build's tracks
                // for old ones and analyze them again under its own older rules.
-               && (!_refreshChroma || f.ChromaFold >= ChromaFoldCurrent);
+               && (!_refreshChroma || f.ChromaFold >= _chromaFoldReachable);
 
         /// <summary>Content the store lists as lacking edge rows at the current producer version (loaded before a --refresh scan when a
         /// store and edges are in force; null otherwise). <see cref="HasCurrentEntry"/> treats those entries as stale.</summary>
@@ -2593,8 +2593,39 @@ namespace Truedat
         ///   3 = beat energy, the chord-number rate, the zero-crossing spread, the energy fields and the HF energy share kept at
         ///       their full places (FieldPrecision; store schema v6). Until then beat energy kept one digit.
         ///   4 = .asf audio, AIFF and WavPack get their codec name (wma, aiff, wavpack) instead of 'other' (2026-12-06). An entry
-        ///       written earlier is relabeled when the catalog is read (RelabelCodec), so it needs no new analysis for this.</summary>
-        internal const int ChromaFoldCurrent = 4;
+        ///       written earlier is relabeled when the catalog is read (RelabelCodec), so it needs no new analysis for this.
+        ///   5 = tempo / tempoAgreement: TempoCNN's tempo beside bpm (extractor output-x64.9, 2026-12-08). Unlike the others this
+        ///       one depends on the extractor, not only on truedat: the marker is read from the output's own build id
+        ///       (<see cref="ChromaFoldForBuild"/>), so an analysis by an older extractor carries 4 and a later refresh can fill it.</summary>
+        internal const int ChromaFoldCurrent = 5;
+        /// <summary>The marker an analysis gets when the extractor that made it computes no TempoCNN tempo (before output-x64.9).</summary>
+        internal const int ChromaFoldBeforeTempo = 4;
+        /// <summary>The highest marker the extractor this run uses can produce; <c>--refresh-chroma</c> re-analyzes only below it, so an
+        /// older extractor never re-analyzes the same tracks forever. Set by each scan mode once it has found its extractor
+        /// (<see cref="NoteExtractorForMarker"/>); the current marker until then.</summary>
+        internal static int _chromaFoldReachable = ChromaFoldCurrent;
+
+        /// <summary>The extractor builds (by MD5) that compute TempoCNN's tempo (rhythm.bpm_tempocnn): output-x64.9 and later.</summary>
+        static readonly HashSet<string> TempoCapableMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "136655f07abb984327565059e778d656",   // .9 (b186f7a)
+        };
+        internal static bool TempoCapableMd5(string? md5) => md5 != null && TempoCapableMd5s.Contains(md5);
+
+        /// <summary>Called by each scan mode with the extractor it found: fixes the marker <c>--refresh-chroma</c> compares against.</summary>
+        internal static void NoteExtractorForMarker(string? exePath)
+            => _chromaFoldReachable = exePath != null && TempoCapableMd5(_extractorMd5ByPath.GetOrAdd(exePath, p => ExtractorMd5(p) ?? ""))
+                ? ChromaFoldCurrent : ChromaFoldBeforeTempo;
+
+        /// <summary>The marker for an analysis, from the build id its output names (metadata.version.extractor_build, written since
+        /// output-x64.5): TempoCNN's fields exist from output-x64.9 on. A missing or unreadable id is an older build.</summary>
+        internal static int ChromaFoldForBuild(string? build)
+        {
+            const string prefix = "output-x64.";
+            return build != null && build.StartsWith(prefix, StringComparison.Ordinal)
+                   && int.TryParse(build.Substring(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n)
+                   && n >= 9 ? ChromaFoldCurrent : ChromaFoldBeforeTempo;
+        }
         /// <summary><c>--refresh-chroma</c>: re-analyze every track that does not carry the current marker. Opt-in — on
         /// a library scanned before the marker's current number that is every track, a full pass.</summary>
         internal static bool _refreshChroma;
@@ -4791,7 +4822,7 @@ namespace Truedat
 
                 var afBaseDir = AppDomain.CurrentDomain.BaseDirectory;
                 var afFileDir = Path.GetDirectoryName(Path.GetFullPath(analyzeFilePath)) ?? ".";
-                var afEssentiaExe = FindTool("essentia_streaming_extractor_music.exe", afBaseDir, afFileDir, Environment.CurrentDirectory);
+                var afEssentiaExe = FindTool("essentia_streaming_extractor_music.exe", afBaseDir, afFileDir, Environment.CurrentDirectory); NoteExtractorForMarker(afEssentiaExe);
 
                 if (afEssentiaExe == null)
                 {
@@ -5494,7 +5525,7 @@ namespace Truedat
 
                 // Find Essentia (mirror MoodsMode resolution).
                 var flBaseDir = AppDomain.CurrentDomain.BaseDirectory;
-                var flEssentiaExe = FindTool("essentia_streaming_extractor_music.exe", flBaseDir, Environment.CurrentDirectory);
+                var flEssentiaExe = FindTool("essentia_streaming_extractor_music.exe", flBaseDir, Environment.CurrentDirectory); NoteExtractorForMarker(flEssentiaExe);
                 if (flEssentiaExe == null)
                 {
                     Console.Error.WriteLine("Error: essentia_streaming_extractor_music.exe not found");
@@ -6335,7 +6366,7 @@ namespace Truedat
             }
 
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            var essentiaExe = FindTool("essentia_streaming_extractor_music.exe", baseDir, outputDir, Environment.CurrentDirectory);
+            var essentiaExe = FindTool("essentia_streaming_extractor_music.exe", baseDir, outputDir, Environment.CurrentDirectory); NoteExtractorForMarker(essentiaExe);
             var catalogPath = DefaultCatalog(out var catalogWhere);
 
             Console.WriteLine("=== Tool Check ===");
@@ -12337,7 +12368,7 @@ namespace Truedat
         // loop dropped most of each APE file — any .5 APE analysis is truncated and .6
         // changes it (WMA Lossless: same decoder family, untested). The refresh set after
         // .6 is the catalog's .ape entries (+ wmalossless .wma), not the library.
-        internal const string LatestExtractorMd5 = "192f3cfa530f2f58f04dc2668f4d9643";
+        internal const string LatestExtractorMd5 = "136655f07abb984327565059e778d656";
 
         /// <summary>The extractor builds we know, by MD5 → the build's NAME and nothing else. What each build changed is
         /// reference material (SBOM.md, essentia-build/OUTPUT-BUILDS.md), not something a scan recites: the only thing the
@@ -12345,6 +12376,7 @@ namespace Truedat
         /// its own MD5 here under the shared name — a deployed earlier drop must still resolve by name.</summary>
         static readonly Dictionary<string, string> KnownExtractors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["136655f07abb984327565059e778d656"] = "output-x64.9",   // b186f7a: TempoCNN's tempo beside rhythm.bpm, without TensorFlow
             ["192f3cfa530f2f58f04dc2668f4d9643"] = "output-x64.8",   // 0ed34b3: the .7 sources, built profile-guided with LTO
             ["0fb6f804f8f53dad65c4c963e6447e47"] = "output-x64.7",   // 220d877: shared decode, fused chords/tuning HPCP
             ["64b55cec008649c673fa13c9ab8dd4b6"] = "output-x64.6",   // 296f87d: drop 2 — decoder fix + scan profile
@@ -12365,6 +12397,7 @@ namespace Truedat
             "64b55cec008649c673fa13c9ab8dd4b6",   // .6 drop 2 (296f87d)
             "0fb6f804f8f53dad65c4c963e6447e47",   // .7 (220d877)
             "192f3cfa530f2f58f04dc2668f4d9643",   // .8 (0ed34b3)
+            "136655f07abb984327565059e778d656",   // .9 (b186f7a)
         };
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _extractorMd5ByPath = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -12379,6 +12412,7 @@ namespace Truedat
         {
             "0fb6f804f8f53dad65c4c963e6447e47",   // .7 (220d877)
             "192f3cfa530f2f58f04dc2668f4d9643",   // .8 (0ed34b3): the same sources, so the same spool
+            "136655f07abb984327565059e778d656",   // .9 (b186f7a): the same spool; the TempoCNN pass replays it too
         };
 
         internal static bool SpoolCapable(string exePath)
@@ -23581,7 +23615,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(cl.Exists(l => l.StartsWith("    " + "edges".PadRight(17) + " true", StringComparison.Ordinal)), $"config-listing: edges' value sits on the key's own line at {cw} columns");
                 }
                 // -v environment check: the extractor reads as its build name and whether it is current; ffmpeg as its version token.
-                Assert(ExtractorBuildLabel(LatestExtractorMd5) == "output-x64.8 (current)", $"env: the current extractor is labelled current ({ExtractorBuildLabel(LatestExtractorMd5)})");
+                Assert(ExtractorBuildLabel(LatestExtractorMd5) == "output-x64.9 (current)", $"env: the current extractor is labelled current ({ExtractorBuildLabel(LatestExtractorMd5)})");
                 Assert(ExtractorBuildLabel("6f47bdfcaadfd4f510c5e1621c07945d") == "output-x64.5 (older; update the extractor)", $"env: an older known build says so ({ExtractorBuildLabel("6f47bdfcaadfd4f510c5e1621c07945d")})");
                 Assert(ExtractorBuildLabel("0123456789abcdef0123456789abcdef").StartsWith("unrecognized build", StringComparison.Ordinal), "env: an unknown build is unrecognized");
                 // Operator 2026-11-22, on the scan header's extractor line: "wtf is that saying". The registry holds build NAMES;
@@ -30885,7 +30919,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     TuningDiatonicStrength = tuningDiatonicStrength,
                     TuningNontemperedEnergyRatio = tuningNontemperedEnergyRatio,
                     AverageLoudness = averageLoudness,
-                    ChromaFold = ChromaFoldCurrent,   // every analysis by this build, chroma or not
+                    ChromaFold = ChromaFoldForBuild(NavStr(root, "metadata.version.extractor_build")),   // every analysis, chroma or not; 5 only from an extractor with TempoCNN
                     NotMeasured = string.Join(",", notMeasured),
                     Hpcp12 = hpcp12,
                     DynamicComplexity = dynamicComplexity,

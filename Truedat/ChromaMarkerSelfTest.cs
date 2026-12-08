@@ -44,9 +44,14 @@ namespace Truedat
         {
             assert(Program.ChromaFoldCurrent >= 2, $"chroma-marker: the marker is at or past 2, the corrected chroma grouping ({Program.ChromaFoldCurrent})");
 
+            // From marker 5 the number also depends on the extractor (TempoCNN, output-x64.9): an output naming no build carries
+            // the marker before it. TempoFieldsSelfTest pins the build-to-marker rule.
             var parsed = Program.ParseEssentiaOutput("{}");
-            assert(parsed != null && parsed.ChromaFold == Program.ChromaFoldCurrent,
+            assert(parsed != null && parsed.ChromaFold == Program.ChromaFoldBeforeTempo,
                 $"chroma-marker: every analysis carries the marker, even one with no chroma at all ({parsed?.ChromaFold?.ToString() ?? "none"})");
+            var fromCurrent = Program.ParseEssentiaOutput("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.9\"}}}");
+            assert(fromCurrent != null && fromCurrent.ChromaFold == Program.ChromaFoldCurrent,
+                $"chroma-marker: and an analysis by the current extractor carries the current one ({fromCurrent?.ChromaFold?.ToString() ?? "none"})");
 
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "chroma-" + Guid.NewGuid().ToString("N"));
             try
