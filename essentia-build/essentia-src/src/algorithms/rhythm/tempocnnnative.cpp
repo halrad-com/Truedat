@@ -229,7 +229,15 @@ void TempoCNNNative::emitFrame(bool atEnd) {
   if (atEnd && standard::TempoCNNNative::isLastFrame(_nextStart, _total)) _done = true;
   _nextStart += tempocnn::kHopSize;
 
-  const long long keep = _nextStart > 0 ? (long long)_nextStart : 0;
+  // Discard the samples no later frame can reach back to. The next frame's
+  // start is where that line is - but at the final PADDED frame it lies PAST
+  // the end of the audio, and only _total samples were ever buffered, so the
+  // line has to be clamped to what is actually held. Without the clamp the
+  // erase was handed an end iterator past end() for every length that is not a
+  // whole number of hops: undefined behaviour that nothing reported, because
+  // the vector was never read again and no byte outside it was touched.
+  long long keep = _nextStart > 0 ? (long long)_nextStart : 0;
+  if (keep > _total) keep = _total;
   if (keep > _base) {
     _pending.erase(_pending.begin(), _pending.begin() + (size_t)(keep - _base));
     _base = keep;

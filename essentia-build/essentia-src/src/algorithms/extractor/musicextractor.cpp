@@ -354,7 +354,18 @@ void MusicExtractor::compute() {
                                          "downmix",         downmix,
                                          "spoolKey",        _spoolKey,
                                          "spoolMode",       _replayMode);
-    rhythm->createNetworkTempoCNN(loader_t->output("audio"), results);
+    // The requested slice, which MonoLoader has no parameters for: both
+    // EasyLoader passes above honour startTime/endTime, so without this the
+    // tempo would describe the whole file while every other feature described
+    // the slice (found in review, 2026-12-08). A Trimmer rather than
+    // EasyLoader, because EasyLoader would also replay-gain and clip the audio,
+    // which is the thing this branch has its own loader to avoid.
+    streaming::Algorithm* trim_t = factory.create("Trimmer",
+                                       "sampleRate", (Real)essentia::tempocnn::kSampleRate,
+                                       "startTime",  startTime,
+                                       "endTime",    endTime);
+    loader_t->output("audio") >> trim_t->input("signal");
+    rhythm->createNetworkTempoCNN(trim_t->output("signal"), results);
     scheduler::Network network_t(loader_t);
     network_t.run();
     if (x6profile::enabled()) x6profile::addStep("total", x6profile::now() - x6t0);

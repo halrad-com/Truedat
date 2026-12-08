@@ -456,6 +456,58 @@ def buildRegFile(ctx):
     return algos
 
 
+def buildTempoCNNWeights(ctx):
+    # truedat output-x64.9. The TempoCNN network's weights are compiled into the
+    # library: essentia/utils/tempocnn_models.cpp includes
+    # tempocnn_models/<model>.inc, generated from the committed
+    # essentia-build/tempocnn/<model>.bin by tempocnn/gen_weights.py. The .inc
+    # files are ignored by git (3.9 MB of generated C++ per model), so they are
+    # made HERE, in the build itself, like the registration file above - and
+    # not by one wrapper script, which is what they were until 2026-12-08: a
+    # clean checkout built through build_essentia.sh, run-x8-build.sh or plain
+    # waf then reached the #include with nothing there (found in review; a
+    # working tree that had run the wrapper once hid it).
+    #
+    # Which models: deeptemp unless -DTEMPOCNN_NO_DEEPTEMP, deepsquare only with
+    # -DTEMPOCNN_WITH_DEEPSQUARE - the same switches tempocnn_models.cpp reads.
+    # A .inc is regenerated only when it was not made from the .bin there now:
+    # gen_weights.py writes the source's md5 into the .inc's header, and that
+    # line is what is compared.
+    import hashlib
+    import subprocess
+    src_dir = ctx.path.abspath()
+    weights = os.path.normpath(os.path.join(src_dir, '..', '..', 'tempocnn'))
+    gen = os.path.join(weights, 'gen_weights.py')
+    out_dir = os.path.join(src_dir, 'essentia', 'utils', 'tempocnn_models')
+    switches = ' '.join(ctx.env.CXXFLAGS or []) + ' ' + ' '.join(ctx.env.DEFINES or [])
+    wanted = []
+    if 'TEMPOCNN_NO_DEEPTEMP' not in switches:
+        wanted.append('deeptemp')
+    if 'TEMPOCNN_WITH_DEEPSQUARE' in switches:
+        wanted.append('deepsquare')
+    if not os.path.isdir(out_dir):
+        os.makedirs(out_dir)
+    for model in wanted:
+        src = os.path.join(weights, model + '.bin')
+        inc = os.path.join(out_dir, model + '.inc')
+        if not os.path.isfile(src):
+            ctx.fatal('TempoCNN: no weights at %s, and this build carries the %s model' % (src, model))
+        with open(src, 'rb') as f:
+            md5 = hashlib.md5(f.read()).hexdigest()
+        stamp = '// source md5 ' + md5
+        current = False
+        if os.path.isfile(inc):
+            with open(inc) as f:
+                current = any(f.readline().strip() == stamp for _ in range(4))
+        if current:
+            print('TempoCNN weights: %s.inc is current (from %s.bin, md5 %s)' % (model, model, md5))
+            continue
+        rc = subprocess.call([sys.executable, '-I', gen, src, model, inc])
+        if rc != 0:
+            ctx.fatal('TempoCNN: generating %s from %s failed (exit %d)' % (inc, src, rc))
+        print('TempoCNN weights: %s.inc generated from %s.bin, md5 %s' % (model, model, md5))
+
+
 def build(ctx):
     print('→ building from ' + ctx.path.abspath())
 
@@ -469,6 +521,7 @@ def build(ctx):
     sys.path = [ctx.path.find_dir('..')] + sys.path
 
     algos = buildRegFile(ctx)
+    buildTempoCNNWeights(ctx)
 
     sources = ctx.path.ant_glob('essentia/**/*.cpp')
 
@@ -532,11 +585,43 @@ def build(ctx):
     else:
         print('Building without 3rdparty Cephes library code (Bessel functions) because SNR algorithm is ignored')
 
+    # truedat output-x64.9: the TempoCNN network's translation unit at -O3, and
+    # only that one (operator, 2026-12-08). The network's arithmetic is in
+    # essentia/utils/tempocnn_net.h and is compiled where tempocnnnative.cpp
+    # includes it. At -O2, GCC 13 vectorizes with its "very cheap" cost model,
+    # which declines any loop that needs a scalar tail - and the convolution's
+    # hot loops run over a width known only at run time, so at -O2 they stay
+    # scalar. At -O3 they are vectorized (16-byte SSE2: the build stays baseline
+    # x86-64, no -march, so this needs no new CPU). Measured on the network
+    # alone: 2.16-2.36x, and BIT-IDENTICAL against Essentia's reference, which
+    # follows from the loops being elementwise (SIMD reorders no single
+    # element's arithmetic) with -ffp-contract=off keeping multiply and add
+    # apart. -O3 comes after whatever -O the build passes, so it wins for this
+    # file and every other flag (-ffp-contract=off, the PGO and LTO flags) is
+    # kept. See OUTPUT-BUILDS.md, output-x64.9.
+    tempocnn_node = ctx.path.find_resource('algorithms/rhythm/tempocnnnative.cpp')
+    # USE_LIBS is a space-separated STRING here (configure builds it with
+    # += ' FFTW' and so on), so this is appended as one too
+    tempocnn_use = ''
+    if tempocnn_node is not None and tempocnn_node in sources:
+        sources = [ s for s in sources if s != tempocnn_node ]
+        o3 = [ '-O3' ]
+        if not ctx.env.BUILD_STATIC:
+            o3 += ctx.env.CXXFLAGS_cxxshlib   # objects going into a shared library need PIC
+        ctx.objects(
+            source   = [ tempocnn_node ],
+            target   = 'tempocnn_o3',
+            use      = ctx.env.USE_LIBS,
+            includes = ctx.env.INCLUDES,
+            cxxflags = o3,
+        )
+        tempocnn_use = ' tempocnn_o3'
+
     if ctx.env.BUILD_STATIC:
         ctx.stlib(
             source   = sources,
             target   = 'essentia',
-            use      = ctx.env.USE_LIBS,
+            use      = ctx.env.USE_LIBS + tempocnn_use,
             install_path = '${PREFIX}/lib',
             #includes = ctx.env.includes
         )
@@ -544,7 +629,7 @@ def build(ctx):
         ctx.shlib(
             source   = sources,
             target   = 'essentia',
-            use      = ctx.env.USE_LIBS,
+            use      = ctx.env.USE_LIBS + tempocnn_use,
             includes = ctx.env.INCLUDES,
             cxxflags = [ '-w' ],
             install_path = '${PREFIX}/lib'

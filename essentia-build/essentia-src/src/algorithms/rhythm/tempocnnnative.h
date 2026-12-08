@@ -10,8 +10,12 @@
  * Two forms, as elsewhere in Essentia:
  *   standard   the whole 11025 Hz mono signal at once (the native test's path)
  *   streaming  an accumulator: it keeps the frame being filled and the last 256
- *              mel frames, runs each patch as it completes, and holds nothing
- *              else - so a long track costs the same as a short one
+ *              mel frames, and runs each patch as it completes rather than
+ *              holding the track. What it does keep per patch is that patch's
+ *              tempo and winning probability, 8 bytes, so the one part that
+ *              grows with length grows by about 4.8 KB an hour of audio - not
+ *              nothing, which an earlier version of this comment claimed, but
+ *              not a whole-track buffer either (found in review, 2026-12-08)
  * Both run the same framing and the same patches, from the same code.
  *
  * The framing is written out here rather than taken from Essentia's FrameCutter

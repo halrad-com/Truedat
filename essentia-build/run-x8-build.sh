@@ -67,9 +67,22 @@
 #   -j8: mingw g++ peaks around 0.5 GB per process on this tree; X8_JOBS overrides.
 cd "$(dirname "$0")" || exit 1
 ROOT="$(pwd)"
-LOG="$ROOT/${3:-build-x8.log}"
+# The log: none = build-x8.log under ROOT, relative = under ROOT, absolute = as
+# given - the same rule run-x9-build.sh uses, so a log it hands over lands where
+# it said. (Until 2026-12-08 this prefixed ROOT onto ANY path, so x9's absolute
+# default became ROOT/ROOT/..., a directory that does not exist, and every
+# redirection into it failed - configure included. Found in review.) Its folder
+# is created: on a fresh checkout spike-x9/ does not exist.
+case "${3:-}" in
+  "") LOG="$ROOT/build-x8.log" ;;
+  /*) LOG="$3" ;;
+  *)  LOG="$ROOT/$3" ;;
+esac
+mkdir -p "$(dirname "$LOG")" || { echo "run-x8-build.sh: cannot create the log's folder $(dirname "$LOG")"; exit 4; }
 fail() { echo "run-x8-build.sh: $1" | tee -a "$LOG"; echo "EXIT=${2:-4}" >> "$LOG"; exit "${2:-4}"; }
-: > "$LOG"
+# A wrapper that has already written its own lines to this log sets
+# X8_LOG_APPEND=1, so they are kept rather than truncated away.
+[ "${X8_LOG_APPEND:-0}" = 1 ] || : > "$LOG"
 [ -n "${1:-}" ] && [ -n "${2:-}" ] || fail "usage: run-x8-build.sh <dest dir> <training list | profile.tar.gz> [<log file>]"
 DEST="$1"
 LIST="$2"
