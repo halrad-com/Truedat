@@ -102,9 +102,21 @@ namespace Truedat.Store
         internal int HandLibraryRootsTo(string fromMachine, string toMachine)
         {
             if (string.Equals(fromMachine, toMachine, StringComparison.Ordinal)) return 0;
-            Exec("UPDATE library_root SET machine_id = ? WHERE role = 'primary' AND machine_id = ? " +
-                 "AND NOT EXISTS (SELECT 1 FROM library_root other WHERE other.machine_id = ? AND other.path = library_root.path);", toMachine, fromMachine, toMachine);
-            return Db.Changes;
+            // Every copy under a folder handed over now shows the new machine (present_copy's machine_id and hostname), so each is
+            // a change for a reader: numbered here, in the caller's transaction, not left for a later write to the copy.
+            var handed = new List<long>();
+            using (var st = Db.Prepare("SELECT id FROM library_root WHERE role = 'primary' AND machine_id = ? " +
+                       "AND NOT EXISTS (SELECT 1 FROM library_root other WHERE other.machine_id = ? AND other.path = library_root.path) ORDER BY id;"))
+            {
+                st.Bind(1, fromMachine); st.Bind(2, toMachine);
+                while (st.Step()) handed.Add(st.GetInt64(0));
+            }
+            foreach (var rootId in handed)
+            {
+                Exec("UPDATE library_root SET machine_id = ? WHERE id = ?;", toMachine, rootId);
+                CopyChange.ChangedUnderRoot(this, rootId);
+            }
+            return handed.Count;
         }
 
         internal string? FindMachineByHost(string hostname)
@@ -140,6 +152,7 @@ namespace Truedat.Store
                     if (!string.Equals(r.Role, "primary", StringComparison.OrdinalIgnoreCase) && string.Equals(CanonicalPath.Root(r.Path), want, StringComparison.OrdinalIgnoreCase))
                     {
                         Exec("UPDATE library_root SET role = 'primary' WHERE id = ?;", r.Id);
+                        CopyChange.ChangedUnderRoot(this, r.Id);   // every copy under it now shows root_role primary in present_copy
                         StoreLog.Info($"root {r.Path} was registered on this machine as a {r.Role}; it is the library's own path here, so it is now primary");
                         return r.Id;
                     }

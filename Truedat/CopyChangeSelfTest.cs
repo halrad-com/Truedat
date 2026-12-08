@@ -20,6 +20,7 @@ namespace Truedat
                 {
                     Stamps(assert, root);
                     Locations(assert, root);
+                    RootOwner(assert, root);
                     Codec(assert, root);
                     Hashes(assert, root);
                     EmbeddedNul(assert, root);
@@ -112,6 +113,54 @@ namespace Truedat
                 $"copy-change: moving a root numbers every copy under it, all with one number ({beforeMove} -> {after})");
             string pc = Q(store, $"SELECT root_path || '|' || display_path FROM present_copy WHERE display_path = '{xMoved}';");
             assert(pc.StartsWith(moved + "|", StringComparison.OrdinalIgnoreCase), $"copy-change: present_copy shows the moved path ({pc})");
+        }
+
+        // D4 (2026-12-07): a root's role or owner is part of what present_copy shows for every copy under it (root_role, machine_id,
+        // hostname). A mirror root promoted to primary by a later import, and the library's folders handed to the computer that adopts
+        // the store, change that for copies the write never touches, so those copies must take a new number too.
+        static void RootOwner(Action<bool, string> assert, string root)
+        {
+            string music = Path.Combine(root, "m6"); Directory.CreateDirectory(music);
+            string a = Path.Combine(music, "a.flac"), b = Path.Combine(music, "b.flac");
+            var store = Path.Combine(root, "l6", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "l6"));
+            string Meta() => Q(store, "SELECT value FROM store_meta WHERE key = 'change_seq';");
+            string Shown(string path) => Q(store, $"SELECT root_role || '|' || hostname FROM present_copy WHERE display_path = '{path}';");
+
+            ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [a] = Entry('a', 0.5) },
+                music, "mirror", true, "essentia", "copychange-selftest", "fixture", null, null);
+            long baseline = long.Parse(Meta());
+            string before = Shown(a);
+            Scan(store, music, b, Entry('b', 0.6));   // b imported as primary at the same folder: the mirror row becomes primary
+            string after = Shown(a);
+            assert(before.StartsWith("mirror|") && after.StartsWith("primary|") && long.Parse(Seq(store, a)) > baseline,
+                $"copy-change: a copy under a mirror root promoted to primary by another copy's import takes a new number ({before} -> {after}, seq {Seq(store, a)} vs baseline {baseline})");
+
+            baseline = long.Parse(Meta());
+            int handed;
+            using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
+            {
+                var carried = MachineIdentity.EnsureMinted(os.Dal, "CARRIED-TO", DateTime.UtcNow.ToString("o"));
+                using var tx = os.Db.BeginTransaction();
+                string hostBefore = os.Db.ExecScalar("SELECT value FROM store_meta WHERE key = 'machine_id';") ?? "";
+                carried.ForWrites(os.Dal, adopt: true, DateTime.UtcNow.ToString("o"));
+                handed = int.Parse(os.Db.ExecScalar($"SELECT count(*) FROM library_root WHERE machine_id <> '{hostBefore}' AND role = 'primary';") ?? "0");
+                tx.Complete();
+            }
+            string adopted = Shown(a);
+            assert(handed == 1 && adopted.EndsWith("|CARRIED-TO", StringComparison.OrdinalIgnoreCase) && long.Parse(Seq(store, a)) > baseline
+                   && long.Parse(Seq(store, b)) > baseline,
+                $"copy-change: adopting the store hands the library's folder to this computer and every copy under it takes a new number ({after} -> {adopted}, seq a {Seq(store, a)} b {Seq(store, b)} vs baseline {baseline})");
+
+            // The count of folders handed over is what the adoption reports, and numbering the copies under them must not change it.
+            using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
+            using (var tx = os.Db.BeginTransaction())
+            {
+                string now = os.Db.ExecScalar("SELECT machine_id FROM library_root WHERE role = 'primary';") ?? "";
+                string other = os.Db.ExecScalar($"SELECT id FROM machine WHERE id <> '{now}' ORDER BY created_utc LIMIT 1;") ?? "";
+                int back = os.Dal.HandLibraryRootsTo(now, other);
+                tx.Complete();
+                assert(back == 1, $"copy-change: handing one folder with two copies under it reports one folder ({back})");
+            }
         }
 
         // A codec an earlier build held as 'other' (its raw TagLib type now has a name) is renamed when the copy is next written, and
