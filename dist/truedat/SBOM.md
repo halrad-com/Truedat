@@ -76,7 +76,7 @@ skipping the fold.
 
 | File                                                      | MD5                                | SHA-256                                                            |
 | --------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
-| `essentia_streaming_extractor_music.exe` (`output-x64.9`) | `136655f07abb984327565059e778d656` | `a87e52e6d5e2d39817bf61fdcbea2c8a87c477ea1ffdfed720da7983e0fb3d3d` |
+| `essentia_streaming_extractor_music.exe` (`output-x64.9`) | `501b0788433623d3eb1043b7726de305` | `ed4dd089a5a05dab1102fd54d8f8f08162458df58b4fc7c942f079e21099787b` |
 
 Place it in the same folder as `truedat.exe`.
 

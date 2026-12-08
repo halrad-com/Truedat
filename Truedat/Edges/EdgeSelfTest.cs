@@ -65,8 +65,8 @@ namespace Truedat.Edges
                 var id = Program.ExtractorBuildId(exe);
                 assert(id == build, $"the committed {build} exe resolves to its build name (got {id})");
             }
-            assert(string.Equals(Program.LatestExtractorMd5, "136655f07abb984327565059e778d656", StringComparison.OrdinalIgnoreCase),
-                $"the latest known extractor is .9 (b186f7a; got {Program.LatestExtractorMd5})");
+            assert(string.Equals(Program.LatestExtractorMd5, "501b0788433623d3eb1043b7726de305", StringComparison.OrdinalIgnoreCase),
+                $"the latest known extractor is .9 (7b059e3; got {Program.LatestExtractorMd5})");
             assert(!EdgeProducer.SupportsFrames("output-x64.4") && EdgeProducer.SupportsFrames("output-x64.5") && EdgeProducer.SupportsFrames("output-x64.6")
                    && EdgeProducer.SupportsFrames("output-x64.7") && EdgeProducer.SupportsFrames("output-x64.8") && EdgeProducer.SupportsFrames("output-x64.9")
                    && !EdgeProducer.SupportsFrames(null),

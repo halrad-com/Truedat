@@ -2609,6 +2609,7 @@ namespace Truedat
         static readonly HashSet<string> TempoCapableMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "136655f07abb984327565059e778d656",   // .9 (b186f7a)
+            "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3): profiler fix only, same values
         };
         internal static bool TempoCapableMd5(string? md5) => md5 != null && TempoCapableMd5s.Contains(md5);
 
@@ -12368,7 +12369,7 @@ namespace Truedat
         // loop dropped most of each APE file — any .5 APE analysis is truncated and .6
         // changes it (WMA Lossless: same decoder family, untested). The refresh set after
         // .6 is the catalog's .ape entries (+ wmalossless .wma), not the library.
-        internal const string LatestExtractorMd5 = "136655f07abb984327565059e778d656";
+        internal const string LatestExtractorMd5 = "501b0788433623d3eb1043b7726de305";
 
         /// <summary>The extractor builds we know, by MD5 → the build's NAME and nothing else. What each build changed is
         /// reference material (SBOM.md, essentia-build/OUTPUT-BUILDS.md), not something a scan recites: the only thing the
@@ -12376,7 +12377,8 @@ namespace Truedat
         /// its own MD5 here under the shared name — a deployed earlier drop must still resolve by name.</summary>
         static readonly Dictionary<string, string> KnownExtractors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["136655f07abb984327565059e778d656"] = "output-x64.9",   // b186f7a: TempoCNN's tempo beside rhythm.bpm, without TensorFlow
+            ["501b0788433623d3eb1043b7726de305"] = "output-x64.9",   // 7b059e3: the same, with the profiler booking network2 and TempoCNN to their own phases
+            ["136655f07abb984327565059e778d656"] = "output-x64.9",   // b186f7a: TempoCNN's tempo beside rhythm.bpm, without TensorFlow (replaced by 501b0788)
             ["192f3cfa530f2f58f04dc2668f4d9643"] = "output-x64.8",   // 0ed34b3: the .7 sources, built profile-guided with LTO
             ["0fb6f804f8f53dad65c4c963e6447e47"] = "output-x64.7",   // 220d877: shared decode, fused chords/tuning HPCP
             ["64b55cec008649c673fa13c9ab8dd4b6"] = "output-x64.6",   // 296f87d: drop 2 — decoder fix + scan profile
@@ -12398,6 +12400,7 @@ namespace Truedat
             "0fb6f804f8f53dad65c4c963e6447e47",   // .7 (220d877)
             "192f3cfa530f2f58f04dc2668f4d9643",   // .8 (0ed34b3)
             "136655f07abb984327565059e778d656",   // .9 (b186f7a)
+            "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3)
         };
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _extractorMd5ByPath = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -12413,6 +12416,7 @@ namespace Truedat
             "0fb6f804f8f53dad65c4c963e6447e47",   // .7 (220d877)
             "192f3cfa530f2f58f04dc2668f4d9643",   // .8 (0ed34b3): the same sources, so the same spool
             "136655f07abb984327565059e778d656",   // .9 (b186f7a): the same spool; the TempoCNN pass replays it too
+            "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3)
         };
 
         internal static bool SpoolCapable(string exePath)
