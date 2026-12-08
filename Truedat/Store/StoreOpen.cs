@@ -70,6 +70,15 @@ namespace Truedat.Store
             {
                 db = SqliteDb.Open(full, create, exclusiveLocking: network);
                 SchemaMigrator.Apply(db, truedatVersion);
+                // A store at the current number made by an earlier preview build, before a column was added to that schema in place:
+                // the migrator runs no script on it, so it lacks what this build reads. An unreleased schema is rebuilt, never
+                // upgraded (operator 2026-12-06; on this case 2026-12-08: detect and block with a clear path), so this refuses
+                // before anything is written to it.
+                var missing = TrackEntryMapper.MissingStoreColumns(db);
+                if (missing.Count > 0)
+                    throw new StoreException($"The store {full} was made by an earlier preview build of schema {SchemaMigrator.ReadVersion(db)} and lacks "
+                        + $"columns this build uses ({string.Join(", ", missing.ConvertAll(m => m.Substring(m.IndexOf('.') + 1)))}). Move truedat.db aside, "
+                        + "then run truedat --store-import (it rebuilds the store from the catalog, reading no audio) and truedat --refresh-chroma.");
                 dal = new StoreDal(db);
                 var machine = MachineIdentity.EnsureMinted(dal, Environment.MachineName, nowUtc);
                 FoldNestedRoots(db, dal, nowUtc);   // a store left with nested primary roots is repaired before anything reads it

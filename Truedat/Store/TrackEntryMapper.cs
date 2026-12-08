@@ -199,6 +199,22 @@ namespace Truedat.Store
         };
 
         static readonly string[] Names = Array.ConvertAll(Cols, c => c.Name);
+
+        /// <summary>The columns this build reads and writes that the store's tables lack, as "table.column". Empty for a store
+        /// the migrator brought to the current schema; not empty for one an earlier preview build made at the same number,
+        /// before a column was added to that schema's script in place (a store already at a version runs no script).</summary>
+        internal static List<string> MissingStoreColumns(SqliteDb db)
+        {
+            var missing = new List<string>();
+            foreach (var (table, wanted) in new[] { ("track_content", ContentColumnNames), ("track_copy", CopyColumnNames) })
+            {
+                var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var st = db.Prepare($"SELECT name FROM pragma_table_info('{table}');"))
+                    while (st.Step()) have.Add(st.GetString(0) ?? "");
+                foreach (var c in wanted) if (!have.Contains(c)) missing.Add(table + "." + c);
+            }
+            return missing;
+        }
         internal static IReadOnlyList<string> ColumnNames => Names;
 
         // ---- v2 split (operator invariant: file 1 : locations many : audio description 1).

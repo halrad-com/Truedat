@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using Truedat.Store;
 
@@ -21,6 +22,50 @@ namespace Truedat
             TestReadOnly(assert);
             TestRecordGeneration(assert);
             TestCli(assert);
+            TestPreviewStoreCompleted(assert);
+        }
+
+        // A store made at schema 7 by an earlier preview build lacks the columns added to v7.sql since (tempo, tempoAgreement,
+        // 2026-12-08): the migrator runs no script on a store already at its version, so the mapper's SELECT failed with "no such
+        // column" and the run ended in an unhandled error. An unreleased schema is rebuilt, never upgraded (operator 2026-12-06,
+        // and 2026-12-08 on this case: detect and block with a clear path forward), so opening it is refused, naming what is
+        // missing and the two commands that rebuild it; nothing is written, not even a backup.
+        static void TestPreviewStoreCompleted(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Path.Combine(dir, "truedat.db");
+            try
+            {
+                MakeStore(store, StoreSchema.CurrentVersion);
+                using (var db = SqliteDb.Open(store, false))
+                {
+                    db.Exec("ALTER TABLE track_content DROP COLUMN tempo;");
+                    db.Exec("ALTER TABLE track_content DROP COLUMN tempoAgreement;");
+                }
+                var before = File.ReadAllBytes(store);
+                string? message = null; bool plain = false;
+                try { using (OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } }
+                catch (StoreException ex) { plain = true; message = ex.Message; }
+                catch (Exception ex) { message = ex.GetType().Name + ": " + ex.Message; }
+                assert(plain && message != null && message.Contains("tempo") && message.Contains("tempoAgreement")
+                       && message.Contains("--store-import") && message.Contains("--refresh-chroma"),
+                    $"store-open: a schema 7 store from an earlier preview build is refused, naming the missing columns and the way forward ({message ?? "opened"})");
+                assert(Directory.GetFiles(dir, "truedat.db.bak.*").Length == 0 && System.Linq.Enumerable.SequenceEqual(before, File.ReadAllBytes(store)),
+                    "store-open: and nothing is written to it or beside it");
+
+                var target = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                StoreScan.LoadResult? load = null; string? thrown = null;
+                try { load = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), target); }
+                catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
+                assert(thrown == null && load != null && load.Refused && (load.Refusal ?? "").Contains("--store-import"),
+                    $"store-open: a scan's load of it is that refusal, not an exception ({thrown ?? load?.Refusal ?? "not refused"})");
+
+                MakeStore(Path.Combine(dir, "whole.db"), StoreSchema.CurrentVersion);
+                bool opened = false;
+                try { using (OpenStore.Open(Path.Combine(dir, "whole.db"), false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) opened = true; } catch { }
+                assert(opened, "store-open: a schema 7 store with every column opens as before");
+            }
+            finally { Writable(store); try { Directory.Delete(dir, true); } catch { } }
         }
 
         static string NewDir() { var d = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "storeopen-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
