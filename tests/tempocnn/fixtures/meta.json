@@ -1,0 +1,30 @@
+{
+ "model": "deeptemp-k16-3.pb",
+ "sampleRate": 11025,
+ "format": "s16le mono; essentia input = sample / 32768",
+ "made_by": "essentia-tensorflow (Python), TensorflowInputTempoCNN + TensorflowPredictTempoCNN + TempoCNN",
+ "clips": [
+  {
+   "clip": "clip0",
+   "generatedTempo": 120,
+   "samples": 176400,
+   "frames": 346,
+   "patches": 1,
+   "global": 120.0,
+   "local": [
+    120.0
+   ]
+  },
+  {
+   "clip": "clip1",
+   "generatedTempo": 200,
+   "samples": 176400,
+   "frames": 346,
+   "patches": 1,
+   "global": 100.0,
+   "local": [
+    100.0
+   ]
+  }
+ ]
+}
