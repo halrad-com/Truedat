@@ -17214,7 +17214,10 @@ namespace Truedat
 <script id='data' type='application/json'>__DATA__</script>
 <script>
 const D=JSON.parse(document.getElementById('data').textContent);
-const KEY='truedat-dupes:'+(D.moodsFile||'');
+// v2: choices are keyed by each group's members (GK), never by its number - group numbers are assigned in order on each
+// run, so a number saved from an earlier report names a different group now. Choices saved under numbers are dropped.
+const KEY='truedat-dupes:v2:'+(D.moodsFile||'');
+const GK={};D.groups.forEach(g=>{GK[g.id]=g.tier+'|'+g.members.map(m=>m.path.toLowerCase()).sort().join('\n');});
 const hadSaved=localStorage.getItem(KEY)!=null;
 let st={inc:{},keep:{},folderKeep:{}};
 let expAll=false;
@@ -17223,7 +17226,7 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(st));}catch(e){}}
 // First visit (no saved state): pre-include the byte-identical exact dupes at
 // their recommended keeper so the easy pile is a review-and-accept. Probable
 // (cross-encode) groups stay off — they need eyes.
-if(!hadSaved){D.groups.forEach(g=>{if(g.tier==='exact')st.inc[g.id]=true;});save();}
+if(!hadSaved){D.groups.forEach(g=>{if(g.tier==='exact')st.inc[GK[g.id]]=true;});save();}
 let mode=(st.mode==='track')?'track':'album';
 function esc(s){return(s==null?'':''+s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/""/g,'&quot;').replace(/'/g,'&#39;');}
 function bytes(n){if(!n)return '';const u=['B','KB','MB','GB'];let i=0,x=n;while(x>=1024&&i<3){x/=1024;i++;}return x.toFixed(i?1:0)+' '+u[i];}
@@ -17249,7 +17252,8 @@ function keepIn(g,f){
   return (inF.find(m=>m.path===g.keeper)||inF.find(m=>m.bestInFolder)||inF[0]).path;
 }
 function keeperOf(g){
-  if(st.keep[g.id])return st.keep[g.id];
+  const saved=st.keep[GK[g.id]];
+  if(saved&&g.members.some(m=>m.path===saved))return saved;   // a saved keeper counts only while it is still in the group
   const f=FOLDER_OF[g.id];
   if(f){const p=keepIn(g,f);if(p)return p;}
   return g.keeper||g.members[0].path;
@@ -17354,7 +17358,7 @@ function pairTable(groups,kA,kB,disp){
     +`<tr><th>keep</th>${sub}<th></th>${sub}<th>keep</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function groupCard(g){
-  const included=!!st.inc[g.id];const hasSmfm=g.members.some(m=>m.smfm);
+  const included=!!st.inc[GK[g.id]];const hasSmfm=g.members.some(m=>m.smfm);
   const div=document.createElement('div');div.className='grp'+(included?' inc':'');
   div.innerHTML=`<div class='ghead'>`
     +`<label><input type='checkbox' class='inc' data-g='${g.id}' ${included?'checked':''}> include</label>`
@@ -17385,7 +17389,7 @@ function albumCard(key,groups){
   const af=ALBUM_FOLDERS[key];
   const fkeys=af?af.fkeys:[folderKey(m0.path)];
   const disp=af?af.disp:{[folderKey(m0.path)]:folderOf(m0.path)};
-  const included=groups.every(g=>st.inc[g.id]);
+  const included=groups.every(g=>st.inc[GK[g.id]]);
   const lose=clusterFrees(groups);
   const hasSmfm=groups.some(g=>g.members.some(m=>m.smfm));
   const eid='exp'+key.replace(/[^a-z0-9]/gi,'');
@@ -17419,7 +17423,7 @@ function render(){
   const vis=visible();
   CLUSTERS={};
   let inc=0,losers=0,nClusters=0;
-  const tally=g=>{if(st.inc[g.id]){inc++;const kp=keeperOf(g);losers+=g.members.filter(m=>m.path!==kp).length;}};
+  const tally=g=>{if(st.inc[GK[g.id]]){inc++;const kp=keeperOf(g);losers+=g.members.filter(m=>m.path!==kp).length;}};
   if(mode==='track'){
     vis.slice().sort((a,b)=>groupFrees(b)-groupFrees(a)).forEach(g=>{list.appendChild(groupCard(g));tally(g);});
   }else{
@@ -17436,27 +17440,27 @@ function render(){
   document.getElementById('counts').textContent=vis.length+' groups'+mid+' · '+inc+' included · '+losers+' losers queued';
 }
 document.addEventListener('change',e=>{
-  if(e.target.matches('input.inc')){if(e.target.checked)st.inc[e.target.dataset.g]=true;else delete st.inc[e.target.dataset.g];save();render();}
-  else if(e.target.matches('input.cinc')){(CLUSTERS[e.target.dataset.key]||[]).forEach(g=>{if(e.target.checked)st.inc[g.id]=true;else delete st.inc[g.id];});save();render();}
-  else if(e.target.matches('input.ckeep')){const key=e.target.dataset.key,f=e.target.dataset.f;st.folderKeep[key]=f;(CLUSTERS[key]||[]).forEach(g=>{const p=keepIn(g,f);if(p)st.keep[g.id]=p;});save();render();}
-  else if(e.target.matches('input[type=radio][data-g]')){st.keep[e.target.dataset.g]=e.target.dataset.p;save();render();}
+  if(e.target.matches('input.inc')){if(e.target.checked)st.inc[GK[e.target.dataset.g]]=true;else delete st.inc[GK[e.target.dataset.g]];save();render();}
+  else if(e.target.matches('input.cinc')){(CLUSTERS[e.target.dataset.key]||[]).forEach(g=>{if(e.target.checked)st.inc[GK[g.id]]=true;else delete st.inc[GK[g.id]];});save();render();}
+  else if(e.target.matches('input.ckeep')){const key=e.target.dataset.key,f=e.target.dataset.f;st.folderKeep[key]=f;(CLUSTERS[key]||[]).forEach(g=>{const p=keepIn(g,f);if(p)st.keep[GK[g.id]]=p;});save();render();}
+  else if(e.target.matches('input[type=radio][data-g]')){st.keep[GK[e.target.dataset.g]]=e.target.dataset.p;save();render();}
   else if(e.target.id==='onlysmfm'){render();}
 });
 document.addEventListener('click',e=>{
   if(e.target.matches('[data-exp]')){const el=document.getElementById(e.target.dataset.exp);if(el){const show=el.style.display==='none';el.style.display=show?'':'none';e.target.textContent=show?'hide tracks':'show tracks';}}
   else if(e.target.matches('.play')){const p=document.getElementById('player');p.src=e.target.dataset.u;p.play().catch(()=>{});document.querySelectorAll('.play.on').forEach(b=>b.classList.remove('on'));e.target.classList.add('on');}
 });
-document.getElementById('accept').addEventListener('click',()=>{D.groups.forEach(g=>{st.inc[g.id]=true;delete st.keep[g.id];});st.folderKeep={};save();render();});
+document.getElementById('accept').addEventListener('click',()=>{D.groups.forEach(g=>{st.inc[GK[g.id]]=true;delete st.keep[GK[g.id]];});st.folderKeep={};save();render();});
 document.getElementById('expand').addEventListener('click',()=>{expAll=true;render();});
 document.getElementById('collapse').addEventListener('click',()=>{expAll=false;render();});
-document.getElementById('incall').addEventListener('click',()=>{visible().forEach(g=>st.inc[g.id]=true);save();render();});
+document.getElementById('incall').addEventListener('click',()=>{visible().forEach(g=>st.inc[GK[g.id]]=true);save();render();});
 document.getElementById('clearall').addEventListener('click',()=>{st.inc={};save();render();});
 function setMode(m){mode=m;st.mode=m;document.getElementById('mAlbum').classList.toggle('on',m==='album');document.getElementById('mTrack').classList.toggle('on',m==='track');save();render();}
 document.getElementById('mAlbum').addEventListener('click',()=>setMode('album'));
 document.getElementById('mTrack').addEventListener('click',()=>setMode('track'));
 document.getElementById('build').addEventListener('click',()=>{
   const lines=['#EXTM3U'];
-  D.groups.forEach(g=>{if(!st.inc[g.id])return;const c=keeperOf(g);g.members.forEach(m=>{if(m.path!==c)lines.push(m.path);});});
+  D.groups.forEach(g=>{if(!st.inc[GK[g.id]])return;const c=keeperOf(g);g.members.forEach(m=>{if(m.path!==c)lines.push(m.path);});});
   if(lines.length===1){alert('No groups included yet — tick include on the folder sets / groups you want to remove.');return;}
   const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'audio/x-mpegurl'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='mbxmoods-duplicate-losers.m3u8';
@@ -20037,6 +20041,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "page best copy: in folder A the FLAC is marked, not the MP3 that sorts first by name");
                     Assert(Best("E:\\B\\06.flac"), "page best copy: a folder's only copy is its best");
                 }
+                // CR-1 (code review 2026-12-07): group numbers are assigned in order on each run, so a choice saved under a number
+                // belonged to whatever group held that number then. The page keys saved choices by the group's members, drops
+                // choices saved by an earlier page, and ignores a saved keeper that is no longer in the group — otherwise every
+                // copy of a group could land in the losers playlist. Behavior is proven in a browser-script harness; this pins it.
+                Assert(bfPage.Contains("const KEY='truedat-dupes:v2:'") && bfPage.Contains("GK[g.id]=g.tier+'|'+g.members.map(m=>m.path.toLowerCase()).sort()"),
+                    "page saved choices: keyed by each group's members under a new storage name, never by the group's number");
+                Assert(bfPage.Contains("if(saved&&g.members.some(m=>m.path===saved))return saved;")
+                       && !bfPage.Contains("st.inc[g.id]") && !bfPage.Contains("st.keep[g.id]") && !bfPage.Contains("st.inc[e.target.dataset.g]"),
+                    "page saved choices: a saved keeper counts only while it is still a member, and no choice is read by group number");
                 try { File.Delete(bfHtml); } catch { }
             }
 
