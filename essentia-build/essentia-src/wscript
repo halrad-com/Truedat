@@ -208,7 +208,8 @@ def configure(ctx):
     elif sys.platform == 'win32':
         print ("Building on win32")
 
-        """
+        # raw string: the dead block below holds Windows paths, and Python 3.12 warns about their \w
+        r"""
         # compile libgcc and libstd statically when using MinGW
         ctx.env.CXXFLAGS = ['-static-libgcc', '-static-libstdc++']
 
