@@ -330,6 +330,12 @@ void MusicExtractor::compute() {
 
   scheduler::Network network_2(loader_2);
   network_2.run();
+  // network2's own time so far. The TempoCNN branch below is its own phase on its
+  // own clock; network2's total is closed after the branch from this plus what
+  // follows it, so neither phase carries the other's time (before this, the
+  // branch's setPhase ran ahead of network2's addStep and reset x6t0: network2
+  // read 0 and the branch's total carried network2's tail - found 2026-12-08)
+  double x6network2 = x6profile::enabled() ? x6profile::now() - x6t0 : 0;
 
   // x9: TempoCNN's tempo, beside rhythm.bpm. Off with x9.tempocnn: 0.
   //
@@ -346,7 +352,7 @@ void MusicExtractor::compute() {
   // it must run before the release below.
   if (x6on(options, "x9.tempocnn")) {
     x6profile::setPhase("5b tempocnn");
-    x6t0 = x6profile::enabled() ? x6profile::now() : 0;
+    double x9t0 = x6profile::enabled() ? x6profile::now() : 0;
     streaming::Algorithm* loader_t = factory.create("MonoLoader",
                                          "filename",        audioFilename,
                                          "sampleRate",      (Real)essentia::tempocnn::kSampleRate,
@@ -368,15 +374,17 @@ void MusicExtractor::compute() {
     rhythm->createNetworkTempoCNN(trim_t->output("signal"), results);
     scheduler::Network network_t(loader_t);
     network_t.run();
-    if (x6profile::enabled()) x6profile::addStep("total", x6profile::now() - x6t0);
+    if (x6profile::enabled()) x6profile::addStep("total", x6profile::now() - x9t0);
+    x6profile::setPhase("5 network2");   // what follows is network2's again
   }
+  x6t0 = x6profile::enabled() ? x6profile::now() : 0;
 
   // x7: the last replay is done - free the spool before aggregation and output
   if (!_spoolKey.empty()) audioloader_spool::release(_spoolKey);
 
   // Descriptors that require values from other descriptors in the previous chain
   { x6profile::Scope step("computeTuningSystemFeatures"); tonal->computeTuningSystemFeatures(results); } // requires 'hpcp_highres'
-  if (x6profile::enabled()) x6profile::addStep("total", x6profile::now() - x6t0);   // encloses the step above
+  if (x6profile::enabled()) x6profile::addStep("total", x6network2 + x6profile::now() - x6t0);   // network2's run, the spool release and the step above
 
   // TODO is this necessary? tuning_frequency should always have one value:
   Real tuningFreq = results.value<vector<Real> >(tonal->nameSpace + "tuning_frequency").back();
