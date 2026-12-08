@@ -4055,7 +4055,17 @@ namespace Truedat
             {
                 string? dupPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var dupRefusal);
                 if (dupRefusal != null) { Console.Error.WriteLine(dupRefusal); Environment.ExitCode = 1; return; }
-                RunDuplicatesAt(Path.GetFullPath(dupPath!));
+                // --audit: tee the report to truedat.log beside the named catalog, as --stats does. This route returns before the
+                // scan sets up its log, so without this the flag was accepted and nothing was written.
+                TeeWriter? dupTee = null;
+                var dupConsole = Console.Out;
+                string? dupLog = auditLog ? WorkFolder.Write(Path.GetDirectoryName(Path.GetFullPath(dupPath!)) ?? ".", "truedat.log") : null;
+                if (auditLog) { dupTee = new TeeWriter(dupConsole, dupLog!); Console.SetOut(dupTee); _tee = dupTee; }
+                try { RunDuplicatesAt(Path.GetFullPath(dupPath!)); }
+                finally
+                {
+                    if (dupTee != null) { Console.WriteLine($"Log:    {dupLog}"); _tee = null; Console.SetOut(dupConsole); dupTee.Dispose(); }
+                }
                 return;
             }
 
@@ -18316,6 +18326,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SummaryAdviceSelfTest.Run(Assert);                       // the scan summary's advice for entries lacking the newest fields
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
+            DuplicatesAuditSelfTest.Run(Assert);                     // --duplicates --moods --audit writes its log beside the named catalog
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
             TagMatrixSelfTest.Run(Assert);                           // --tag-matrix: which tags each file has
             TagsReadIndexSelfTest.Run(Assert);                       // an unchanged hit reads tags only where the store lacks them
