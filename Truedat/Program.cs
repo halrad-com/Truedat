@@ -9246,6 +9246,13 @@ namespace Truedat
             foreach (var kv in newTracks)
                 if (kv.Value is JsonObject tailObj && RepairPathTail(tailObj, kv.Key)) retailed++;
 
+            // A codec an earlier build labeled 'other' (.asf, AIFF and WavPack before chromaFold 4) takes the name this build gives the
+            // type the entry already records. The catalog is read here as a raw document, which the parser's relabel never sees, so
+            // without this a fixup with nothing else to do left 'other' in place. No file is read.
+            int relabeled = 0;
+            foreach (var kv in newTracks)
+                if (kv.Value is JsonObject codecObj && RelabelCodecDom(codecObj)) relabeled++;
+
             var moodPaths = new HashSet<string>(newTracks.Select(kv => kv.Key), PathComparer.Instance);
             int unanalyzed = library.Count(t => !moodPaths.Contains(t.Location));
 
@@ -9260,6 +9267,7 @@ namespace Truedat
             if (strippedEntries > 0) Console.WriteLine($"  Stripped:    {strippedEntries} (excluded field removed, e.g. bpmHistogram)");
             if (reflattened > 0) Console.WriteLine($"  Reflattened: {reflattened} (spectralFlatness re-derived from stored bands)");
             if (retailed > 0) Console.WriteLine($"  Retailed:    {retailed} (fingerprint.v1.pathTail re-derived from the catalog key)");
+            if (relabeled > 0) Console.WriteLine($"  Relabeled:   {relabeled} (codec named from the type already recorded)");
 
             if (orphanedEntries.Count > 0 && orphanedEntries.Count <= 20)
             {
@@ -9292,7 +9300,7 @@ namespace Truedat
                 return;
             }
 
-            if (remapped > 0 || orphaned > 0 || resolvedByHash > 0 || strippedEntries > 0 || reflattened > 0 || retailed > 0)
+            if (remapped > 0 || orphaned > 0 || resolvedByHash > 0 || strippedEntries > 0 || reflattened > 0 || retailed > 0 || relabeled > 0)
             {
                 // The write tail is timed separately from the reconcile because they fail and
                 // slow down for unrelated reasons: compressing ~900 MB is CPU, the swap and the
@@ -18327,6 +18335,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StoreOpenRefusalSelfTest.Run(Assert);                    // a store that cannot be written is refused at open; the record's final generation
             ListRecordSelfTest.Run(Assert);                          // the run record with no store, and a list scan's account of its paths
             DuplicatesAuditSelfTest.Run(Assert);                     // --duplicates --moods --audit writes its log beside the named catalog
+            FixupRelabelSelfTest.Run(Assert);                        // --fixup with no store renames a codec an earlier build labeled 'other'
             StoreBrowserSelfTest.Run(Assert);                        // --browse: the store browser's commands
             TagMatrixSelfTest.Run(Assert);                           // --tag-matrix: which tags each file has
             TagsReadIndexSelfTest.Run(Assert);                       // an unchanged hit reads tags only where the store lacks them
@@ -31350,6 +31359,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (fp.Codec != "other" || string.IsNullOrEmpty(fp.CodecRaw)) return;
             var c = CodecFromMime(fp.CodecRaw, null).Codec;
             if (c != "other") fp.Codec = c;
+        }
+
+        /// <summary><see cref="RelabelCodec"/> on a catalog entry held as a JSON document, which is how --fixup reads the catalog.
+        /// True when it renamed the codec. One rule: the document's codec and codecRaw go through RelabelCodec itself.</summary>
+        internal static bool RelabelCodecDom(JsonObject entry)
+        {
+            if (!(entry["fingerprint.v1"] is JsonObject fpObj)) return false;
+            string? Str(string name) => fpObj[name] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            var fp = new FingerprintV1 { Codec = Str("codec") ?? "", CodecRaw = Str("codecRaw") };
+            var was = fp.Codec;
+            RelabelCodec(fp);
+            if (string.Equals(fp.Codec, was, StringComparison.Ordinal)) return false;
+            fpObj["codec"] = fp.Codec;
+            return true;
         }
 
         /// <summary>The codec for a TagLib MIME type (and, for MP4 and Ogg, the stream description). 'other' + the raw type when
