@@ -87,7 +87,10 @@ namespace Truedat.Store
         /// <para>Where the directory is not writable and no <c>-shm</c> exists, the read fails outright (SQLite answers
         /// SQLITE_READONLY_CANTINIT, because recovering a WAL would be a write). That is reported as itself rather than
         /// retried read-write — the caller tells the user to run it when nothing holds the store.</para></summary>
-        internal static SqliteDb OpenReadOnly(string path)
+        /// <param name="queryOnly">On by default. Off only to take a <c>VACUUM INTO</c> copy of a file that is not ours to change:
+        /// <c>query_only</c> refuses that statement, while the read-only open still lets it write the new file and never the source
+        /// (measured 2026-12-07). The guarantee that the source is not written is the open flag, not the pragma.</param>
+        internal static SqliteDb OpenReadOnly(string path, bool queryOnly = true)
         {
             int rc = SqliteNative.sqlite3_open_v2(SqliteNative.Z(path), out var handle, SqliteNative.SQLITE_OPEN_READONLY, IntPtr.Zero);
             if (rc != SqliteNative.SQLITE_OK)
@@ -100,8 +103,8 @@ namespace Truedat.Store
             try
             {
                 SqliteNative.sqlite3_busy_timeout(handle, 5000);
-                db.Exec("PRAGMA query_only=ON;");
-                StoreLog.Debug($"opened {path} read-only (query_only)");
+                if (queryOnly) db.Exec("PRAGMA query_only=ON;");
+                StoreLog.Debug($"opened {path} read-only" + (queryOnly ? " (query_only)" : ""));
                 return db;
             }
             catch { db.Dispose(); throw; }

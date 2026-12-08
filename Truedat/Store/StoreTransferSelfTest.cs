@@ -313,6 +313,26 @@ namespace Truedat.Store
                 assert(!StoreTransfer.LooksLikeStore(d.P("nope.db")), "merge source: a missing file is not a store (no throw)");
             }
 
+            // DB2 (2026-12-07): reading a merge source changes nothing about it — its bytes and its journal mode. The read went through
+            // the writing open, which switches a file to WAL, so a source kept in DELETE mode came back a WAL file. A reader of a WAL file
+            // may create the usual -shm/-wal beside it; the database file itself must be byte-identical and keep its mode.
+            using (var d = new Dir())
+            {
+                var src = d.P("source.db");
+                Mint(src, Lib(@"D:\music", ("a.flac", 120, 'a')), @"D:\music");
+                using (var db = SqliteDb.Open(src, create: false)) db.Exec("PRAGMA journal_mode=DELETE;");
+                string Mode() { using var ro = SqliteDb.OpenReadOnly(src); return ro.ExecScalar("PRAGMA journal_mode;") ?? ""; }
+                var shaBefore = StoreTransfer.Sha256File(src);
+                string modeBefore = Mode();
+                Dictionary<string, TrackEntry> read;
+                using (StoreLog.Quiet()) read = StoreTransfer.ReadEntries(src);
+                string modeAfter = Mode();
+                assert(modeBefore == "delete" && read.Count == 1 && read.ContainsKey(@"D:\music\a.flac"),
+                    $"merge source: a DELETE-mode source reads ({read.Count} entries, mode {modeBefore})");
+                assert(modeAfter == "delete" && StoreTransfer.Sha256File(src) == shaBefore,
+                    $"merge source: reading it leaves its bytes and its journal mode as they were ({modeBefore} -> {modeAfter})");
+            }
+
             // An OLDER store as the source: a v2 store holds bpm as a REAL. Read raw through this build's mapper, 120.5 came back
             // as the integer 120 scaled down by ten — 12 (operator, 2026-10-20). The source must read with its values intact and
             // stay untouched: not migrated, not written.
@@ -335,14 +355,17 @@ namespace Truedat.Store
                     { st.Bind(1, new string('o', 64)); TrackEntryMapper.BindLegacyV2(st, 2, row, content: true); st.Step(); }
                     using (var st = db.Prepare("INSERT INTO track_copy(location_id, run_id, updated_utc, " + TrackEntryMapper.CopyColumnList() + ") VALUES (7, NULL, '2026-10-11T00:00:00Z'" + Q(copyCols) + ");"))
                     { TrackEntryMapper.BindLegacyV2(st, 1, row, content: false); st.Step(); }
+                    db.Exec("PRAGMA journal_mode=DELETE;");   // DB2: a source not in WAL mode must stay that way through the copy taken of it
                 }
                 var shaBefore = StoreTransfer.Sha256File(v2);
                 Dictionary<string, TrackEntry> fromOld;
                 using (StoreLog.Quiet()) fromOld = StoreTransfer.ReadEntries(v2);
                 var bpm = fromOld.TryGetValue(@"D:\music\old.flac", out var oe) ? oe.Features.Bpm : double.NaN;
                 assert(fromOld.Count == 1 && bpm == 120.5, $"merge source: an older (v2) store reads with its values intact — bpm 120.5, not 12 ({fromOld.Count} entries, bpm {bpm})");
-                int schemaAfter; using (var db = SqliteDb.Open(v2, create: false)) schemaAfter = SchemaMigrator.ReadVersion(db);
+                int schemaAfter; string modeAfter;
+                using (var db = SqliteDb.OpenReadOnly(v2)) { schemaAfter = SchemaMigrator.ReadVersion(db); modeAfter = db.ExecScalar("PRAGMA journal_mode;") ?? ""; }
                 assert(schemaAfter == 2 && StoreTransfer.Sha256File(v2) == shaBefore, $"merge source: the older store is left exactly as it was — not migrated, not written (schema v{schemaAfter})");
+                assert(modeAfter == "delete", $"merge source: the older store keeps its journal mode through the working copy taken of it ({modeAfter})");
                 assert(Directory.GetFileSystemEntries(d.Root).Length == 1, $"merge source: reading an older store leaves no working copy behind ({string.Join(", ", Directory.GetFileSystemEntries(d.Root).Select(Path.GetFileName))})");
             }
         }

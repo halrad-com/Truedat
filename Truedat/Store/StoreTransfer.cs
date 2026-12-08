@@ -44,7 +44,9 @@ namespace Truedat.Store
         /// <c>VACUUM INTO</c> — never a file copy, so a live WAL store is safe to snapshot while a scan reads it.
         /// The destination must not exist: SQLite refuses to overwrite, and silently overwriting a store is the
         /// mistake this verb exists to make impossible. Returns the facts a manifest records.</summary>
-        internal static StoreCopy VacuumInto(string storePath, string destFile)
+        /// <param name="readOnlySource">Open the source with <see cref="SqliteDb.OpenReadOnly"/>: for a source that is not ours to
+        /// change (a merge source), since the writing open switches a file to WAL mode.</param>
+        internal static StoreCopy VacuumInto(string storePath, string destFile, bool readOnlySource = false)
         {
             var dest = Path.GetFullPath(destFile);
             var destDir = Path.GetDirectoryName(dest);
@@ -57,7 +59,7 @@ namespace Truedat.Store
             // design, so between these reads and the copy nothing of ours commits; VACUUM INTO's own read snapshot is
             // what makes the copy itself consistent.
             int schema; long generation; int entries;
-            using (var db = SqliteDb.Open(storePath, create: false))
+            using (var db = readOnlySource ? SqliteDb.OpenReadOnly(storePath, queryOnly: false) : SqliteDb.Open(storePath, create: false))
             {
                 schema = SchemaMigrator.ReadVersion(db);
                 generation = ReadGeneration(db);
@@ -352,8 +354,10 @@ namespace Truedat.Store
         /// and a v2 REAL read as a scaled integer turned bpm 120.5 into 12 (2026-10-20).</summary>
         internal static Dictionary<string, TrackEntry> ReadEntries(string storePath)
         {
+            // Every open of the source is read-only: the writing open switches a file to WAL mode, which changed a source kept in
+            // DELETE mode (MBXGO review DB2). The older-schema copy is migrated on its own, never the source.
             int schema;
-            using (var probe = SqliteDb.Open(storePath, create: false)) schema = SchemaMigrator.ReadVersion(probe);
+            using (var probe = SqliteDb.OpenReadOnly(storePath)) schema = SchemaMigrator.ReadVersion(probe);
             if (schema <= 0) throw new StoreException($"not a truedat store: {storePath}");
             if (schema > StoreSchema.CurrentVersion)
                 throw new StoreException($"{storePath} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}.");
@@ -362,7 +366,7 @@ namespace Truedat.Store
             var work = Path.Combine(Path.GetTempPath(), ".truedat-merge-" + Guid.NewGuid().ToString("N"));
             try
             {
-                var copy = VacuumInto(storePath, Path.Combine(work, "source.db")).Path;
+                var copy = VacuumInto(storePath, Path.Combine(work, "source.db"), readOnlySource: true).Path;
                 StoreLog.Info($"merge source {storePath} is schema v{schema}: reading a copy migrated to v{StoreSchema.CurrentVersion}; the source is not changed");
                 using (OpenStore.Open(copy, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { }   // migrates the copy, backup first
                 return ReadCurrent(copy);
@@ -373,7 +377,7 @@ namespace Truedat.Store
         static Dictionary<string, TrackEntry> ReadCurrent(string storePath)
         {
             var result = new Dictionary<string, TrackEntry>(PathComparer.Instance);
-            using var db = SqliteDb.Open(storePath, create: false);
+            using var db = SqliteDb.OpenReadOnly(storePath);
             using var dal = new StoreDal(db);
             using var snap = db.BeginRead();
             foreach (var root in dal.ListRoots())
