@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Truedat.Store;
 
 namespace Truedat
@@ -22,6 +24,67 @@ namespace Truedat
             files[@"D:\m\read.lrc"] = read.AddMinutes(1);
             assert(TagsReadIndex.NeedsRead(index, @"D:\m\read.flac", Stat), "tags-read: a lyrics file written after the read is");
             assert(!TagsReadIndex.NeedsRead(null, @"D:\m\unread.flac", Stat), "tags-read: with no index (the store could not be read) no hit reads tags on its account");
+            Collision(assert);
+        }
+
+        // CR-2 (code review 2026-12-07): present_copy holds every machine's copies, and two machines can hold the same path. The index is
+        // this computer's view: the library's own (primary) folders of this host, or of the store's home a scan here adopts. Another
+        // machine's copy at the same path must not stand in for this one's, whichever of the two rows the view returns last.
+        static void Collision(Action<bool, string> assert)
+        {
+            string root = Path.Combine(SelfTestTemp.Root, "tagsread-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (bool localRead in new[] { true, false })
+                {
+                    string music = Path.Combine(root, localRead ? "a" : "b", "m"); Directory.CreateDirectory(music);
+                    string file = Path.Combine(music, "x.flac");
+                    string store = Path.Combine(root, localRead ? "a" : "b", "truedat.db");
+                    var entry = new TrackEntry
+                    {
+                        Features = new TrackFeatures { Artist = "Fixture", Title = "x", Bpm = 120, Danceability = 0.5, Mfcc = new[] { 1.5, -2.25 } },
+                        AudioStreamSha256 = new string('c', 64), AudioStreamSha256Source = "flac-frames",
+                        LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc),
+                        TagFacts = new List<TagFacts.Fact>(), TagItems = new List<TagItems.Row>(),
+                    };
+                    ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [file] = entry },
+                        music, "primary", true, "essentia", "tagsread-selftest", "fixture", null, null);
+                    string now = DateTime.UtcNow.ToString("o"), read = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc).ToString("o");
+                    using (var os = OpenStore.Open(store, false, "selftest", now))
+                    using (var tx = os.Db.BeginTransaction())
+                    {
+                        var dal = os.Dal;
+                        string other = Uuid7.New();
+                        dal.InsertMachine(other, "OTHER-HOST", now);
+                        long otherRoot = dal.EnsureRoot(other, music, "mirror", now);   // a machine that mirrors this library at the same path
+                        long local; using (var st = os.Db.Prepare("SELECT id FROM track_location;")) { st.Step(); local = st.GetInt64(0); }
+                        var cols = new List<string>();
+                        using (var st = os.Db.Prepare("PRAGMA table_info(track_location);")) while (st.Step()) cols.Add(st.GetString(1)!);
+                        string copy = string.Join(", ", cols.Where(c => c != "id"));
+                        string pick = string.Join(", ", cols.Where(c => c != "id").Select(c => c == "root_id" ? otherRoot.ToString() : c));
+                        os.Db.Exec($"INSERT INTO track_location({copy}) SELECT {pick} FROM track_location WHERE id = {local};");
+                        long foreign; using (var st = os.Db.Prepare("SELECT max(id) FROM track_location;")) { st.Step(); foreign = st.GetInt64(0); }
+                        var ccols = new List<string>();
+                        using (var st = os.Db.Prepare("PRAGMA table_info(track_copy);")) while (st.Step()) ccols.Add(st.GetString(1)!);
+                        string ccopy = string.Join(", ", ccols);
+                        string cpick = string.Join(", ", ccols.Select(c => c == "location_id" ? foreign.ToString() : c));
+                        os.Db.Exec($"INSERT INTO track_copy({ccopy}) SELECT {cpick} FROM track_copy WHERE location_id = {local};");
+                        // One copy's tags were read, the other's not. The other machine's row is the later one, so it is the one a
+                        // path-only index keeps.
+                        dal.ExecBound("UPDATE track_copy SET tags_read_utc = ? WHERE location_id = ?;", localRead ? read : null, local);
+                        dal.ExecBound("UPDATE track_copy SET tags_read_utc = ? WHERE location_id = ?;", localRead ? null : read, foreign);
+                        tx.Complete();
+                    }
+                    var index = TagsReadIndex.Load(store, Environment.MachineName);
+                    FileStat None(string p) => default;
+                    bool needs = TagsReadIndex.NeedsRead(index, file, None);
+                    assert(index != null && needs == !localRead,
+                        localRead ? "tags-read: this computer's copy was read and another machine's copy at the same path was not: no read"
+                                  : "tags-read: this computer's copy was never read and another machine's copy at the same path was: it is read");
+                }
+            }
+            catch (Exception ex) { assert(false, "tags-read: the same path on two machines threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(root, true); } catch { } }
         }
     }
 }

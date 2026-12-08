@@ -12,15 +12,23 @@ namespace Truedat.Store
     internal static class TagsReadIndex
     {
         /// <summary>Path -> when its tags were read; <see cref="DateTime.MinValue"/> = never. Null when the store cannot be read, in
-        /// which case no hit reads tags on account of it.</summary>
-        internal static Dictionary<string, DateTime>? Load(string storePath)
+        /// which case no hit reads tags on account of it.
+        /// The index is THIS computer's view: copies under the library's own (primary) folders recorded for this host, or for the
+        /// store's home, whose primary folders a scan here adopts. present_copy lists every machine's copies, and another machine's
+        /// copy at the same path (a mirror of this library, say) must not stand in for this one's (code review 2026-12-07 CR-2).</summary>
+        internal static Dictionary<string, DateTime>? Load(string storePath) => Load(storePath, Environment.MachineName);
+
+        internal static Dictionary<string, DateTime>? Load(string storePath, string currentHost)
         {
             if (!File.Exists(storePath)) return new Dictionary<string, DateTime>(PathComparer.Instance);
             try
             {
                 var map = new Dictionary<string, DateTime>(PathComparer.Instance);
                 using (var db = SqliteDb.OpenReadOnly(storePath))
-                using (var st = db.Prepare("SELECT display_path, tags_read_utc FROM present_copy;"))
+                using (var st = db.Prepare(
+                    "SELECT display_path, tags_read_utc FROM present_copy WHERE root_role = 'primary' " +
+                    "AND (hostname = ?1 COLLATE NOCASE OR machine_id = (SELECT value FROM store_meta WHERE key = 'machine_id')) " +
+                    "ORDER BY hostname = ?1 COLLATE NOCASE;").Bind(1, currentHost))   // this host's row last, so it wins a path both hold
                     while (st.Step())
                     {
                         var path = st.GetString(0);
