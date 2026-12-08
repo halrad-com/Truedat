@@ -102,10 +102,16 @@ export PKG_CONFIG_PATH="$ROOT/3rdparty/lib/pkgconfig"
 export WAFLOCK=".lock-waf-$(basename "$OUT")"
 echo "START $(date) dest=$DEST list=$LIST" >> "$LOG"
 
+# X8_CXXFLAGS_EXTRA is added to every step's compile flags - for a build that
+# needs a compile-time switch rather than different optimization, such as x9's
+# -DTEMPOCNN_WITH_DEEPSQUARE for the cost measurement. It reaches the compiler
+# through configure, so a tree built with it must be configured from scratch
+# (give it a plain X8_OUT name of its own).
 build() {   # build <step name> <compile flags> <link flags>
-  echo "== $1: CXXFLAGS+=$2 | LDFLAGS+=$3" >> "$LOG"
+  echo "== $1: CXXFLAGS+=$2 ${X8_CXXFLAGS_EXTRA:-} | LDFLAGS+=$3" >> "$LOG"
   ( cd "$ROOT/essentia-src" || exit 2
-    export CXXFLAGS="$2" CFLAGS="$2" LINKFLAGS="$3" LDFLAGS="$3"
+    export CXXFLAGS="$2 ${X8_CXXFLAGS_EXTRA:-}" CFLAGS="$2 ${X8_CXXFLAGS_EXTRA:-}" \
+           LINKFLAGS="$3" LDFLAGS="$3"
     python3 waf configure --out="$OUT" --with-static-examples --cross-compile-mingw32 \
         --pkg-config-path="$PKG_CONFIG_PATH" --prefix="$BUILD/prefix" >> "$LOG" 2>&1 || exit 5
     grep -m1 "^CXXFLAGS" "$OUT/c4che/_cache.py" >> "$LOG" 2>&1
