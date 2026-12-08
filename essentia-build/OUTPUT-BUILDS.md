@@ -569,6 +569,116 @@ have the identity check above, not the noisy-row comparison); any codec
 outside the two corpora (no APE, no multichannel, nothing above 48 kHz on machine B); a
 library scan.
 
+## output-x64.9 — TempoCNN's tempo beside `rhythm.bpm`, without TensorFlow (2026-12-08)
+
+Two new keys, and nothing else changes:
+
+- `rhythm.bpm_tempocnn` — an integer BPM, TempoCNN's global tempo: the majority vote of one
+  tempo class per 11.9-second patch, a new patch every 5.9 s (the `deeptemp` model), the same as
+  Essentia's `TempoCNN` with `aggregationMethod` majority.
+- `rhythm.bpm_tempocnn_agreement` — the share of voting patches that gave that tempo, 0..1.
+
+Both are **absent, not zero**, when nothing votes: audio shorter than one patch (130,049 samples at 11025 Hz, about
+11.8 s, counting the padded last frame), or no patch carrying signal. `rhythm.bpm` is untouched; the new keys stand beside
+it. `x9.tempocnn: 0` in a profile turns the pass off and the output is `.8`'s key set.
+
+**No TensorFlow.** The network (`essentia/utils/tempocnn_net.h`) is plain C++, written
+from the model's published graph, and the weights are the model's own: the committed
+`tempocnn/deeptemp.bin`, turned into C++ by `tempocnn/gen_weights.py` **during the build**
+(`src/wscript`, `buildTempoCNNWeights`; regenerated only when the `.bin`'s md5 differs from
+the one the generated file records), so the weights in the exe are provably the committed
+bytes, and the 3.9 MB of generated source is not in the repository. The pass has its own
+mono 11025 Hz loader with Essentia's recommended `resampleQuality` 4, reading the same `.7`
+decode spool as the other passes (no second decode), with the requested `startTime` /
+`endTime` slice applied (a `Trimmer`).
+
+**Silence.** A patch whose 10,240 mel values are all equal carries no signal and does not
+vote. Essentia's TensorFlow chain does not have this rule: its `FrameCutter` replaces silent
+frames with unseeded noise, so it answers silent audio with a tempo that changes from run to
+run. Without the rule, silence would vote too: in the test with silence, then music, then
+silence, five silent patches outvoted five music patches and set the global tempo. **This is
+not a silence detector.** Near-silence that is not digitally constant (dither, tape hiss, a
+fade's tail) is signal to this rule and votes.
+
+**One file at -O3.** `algorithms/rhythm/tempocnnnative.cpp` — the translation unit the
+network compiles into — is built at `-O3`, everything else at `.8`'s flags (operator,
+2026-12-08). At `-O2`, GCC 13's "very cheap" vectorizer cost model declines any loop that
+needs a scalar tail, and the convolution's loops run over a width known only at run time, so
+they stay scalar; at `-O3` they are vectorized with SSE2 (16 bytes: the build is still
+baseline x86-64, no `-march`, so no new CPU is needed). Measured on the network alone:
+2.16–2.36× faster, and identical output, which follows from the loops being elementwise (SIMD
+reorders no single element's arithmetic) with `-ffp-contract=off` keeping multiply and add
+apart. The flag survives the link-time optimization: the object's LTO record carries
+`-O2 -O3 -ffp-contract=off` (the later `-O` wins), and in the linked exe `Net::predict` holds
+19 packed multiplies and 18 packed adds (`mulps` / `addps`), where the same file compiled at `-O2`
+has none.
+
+`essentia_streaming_extractor_music.exe`: MD5 **`136655f07abb984327565059e778d656`**.
+Recipe: `run-x9-build.sh`, which checks the build id and hands over to `run-x8-build.sh`
+(`.8`'s profile-guided + LTO recipe, unchanged, the same 29 training files). Profile:
+`output-x64.9/profile-gcda.tar.gz`, MD5 `c1915ce8f2562d5d6db34fb23807f228`, the profile this
+binary was built from. Rebuilt from that profile into a fresh out dir: a different file
+(`eb34c3c0b45c5909f1a9ddb6b3517928`), byte-identical in output on the rows that repeat
+exactly — values reproduce, bytes do not, as for `.8`.
+
+**Verification** (gate order as the task set it; every timed figure on a machine with no
+other extractor or build running):
+
+- **Nothing else moves.** With the branch off, against `.8`, three passes each over the 29-track
+  corpus `.8` was gated on: the 6 rows that repeat exactly are byte-identical in the main output
+  and the frames file; on the others 3.87 % of values differ between `.8` and this binary against
+  3.86 % between two runs of one binary; nothing beyond twice the same-binary spread; no key, scale,
+  chord or bpm changed; the key set identical on all 29 rows. With the branch on, the only
+  difference is the two new keys, on every row.
+- **Same as Essentia's TensorFlow `TempoCNN`.** The same integer tempo on every file of three
+  sets: 60 generated clips, 698 Ballroom tracks and 464 ISMIR 2004 songs (Essentia's TensorFlow
+  answers recorded separately). On synthetic clips, three runs each, the same answer every run:
+  120 bpm throughout → 120 at 1.0; 100 then 150 bpm → 150 at 0.5556; 20 s silence, 25 s at
+  130 bpm, 20 s silence → 130 at 0.8333; an 8 s clip → no keys. Digital silence is refused at
+  the replay-gain step, exactly as `.8` refuses it.
+- **Accuracy** (exact = within 4 % of the published tempo): generated 55.0 % → 78.3 %, Ballroom
+  68.8 % → 89.7 %, ISMIR 2004 43.8 % → 54.5 % (`rhythm.bpm` → `rhythm.bpm_tempocnn`). Within an
+  octave: Ballroom 91.8 % → 94.7 %, ISMIR 2004 82.1 % → 89.2 %. `rhythm.bpm` from this binary equals
+  the value `.8` recorded on all 464 ISMIR songs.
+- **Cost.** Process CPU, the extractor's own profiler off, the same binary with the branch on
+  and off: about 3 % more (190.6 s against 184.7 s over 29 tracks, 8,197 s of audio; `.8`
+  184.5 s); the network itself about 0.55 ms per second of audio. Peak working set about
+  15.7 MiB higher, the same for a 51-second track as for an 11-minute one (15.1–16.3), and
+  +22 MiB on an 11,840-second track (an MP3 fed as is, at 48 kHz, not the way truedat converts
+  hi-res). A track longer than the decode spool's cap decodes once more for this pass.
+  `deepsquare`, the other published model, was priced and not shipped: 2.9× the network time,
+  about 4.5 % more CPU than `deeptemp`.
+- **Memory safety.** MinGW's GCC has no AddressSanitizer, so each part was checked the way it
+  can be:
+  - the network alone, built natively, under AddressSanitizer and UndefinedBehaviorSanitizer,
+    over both committed fixtures, the frame and patch boundaries and the silence cases: no
+    report;
+  - the streaming wrapper — where a review found an erase past the end of a buffer, an
+    iterator-range bug that AddressSanitizer cannot see — in the in-Essentia test built with
+    **checked iterators** (`-D_GLIBCXX_DEBUG`, every container access and iterator range
+    verified): both fixtures, the boundaries, the silence cases, and the streaming form fed
+    4096, 997 and 1 samples at a time: no report;
+  - the extractor branch (`MonoLoader` → `Trimmer` → network) in a whole extractor built with
+    **libstdc++ assertions** (`-D_GLIBCXX_ASSERTIONS`: index bounds and empty-container
+    preconditions, not iterator ranges), over the slice test, the synthetic clips and three
+    real tracks (MP3, WMA, FLAC): no assertion, and the same tempo and agreement as the
+    candidate on each. A whole extractor with checked iterators cannot run: they change the
+    layout of the standard containers, the prebuilt TagLib was compiled without them, and the
+    metadata reader takes a `TagLib::PropertyMap` by value out of it, so every file stops with
+    an access violation in metadata reading, before any TempoCNN code.
+
+**Profiler note.** With `ESSENTIA_PROFILE` set, this build's profile books time under the
+wrong phase: the TempoCNN phase begins before network 2's closing total is recorded, so
+`5 network2` shows 0 and the `5b tempocnn` **phase total** also carries network 2's tail and
+the tuning-system step. Read the algorithm rows (`TempoCNNNative`, and the branch's
+`AudioLoader`, `Resample`, `MonoMixer`), which are booked correctly. No saved value is
+affected, and truedat never sets the variable. Fixed in the next extractor build, not here — a
+rebuild would need gating again.
+
+Not verified: another machine; a library scan; any codec outside the 29-track corpus and the
+two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
+test measures what it votes for).
+
 ## Spikes
 
 - **x8 (2026-11-21): profile-guided, link-time-optimized and `-march` builds.** The
@@ -577,3 +687,11 @@ library scan.
   describes the method and `results.md` holds the tables. The one script that outlived the
   spike is the build recipe, `run-x8-build.sh`, which is tracked here beside
   `run-x6-build.sh`.
+
+- **x9 (2026-12-08): TempoCNN without TensorFlow.** The gates behind the `output-x64.9`
+  section. Its workspace, `spike-x9/`, is not in the repository; its `README.md` describes the
+  scripts. The datasets' audio is not in the repository either. What outlived the spike: the
+  recipe `run-x9-build.sh`, the weight generator `tempocnn/gen_weights.py` with the committed
+  `deeptemp.bin`, the in-Essentia test `examples/test_tempocnn_native.cpp`, and the fixtures
+  under `tests/tempocnn/`. `deepsquare.bin`, the model priced and not shipped, is kept out of
+  the repository (`.gitignore`); a build with `-DTEMPOCNN_WITH_DEEPSQUARE` needs it supplied.
