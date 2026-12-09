@@ -571,14 +571,17 @@ library scan.
 
 ## output-x64.9 — TempoCNN's tempo beside `rhythm.bpm`, without TensorFlow (2026-12-08)
 
-Two new keys, and nothing else changes:
+Six new keys (two on 2026-12-08, the four octave relatives on 2026-12-09), and nothing else changes:
 
 - `rhythm.bpm_tempocnn` — an integer BPM, TempoCNN's global tempo: the majority vote of one
   tempo class per 11.9-second patch, a new patch every 5.9 s (the `deeptemp` model), the same as
   Essentia's `TempoCNN` with `aggregationMethod` majority.
 - `rhythm.bpm_tempocnn_agreement` — the share of voting patches that gave that tempo, 0..1.
+- `rhythm.bpm_tempocnn_half`, `rhythm.bpm_tempocnn_half_strength`, `rhythm.bpm_tempocnn_double`,
+  `rhythm.bpm_tempocnn_double_strength` — the tempo's two octave relatives, each an integer BPM, and
+  how far the audio supports each (**Octave relatives**, below).
 
-Both are **absent, not zero**, when nothing votes: audio shorter than one patch (130,049 samples at 11025 Hz, about
+All are **absent, not zero**, when nothing votes: audio shorter than one patch (130,049 samples at 11025 Hz, about
 11.8 s, counting the padded last frame), or no patch carrying signal. `rhythm.bpm` is untouched; the new keys stand beside
 it. `x9.tempocnn: 0` in a profile turns the pass off and the output is `.8`'s key set.
 
@@ -600,6 +603,18 @@ silence, five silent patches outvoted five music patches and set the global temp
 not a silence detector.** Near-silence that is not digitally constant (dither, tape hiss, a
 fade's tail) is signal to this rule and votes.
 
+**Octave relatives.** The network is often right in everything but the octave: it reads a track
+at half or double what a listener counts. No rule that picks the octave held up when measured, so
+the extractor does not pick. It sums the class distributions of every voting patch; a relative is
+the strongest class within 4 % of half (or double) the reported tempo, and its strength is that
+window's share of the sum divided by the reported tempo's own window's share. There is no
+threshold: a strength near 0 says the audio does not support that relative, near 1 or above that
+it supports it as well as the tempo reported. A relative whose window lies wholly off the
+network's 30–285 BPM scale is **absent** (a tempo of 149 or more has no double, one under 58 no
+half). A window cut by the edge of the scale reports what is left of it, so a tempo of 143–148
+gives a double at 285 or just under for a true double of 286–296, and 58–62 a half at 30 or just
+over. The vote, its agreement and every other value are computed exactly as before.
+
 **One file at -O3.** `algorithms/rhythm/tempocnnnative.cpp` — the translation unit the
 network compiles into — is built at `-O3`, everything else at `.8`'s flags (operator,
 2026-12-08). At `-O2`, GCC 13's "very cheap" vectorizer cost model declines any loop that
@@ -613,11 +628,28 @@ apart. The flag survives the link-time optimization: the object's LTO record car
 19 packed multiplies and 18 packed adds (`mulps` / `addps`), where the same file compiled at `-O2`
 has none.
 
-`essentia_streaming_extractor_music.exe`: MD5 **`501b0788433623d3eb1043b7726de305`**.
+`essentia_streaming_extractor_music.exe`: MD5 **`632eac7021678bc8bab4096a42890e73`**.
 Recipe: `run-x9-build.sh`, which checks the build id and hands over to `run-x8-build.sh`
 (`.8`'s profile-guided + LTO recipe, unchanged, the same 29 training files). Profile:
-`output-x64.9/profile-gcda.tar.gz`, MD5 `a36bac92bdc3480d2c189d56f0d3482c`, the profile this
+`output-x64.9/profile-gcda.tar.gz`, MD5 `2fb789622998707a0f456bec18c8ea00`, the profile this
 binary was built from.
+
+**Three binaries have carried this id.** `136655f07abb984327565059e778d656` (2026-12-08), then
+`501b0788433623d3eb1043b7726de305` (the profiler fix described next, profile
+`a36bac92bdc3480d2c189d56f0d3482c`), then this one (2026-12-09), which adds the octave relatives
+and changes nothing else: the same recipe, a newly recorded profile because the source changed.
+It passed its build verification test and is released for further testing and integration
+(operator, 2026-12-09). The build verification test: on the six rows that repeat exactly, the main output is
+byte-identical to `501b0788`'s with the four new keys left out, and the frames file is
+byte-identical; the relatives match values worked from Essentia's TensorFlow class sums over the
+same generated audio, three runs a clip, including tempos whose double is cut by the last class
+(144, 146, 148 → 277, 281, 285), tempos with no double (149, 152) and a clip of exactly one
+patch; and all six tempo keys are written, with the same values, by the 2-argument call, the
+scan profile, and the scan profile with a frames file. The low edge of the scale is pinned only
+by hand-worked cases in the native network test: the network does not report a slow tempo for
+generated audio (a drum pattern at 60 reads 120). **The values, cost, accuracy and memory-safety
+gates under Verification have not yet been repeated on this binary**; the figures there are
+`136655f0`'s.
 
 **First landed as `136655f07abb984327565059e778d656`, the same day, and replaced.** With
 `ESSENTIA_PROFILE` set, that binary's profile booked time under the wrong phase: the TempoCNN
@@ -654,7 +686,12 @@ other extractor or build running):
 - **Accuracy** (exact = within 4 % of the published tempo): generated 55.0 % → 78.3 %, Ballroom
   68.8 % → 89.7 %, ISMIR 2004 43.8 % → 54.5 % (`rhythm.bpm` → `rhythm.bpm_tempocnn`). Within an
   octave: Ballroom 91.8 % → 94.7 %, ISMIR 2004 82.1 % → 89.2 %. `rhythm.bpm` from this binary equals
-  the value `.8` recorded on all 464 ISMIR songs.
+  the value `.8` recorded on all 464 ISMIR songs. **These are excerpt figures, not full-track
+  figures:** the Ballroom and ISMIR 2004 files are about 30 and 20 seconds long, so each tempo
+  there is decided by two to four votes, and on half of the ISMIR 2004 files by a tie between two.
+  No full-length set with published tempos has been measured. Since 2026-12-09 the scorer fails
+  rather than shrinking the denominator: a track the extractor could not analyze counts as wrong
+  and is named, and the run exits non-zero.
 - **Cost.** Process CPU, the extractor's own profiler off, the same binary with the branch on
   and off: about 3 % more (190.6 s against 184.7 s over 29 tracks, 8,197 s of audio; `.8`
   184.5 s); the network itself about 0.55 ms per second of audio. Peak working set about
@@ -684,7 +721,8 @@ other extractor or build running):
 
 Not verified: another machine; a library scan; any codec outside the 29-track corpus and the
 two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
-test measures what it votes for).
+test measures what it votes for); a relative at the low edge of the scale, end to end; what a
+strength is worth on full-length tracks.
 
 ## Spikes
 
