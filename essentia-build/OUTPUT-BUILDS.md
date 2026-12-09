@@ -647,8 +647,9 @@ same generated audio, three runs a clip, including tempos whose double is cut by
 patch; and all six tempo keys are written, with the same values, by the 2-argument call, the
 scan profile, and the scan profile with a frames file. The low edge of the scale is pinned only
 by hand-worked cases in the native network test: the network does not report a slow tempo for
-generated audio (a drum pattern at 60 reads 120). **The values, cost, accuracy and memory-safety
-gates under Verification have not yet been repeated on this binary**; the figures there are
+generated audio (a drum pattern at 60 reads 120). The values, accuracy and memory-safety gates
+under Verification were then repeated on this binary and hold (the last item of the list).
+**The cost gate has not been repeated on it on a quiet machine**; the cost figures there are
 `136655f0`'s.
 
 **First landed as `136655f07abb984327565059e778d656`, the same day, and replaced.** With
@@ -666,7 +667,8 @@ a check that each phase carries its own total, once, with nothing counted twice,
 The network is still at `-O3` in the new binary (the same LTO record; `Net::predict` 19 packed
 multiplies, 18 packed adds). `136655f0` was rebuilt from its own profile once, as `.8` was: a
 different file (`eb34c3c0b45c5909f1a9ddb6b3517928`), byte-identical in output on those rows —
-values reproduce, bytes do not. The gates below were run on `136655f0`.
+values reproduce, bytes do not. The gates below were run on `136655f0`; the last item says
+what was repeated on `632eac70`.
 
 **Verification** (gate order as the task set it; every timed figure on a machine with no
 other extractor or build running):
@@ -679,7 +681,10 @@ other extractor or build running):
   difference is the two new keys, on every row.
 - **Same as Essentia's TensorFlow `TempoCNN`.** The same integer tempo on every file of three
   sets: 60 generated clips, 698 Ballroom tracks and 464 ISMIR 2004 songs (Essentia's TensorFlow
-  answers recorded separately). On synthetic clips, three runs each, the same answer every run:
+  answers recorded separately). The 464 are that set's 465 annotations less one: one annotation
+  file's name does not match its audio file's, so the two have never been paired, here or in the
+  recorded TensorFlow answers, and that song is in no figure. On synthetic clips, three runs
+  each, the same answer every run:
   120 bpm throughout → 120 at 1.0; 100 then 150 bpm → 150 at 0.5556; 20 s silence, 25 s at
   130 bpm, 20 s silence → 130 at 0.8333; an 8 s clip → no keys. Digital silence is refused at
   the replay-gain step, exactly as `.8` refuses it.
@@ -718,8 +723,32 @@ other extractor or build running):
     layout of the standard containers, the prebuilt TagLib was compiled without them, and the
     metadata reader takes a `TagLib::PropertyMap` by value out of it, so every file stops with
     an access violation in metadata reading, before any TempoCNN code.
+- **Repeated on `632eac70`** (2026-12-09), the binary in the tree:
+  - *Nothing else moves.* Branch off against `.8`, three passes each: the 6 rows that repeat
+    exactly byte-identical in the main output and the frames file; 3.87 % of values differ
+    against 3.86 % between two runs of one binary; no key, scale, chord or bpm changed; the key
+    set identical. One descriptor is beyond twice the same-binary spread,
+    `lowlevel.spectral_rolloff.stdev` on one MP3 row (1.7 % against 0.74 %): truedat does not
+    read it, and the same binary with the branch on shows none beyond twice. Branch on, the
+    only difference from `.8` is the six tempo keys; one relative pair is absent, off the
+    scale, on 9 of the 29 rows. `rhythm.bpm_tempocnn`, its agreement and `rhythm.bpm` equal
+    `501b0788`'s on all 29 rows.
+  - *Same as Essentia's TensorFlow `TempoCNN`, and the accuracy figures.* The same integer
+    tempo on 60 of 60, 698 of 698 and 464 of 464, and an accuracy record identical line for
+    line to `136655f0`'s.
+  - *Memory safety.* The three checks again, built from this source, with the relatives in
+    each: no report. The in-Essentia test also checks that an absent relative is absent (a
+    pair is written together or not at all), and a deliberately broken build that writes no
+    relatives fails it.
+  - *Cost: not repeated.* The machine was running system maintenance through the timed
+    passes; every binary, `.8` included, took about two-thirds longer than on the quiet
+    machine, so no cost figure is taken from that run. Two readings that load does not move
+    agree with the earlier binaries: the TempoCNN phase is 3.0 % of the profiled total over the 29
+    tracks (2.9 % over two multi-hour tracks), and peak working set is 15.7 MiB higher with
+    the branch on (15.0–16.3 over the 29 tracks).
 
-Not verified: another machine; a library scan; any codec outside the 29-track corpus and the
+Not verified: the CPU cost of `632eac70` on a quiet machine; another machine; a library scan;
+any codec outside the 29-track corpus and the
 two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
 test measures what it votes for); a relative at the low edge of the scale, end to end; what a
 strength is worth on full-length tracks.
