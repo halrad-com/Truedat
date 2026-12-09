@@ -111,6 +111,16 @@ ALTER TABLE track_content ADD COLUMN notMeasured TEXT;
 ALTER TABLE track_content ADD COLUMN tempo INTEGER;
 ALTER TABLE track_content ADD COLUMN tempoAgreement INTEGER;
 
+-- The tempo's octave relatives (a later output-x64.9, 2026-12-09): the strongest tempo TempoCNN found within 4% of half the
+-- tempo and of double it (`tempoHalf`, `tempoDouble`, whole BPM scaled by 10), and each one's evidence against the tempo's own
+-- (`tempoHalfStrength`, `tempoDoubleStrength`, scaled by 10^4; no threshold is applied and a strength can pass 1). Nothing is
+-- chosen: these are for a reader comparing two tracks across the octave. A pair is NULL together: not measured (an extractor
+-- from before them), or the relative is off the network's 30-285 BPM scale.
+ALTER TABLE track_content ADD COLUMN tempoHalf INTEGER;
+ALTER TABLE track_content ADD COLUMN tempoHalfStrength INTEGER;
+ALTER TABLE track_content ADD COLUMN tempoDouble INTEGER;
+ALTER TABLE track_content ADD COLUMN tempoDoubleStrength INTEGER;
+
 -- Per copy: when its tags were last read and by which run (NULL run = read by --verify --backfill, which records no run), and
 -- the number of the last change to anything kept for the copy: its tags, the inventory, what was found in comments and lyrics,
 -- its lengths, its copy facts, or the description of its media (a description change numbers every copy of that media). The

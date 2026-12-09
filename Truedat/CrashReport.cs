@@ -25,11 +25,11 @@ namespace Truedat
             return sb.ToString();
         }
 
-        /// <summary>The one line for a store error no nearer code handled: which store, what SQLite said, the way out, and
-        /// where the details went when they were written.</summary>
-        internal static string StoreErrorLine(string? storePath, string message, string? detailsPath)
+        /// <summary>The one line for a store error no nearer code handled: which store, what SQLite said, the way out for this
+        /// run's own store and catalog, and where the details went when they were written.</summary>
+        internal static string StoreErrorLine(string? storePath, string? catalogPath, string message, string? detailsPath)
             => $"Error: The store{(string.IsNullOrEmpty(storePath) ? "" : " " + storePath)} could not be used ({message}). "
-               + global::Truedat.Store.StoreScan.RebuildFromCatalog
+               + global::Truedat.Store.StoreScan.RebuildAdvice(storePath, catalogPath)
                + (detailsPath == null ? "" : $" The details are in {detailsPath}");
 
         static string Quote(string a) => a.Length == 0 || a.Any(char.IsWhiteSpace) ? "\"" + a + "\"" : a;

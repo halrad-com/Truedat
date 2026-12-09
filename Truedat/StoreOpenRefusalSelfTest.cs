@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Truedat.Store;
 
 namespace Truedat
@@ -36,11 +37,14 @@ namespace Truedat
             // Each table is removed from its own seeded store (one root, one track), so the failure falls wherever that table is
             // first read: at open for some, in the load of the entries for others (track_location is the shape of the field report),
             // not at all for the last three. None may leave the scan as an exception, and a table the load reads refuses it.
-            var thrown = new List<string>(); var notRefused = new List<string>(); var unnamed = new List<string>();
+            var thrown = new List<string>(); var notRefused = new List<string>(); var unnamed = new List<string>(); var untargeted = new List<string>();
             foreach (var table in new[] { "library_root", "track_location", "track_copy", "track_content", "file_entity", "identity_facet", "run" })
             {
                 var dir = NewDir();
-                var store = Path.Combine(dir, "truedat.db");
+                // Not the default names, and a space in each: the advice must name these two, quoted, not a bare command.
+                var store = Path.Combine(dir, "cache dir", "my store.db");
+                var catalogAt = Path.Combine(dir, "lib b", Program.MoodsFileName);
+                Directory.CreateDirectory(Path.GetDirectoryName(store)!);
                 try
                 {
                     var one = new Dictionary<string, TrackEntry>(PathComparer.Instance)
@@ -60,7 +64,9 @@ namespace Truedat
                     var target = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                     try
                     {
-                        var load = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), target);
+                        var load = StoreScan.LoadAuthoritative(store, catalogAt, target);
+                        if (load.Refused && (!(load.Refusal ?? "").Contains($"--store-import --moods \"{catalogAt}\" --store \"{store}\"") || !(load.Refusal ?? "").Contains($"ove \"{store}\" aside")))
+                            untargeted.Add($"{table}: {load.Refusal}");
                         bool read = table == "library_root" || table == "track_location" || table == "track_copy" || table == "track_content";
                         if (read && !load.Refused) notRefused.Add(table);
                         // track_copy / track_content gone reads as the earlier-preview shape (every column missing), with its own sentence.
@@ -74,6 +80,7 @@ namespace Truedat
             }
             assert(thrown.Count == 0, $"store-open: a store SQLite cannot read never leaves a scan's load as an exception ({(thrown.Count == 0 ? "none" : string.Join(" | ", thrown))})");
             assert(notRefused.Count == 0, $"store-open: and a table the load reads refuses the scan ({(notRefused.Count == 0 ? "all refused" : string.Join(", ", notRefused))})");
+            assert(untargeted.Count == 0, $"store-open: the way out names this run's store file and gives the import with this run's catalog and store, quoted ({(untargeted.Count == 0 ? "all" : string.Join(" | ", untargeted))})");
             assert(unnamed.Count == 0, $"store-open: with a sentence that says nothing was scanned, and what SQLite said when that is the reason ({(unnamed.Count == 0 ? "all" : string.Join(" | ", unnamed))})");
         }
 
@@ -101,11 +108,13 @@ namespace Truedat
                 assert(where == log && text.StartsWith("earlier line") && text.Contains("no such column: c.example"),
                     $"crash report: added to truedat.log beside the catalog, after what it holds ({where ?? "not written"})");
                 assert(CrashReport.Append(null, block) == null, "crash report: no library settled yet means no file, and no error");
-                var line = CrashReport.StoreErrorLine(@"D:\lib\truedat.db", "no such table: example", log);
-                assert(line.StartsWith("Error: The store D:\\lib\\truedat.db could not be used (no such table: example).") && line.Contains("--store-import") && line.EndsWith(log),
-                    $"crash report: a store error's line names the store, what SQLite said, the way out and where the details are ({line})");
-                assert(!CrashReport.StoreErrorLine(null, "x", null).Contains("details") && CrashReport.StoreErrorLine(null, "x", null).StartsWith("Error: The store could not be used (x)."),
-                    "crash report: with no store path and no file written, the line says neither");
+                var line = CrashReport.StoreErrorLine(@"D:\cache dir\b.db", @"D:\lib b\mbxmoods.json", "no such table: example", log);
+                assert(line.StartsWith("Error: The store D:\\cache dir\\b.db could not be used (no such table: example).")
+                       && line.Contains("move \"D:\\cache dir\\b.db\" aside") && line.Contains("truedat --store-import --moods \"D:\\lib b\\mbxmoods.json\" --store \"D:\\cache dir\\b.db\"") && line.EndsWith(log),
+                    $"crash report: a store error's line names the store, what SQLite said, the import for this catalog and store, and where the details are ({line})");
+                var noCatalog = CrashReport.StoreErrorLine(@"D:\cache dir\b.db", null, "x", null);
+                assert(!noCatalog.Contains("details") && !noCatalog.Contains("--store-import --moods") && noCatalog.Contains("naming that catalog"),
+                    $"crash report: with no catalog known no command is made up, and with no file written none is named ({noCatalog})");
                 string? gone = "unset"; string? threw = null;
                 try { gone = CrashReport.Append(Path.Combine(dir, "no-such-folder", "deeper"), block); } catch (Exception ex) { threw = ex.Message; }
                 assert(threw == null && gone == null, $"crash report: a folder it cannot write to is no file, never a second error ({threw ?? gone})");
@@ -113,47 +122,77 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // A store made at schema 7 by an earlier preview build lacks the columns added to v7.sql since (tempo, tempoAgreement,
-        // 2026-12-08): the migrator runs no script on a store already at its version, so the mapper's SELECT failed with "no such
-        // column" and the run ended in an unhandled error. An unreleased schema is rebuilt, never upgraded (operator 2026-12-06,
-        // and 2026-12-08 on this case: detect and block with a clear path forward), so opening it is refused, naming what is
-        // missing and the two commands that rebuild it; nothing is written, not even a backup.
+        // A store made by an earlier build of the CURRENT schema lacks the columns added to that schema's script since (tempo and
+        // tempoAgreement on 2026-12-08, the four tempo relatives on 2026-12-09): the migrator runs no script on a store already
+        // at its version. Operator 2026-12-09: "it should treat it as optional like no edges, no worse than before but once
+        // rescanned or migrated then its better" - so the store is not refused. The columns the script declares with ADD COLUMN
+        // are added, empty, when the store opens; everything in it is as it was, and a track gains the new values when it is
+        // analyzed again. Adding an empty column rewrites no row, so no backup is made. A column no ADD COLUMN line declares
+        // cannot be added, and such a store is still refused with the way to rebuild it.
         static void TestPreviewStoreCompleted(Action<bool, string> assert)
         {
             var dir = NewDir();
             var store = Path.Combine(dir, "truedat.db");
+            var other = Path.Combine(dir, "other", "truedat.db");
+            var said = new List<string>(); var sinkWas = StoreLog.Sink; var thresholdWas = StoreLog.Threshold;
             try
             {
-                MakeStore(store, StoreSchema.CurrentVersion);
-                using (var db = SqliteDb.Open(store, false))
+                Directory.CreateDirectory(Path.Combine(dir, "other"));
+                Dictionary<string, TrackEntry> One() => new Dictionary<string, TrackEntry>(PathComparer.Instance)
                 {
-                    db.Exec("ALTER TABLE track_content DROP COLUMN tempo;");
-                    db.Exec("ALTER TABLE track_content DROP COLUMN tempoAgreement;");
-                }
-                var before = File.ReadAllBytes(store);
-                string? message = null; bool plain = false;
-                try { using (OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } }
-                catch (StoreException ex) { plain = true; message = ex.Message; }
+                    [@"D:\music\a.flac"] = new TrackEntry
+                    {
+                        Features = new TrackFeatures { Artist = "A", Title = "a", Bpm = 120 },
+                        LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = new string('a', 64),
+                    },
+                };
+                var later = new[] { "tempo", "tempoAgreement", "tempoHalf", "tempoHalfStrength", "tempoDouble", "tempoDoubleStrength" };
+                ImportCommand.ExecuteEntries(store, One(), @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                using (var db = SqliteDb.Open(store, false))
+                    foreach (var c in later) db.Exec($"ALTER TABLE track_content DROP COLUMN {c};");
+
+                StoreLog.Sink = said.Add; StoreLog.Threshold = StoreLogLevel.Notice;
+                string? message = null; int stillMissing = -1;
+                try { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) stillMissing = TrackEntryMapper.MissingStoreColumns(os.Db).Count; }
                 catch (Exception ex) { message = ex.GetType().Name + ": " + ex.Message; }
-                assert(plain && message != null && message.Contains("tempo") && message.Contains("tempoAgreement")
-                       && message.Contains("--store-import") && message.Contains("--refresh-chroma"),
-                    $"store-open: a schema 7 store from an earlier preview build is refused, naming the missing columns and the way forward ({message ?? "opened"})");
-                assert(Directory.GetFiles(dir, "truedat.db.bak.*").Length == 0 && System.Linq.Enumerable.SequenceEqual(before, File.ReadAllBytes(store)),
-                    "store-open: and nothing is written to it or beside it");
+                assert(message == null && stillMissing == 0, $"store-open: a store from an earlier build of this schema opens, and has the newer columns afterwards ({message ?? stillMissing + " missing"})");
+                assert(said.Count(l => l.Contains("tempoHalf")) == 1 && said.Any(l => l.Contains("analyzed again")),
+                    $"store-open: one line says which fields were added and that a track gains them when analyzed again ({string.Join(" | ", said)})");
+                assert(Directory.GetFiles(dir, "truedat.db.bak.*").Length == 0, "store-open: no copy of the store is made: adding an empty column rewrites nothing");
 
                 var target = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 StoreScan.LoadResult? load = null; string? thrown = null;
                 try { load = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), target); }
                 catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
-                assert(thrown == null && load != null && load.Refused && (load.Refusal ?? "").Contains("--store-import"),
-                    $"store-open: a scan's load of it is that refusal, not an exception ({thrown ?? load?.Refusal ?? "not refused"})");
+                assert(thrown == null && load != null && !load.Refused && target.Count == 1 && target.Values.First().Features.Bpm == 120 && target.Values.First().Features.Tempo == null,
+                    $"store-open: a scan loads it, with what it held and no tempo yet ({thrown ?? load?.Refusal ?? target.Count + " entries"})");
+                int lines = said.Count;
+                try { using (OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } } catch { }
+                assert(said.Count == lines, "store-open: the next open says nothing more: the columns are there");
+
+                // A column the scripts create with the table, not with a later ADD COLUMN: nothing can add it back.
+                ImportCommand.ExecuteEntries(other, One(), @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                using (var db = SqliteDb.Open(other, false)) db.Exec("ALTER TABLE track_content DROP COLUMN bpm;");
+                var before = File.ReadAllBytes(other);
+                bool plain = false; message = null;
+                try { using (OpenStore.Open(other, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } }
+                catch (StoreException ex) { plain = true; message = ex.Message; }
+                catch (Exception ex) { message = ex.GetType().Name + ": " + ex.Message; }
+                assert(plain && message != null && message.Contains("bpm") && message.Contains("--store-import"),
+                    $"store-open: a store missing a column nothing can add is refused, naming it and the way to rebuild ({message ?? "opened"})");
+                assert(System.Linq.Enumerable.SequenceEqual(before, File.ReadAllBytes(other)), "store-open: and nothing is written to that store");
+                var otherCatalog = Path.Combine(dir, "other", Program.MoodsFileName);
+                var refusedLoad = StoreScan.LoadAuthoritative(other, otherCatalog, new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
+                assert(refusedLoad.Refused && (refusedLoad.Refusal ?? "").Contains($"Move \"{other}\" aside and run: truedat --store-import --moods \"{otherCatalog}\" --store \"{other}\""),
+                    $"store-open: a scan's refusal of it gives the import for this catalog and store ({refusedLoad.Refusal})");
 
                 MakeStore(Path.Combine(dir, "whole.db"), StoreSchema.CurrentVersion);
-                bool opened = false;
+                bool opened = false; lines = said.Count;
                 try { using (OpenStore.Open(Path.Combine(dir, "whole.db"), false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) opened = true; } catch { }
-                assert(opened, "store-open: a schema 7 store with every column opens as before");
+                assert(opened && said.Count == lines, "store-open: a store with every column opens as before, with nothing said");
             }
-            finally { Writable(store); try { Directory.Delete(dir, true); } catch { } }
+            catch (Exception ex) { assert(false, "store-open: the earlier-build store test threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { StoreLog.Sink = sinkWas; StoreLog.Threshold = thresholdWas; Writable(store); try { Directory.Delete(dir, true); } catch { } }
         }
 
         static string NewDir() { var d = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "storeopen-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }

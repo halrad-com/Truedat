@@ -196,6 +196,11 @@ namespace Truedat.Store
             // TempoCNN's tempo (extractor output-x64.9 and later) and the share of its patches that agreed; bpm stays the beat tracker's.
             Later(7, R("tempo", e => F(e).Tempo, (e, v) => F(e).Tempo = v)),
             Later(7, R("tempoAgreement", e => F(e).TempoAgreement, (e, v) => F(e).TempoAgreement = v)),
+            // Its octave relatives: the tempo found at half and at double, and each one's evidence against the tempo's own.
+            Later(7, R("tempoHalf", e => F(e).TempoHalf, (e, v) => F(e).TempoHalf = v)),
+            Later(7, R("tempoHalfStrength", e => F(e).TempoHalfStrength, (e, v) => F(e).TempoHalfStrength = v)),
+            Later(7, R("tempoDouble", e => F(e).TempoDouble, (e, v) => F(e).TempoDouble = v)),
+            Later(7, R("tempoDoubleStrength", e => F(e).TempoDoubleStrength, (e, v) => F(e).TempoDoubleStrength = v)),
         };
 
         static readonly string[] Names = Array.ConvertAll(Cols, c => c.Name);

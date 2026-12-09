@@ -27,6 +27,10 @@ namespace Truedat
         public double Bpm { get; set; }
         public double? Tempo { get; set; }                    // rhythm.bpm_tempocnn: TempoCNN (deeptemp-k16-3, extractor output-x64.9+), whole BPM 30-285; null = not measured (older extractor, under ~12 s, or no signal)
         public double? TempoAgreement { get; set; }           // rhythm.bpm_tempocnn_agreement: share of TempoCNN patches that voted for Tempo, 0..1; low = the tempo varies
+        public double? TempoHalf { get; set; }                // rhythm.bpm_tempocnn_half: the strongest tempo TempoCNN found within 4% of Tempo / 2, whole BPM; null = not measured or off the 30-285 scale
+        public double? TempoHalfStrength { get; set; }        // rhythm.bpm_tempocnn_half_strength: the network's evidence in that window divided by the evidence in Tempo's own; no threshold, can pass 1
+        public double? TempoDouble { get; set; }              // rhythm.bpm_tempocnn_double: the same within 4% of Tempo x 2
+        public double? TempoDoubleStrength { get; set; }      // rhythm.bpm_tempocnn_double_strength
         public string Key { get; set; } = "";
         public string Mode { get; set; } = "";
 
@@ -2511,7 +2515,7 @@ namespace Truedat
 
         /// <summary>The import that repairs THIS run's catalog/store pair — explicit, quoted paths (keeper 084: a bare --store-import can
         /// resolve a different catalog beside the exe or in the cwd).</summary>
-        static string StoreImportCommandFor(string catalogPath, string storePath)
+        internal static string StoreImportCommandFor(string catalogPath, string storePath)
             => $"truedat --store-import --moods \"{Path.GetFullPath(catalogPath)}\" --store \"{Path.GetFullPath(storePath)}\"";
 
         /// <summary>N1 (keeper 083/084, TDA 062/063): the sentence for --refresh + a store path + edges when the store file does not exist
@@ -2614,6 +2618,7 @@ namespace Truedat
         {
             "136655f07abb984327565059e778d656",   // .9 (b186f7a)
             "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3): profiler fix only, same values
+            "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6): also writes the tempo's half and double relatives
         };
         internal static bool TempoCapableMd5(string? md5) => md5 != null && TempoCapableMd5s.Contains(md5);
 
@@ -2797,7 +2802,7 @@ namespace Truedat
                     if (where != null) Console.Error.WriteLine($"truedat stopped on an unexpected error. The details are in {where}");
                     throw;
                 }
-                Console.Error.WriteLine(CrashReport.StoreErrorLine(_storePath, ex.Message, where));
+                Console.Error.WriteLine(CrashReport.StoreErrorLine(_storePath, _storeCatalogPath, ex.Message, where));
                 Environment.ExitCode = 1;
             }
             finally
@@ -12396,7 +12401,7 @@ namespace Truedat
         // loop dropped most of each APE file — any .5 APE analysis is truncated and .6
         // changes it (WMA Lossless: same decoder family, untested). The refresh set after
         // .6 is the catalog's .ape entries (+ wmalossless .wma), not the library.
-        internal const string LatestExtractorMd5 = "501b0788433623d3eb1043b7726de305";
+        internal const string LatestExtractorMd5 = "632eac7021678bc8bab4096a42890e73";
 
         /// <summary>The extractor builds we know, by MD5 → the build's NAME and nothing else. What each build changed is
         /// reference material (SBOM.md, essentia-build/OUTPUT-BUILDS.md), not something a scan recites: the only thing the
@@ -12404,7 +12409,8 @@ namespace Truedat
         /// its own MD5 here under the shared name — a deployed earlier drop must still resolve by name.</summary>
         static readonly Dictionary<string, string> KnownExtractors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["501b0788433623d3eb1043b7726de305"] = "output-x64.9",   // 7b059e3: the same, with the profiler booking network2 and TempoCNN to their own phases
+            ["632eac7021678bc8bab4096a42890e73"] = "output-x64.9",   // dbc03a6: the same tempo, and beside it its half and double relatives, each with a strength
+            ["501b0788433623d3eb1043b7726de305"] = "output-x64.9",   // 7b059e3: the profiler booking network2 and TempoCNN to their own phases (replaced by 632eac70)
             ["136655f07abb984327565059e778d656"] = "output-x64.9",   // b186f7a: TempoCNN's tempo beside rhythm.bpm, without TensorFlow (replaced by 501b0788)
             ["192f3cfa530f2f58f04dc2668f4d9643"] = "output-x64.8",   // 0ed34b3: the .7 sources, built profile-guided with LTO
             ["0fb6f804f8f53dad65c4c963e6447e47"] = "output-x64.7",   // 220d877: shared decode, fused chords/tuning HPCP
@@ -12428,6 +12434,7 @@ namespace Truedat
             "192f3cfa530f2f58f04dc2668f4d9643",   // .8 (0ed34b3)
             "136655f07abb984327565059e778d656",   // .9 (b186f7a)
             "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3)
+            "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6)
         };
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _extractorMd5ByPath = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -12444,6 +12451,7 @@ namespace Truedat
             "192f3cfa530f2f58f04dc2668f4d9643",   // .8 (0ed34b3): the same sources, so the same spool
             "136655f07abb984327565059e778d656",   // .9 (b186f7a): the same spool; the TempoCNN pass replays it too
             "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3)
+            "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6)
         };
 
         internal static bool SpoolCapable(string exePath)
@@ -29144,6 +29152,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             static void WriteOpt(Utf8JsonWriter w, string name, double? v) { if (v.HasValue) WriteShortestNumber(w, name, v.Value); }
             WriteOpt(jw, "tempo", f.Tempo);                     // TempoCNN's, beside bpm; absent when not measured
             WriteOpt(jw, "tempoAgreement", f.TempoAgreement);
+            WriteOpt(jw, "tempoHalf", f.TempoHalf);             // TempoCNN's octave relatives: a pair is written whole or not at all
+            WriteOpt(jw, "tempoHalfStrength", f.TempoHalfStrength);
+            WriteOpt(jw, "tempoDouble", f.TempoDouble);
+            WriteOpt(jw, "tempoDoubleStrength", f.TempoDoubleStrength);
             WriteOpt(jw, "loudnessMomentary", f.LoudnessMomentary);
             WriteOpt(jw, "loudnessShortTerm", f.LoudnessShortTerm);
             WriteOpt(jw, "replayGain", f.ReplayGain);
@@ -29831,6 +29843,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 AverageLoudness = GetNullableDbl(track, "averageLoudness"),
                 Tempo = GetNullableDbl(track, "tempo"),
                 TempoAgreement = GetNullableDbl(track, "tempoAgreement"),
+                TempoHalf = GetNullableDbl(track, "tempoHalf"),
+                TempoHalfStrength = GetNullableDbl(track, "tempoHalfStrength"),
+                TempoDouble = GetNullableDbl(track, "tempoDouble"),
+                TempoDoubleStrength = GetNullableDbl(track, "tempoDoubleStrength"),
                 BitUsage = ParseBitUsageFromJson(track),
                 HfEnergyRatio = GetNullableDbl(track, "hfEnergyRatio"),
                 HfEnergyMethod = GetStr(track, "hfEnergyMethod") is var hem && hem.Length > 0 ? hem : null,
@@ -30806,6 +30822,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // the track is shorter than one TempoCNN patch (about 12 s) or no patch has any signal - never 0.
                 var tempo = OptN(root, "rhythm.bpm_tempocnn", "tempo");
                 var tempoAgreement = OptN(root, "rhythm.bpm_tempocnn_agreement", "tempoAgreement");
+                // Its octave relatives (a later output-x64.9): the tempo found at half and at double, each with its evidence against
+                // the tempo's own. The extractor writes a relative's two keys together, and neither when the relative is off its
+                // 30-285 scale; a tempo without its strength says nothing a reader can use, so a pair is kept whole or not at all.
+                var tempoHalf = OptN(root, "rhythm.bpm_tempocnn_half", "tempoHalf");
+                var tempoHalfStrength = OptN(root, "rhythm.bpm_tempocnn_half_strength", "tempoHalfStrength");
+                if (tempoHalf == null || tempoHalfStrength == null) tempoHalf = tempoHalfStrength = null;
+                var tempoDouble = OptN(root, "rhythm.bpm_tempocnn_double", "tempoDouble");
+                var tempoDoubleStrength = OptN(root, "rhythm.bpm_tempocnn_double_strength", "tempoDoubleStrength");
+                if (tempoDouble == null || tempoDoubleStrength == null) tempoDouble = tempoDoubleStrength = null;
                 double[]? hpcp12 = null;
                 var hpcpEl = NavigatePath(root, "tonal.hpcp.mean");
                 if (hpcpEl.HasValue && hpcpEl.Value.ValueKind == JsonValueKind.Array)
@@ -30879,6 +30904,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     AnalyzedLengthSec = ParseAnalyzedLengthSec(root),
                     Bpm = Rd("bpm", bpm), Tempo = tempo, TempoAgreement = tempoAgreement, Key = key, Mode = scale,
+                    TempoHalf = tempoHalf, TempoHalfStrength = tempoHalfStrength, TempoDouble = tempoDouble, TempoDoubleStrength = tempoDoubleStrength,
                     SpectralCentroid = Rd("spectralCentroid", spectralCentroidMean),
                     SpectralFlux = Rd("spectralFlux", spectralFluxMean),
                     Loudness = Rd("loudness", loudness),
@@ -32773,6 +32799,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     AverageLoudness = sf.AverageLoudness,
                     Tempo = sf.Tempo,                    // TempoCNN's tempo travels with the description it belongs to
                     TempoAgreement = sf.TempoAgreement,
+                    TempoHalf = sf.TempoHalf, TempoHalfStrength = sf.TempoHalfStrength,
+                    TempoDouble = sf.TempoDouble, TempoDoubleStrength = sf.TempoDoubleStrength,
                     Hpcp12 = sf.Hpcp12,                  // 2026-08-09 harmonic-texture — preserve across cache hits
                     DynamicComplexity = sf.DynamicComplexity,
                     Thpcp12 = sf.Thpcp12,

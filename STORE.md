@@ -200,6 +200,16 @@ rules that disagree.
 whole BPM, and the share of its patches that voted for it. They sit beside `bpm`, which stays the beat tracker's value. NULL means
 not measured: an older extractor, a track under one TempoCNN patch (about 12 s), or no patch with any signal.
 
+**The tempo's half and double (schema v7, 2026-12-09).** `track_content.tempoHalf` and `tempoDouble` (scaled by 10) are the
+strongest tempo TempoCNN found within 4% of half of `tempo` and of double it; `tempoHalfStrength` and `tempoDoubleStrength`
+(scaled by 10^4) are the network's evidence there divided by its evidence at `tempo`. No threshold is applied, nothing is
+chosen, and a strength can pass 1. A pair is NULL together: not measured, or outside the network's 30 to 285 BPM range.
+
+**A store from an earlier build of the same schema.** Columns added to a schema's script after a store was made (the tempo
+columns above) are added to that store, empty, when it is opened; a line says which. Nothing else in it changes and no copy
+is made, because no row is rewritten. A track has the new values once it is analyzed again. Only a store missing a column
+that no script line adds is refused, with the command that rebuilds it from its catalog.
+
 **What was not measured (schema v7).** When the extractor gives no value for one of eleven always-present fields, the
 saved value is a stand-in that reads like a measurement: `bpm` 0, `loudness` -20, `spectralCentroid` 2000, `spectralFlux`
 0.1, `danceability` 0.5, and 0 for `onsetRate`, `zeroCrossingRate`, `spectralRms`, `dissonance`, `pitchSalience` and

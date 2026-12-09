@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace Truedat.Store
@@ -8,6 +9,12 @@ namespace Truedat.Store
     {
         /// <summary>Process exit code for this refusal: 1 generic, StoreExitCodes.StoreUnavailable (4) when SQLite itself is missing or too old.</summary>
         public int ExitCode { get; }
+        /// <summary>The store has to be rebuilt from its catalog before this build can use it. A caller that knows the run's
+        /// catalog and store adds the exact command (<see cref="StoreScan.RebuildAdvice"/>); this message cannot, it knows only the store.</summary>
+        public bool NeedsRebuild { get; set; }
+        /// <summary>SQLite could not open or read the store (not a database, a table gone, a damaged page): a rebuild from the
+        /// catalog is the way out if it keeps happening, which a caller that knows the catalog says with the exact command.</summary>
+        public bool RebuildMayHelp { get; set; }
         public StoreException(string message, int exitCode = 1) : base(message) { ExitCode = exitCode; }
         public StoreException(string message, Exception inner) : base(message, inner) { ExitCode = 1; }
     }
@@ -134,6 +141,32 @@ namespace Truedat.Store
             for (int n = 2; File.Exists(backup); n++) backup = global::Truedat.WorkFolder.BackupPath(db.Path, $"{name}.bak.{label}.{stamp}-{n}");   // two in one second (self-tests) never collide
             db.Exec($"VACUUM INTO '{backup.Replace("'", "''")}';");
             return backup;
+        }
+
+        /// <summary>Completes a store an earlier build of the CURRENT schema made: adds each missing column ("table.column") that the
+        /// current schema's script declares with an ALTER TABLE ... ADD COLUMN line, by running that line. Returns the columns no
+        /// such line declares - when there are any, nothing is added at all, and the caller refuses the store. Operator 2026-12-09:
+        /// "it should treat it as optional like no edges, no worse than before but once rescanned or migrated then its better".
+        /// An added column is empty in every row (SQLite rewrites no row for it), so nothing a store held changes and no copy is
+        /// made first; a track gains the value when it is analyzed again.</summary>
+        internal static List<string> AddColumnsDeclaredSince(SqliteDb db, IReadOnlyList<string> missing)
+        {
+            var script = LoadScript(StoreSchema.CurrentVersion);
+            var lines = new List<string>(); var cannot = new List<string>();
+            foreach (var m in missing)
+            {
+                int dot = m.IndexOf('.');
+                string table = m.Substring(0, dot), column = m.Substring(dot + 1);
+                var line = System.Text.RegularExpressions.Regex.Match(script,
+                    $@"^\s*(ALTER\s+TABLE\s+{System.Text.RegularExpressions.Regex.Escape(table)}\s+ADD\s+COLUMN\s+{System.Text.RegularExpressions.Regex.Escape(column)}\b[^;]*;)",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+                if (line.Success) lines.Add(line.Groups[1].Value); else cannot.Add(m);
+            }
+            if (cannot.Count > 0 || lines.Count == 0) return cannot;
+            db.Exec("BEGIN IMMEDIATE;");
+            try { foreach (var l in lines) db.Exec(l); db.Exec("COMMIT;"); }
+            catch { try { db.Exec("ROLLBACK;"); } catch { } throw; }
+            return cannot;
         }
 
         /// <summary>Disk the migration needs beyond the store itself: the VACUUM INTO backup (about the store's size) AND the transaction's

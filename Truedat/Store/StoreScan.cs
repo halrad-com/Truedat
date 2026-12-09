@@ -102,13 +102,17 @@ namespace Truedat.Store
             // A store that cannot be opened (read-only, not a database, a newer schema) is a refusal like any other here: one
             // sentence and an ordinary exit code, never an exception escaping the scan.
             try { r = LoadAuthoritativeCore(storePath, catalogPath, target, writeLedger); }
-            catch (StoreException ex) { return Refuse(new LoadResult(), "store-unopenable", ex.Message + " Nothing was scanned."); }
+            catch (StoreException ex)
+            {
+                return Refuse(new LoadResult(), "store-unopenable", ex.Message + " Nothing was scanned."
+                    + (ex.NeedsRebuild ? " " + RebuildAdvice(storePath, catalogPath, always: true) : ex.RebuildMayHelp ? " " + RebuildAdvice(storePath, catalogPath) : ""));
+            }
             // Any other SQLite error while opening or reading it (a table gone, a damaged page, a file another program left half
             // written) is the same kind of ending. The earlier-preview shape has its own sentence in StoreOpen; this covers what no
             // check names, so a store this build cannot read never ends a scan in an unhandled error (field report 2026-12-08).
             catch (SqliteException ex)
             {
-                return Refuse(new LoadResult(), "store-unreadable", $"The store {storePath} could not be read ({ex.Message}). Nothing was scanned. " + RebuildFromCatalog);
+                return Refuse(new LoadResult(), "store-unreadable", $"The store {storePath} could not be read ({ex.Message}). Nothing was scanned. " + RebuildAdvice(storePath, catalogPath));
             }
             if (writeLedger && !r.Refused) ClearDisagreeLedger(catalogPath);
             return r;
@@ -285,8 +289,19 @@ namespace Truedat.Store
             return res;
         }
 
-        /// <summary>The way out of a store this build cannot read, in every message about one: the catalog rebuilds it.</summary>
-        internal const string RebuildFromCatalog = "If it happens again, move truedat.db aside and run truedat --store-import, which rebuilds the store from the catalog without reading audio.";
+        /// <summary>The way out of a store this build cannot read, in every message about one: the catalog rebuilds it. The advice
+        /// names THIS run's store file and gives the import with this run's catalog and store, quoted - a bare --store-import
+        /// resolves its own catalog and store and can rebuild another library (keeper 084; review 2026-12-09). With no catalog
+        /// known there is no command to give, so none is invented. <paramref name="always"/>: the store cannot be used as it is,
+        /// so the advice is not "if it happens again".</summary>
+        internal static string RebuildAdvice(string? storePath, string? catalogPath, bool always = false)
+        {
+            string lead = always ? "Move" : "If it happens again, move";
+            string file = string.IsNullOrEmpty(storePath) ? "the store file" : "\"" + Path.GetFullPath(storePath!) + "\"";
+            if (string.IsNullOrEmpty(storePath) || string.IsNullOrEmpty(catalogPath))
+                return $"{lead} {file} aside and rebuild it from this library's catalog with truedat --store-import, naming that catalog (--moods) and this store (--store). No audio is read.";
+            return $"{lead} {file} aside and run: {Program.StoreImportCommandFor(catalogPath!, storePath!)} (it rebuilds the store from the catalog; no audio is read).";
+        }
 
         static LoadResult Refuse(LoadResult res, string why, string sentence)
         {

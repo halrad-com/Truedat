@@ -38,6 +38,7 @@ Replace the truedat folder with the new bundle (keep `truedat.config.json` if yo
 - **A store from an earlier build** is used as before. It is updated on open, and a copy is written beside it first (`truedat.db.bak.v<N>.<timestamp>`).
 - **No store yet, and you want one** — `truedat --config store true`, then `truedat`. The store is filled from your catalog (no audio is read, nothing is analyzed again). Tracks already in the catalog get edges only with `truedat --refresh`, which analyzes them again.
 - **`tempo` / `tempoAgreement`** (new with extractor `output-x64.9`) are written for every track analyzed from now on. To add them to tracks analyzed earlier, run `truedat --refresh-chroma` — a full analysis pass, resumable.
+- **`tempoHalf` / `tempoDouble`** and their strengths are written beside `tempo` by the current extractor. A store made by an earlier preview of this version opens as it is: the new fields are added to it empty, and a track has them once it is analyzed again.
 - **Files that failed under an earlier build** — run `truedat --retry-errors` once.
 - **Working files from 0.5.5.4-EV6.2**, which kept them in a folder by the exe, are moved back beside the catalog by the first run that writes. Nothing is written over; if both places hold a name, the older copy is kept as `<name>.moved-<time>`.
 - **The review list** from an earlier build (in MusicBee's `AppData\MBXHub\review`) is brought beside the catalog by the first run that writes it, and records that are not failures or decisions are dropped from it.
@@ -704,6 +705,7 @@ The same five statistics over three filterbanks: **Bark** (27 bands), **ERB** (4
 | `bpmFirstPeak` / `bpmFirstPeakWeight` / `bpmFirstPeakSpread`                               | `rhythm.bpm_histogram_first_peak_*`    | The main tempo-histogram peak                                                                        |
 | `bpmSecondPeak` / `bpmSecondPeakWeight` / `bpmSecondPeakSpread`                            | `rhythm.bpm_histogram_second_peak_*`   | The second peak: evidence of half- or double-time ambiguity                                          |
 | `tempo` / `tempoAgreement`                                                                 | `rhythm.bpm_tempocnn` / `rhythm.bpm_tempocnn_agreement` | TempoCNN's tempo in whole BPM, beside `bpm` (the beat tracker's), and the share of the track that agrees with it. Extractor `output-x64.9` and later; absent when not measured (an older extractor, under about 12 s, or no signal) |
+| `tempoHalf` / `tempoHalfStrength`, `tempoDouble` / `tempoDoubleStrength` | `rhythm.bpm_tempocnn_half` / `_half_strength`, `rhythm.bpm_tempocnn_double` / `_double_strength` | The strongest tempo TempoCNN found within 4% of half of `tempo` and of double it, in whole BPM, each with a strength: the network's evidence there divided by its evidence at `tempo`. No threshold is applied and a strength can pass 1. For comparing two tracks across the octave; `tempo` itself is unchanged. A pair is absent when not measured or when it falls outside the network's 30 to 285 BPM range |
 | `chordsKey` / `chordsScale`                                                                | `tonal.chords_key` / `chords_scale`    | Tonality from the chords                                                                             |
 | `chordsHistogram`                                                                          | `tonal.chords_histogram`               | 24-bin chord distribution                                                                            |
 | `chordsNumberRate`                                                                         | `tonal.chords_number_rate`             | How many different chords are used                                                                   |
@@ -728,6 +730,7 @@ The same five statistics over three filterbanks: **Bark** (27 bands), **ERB** (4
       "genre": "Rock",
       "bpm": 128.0,
       "tempo": 128, "tempoAgreement": 0.93,
+      "tempoHalf": 64, "tempoHalfStrength": 0.0412, "tempoDouble": 256, "tempoDoubleStrength": 0.0038,
       "key": "C",
       "mode": "major",
       "spectralCentroid": 2456.3,
