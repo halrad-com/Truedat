@@ -6,6 +6,7 @@
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Name         | Truedat (Music Mood Extractor & Fingerprinter)                                                                                                                                                                |
 | Version      | 1.0.0 (assembly); release v0.5.5.5-DV2 — `truedat --version` prints both, e.g. `1.0.0.0-v0.5.5.5-DV2`                                                                     |
+| Date         | 2026-12-08                                                                                                                                                                                                    |
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET Framework 4.8                                                                                                                                                                                            |
 | Output       | `truedat.exe` (single file, ILRepack merged)                                                                                                                                                                  |
@@ -47,6 +48,9 @@ Source: [Essentia](https://essentia.upf.edu/) by Music Technology Group, Univers
 | zlib          | 1.2.12        | zlib         | Compression                              |
 | TagLib        | 1.11.1        | LGPL-2.1     | Audio metadata reading                   |
 | libyaml       | 0.1.5         | MIT          | YAML/JSON output                         |
+| TempoCNN model weights | deeptemp-k16-3 | see below | Tempo estimation (`rhythm.bpm_tempocnn`), compiled into the extractor from `output-x64.9` on |
+
+**TempoCNN model:** the extractor carries the weights of one pre-trained network, deeptemp-k16-3 (Schreiber and Müller, "A Single-Step Approach to Musical Tempo Estimation Using a Convolutional Neural Network", ISMIR 2018). They are taken from the frozen graph Essentia publishes at https://essentia.upf.edu/models/ and are kept in this repository as `essentia-build/tempocnn/deeptemp.bin` (SHA-256 `a3e8e4dc7045c862268ad262f73cfd2eb1108eaa8202e222a5b010b717a51469`); the build generates the compiled table from that file. No TensorFlow is linked. The authors' repository, https://github.com/hendriks73/tempo-cnn, states that its source code and models can be licensed under AGPL-3.0. Essentia's models page states that the models created by the MTG are licensed under CC BY-NC-SA 4.0 and are available under a proprietary license on request; it gives no separate statement for TempoCNN.
 
 **Licensing:** Essentia is AGPL-3.0 for non-commercial use, with commercial licensing available from UPF. See https://essentia.upf.edu/licensing_information.html for full details including third-party dependency licenses.
 
@@ -79,6 +83,13 @@ skipping the fold.
 | `essentia_streaming_extractor_music.exe` (`output-x64.9`) | `501b0788433623d3eb1043b7726de305` | `ed4dd089a5a05dab1102fd54d8f8f08162458df58b4fc7c942f079e21099787b` |
 
 Place it in the same folder as `truedat.exe`.
+
+### Data files shipped beside truedat.exe
+
+| File                     | Source                                                                                              | Purpose                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `mbxmoods-schema.json`   | This project                                                                                        | The field registry: which catalog fields a scan leaves out. A copy is embedded in the exe.               |
+| `truedat-tag-names.json` | MusicBrainz Picard's published tag mapping (Appendix A: Tag Mapping), read 2026-12-05; names only | The reference tag name map: the tag fields truedat keeps and their spellings. A copy is embedded in the exe. |
 
 ### FFmpeg (Optional Dependency)
 
