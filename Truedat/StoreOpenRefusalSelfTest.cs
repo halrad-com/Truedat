@@ -193,17 +193,35 @@ namespace Truedat
                 var after = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
                 assert(!after.Refused && !after.RescanPending, "store-open: once a whole scan has cleared the mark, the next load does not ask again");
 
+                // The mark is lifted when nothing from before the upgrade is left, and only then (review 2026-12-09): not when a
+                // folder of the library has been scanned, and not when a scan ended with tracks that failed. So it is decided from
+                // the catalog a scan has just loaded, never from how a scan ended.
                 bool refreshWas = Program._refreshChroma, forcedWas = Program._rescanForced;
                 try
                 {
+                    TrackEntry E(int marker, double? tempo = null, double? half = null) => new TrackEntry { Features = new TrackFeatures {
+                        DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = marker, Tempo = tempo, TempoAgreement = tempo.HasValue ? 1 : (double?)null,
+                        TempoHalf = half, TempoHalfStrength = half.HasValue ? 0.1 : (double?)null } };
+                    string? Mark() { try { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) return os.Dal.MetaGet(StoreScan.RescanPendingKey); } catch { return null; } }
+                    void Pend() { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) os.Dal.MetaSet(StoreScan.RescanPendingKey, "tempoHalf"); }
+
                     var w = new StringWriter();
                     Program._refreshChroma = false; Program._rescanForced = false;
-                    Program.NoteRescanPending(false, w);
+                    Program.NoteRescanPending(false, new[] { E(4) }, w, store);
                     assert(!Program._refreshChroma && !Program._rescanForced && w.ToString().Length == 0, "store-open: with no rescan pending a scan is as it was, and says nothing");
-                    Program.NoteRescanPending(true, w);
+
+                    Pend();
+                    Program.NoteRescanPending(true, new[] { E(5, 120, 60), E(4), E(5, 120), E(5) }, w, store);
                     assert(Program._refreshChroma && Program._rescanForced, "store-open: with one pending the scan analyzes again every track analyzed before the upgrade");
                     assert(w.ToString().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Length == 1 && w.ToString().Contains("analyzed again") && w.ToString().Contains("--budget"),
                         $"store-open: and says so in one line, with the way to limit a run ({w.ToString().Trim()})");
+                    assert(w.ToString().Contains("2 tracks"), $"store-open: the line counts what is left: the track at an older marker and the one with a tempo and no relatives ({w.ToString().Trim()})");
+                    assert(!string.IsNullOrEmpty(Mark()), "store-open: while any is left the mark stays, whatever part of the library a scan covers and however it ends");
+
+                    w = new StringWriter(); Program._refreshChroma = false; Program._rescanForced = false;
+                    Program.NoteRescanPending(true, new[] { E(5, 120, 60), E(5) }, w, store);
+                    assert(!Program._refreshChroma && !Program._rescanForced && w.ToString().Length == 0, "store-open: with nothing left the scan is an ordinary one and says nothing");
+                    assert(string.IsNullOrEmpty(Mark()), $"store-open: and the mark is lifted then ({Mark()})");
                 }
                 finally { Program._refreshChroma = refreshWas; Program._rescanForced = forcedWas; }
 

@@ -129,9 +129,26 @@ namespace Truedat
             assert(Program.TempoCapableMd5("136655f07abb984327565059e778d656") && !Program.TempoCapableMd5("192f3cfa530f2f58f04dc2668f4d9643"),
                 "tempo-marker: extractor .9 is known to compute TempoCNN, .8 is not");
 
-            bool savedRefresh = Program._refreshChroma; int savedReach = Program._chromaFoldReachable;
+            bool savedRefresh = Program._refreshChroma; int savedReach = Program._chromaFoldReachable; bool savedRel = Program._relativesReachable;
             try
             {
+                Program._refreshChroma = true;
+                // An earlier binary of the same extractor build wrote the tempo without its half and double, under the same marker
+                // (review 2026-12-09): the marker alone took such a track for current. A tempo always has at least one of the two
+                // (the half is left out at 57 BPM and under, the double at 149 and over), so "a tempo and neither" is such a track.
+                Program._chromaFoldReachable = 5; Program._relativesReachable = true;
+                var noRelatives = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5, Tempo = 120, TempoAgreement = 1 };
+                var withHalf = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5, Tempo = 160, TempoAgreement = 1, TempoHalf = 80, TempoHalfStrength = 0.2 };
+                var withDouble = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5, Tempo = 50, TempoAgreement = 1, TempoDouble = 100, TempoDoubleStrength = 0.2 };
+                var noTempo = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5 };
+                assert(!Program.HasCurrentFeatures(noRelatives), "tempo-marker: a track at 5 with a tempo and neither relative is analyzed again by --refresh-chroma");
+                assert(Program.HasCurrentFeatures(withHalf) && Program.HasCurrentFeatures(withDouble), "tempo-marker: one with either relative is current");
+                assert(Program.HasCurrentFeatures(noTempo), "tempo-marker: one with no tempo at all (too short) is current, so it cannot loop");
+                Program._relativesReachable = false;
+                assert(Program.HasCurrentFeatures(noRelatives), "tempo-marker: with an extractor that does not write the relatives it is left alone, so it cannot loop");
+                Program._relativesReachable = true;
+                Program._refreshChroma = false;
+                assert(Program.HasCurrentFeatures(noRelatives), "tempo-marker: and without --refresh-chroma nothing is analyzed again for it");
                 Program._refreshChroma = true;
                 var four = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 4 };
                 var five = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5 };
@@ -141,7 +158,7 @@ namespace Truedat
                 Program._chromaFoldReachable = 4;
                 assert(Program.HasCurrentFeatures(four), "tempo-marker: with an older extractor it leaves a track at 4 alone, so it cannot loop");
             }
-            finally { Program._refreshChroma = savedRefresh; Program._chromaFoldReachable = savedReach; }
+            finally { Program._refreshChroma = savedRefresh; Program._chromaFoldReachable = savedReach; Program._relativesReachable = savedRel; }
         }
 
         static TrackEntry Entry(double? tempo, double? agreement, char sha) => new TrackEntry

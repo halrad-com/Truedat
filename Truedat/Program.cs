@@ -2502,7 +2502,16 @@ namespace Truedat
                // The marker is written for every analyzed track, with or without chroma, so this cannot loop on a silent one.
                // "At least", not "equals": a later build raises the number, and this build must not take that build's tracks
                // for old ones and analyze them again under its own older rules.
-               && (!_refreshChroma || f.ChromaFold >= _chromaFoldReachable);
+               && (!_refreshChroma || !BehindThisBuild(f, _chromaFoldReachable, _relativesReachable));
+
+        /// <summary>What --refresh-chroma analyzes again: a track below the marker, or one an earlier binary of the same extractor
+        /// build analyzed - it has a tempo and neither its half nor its double, under the same marker (review 2026-12-09). A tempo
+        /// always has at least one of the two (the half is left out at 57 BPM and under, the double at 149 and over), so a track
+        /// analyzed by a binary that writes them never reads as behind, and one with no tempo at all (too short) never does either.
+        /// <paramref name="marker"/> and <paramref name="relatives"/> say what the extractor in use can give: nothing it cannot
+        /// give is asked for, so no extractor analyzes the same tracks on every scan.</summary>
+        internal static bool BehindThisBuild(TrackFeatures f, int marker, bool relatives)
+            => !(f.ChromaFold >= marker) || (relatives && f.Tempo.HasValue && !f.TempoHalf.HasValue && !f.TempoDouble.HasValue);
 
         /// <summary>Content the store lists as lacking edge rows at the current producer version (loaded before a --refresh scan when a
         /// store and edges are in force; null otherwise). <see cref="HasCurrentEntry"/> treats those entries as stale.</summary>
@@ -2515,23 +2524,29 @@ namespace Truedat
 
         /// <summary>This run analyzes again every track analyzed before the store's upgrade (<see cref="NoteRescanPending"/>).</summary>
         internal static bool _rescanForced;
-        /// <summary>Called by each scan mode after it has loaded its store. A store completed from an earlier build's shape is marked
-        /// (<see cref="global::Truedat.Store.StoreScan.RescanPendingKey"/>), and while it is, a scan runs as --refresh-chroma does:
-        /// every track analyzed before the upgrade is analyzed again, so it gains what the new fields hold. One line says so.</summary>
-        internal static void NoteRescanPending(bool pending, TextWriter w)
+        /// <summary>Called by each scan mode after it has loaded its store, with the whole catalog it loaded. A store completed from
+        /// an earlier build's shape is marked (<see cref="global::Truedat.Store.StoreScan.RescanPendingKey"/>). While any track from
+        /// before the upgrade is left the scan runs as --refresh-chroma does, and one line says how many are left. When none is
+        /// left the mark is lifted and the scan is an ordinary one.
+        /// Decided from the catalog, never from how a scan ended (review 2026-12-09): a scan of one folder, a scan stopped by a
+        /// budget and a scan with tracks that failed all leave tracks behind, and each of them used to end the work for the whole
+        /// library. Counted against what the current extractor gives, so an older extractor beside this build never ends it.</summary>
+        internal static void NoteRescanPending(bool pending, IEnumerable<TrackEntry> catalog, TextWriter w, string? storePath = null)
         {
             if (!pending) return;
+            int left = 0;
+            foreach (var e in catalog)
+                if (e.Features is TrackFeatures f && f.DynamicRange.HasValue && f.LoudnessMomentary.HasValue && BehindThisBuild(f, ChromaFoldCurrent, true)) left++;
+            if (left == 0)
+            {
+                if ((storePath ?? _storePath) is string sp) global::Truedat.Store.StoreScan.ClearRescanPending(sp);
+                return;
+            }
             _rescanForced = true; _refreshChroma = true;
-            w.WriteLine("  Store:      updated for this version; tracks analyzed before it are analyzed again, over as many scans as it takes (--budget limits one)");
-        }
-
-        /// <summary>A whole scan (the library, or a folder) has run to its end with its store written: the forced rescan is over.
-        /// Not after a stop or a time budget, not for a list of files, and not while the extractor in use cannot give the current
-        /// marker - then nothing was analyzed again and the mark has to stay.</summary>
-        static void RescanCompleted(bool wholeScanRanToItsEnd)
-        {
-            if (_rescanForced && wholeScanRanToItsEnd && _storePath != null && _chromaFoldReachable == ChromaFoldCurrent)
-                global::Truedat.Store.StoreScan.ClearRescanPending(_storePath);
+            string tracks = left == 1 ? "1 track" : $"{left:N0} tracks", verb = left == 1 ? "is" : "are";
+            w.WriteLine(_chromaFoldReachable >= ChromaFoldCurrent && _relativesReachable
+                ? $"  Store:      updated for this version; {tracks} from before it {verb} analyzed again as scans reach {(left == 1 ? "it" : "them")} (--budget limits a scan)"
+                : $"  Store:      updated for this version; {tracks} from before it {verb} analyzed again once the current extractor is beside truedat (--budget limits a scan)");
         }
 
         /// <summary>The import that repairs THIS run's catalog/store pair — explicit, quoted paths (keeper 084: a bare --store-import can
@@ -2642,11 +2657,23 @@ namespace Truedat
             "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6): also writes the tempo's half and double relatives
         };
         internal static bool TempoCapableMd5(string? md5) => md5 != null && TempoCapableMd5s.Contains(md5);
+        /// <summary>The binaries among them that also write the tempo's half and double (rhythm.bpm_tempocnn_half / _double). The
+        /// build id is the same for all of output-x64.9, so only the MD5 tells them apart.</summary>
+        static readonly HashSet<string> TempoRelativesMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "632eac7021678bc8bab4096a42890e73",
+        };
+        internal static bool TempoRelativesMd5(string? md5) => md5 != null && TempoRelativesMd5s.Contains(md5);
+        /// <summary>Whether the extractor this run uses writes the tempo's half and double; set with <see cref="_chromaFoldReachable"/>.</summary>
+        internal static bool _relativesReachable = true;
 
         /// <summary>Called by each scan mode with the extractor it found: fixes the marker <c>--refresh-chroma</c> compares against.</summary>
         internal static void NoteExtractorForMarker(string? exePath)
-            => _chromaFoldReachable = exePath != null && TempoCapableMd5(_extractorMd5ByPath.GetOrAdd(exePath, p => ExtractorMd5(p) ?? ""))
-                ? ChromaFoldCurrent : ChromaFoldBeforeTempo;
+        {
+            string? md5 = exePath == null ? null : _extractorMd5ByPath.GetOrAdd(exePath, p => ExtractorMd5(p) ?? "");
+            _chromaFoldReachable = TempoCapableMd5(md5) ? ChromaFoldCurrent : ChromaFoldBeforeTempo;
+            _relativesReachable = TempoRelativesMd5(md5);
+        }
 
         /// <summary>The marker for an analysis, from the build id its output names (metadata.version.extractor_build, written since
         /// output-x64.5): TempoCNN's fields exist from output-x64.9 on. A missing or unreadable id is an older build.</summary>
@@ -4905,7 +4932,7 @@ namespace Truedat
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                     var afLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
-                    NoteRescanPending(afLoad.RescanPending, Console.Error);
+                    NoteRescanPending(afLoad.RescanPending, afMoodsTracks.Values, Console.Error);
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -5633,7 +5660,7 @@ namespace Truedat
                 {
                     var flLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, flMoodsTracks, writeLedger: true);   // T18i
                     if (flLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, flLoad.Refusal!, 2); return; }
-                    NoteRescanPending(flLoad.RescanPending, Console.Error);
+                    NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error);
                     if (flLoad.Note != null) Console.Error.WriteLine($"  store: {flLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -6184,7 +6211,6 @@ namespace Truedat
                 }
                 }
                 catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure (codex Cli.Exception)
-                RescanCompleted(folderMode && flFinalOwned && flFinal.Store == FinalWrite.Written);
                 NoteFinalOutcomeForStop(flCheckpointFailure, flFinal);
                 ScanStop.EndFinal();
                 KeepAwakeRelease();   // scan phase (incl. save) is over; nothing left to hold awake for
@@ -6700,7 +6726,7 @@ namespace Truedat
                 }
                 existingCount = storeLoad.Loaded;
                 if (storeLoad.Note != null) Console.WriteLine($"  store: {storeLoad.Note}");
-                NoteRescanPending(storeLoad.RescanPending, Console.Out);
+                NoteRescanPending(storeLoad.RescanPending, allTracks.Values, Console.Out);
             }
             else existingCount = LoadExistingMoods(moodsPath, allTracks);
             ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // keeper 083/084 N1, after the catalog load
@@ -7761,7 +7787,6 @@ namespace Truedat
                     : RunFinalWrites(checkpointFailure, true, () => SaveResults(moodsPath, allTracks), () => FlushStoreSink(allTracks.Keys));
             }
             catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure, never left hanging (codex Cli.Exception)
-            RescanCompleted(finalOwned && !cts.IsCancellationRequested && Volatile.Read(ref budgetStop) == 0 && finalWrites.Store == FinalWrite.Written);
             finalSaveSw.Stop();   // the WHOLE final-write phase: catalog, store flush, sidecar, companion
             NoteFinalOutcomeForStop(checkpointFailure, finalWrites);
             ScanStop.EndFinal();
