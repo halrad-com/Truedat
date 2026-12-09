@@ -1,0 +1,2354 @@
+{
+ "version": 1,
+ "source": "MusicBrainz Picard's published tag mapping (Appendix A: Tag Mapping), read 2026-12-05",
+ "fields": [
+  {
+   "key": "acoustid_fingerprint",
+   "preferred": "acoustid_fingerprint",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "acoustid_id",
+   "preferred": "acoustid_id",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "album",
+   "preferred": "album",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "albumartist",
+   "preferred": "albumartist",
+   "type": "text",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "albumartists",
+   "preferred": "albumartists",
+   "type": "text",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "albumartistsort",
+   "preferred": "albumartistsort",
+   "type": "text",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "albumsort",
+   "preferred": "albumsort",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "arranger",
+   "preferred": "arranger",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "artist",
+   "preferred": "artist",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "artists",
+   "preferred": "artists",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "artistsort",
+   "preferred": "artistsort",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "asin",
+   "preferred": "asin",
+   "type": "id",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "barcode",
+   "preferred": "barcode",
+   "type": "code",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "bpm",
+   "preferred": "bpm",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "catalognumber",
+   "preferred": "catalognumber",
+   "type": "code",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "compilation",
+   "preferred": "compilation",
+   "type": "int",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "composer",
+   "preferred": "composer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "composersort",
+   "preferred": "composersort",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "conductor",
+   "preferred": "conductor",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "copyright",
+   "preferred": "copyright",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "date",
+   "preferred": "date",
+   "type": "date",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "director",
+   "preferred": "director",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "discnumber",
+   "preferred": "discnumber",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "discsubtitle",
+   "preferred": "discsubtitle",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "djmixer",
+   "preferred": "djmixer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "encodedby",
+   "preferred": "encodedby",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "encodersettings",
+   "preferred": "encodersettings",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "engineer",
+   "preferred": "engineer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "gapless",
+   "preferred": "gapless",
+   "type": "int",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "genre",
+   "preferred": "genre",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "grouping",
+   "preferred": "grouping",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "isrc",
+   "preferred": "isrc",
+   "type": "code",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "itunes_cddb_1",
+   "preferred": "itunes_cddb_1",
+   "type": "id",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "key",
+   "preferred": "key",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "label",
+   "preferred": "label",
+   "type": "text",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "language",
+   "preferred": "language",
+   "type": "code",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "license",
+   "preferred": "license",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "lyricist",
+   "preferred": "lyricist",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "media",
+   "preferred": "media",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "mixer",
+   "preferred": "mixer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "mood",
+   "preferred": "mood",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "movement",
+   "preferred": "movement",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "movementnumber",
+   "preferred": "movementnumber",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "movementtotal",
+   "preferred": "movementtotal",
+   "type": "int",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_albumartistid",
+   "preferred": "musicbrainz_albumartistid",
+   "type": "id",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_albumid",
+   "preferred": "musicbrainz_albumid",
+   "type": "id",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_artistid",
+   "preferred": "musicbrainz_artistid",
+   "type": "id",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_composerid",
+   "preferred": "musicbrainz_composerid",
+   "type": "id",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_discid",
+   "preferred": "musicbrainz_discid",
+   "type": "id",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_originalalbumid",
+   "preferred": "musicbrainz_originalalbumid",
+   "type": "id",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_originalartistid",
+   "preferred": "musicbrainz_originalartistid",
+   "type": "id",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_recordingid",
+   "preferred": "musicbrainz_recordingid",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_releasegroupid",
+   "preferred": "musicbrainz_releasegroupid",
+   "type": "id",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_trackid",
+   "preferred": "musicbrainz_trackid",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_trmid",
+   "preferred": "musicbrainz_trmid",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicbrainz_workid",
+   "preferred": "musicbrainz_workid",
+   "type": "id",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicip_fingerprint",
+   "preferred": "musicip_fingerprint",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "musicip_puid",
+   "preferred": "musicip_puid",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "originalalbum",
+   "preferred": "originalalbum",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "originalartist",
+   "preferred": "originalartist",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "originaldate",
+   "preferred": "originaldate",
+   "type": "date",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "originalfilename",
+   "preferred": "originalfilename",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "originalyear",
+   "preferred": "originalyear",
+   "type": "date",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "podcastcategory",
+   "preferred": "podcastcategory",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "podcastid",
+   "preferred": "podcastid",
+   "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "podcastkeywords",
+   "preferred": "podcastkeywords",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "podcasturl",
+   "preferred": "podcasturl",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "producer",
+   "preferred": "producer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "releasecountry",
+   "preferred": "releasecountry",
+   "type": "code",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "releasestatus",
+   "preferred": "releasestatus",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "releasetype",
+   "preferred": "releasetype",
+   "type": "text",
+   "multi": true,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "remixer",
+   "preferred": "remixer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_album_gain",
+   "preferred": "replaygain_album_gain",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_album_peak",
+   "preferred": "replaygain_album_peak",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_album_range",
+   "preferred": "replaygain_album_range",
+   "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_reference_loudness",
+   "preferred": "replaygain_reference_loudness",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_track_gain",
+   "preferred": "replaygain_track_gain",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_track_peak",
+   "preferred": "replaygain_track_peak",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "replaygain_track_range",
+   "preferred": "replaygain_track_range",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "script",
+   "preferred": "script",
+   "type": "code",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "show",
+   "preferred": "show",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "showmovement",
+   "preferred": "showmovement",
+   "type": "int",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "showsort",
+   "preferred": "showsort",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "subtitle",
+   "preferred": "subtitle",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "title",
+   "preferred": "title",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "titlesort",
+   "preferred": "titlesort",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "totaldiscs",
+   "preferred": "totaldiscs",
+   "type": "int",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "totaltracks",
+   "preferred": "totaltracks",
+   "type": "int",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "tracknumber",
+   "preferred": "tracknumber",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "website",
+   "preferred": "website",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "work",
+   "preferred": "work",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "writer",
+   "preferred": "writer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  }
+ ],
+ "spellings": [
+  {
+   "item": "TRCK",
+   "detail": null,
+   "key": "tracknumber"
+  },
+  {
+   "item": "TPOS",
+   "detail": null,
+   "key": "discnumber"
+  },
+  {
+   "item": "MVIN",
+   "detail": null,
+   "key": "movementnumber"
+  },
+  {
+   "item": "TIT1",
+   "detail": null,
+   "key": "grouping"
+  },
+  {
+   "item": "GRP1",
+   "detail": null,
+   "key": "grouping"
+  },
+  {
+   "item": "TIT2",
+   "detail": null,
+   "key": "title"
+  },
+  {
+   "item": "TPE1",
+   "detail": null,
+   "key": "artist"
+  },
+  {
+   "item": "TALB",
+   "detail": null,
+   "key": "album"
+  },
+  {
+   "item": "TXXX",
+   "detail": "Acoustid Id",
+   "key": "acoustid_id"
+  },
+  {
+   "item": "TXXX",
+   "detail": "Acoustid Fingerprint",
+   "key": "acoustid_fingerprint"
+  },
+  {
+   "item": "TPE2",
+   "detail": null,
+   "key": "albumartist"
+  },
+  {
+   "item": "TSO2",
+   "detail": null,
+   "key": "albumartistsort"
+  },
+  {
+   "item": "TXXX",
+   "detail": "ALBUMARTISTSORT",
+   "key": "albumartistsort"
+  },
+  {
+   "item": "TXXX",
+   "detail": "ALBUMARTISTS",
+   "key": "albumartists"
+  },
+  {
+   "item": "TSOA",
+   "detail": null,
+   "key": "albumsort"
+  },
+  {
+   "item": "TSOP",
+   "detail": null,
+   "key": "artistsort"
+  },
+  {
+   "item": "TXXX",
+   "detail": "Artists",
+   "key": "artists"
+  },
+  {
+   "item": "TXXX",
+   "detail": "ASIN",
+   "key": "asin"
+  },
+  {
+   "item": "TXXX",
+   "detail": "BARCODE",
+   "key": "barcode"
+  },
+  {
+   "item": "TBPM",
+   "detail": null,
+   "key": "bpm"
+  },
+  {
+   "item": "TXXX",
+   "detail": "CATALOGNUMBER",
+   "key": "catalognumber"
+  },
+  {
+   "item": "TCMP",
+   "detail": null,
+   "key": "compilation"
+  },
+  {
+   "item": "TCOM",
+   "detail": null,
+   "key": "composer"
+  },
+  {
+   "item": "TSOC",
+   "detail": null,
+   "key": "composersort"
+  },
+  {
+   "item": "TXXX",
+   "detail": "COMPOSERSORT",
+   "key": "composersort"
+  },
+  {
+   "item": "TPE3",
+   "detail": null,
+   "key": "conductor"
+  },
+  {
+   "item": "TCOP",
+   "detail": null,
+   "key": "copyright"
+  },
+  {
+   "item": "TXXX",
+   "detail": "DIRECTOR",
+   "key": "director"
+  },
+  {
+   "item": "TSST",
+   "detail": null,
+   "key": "discsubtitle"
+  },
+  {
+   "item": "TENC",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "TSSE",
+   "detail": null,
+   "key": "encodersettings"
+  },
+  {
+   "item": "TCON",
+   "detail": null,
+   "key": "genre"
+  },
+  {
+   "item": "TKEY",
+   "detail": null,
+   "key": "key"
+  },
+  {
+   "item": "TSRC",
+   "detail": null,
+   "key": "isrc"
+  },
+  {
+   "item": "TLAN",
+   "detail": null,
+   "key": "language"
+  },
+  {
+   "item": "WCOP",
+   "detail": null,
+   "key": "license"
+  },
+  {
+   "item": "TXXX",
+   "detail": "LICENSE",
+   "key": "license"
+  },
+  {
+   "item": "TEXT",
+   "detail": null,
+   "key": "lyricist"
+  },
+  {
+   "item": "TMED",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "TMOO",
+   "detail": null,
+   "key": "mood"
+  },
+  {
+   "item": "MVNM",
+   "detail": null,
+   "key": "movement"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Artist Id",
+   "key": "musicbrainz_artistid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Composer Id",
+   "key": "musicbrainz_composerid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Disc Id",
+   "key": "musicbrainz_discid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Original Artist Id",
+   "key": "musicbrainz_originalartistid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Original Album Id",
+   "key": "musicbrainz_originalalbumid"
+  },
+  {
+   "item": "UFID",
+   "detail": "http://musicbrainz.org",
+   "key": "musicbrainz_recordingid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Album Artist Id",
+   "key": "musicbrainz_albumartistid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Release Group Id",
+   "key": "musicbrainz_releasegroupid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Album Id",
+   "key": "musicbrainz_albumid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Release Track Id",
+   "key": "musicbrainz_trackid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz TRM Id",
+   "key": "musicbrainz_trmid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Work Id",
+   "key": "musicbrainz_workid"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicMagic Fingerprint",
+   "key": "musicip_fingerprint"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicIP PUID",
+   "key": "musicip_puid"
+  },
+  {
+   "item": "TOAL",
+   "detail": null,
+   "key": "originalalbum"
+  },
+  {
+   "item": "TOPE",
+   "detail": null,
+   "key": "originalartist"
+  },
+  {
+   "item": "TOFN",
+   "detail": null,
+   "key": "originalfilename"
+  },
+  {
+   "item": "TDOR",
+   "detail": null,
+   "key": "originaldate"
+  },
+  {
+   "item": "TORY",
+   "detail": null,
+   "key": "originaldate"
+  },
+  {
+   "item": "TCAT",
+   "detail": null,
+   "key": "podcastcategory"
+  },
+  {
+   "item": "TGID",
+   "detail": null,
+   "key": "podcastid"
+  },
+  {
+   "item": "TKWD",
+   "detail": null,
+   "key": "podcastkeywords"
+  },
+  {
+   "item": "WFED",
+   "detail": null,
+   "key": "podcasturl"
+  },
+  {
+   "item": "TPUB",
+   "detail": null,
+   "key": "label"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Album Release Country",
+   "key": "releasecountry"
+  },
+  {
+   "item": "TDRC",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "TYER",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Album Status",
+   "key": "releasestatus"
+  },
+  {
+   "item": "TXXX",
+   "detail": "MusicBrainz Album Type",
+   "key": "releasetype"
+  },
+  {
+   "item": "TPE4",
+   "detail": null,
+   "key": "remixer"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_ALBUM_GAIN",
+   "key": "replaygain_album_gain"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_ALBUM_PEAK",
+   "key": "replaygain_album_peak"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_ALBUM_RANGE",
+   "key": "replaygain_album_range"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_REFERENCE_LOUDNESS",
+   "key": "replaygain_reference_loudness"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_TRACK_GAIN",
+   "key": "replaygain_track_gain"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_TRACK_PEAK",
+   "key": "replaygain_track_peak"
+  },
+  {
+   "item": "TXXX",
+   "detail": "REPLAYGAIN_TRACK_RANGE",
+   "key": "replaygain_track_range"
+  },
+  {
+   "item": "TXXX",
+   "detail": "SCRIPT",
+   "key": "script"
+  },
+  {
+   "item": "TXXX",
+   "detail": "SHOWMOVEMENT",
+   "key": "showmovement"
+  },
+  {
+   "item": "TIT3",
+   "detail": null,
+   "key": "subtitle"
+  },
+  {
+   "item": "TSOT",
+   "detail": null,
+   "key": "titlesort"
+  },
+  {
+   "item": "WOAR",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "TXXX",
+   "detail": "WORK",
+   "key": "work"
+  },
+  {
+   "item": "TXXX",
+   "detail": "Writer",
+   "key": "writer"
+  },
+  {
+   "item": "TRACKNUMBER",
+   "detail": null,
+   "key": "tracknumber"
+  },
+  {
+   "item": "DISCNUMBER",
+   "detail": null,
+   "key": "discnumber"
+  },
+  {
+   "item": "ORIGINALYEAR",
+   "detail": null,
+   "key": "originalyear"
+  },
+  {
+   "item": "MOVEMENT",
+   "detail": null,
+   "key": "movementnumber"
+  },
+  {
+   "item": "GROUPING",
+   "detail": null,
+   "key": "grouping"
+  },
+  {
+   "item": "TITLE",
+   "detail": null,
+   "key": "title"
+  },
+  {
+   "item": "ARTIST",
+   "detail": null,
+   "key": "artist"
+  },
+  {
+   "item": "ALBUM",
+   "detail": null,
+   "key": "album"
+  },
+  {
+   "item": "ACOUSTID_ID",
+   "detail": null,
+   "key": "acoustid_id"
+  },
+  {
+   "item": "ACOUSTID_FINGERPRINT",
+   "detail": null,
+   "key": "acoustid_fingerprint"
+  },
+  {
+   "item": "ALBUMARTIST",
+   "detail": null,
+   "key": "albumartist"
+  },
+  {
+   "item": "ALBUMARTISTSORT",
+   "detail": null,
+   "key": "albumartistsort"
+  },
+  {
+   "item": "ALBUMARTISTS",
+   "detail": null,
+   "key": "albumartists"
+  },
+  {
+   "item": "ALBUMSORT",
+   "detail": null,
+   "key": "albumsort"
+  },
+  {
+   "item": "ARRANGER",
+   "detail": null,
+   "key": "arranger"
+  },
+  {
+   "item": "ARTISTSORT",
+   "detail": null,
+   "key": "artistsort"
+  },
+  {
+   "item": "ARTISTS",
+   "detail": null,
+   "key": "artists"
+  },
+  {
+   "item": "ASIN",
+   "detail": null,
+   "key": "asin"
+  },
+  {
+   "item": "BARCODE",
+   "detail": null,
+   "key": "barcode"
+  },
+  {
+   "item": "BPM",
+   "detail": null,
+   "key": "bpm"
+  },
+  {
+   "item": "CATALOGNUMBER",
+   "detail": null,
+   "key": "catalognumber"
+  },
+  {
+   "item": "COMPILATION",
+   "detail": null,
+   "key": "compilation"
+  },
+  {
+   "item": "COMPOSER",
+   "detail": null,
+   "key": "composer"
+  },
+  {
+   "item": "COMPOSERSORT",
+   "detail": null,
+   "key": "composersort"
+  },
+  {
+   "item": "CONDUCTOR",
+   "detail": null,
+   "key": "conductor"
+  },
+  {
+   "item": "COPYRIGHT",
+   "detail": null,
+   "key": "copyright"
+  },
+  {
+   "item": "DIRECTOR",
+   "detail": null,
+   "key": "director"
+  },
+  {
+   "item": "DISCSUBTITLE",
+   "detail": null,
+   "key": "discsubtitle"
+  },
+  {
+   "item": "ENCODEDBY",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "ENCODERSETTINGS",
+   "detail": null,
+   "key": "encodersettings"
+  },
+  {
+   "item": "ENGINEER",
+   "detail": null,
+   "key": "engineer"
+  },
+  {
+   "item": "GENRE",
+   "detail": null,
+   "key": "genre"
+  },
+  {
+   "item": "KEY",
+   "detail": null,
+   "key": "key"
+  },
+  {
+   "item": "ISRC",
+   "detail": null,
+   "key": "isrc"
+  },
+  {
+   "item": "LANGUAGE",
+   "detail": null,
+   "key": "language"
+  },
+  {
+   "item": "LICENSE",
+   "detail": null,
+   "key": "license"
+  },
+  {
+   "item": "LYRICIST",
+   "detail": null,
+   "key": "lyricist"
+  },
+  {
+   "item": "MEDIA",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "DJMIXER",
+   "detail": null,
+   "key": "djmixer"
+  },
+  {
+   "item": "MIXER",
+   "detail": null,
+   "key": "mixer"
+  },
+  {
+   "item": "MOOD",
+   "detail": null,
+   "key": "mood"
+  },
+  {
+   "item": "MOVEMENTNAME",
+   "detail": null,
+   "key": "movement"
+  },
+  {
+   "item": "MOVEMENTTOTAL",
+   "detail": null,
+   "key": "movementtotal"
+  },
+  {
+   "item": "MUSICBRAINZ_ARTISTID",
+   "detail": null,
+   "key": "musicbrainz_artistid"
+  },
+  {
+   "item": "MUSICBRAINZ_COMPOSERID",
+   "detail": null,
+   "key": "musicbrainz_composerid"
+  },
+  {
+   "item": "MUSICBRAINZ_DISCID",
+   "detail": null,
+   "key": "musicbrainz_discid"
+  },
+  {
+   "item": "MUSICBRAINZ_ORIGINALARTISTID",
+   "detail": null,
+   "key": "musicbrainz_originalartistid"
+  },
+  {
+   "item": "MUSICBRAINZ_ORIGINALALBUMID",
+   "detail": null,
+   "key": "musicbrainz_originalalbumid"
+  },
+  {
+   "item": "MUSICBRAINZ_TRACKID",
+   "detail": null,
+   "key": "musicbrainz_recordingid"
+  },
+  {
+   "item": "MUSICBRAINZ_ALBUMARTISTID",
+   "detail": null,
+   "key": "musicbrainz_albumartistid"
+  },
+  {
+   "item": "MUSICBRAINZ_RELEASEGROUPID",
+   "detail": null,
+   "key": "musicbrainz_releasegroupid"
+  },
+  {
+   "item": "MUSICBRAINZ_ALBUMID",
+   "detail": null,
+   "key": "musicbrainz_albumid"
+  },
+  {
+   "item": "MUSICBRAINZ_RELEASETRACKID",
+   "detail": null,
+   "key": "musicbrainz_trackid"
+  },
+  {
+   "item": "MUSICBRAINZ_TRMID",
+   "detail": null,
+   "key": "musicbrainz_trmid"
+  },
+  {
+   "item": "MUSICBRAINZ_WORKID",
+   "detail": null,
+   "key": "musicbrainz_workid"
+  },
+  {
+   "item": "MUSICIP_PUID",
+   "detail": null,
+   "key": "musicip_puid"
+  },
+  {
+   "item": "ORIGINALFILENAME",
+   "detail": null,
+   "key": "originalfilename"
+  },
+  {
+   "item": "ORIGINALDATE",
+   "detail": null,
+   "key": "originaldate"
+  },
+  {
+   "item": "PRODUCER",
+   "detail": null,
+   "key": "producer"
+  },
+  {
+   "item": "LABEL",
+   "detail": null,
+   "key": "label"
+  },
+  {
+   "item": "RELEASECOUNTRY",
+   "detail": null,
+   "key": "releasecountry"
+  },
+  {
+   "item": "DATE",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "RELEASESTATUS",
+   "detail": null,
+   "key": "releasestatus"
+  },
+  {
+   "item": "RELEASETYPE",
+   "detail": null,
+   "key": "releasetype"
+  },
+  {
+   "item": "REMIXER",
+   "detail": null,
+   "key": "remixer"
+  },
+  {
+   "item": "REPLAYGAIN_ALBUM_GAIN",
+   "detail": null,
+   "key": "replaygain_album_gain"
+  },
+  {
+   "item": "REPLAYGAIN_ALBUM_PEAK",
+   "detail": null,
+   "key": "replaygain_album_peak"
+  },
+  {
+   "item": "REPLAYGAIN_ALBUM_RANGE",
+   "detail": null,
+   "key": "replaygain_album_range"
+  },
+  {
+   "item": "REPLAYGAIN_REFERENCE_LOUDNESS",
+   "detail": null,
+   "key": "replaygain_reference_loudness"
+  },
+  {
+   "item": "REPLAYGAIN_TRACK_GAIN",
+   "detail": null,
+   "key": "replaygain_track_gain"
+  },
+  {
+   "item": "REPLAYGAIN_TRACK_PEAK",
+   "detail": null,
+   "key": "replaygain_track_peak"
+  },
+  {
+   "item": "REPLAYGAIN_TRACK_RANGE",
+   "detail": null,
+   "key": "replaygain_track_range"
+  },
+  {
+   "item": "SCRIPT",
+   "detail": null,
+   "key": "script"
+  },
+  {
+   "item": "SHOWMOVEMENT",
+   "detail": null,
+   "key": "showmovement"
+  },
+  {
+   "item": "SUBTITLE",
+   "detail": null,
+   "key": "subtitle"
+  },
+  {
+   "item": "DISCTOTAL",
+   "detail": null,
+   "key": "totaldiscs"
+  },
+  {
+   "item": "TOTALDISCS",
+   "detail": null,
+   "key": "totaldiscs"
+  },
+  {
+   "item": "TRACKTOTAL",
+   "detail": null,
+   "key": "totaltracks"
+  },
+  {
+   "item": "TOTALTRACKS",
+   "detail": null,
+   "key": "totaltracks"
+  },
+  {
+   "item": "TITLESORT",
+   "detail": null,
+   "key": "titlesort"
+  },
+  {
+   "item": "WEBSITE",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "WORK",
+   "detail": null,
+   "key": "work"
+  },
+  {
+   "item": "WRITER",
+   "detail": null,
+   "key": "writer"
+  },
+  {
+   "item": "Track",
+   "detail": null,
+   "key": "tracknumber"
+  },
+  {
+   "item": "Disc",
+   "detail": null,
+   "key": "discnumber"
+  },
+  {
+   "item": "Album Artist",
+   "detail": null,
+   "key": "albumartist"
+  },
+  {
+   "item": "Original Artist",
+   "detail": null,
+   "key": "originalartist"
+  },
+  {
+   "item": "Year",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "MUSICBRAINZ_ALBUMSTATUS",
+   "detail": null,
+   "key": "releasestatus"
+  },
+  {
+   "item": "MUSICBRAINZ_ALBUMTYPE",
+   "detail": null,
+   "key": "releasetype"
+  },
+  {
+   "item": "MixArtist",
+   "detail": null,
+   "key": "remixer"
+  },
+  {
+   "item": "Weblink",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "trkn",
+   "detail": null,
+   "key": "tracknumber"
+  },
+  {
+   "item": "disk",
+   "detail": null,
+   "key": "discnumber"
+  },
+  {
+   "item": "tmpo",
+   "detail": null,
+   "key": "bpm"
+  },
+  {
+   "item": "cpil",
+   "detail": null,
+   "key": "compilation"
+  },
+  {
+   "item": "pgap",
+   "detail": null,
+   "key": "gapless"
+  },
+  {
+   "item": "shwm",
+   "detail": null,
+   "key": "showmovement"
+  },
+  {
+   "item": "©mvi",
+   "detail": null,
+   "key": "movementnumber"
+  },
+  {
+   "item": "©mvc",
+   "detail": null,
+   "key": "movementtotal"
+  },
+  {
+   "item": "©grp",
+   "detail": null,
+   "key": "grouping"
+  },
+  {
+   "item": "©nam",
+   "detail": null,
+   "key": "title"
+  },
+  {
+   "item": "©ART",
+   "detail": null,
+   "key": "artist"
+  },
+  {
+   "item": "©alb",
+   "detail": null,
+   "key": "album"
+  },
+  {
+   "item": "----:com.apple.iTunes:Acoustid Id",
+   "detail": null,
+   "key": "acoustid_id"
+  },
+  {
+   "item": "----:com.apple.iTunes:Acoustid Fingerprint",
+   "detail": null,
+   "key": "acoustid_fingerprint"
+  },
+  {
+   "item": "aART",
+   "detail": null,
+   "key": "albumartist"
+  },
+  {
+   "item": "soaa",
+   "detail": null,
+   "key": "albumartistsort"
+  },
+  {
+   "item": "----:com.apple.iTunes:ALBUMARTISTS",
+   "detail": null,
+   "key": "albumartists"
+  },
+  {
+   "item": "soal",
+   "detail": null,
+   "key": "albumsort"
+  },
+  {
+   "item": "soar",
+   "detail": null,
+   "key": "artistsort"
+  },
+  {
+   "item": "----:com.apple.iTunes:ARTISTS",
+   "detail": null,
+   "key": "artists"
+  },
+  {
+   "item": "----:com.apple.iTunes:ASIN",
+   "detail": null,
+   "key": "asin"
+  },
+  {
+   "item": "----:com.apple.iTunes:BARCODE",
+   "detail": null,
+   "key": "barcode"
+  },
+  {
+   "item": "----:com.apple.iTunes:CATALOGNUMBER",
+   "detail": null,
+   "key": "catalognumber"
+  },
+  {
+   "item": "©wrt",
+   "detail": null,
+   "key": "composer"
+  },
+  {
+   "item": "soco",
+   "detail": null,
+   "key": "composersort"
+  },
+  {
+   "item": "----:com.apple.iTunes:CONDUCTOR",
+   "detail": null,
+   "key": "conductor"
+  },
+  {
+   "item": "cprt",
+   "detail": null,
+   "key": "copyright"
+  },
+  {
+   "item": "©dir",
+   "detail": null,
+   "key": "director"
+  },
+  {
+   "item": "----:com.apple.iTunes:DISCSUBTITLE",
+   "detail": null,
+   "key": "discsubtitle"
+  },
+  {
+   "item": "©too",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "----:com.apple.iTunes:ENGINEER",
+   "detail": null,
+   "key": "engineer"
+  },
+  {
+   "item": "©gen",
+   "detail": null,
+   "key": "genre"
+  },
+  {
+   "item": "----:com.apple.iTunes:initialkey",
+   "detail": null,
+   "key": "key"
+  },
+  {
+   "item": "----:com.apple.iTunes:ISRC",
+   "detail": null,
+   "key": "isrc"
+  },
+  {
+   "item": "----:com.apple.iTunes:iTunes_CDDB_1",
+   "detail": null,
+   "key": "itunes_cddb_1"
+  },
+  {
+   "item": "----:com.apple.iTunes:LANGUAGE",
+   "detail": null,
+   "key": "language"
+  },
+  {
+   "item": "----:com.apple.iTunes:LICENSE",
+   "detail": null,
+   "key": "license"
+  },
+  {
+   "item": "----:com.apple.iTunes:LYRICIST",
+   "detail": null,
+   "key": "lyricist"
+  },
+  {
+   "item": "----:com.apple.iTunes:MEDIA",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "----:com.apple.iTunes:DJMIXER",
+   "detail": null,
+   "key": "djmixer"
+  },
+  {
+   "item": "----:com.apple.iTunes:MIXER",
+   "detail": null,
+   "key": "mixer"
+  },
+  {
+   "item": "----:com.apple.iTunes:MOOD",
+   "detail": null,
+   "key": "mood"
+  },
+  {
+   "item": "©mvn",
+   "detail": null,
+   "key": "movement"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Artist Id",
+   "detail": null,
+   "key": "musicbrainz_artistid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Composer Id",
+   "detail": null,
+   "key": "musicbrainz_composerid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Disc Id",
+   "detail": null,
+   "key": "musicbrainz_discid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Original Artist Id",
+   "detail": null,
+   "key": "musicbrainz_originalartistid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Original Album Id",
+   "detail": null,
+   "key": "musicbrainz_originalalbumid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Track Id",
+   "detail": null,
+   "key": "musicbrainz_recordingid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Album Artist Id",
+   "detail": null,
+   "key": "musicbrainz_albumartistid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Release Group Id",
+   "detail": null,
+   "key": "musicbrainz_releasegroupid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Album Id",
+   "detail": null,
+   "key": "musicbrainz_albumid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Release Track Id",
+   "detail": null,
+   "key": "musicbrainz_trackid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz TRM Id",
+   "detail": null,
+   "key": "musicbrainz_trmid"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Work Id",
+   "detail": null,
+   "key": "musicbrainz_workid"
+  },
+  {
+   "item": "----:com.apple.iTunes:fingerprint",
+   "detail": null,
+   "key": "musicip_fingerprint"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicIP PUID",
+   "detail": null,
+   "key": "musicip_puid"
+  },
+  {
+   "item": "catg",
+   "detail": null,
+   "key": "podcastcategory"
+  },
+  {
+   "item": "egid",
+   "detail": null,
+   "key": "podcastid"
+  },
+  {
+   "item": "keyw",
+   "detail": null,
+   "key": "podcastkeywords"
+  },
+  {
+   "item": "purl",
+   "detail": null,
+   "key": "podcasturl"
+  },
+  {
+   "item": "----:com.apple.iTunes:PRODUCER",
+   "detail": null,
+   "key": "producer"
+  },
+  {
+   "item": "----:com.apple.iTunes:LABEL",
+   "detail": null,
+   "key": "label"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Album Release Country",
+   "detail": null,
+   "key": "releasecountry"
+  },
+  {
+   "item": "©day",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Album Status",
+   "detail": null,
+   "key": "releasestatus"
+  },
+  {
+   "item": "----:com.apple.iTunes:MusicBrainz Album Type",
+   "detail": null,
+   "key": "releasetype"
+  },
+  {
+   "item": "----:com.apple.iTunes:REMIXER",
+   "detail": null,
+   "key": "remixer"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_ALBUM_GAIN",
+   "detail": null,
+   "key": "replaygain_album_gain"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_ALBUM_PEAK",
+   "detail": null,
+   "key": "replaygain_album_peak"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_ALBUM_RANGE",
+   "detail": null,
+   "key": "replaygain_album_range"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_REFERENCE_LOUDNESS",
+   "detail": null,
+   "key": "replaygain_reference_loudness"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_TRACK_GAIN",
+   "detail": null,
+   "key": "replaygain_track_gain"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_TRACK_PEAK",
+   "detail": null,
+   "key": "replaygain_track_peak"
+  },
+  {
+   "item": "----:com.apple.iTunes:REPLAYGAIN_TRACK_RANGE",
+   "detail": null,
+   "key": "replaygain_track_range"
+  },
+  {
+   "item": "----:com.apple.iTunes:SCRIPT",
+   "detail": null,
+   "key": "script"
+  },
+  {
+   "item": "tvsh",
+   "detail": null,
+   "key": "show"
+  },
+  {
+   "item": "sosn",
+   "detail": null,
+   "key": "showsort"
+  },
+  {
+   "item": "----:com.apple.iTunes:SUBTITLE",
+   "detail": null,
+   "key": "subtitle"
+  },
+  {
+   "item": "sonm",
+   "detail": null,
+   "key": "titlesort"
+  },
+  {
+   "item": "©wrk",
+   "detail": null,
+   "key": "work"
+  },
+  {
+   "item": "WM/TrackNumber",
+   "detail": null,
+   "key": "tracknumber"
+  },
+  {
+   "item": "WM/PartOfSet",
+   "detail": null,
+   "key": "discnumber"
+  },
+  {
+   "item": "WM/OriginalReleaseYear",
+   "detail": null,
+   "key": "originalyear"
+  },
+  {
+   "item": "WM/ContentGroupDescription",
+   "detail": null,
+   "key": "grouping"
+  },
+  {
+   "item": "Author",
+   "detail": null,
+   "key": "artist"
+  },
+  {
+   "item": "WM/AlbumTitle",
+   "detail": null,
+   "key": "album"
+  },
+  {
+   "item": "Acoustid/Id",
+   "detail": null,
+   "key": "acoustid_id"
+  },
+  {
+   "item": "Acoustid/Fingerprint",
+   "detail": null,
+   "key": "acoustid_fingerprint"
+  },
+  {
+   "item": "WM/AlbumArtist",
+   "detail": null,
+   "key": "albumartist"
+  },
+  {
+   "item": "WM/AlbumArtistSortOrder",
+   "detail": null,
+   "key": "albumartistsort"
+  },
+  {
+   "item": "WM/ALBUMARTISTS",
+   "detail": null,
+   "key": "albumartists"
+  },
+  {
+   "item": "WM/AlbumSortOrder",
+   "detail": null,
+   "key": "albumsort"
+  },
+  {
+   "item": "WM/ArtistSortOrder",
+   "detail": null,
+   "key": "artistsort"
+  },
+  {
+   "item": "WM/ARTISTS",
+   "detail": null,
+   "key": "artists"
+  },
+  {
+   "item": "WM/Barcode",
+   "detail": null,
+   "key": "barcode"
+  },
+  {
+   "item": "WM/BeatsPerMinute",
+   "detail": null,
+   "key": "bpm"
+  },
+  {
+   "item": "WM/CatalogNo",
+   "detail": null,
+   "key": "catalognumber"
+  },
+  {
+   "item": "WM/IsCompilation",
+   "detail": null,
+   "key": "compilation"
+  },
+  {
+   "item": "WM/Composer",
+   "detail": null,
+   "key": "composer"
+  },
+  {
+   "item": "WM/ComposerSortOrder",
+   "detail": null,
+   "key": "composersort"
+  },
+  {
+   "item": "WM/Conductor",
+   "detail": null,
+   "key": "conductor"
+  },
+  {
+   "item": "WM/Director",
+   "detail": null,
+   "key": "director"
+  },
+  {
+   "item": "WM/SetSubTitle",
+   "detail": null,
+   "key": "discsubtitle"
+  },
+  {
+   "item": "WM/EncodedBy",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "WM/EncodingSettings",
+   "detail": null,
+   "key": "encodersettings"
+  },
+  {
+   "item": "WM/Engineer",
+   "detail": null,
+   "key": "engineer"
+  },
+  {
+   "item": "WM/Genre",
+   "detail": null,
+   "key": "genre"
+  },
+  {
+   "item": "WM/InitialKey",
+   "detail": null,
+   "key": "key"
+  },
+  {
+   "item": "WM/ISRC",
+   "detail": null,
+   "key": "isrc"
+  },
+  {
+   "item": "WM/Language",
+   "detail": null,
+   "key": "language"
+  },
+  {
+   "item": "WM/Writer",
+   "detail": null,
+   "key": "lyricist"
+  },
+  {
+   "item": "WM/Media",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "WM/DJMixer",
+   "detail": null,
+   "key": "djmixer"
+  },
+  {
+   "item": "WM/Mixer",
+   "detail": null,
+   "key": "mixer"
+  },
+  {
+   "item": "WM/Mood",
+   "detail": null,
+   "key": "mood"
+  },
+  {
+   "item": "MusicBrainz/Artist Id",
+   "detail": null,
+   "key": "musicbrainz_artistid"
+  },
+  {
+   "item": "MusicBrainz/Composer Id",
+   "detail": null,
+   "key": "musicbrainz_composerid"
+  },
+  {
+   "item": "MusicBrainz/Disc Id",
+   "detail": null,
+   "key": "musicbrainz_discid"
+  },
+  {
+   "item": "MusicBrainz/Original Artist Id",
+   "detail": null,
+   "key": "musicbrainz_originalartistid"
+  },
+  {
+   "item": "MusicBrainz/Original Album Id",
+   "detail": null,
+   "key": "musicbrainz_originalalbumid"
+  },
+  {
+   "item": "MusicBrainz/Track Id",
+   "detail": null,
+   "key": "musicbrainz_recordingid"
+  },
+  {
+   "item": "MusicBrainz/Album Artist Id",
+   "detail": null,
+   "key": "musicbrainz_albumartistid"
+  },
+  {
+   "item": "MusicBrainz/Release Group Id",
+   "detail": null,
+   "key": "musicbrainz_releasegroupid"
+  },
+  {
+   "item": "MusicBrainz/Album Id",
+   "detail": null,
+   "key": "musicbrainz_albumid"
+  },
+  {
+   "item": "MusicBrainz/Release Track Id",
+   "detail": null,
+   "key": "musicbrainz_trackid"
+  },
+  {
+   "item": "MusicBrainz/TRM Id",
+   "detail": null,
+   "key": "musicbrainz_trmid"
+  },
+  {
+   "item": "MusicBrainz/Work Id",
+   "detail": null,
+   "key": "musicbrainz_workid"
+  },
+  {
+   "item": "MusicIP/PUID",
+   "detail": null,
+   "key": "musicip_puid"
+  },
+  {
+   "item": "WM/OriginalAlbumTitle",
+   "detail": null,
+   "key": "originalalbum"
+  },
+  {
+   "item": "WM/OriginalArtist",
+   "detail": null,
+   "key": "originalartist"
+  },
+  {
+   "item": "WM/OriginalFilename",
+   "detail": null,
+   "key": "originalfilename"
+  },
+  {
+   "item": "WM/OriginalReleaseTime",
+   "detail": null,
+   "key": "originaldate"
+  },
+  {
+   "item": "WM/Producer",
+   "detail": null,
+   "key": "producer"
+  },
+  {
+   "item": "WM/Publisher",
+   "detail": null,
+   "key": "label"
+  },
+  {
+   "item": "MusicBrainz/Album Release Country",
+   "detail": null,
+   "key": "releasecountry"
+  },
+  {
+   "item": "WM/Year",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "MusicBrainz/Album Status",
+   "detail": null,
+   "key": "releasestatus"
+  },
+  {
+   "item": "MusicBrainz/Album Type",
+   "detail": null,
+   "key": "releasetype"
+  },
+  {
+   "item": "WM/ModifiedBy",
+   "detail": null,
+   "key": "remixer"
+  },
+  {
+   "item": "WM/Script",
+   "detail": null,
+   "key": "script"
+  },
+  {
+   "item": "WM/SubTitle",
+   "detail": null,
+   "key": "subtitle"
+  },
+  {
+   "item": "WM/TitleSortOrder",
+   "detail": null,
+   "key": "titlesort"
+  },
+  {
+   "item": "WM/AuthorURL",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "WM/Work",
+   "detail": null,
+   "key": "work"
+  }
+ ]
+}
