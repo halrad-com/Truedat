@@ -11,6 +11,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Added
 
 - TempoCNN for tempo, improved accuracy.
+- Two tempo measurements for each track: `bpm` from the beat tracker and `tempo` from TempoCNN. Beside `tempo` are its half and its double, each with a strength (`tempoHalf`, `tempoDouble`), for matching tracks across the octave.
 
 ## [0.5.5.5-DV1] — 2026-12-04
 
