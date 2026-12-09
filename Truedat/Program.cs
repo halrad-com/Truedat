@@ -1045,9 +1045,9 @@ namespace Truedat
             Console.WriteLine("  --store [db]        Use the store: bare = the default location (beside a local catalog, else a local");
             Console.WriteLine("                      per-library path); a path names it. With a store in force the store is the authority:");
             Console.WriteLine("                      scans and catalog verbs write it and publish the catalog, sidecar and edges from it.");
-            Console.WriteLine("                      On by default: a scan with no store makes one, with edges, seeding it from an existing");
-            Console.WriteLine("                      catalog first (no audio read, no rescan). --no-store / --no-edges turn it off for one");
-            Console.WriteLine("                      run; truedat --config store false (and edges false) for this install.");
+            Console.WriteLine("                      Off by default: a scan makes one when asked (--store, --store-dir, or truedat --config");
+            Console.WriteLine("                      store true), with edges, filling it from an existing catalog first (no audio read, no");
+            Console.WriteLine("                      rescan). A store already there is used. --no-store / --no-edges turn it off for one run.");
             Console.WriteLine("  --no-publish        Store only: write no catalog, sidecar or edges file beside it (files already there");
             Console.WriteLine("                      are kept once in mbxmoods.json.retired.<time>.zip and removed). Config key `publish`;");
             Console.WriteLine("                      --publish turns it back on for one run. Needs a hub that reads the store.");
@@ -27587,7 +27587,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // Edges ride with it, softly: an extractor older than .5 skips them with a note instead of refusing the scan. A typed
             // --edges is already on and stays HARD (it refuses on an old extractor, as asked), so it is left exactly as it is.
             if (!_stageOpts.Edges && !_noEdgesTyped && !ConfigSaysOff("edges")) { _stageOpts.Edges = true; _edgesFromConfig = true; }
-            Console.WriteLine($"              on by default{(_stageOpts.Edges ? ", with edges" : "")}; see truedat --config for settings");
+            Console.WriteLine($"              {(_stageOpts.Edges ? "with edges; " : "")}see truedat --config for settings");
             return SeedResult.StoreInForce;
         }
 
