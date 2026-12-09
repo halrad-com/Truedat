@@ -59,8 +59,15 @@ static void check(bool ok, const string& what) {
 // produced anything at all: a signal with nothing to vote on yields NO tokens,
 // so the pool has neither key, and asking a Pool for a key it does not hold
 // throws. That absence is the behaviour, not an error.
+//
+// `rel`, when given, gets the octave relatives as the pool holds them: half
+// tempo, half strength, double tempo, double strength - a relative the stream
+// produced no tokens for (off the scale) is left at 0. `has`, when given, says
+// for the same four whether the pool HOLDS the key: a relative written as 0 and
+// a relative not written read the same through `rel`, and only the second is
+// right, so the checks on absence go by `has`.
 static bool streamOnce(const vector<Real>& signal, const string& model, int producer,
-                       Real* tempo, Real* agreement) {
+                       Real* tempo, Real* agreement, Real* rel = 0, bool* has = 0) {
   Pool pool;
   streaming::VectorInput<Real>* in = new streaming::VectorInput<Real>(&signal);
   in->setAcquireSize(producer);
@@ -68,8 +75,20 @@ static bool streamOnce(const vector<Real>& signal, const string& model, int prod
   in->output("data") >> a->input("signal");
   a->output("globalTempo") >> PC(pool, "tempo");
   a->output("agreement") >> PC(pool, "agreement");
+  a->output("halfTempo") >> PC(pool, "half");
+  a->output("halfStrength") >> PC(pool, "halfStrength");
+  a->output("doubleTempo") >> PC(pool, "double");
+  a->output("doubleStrength") >> PC(pool, "doubleStrength");
   scheduler::Network network(in);
   network.run();
+  if (rel) {
+    static const char* keys[4] = { "half", "halfStrength", "double", "doubleStrength" };
+    for (int i = 0; i < 4; i++) rel[i] = pool.contains<Real>(keys[i]) ? pool.value<Real>(keys[i]) : (Real)0.0;
+  }
+  if (has) {
+    static const char* keys[4] = { "half", "halfStrength", "double", "doubleStrength" };
+    for (int i = 0; i < 4; i++) has[i] = pool.contains<Real>(keys[i]);
+  }
   if (!pool.contains<Real>("tempo")) return false;
   *tempo = pool.value<Real>("tempo");
   *agreement = pool.value<Real>("agreement");
@@ -107,8 +126,18 @@ static void boundaries(const string& model) {
     Real t0 = 0.0, g0 = 0.0;
     for (int pi = 0; pi < np; pi++) {
       Real t = 0.0, g = 0.0;
-      const bool got = streamOnce(signal, model, producers[pi], &t, &g);
+      bool has[4] = { false, false, false, false };
+      const bool got = streamOnce(signal, model, producers[pi], &t, &g, 0, has);
       ran++;
+      if ((!got && (has[0] || has[1] || has[2] || has[3])) || has[0] != has[1] || has[2] != has[3]) {
+        char what[200];
+        sprintf(what, "%d samples %d at a time: relative keys half %d/%d double %d/%d %s", n, producers[pi],
+                (int)has[0], (int)has[1], (int)has[2], (int)has[3],
+                got ? "- a relative's tempo and strength are written together or not at all"
+                    : "with no tempo - nothing votes, so no relative key may exist");
+        check(false, what);
+        bad++;
+      }
       if (got != want) {
         char what[160];
         sprintf(what, "%d samples %d at a time: %s", n, producers[pi],
@@ -220,15 +249,23 @@ static void piecesVote(const vector<Real>& signal, tempocnn::Net& net,
 
 // What the standard form says about `signal`: global tempo, agreement, the
 // per-patch tempos it voted with, and how many patches it left out as silent.
+// `rel`, when given, gets its octave relatives: half tempo, half strength,
+// double tempo, double strength (0 where there is none).
 static void standardOnce(const vector<Real>& signal, const string& model, Real* tempo,
-                         Real* agreement, vector<Real>& local, int* silent) {
+                         Real* agreement, vector<Real>& local, int* silent, Real* rel = 0) {
   standard::Algorithm* a = standard::AlgorithmFactory::create("TempoCNNNative", "model", model);
   vector<Real> probs;
+  Real unused[4] = { 0, 0, 0, 0 };
+  if (!rel) rel = unused;
   a->input("signal").set(signal);
   a->output("globalTempo").set(*tempo);
   a->output("agreement").set(*agreement);
   a->output("localTempo").set(local);
   a->output("localTempoProbabilities").set(probs);
+  a->output("halfTempo").set(rel[0]);
+  a->output("halfStrength").set(rel[1]);
+  a->output("doubleTempo").set(rel[2]);
+  a->output("doubleStrength").set(rel[3]);
   a->compute();
   standard::TempoCNNNative* t = dynamic_cast<standard::TempoCNNNative*>(a);
   *silent = t ? t->silentPatches() : -1;
@@ -292,11 +329,16 @@ static void silenceCases(const string& model, tempocnn::Net& net, const vector<R
     for (int pi = 0; pi < 3; pi++) {
       const int producer = pi == 0 ? 4096 : (pi == 1 ? 997 : 1);
       Real st = 0, sa = 0;
-      const bool got = streamOnce(c.signal, model, producer, &st, &sa);
+      bool has[4] = { false, false, false, false };
+      const bool got = streamOnce(c.signal, model, producer, &st, &sa, 0, has);
       char what[200];
+      sprintf(what, "%s: a relative's tempo and strength are written together or not at all (%d at a time)", c.name, producer);
+      check(has[0] == has[1] && has[2] == has[3], what);
       if (votes.empty()) {
         sprintf(what, "%s: nothing votes, so the streaming form writes no keys (%d at a time)", c.name, producer);
         check(!got, what);
+        sprintf(what, "%s: nothing votes, so none of the four relative keys exists (%d at a time)", c.name, producer);
+        check(!has[0] && !has[1] && !has[2] && !has[3], what);
       }
       else {
         sprintf(what, "%s: the streaming form gives the standard form's answer (%d at a time)", c.name, producer);
@@ -402,6 +444,9 @@ int main(int argc, char* argv[]) {
   //   THE VOTE - the production rule: only patches with signal vote.
   vector<int> local;              // the voting patches' tempos, in order
   int silentHere = 0;
+  // the REFERENCE's distributions over the patches with signal, added up: what
+  // the octave relatives are checked against further down
+  vector<double> refSum((size_t)tempocnn::kClasses, 0.0);
   {
     vector<float> patch((size_t)(tempocnn::kBands * tempocnn::kPatchFrames));
     vector<float> probs((size_t)tempocnn::kClasses);
@@ -422,6 +467,7 @@ int main(int argc, char* argv[]) {
       for (int c = 0; c < tempocnn::kClasses; c++) {
         const double d = fabs((double)probs[(size_t)c] - (double)ref[c]);
         if (d > worst) worst = d;
+        refSum[(size_t)c] += (double)ref[c];
       }
       local.push_back(got + tempocnn::kBpmOffset);
       if (got == want) classesMatched++;
@@ -442,9 +488,10 @@ int main(int argc, char* argv[]) {
 
   // ---- the algorithm, which must give exactly what those pieces gave
   Real tempo = 0, agreement = 0;
+  Real rel[4] = { 0, 0, 0, 0 };
   vector<Real> algoLocal;
   int algoSilent = 0;
-  standardOnce(signal, model, &tempo, &agreement, algoLocal, &algoSilent);
+  standardOnce(signal, model, &tempo, &agreement, algoLocal, &algoSilent, rel);
   printf("the algorithm: %g bpm, agreement %.6f, over %u voting patches, %d without signal\n",
          (double)tempo, (double)agreement, (unsigned)algoLocal.size(), algoSilent);
   check(algoSilent == silentHere, "the algorithm leaves out exactly the patches with no signal");
@@ -456,11 +503,65 @@ int main(int argc, char* argv[]) {
   if (!local.empty()) check(fabs((double)agreement - share) < 1e-6, "the algorithm's agreement is the vote's share");
   if (wantBpm >= 0) check((int)tempo == wantBpm, "the algorithm's global tempo is the reference's");
 
+  // ---- the octave relatives, against the REFERENCE's distributions. Worked out
+  // here class by class from the definition (a class belongs to a tempo's window
+  // when it is within 4% of it), not through tempocnn::relative.
+  for (int side = 0; side < 2 && !local.empty(); side++) {
+    const double mult = side == 0 ? 0.5 : 2.0;
+    const char* which = side == 0 ? "half" : "double";
+    const double target = voted * mult;
+    double own = 0.0, mass = 0.0;
+    int peak = -1;
+    for (int c = 0; c < tempocnn::kClasses; c++) {
+      const double bpm = (double)(c + tempocnn::kBpmOffset);
+      if (fabs(bpm - voted) <= 0.04 * voted) own += refSum[(size_t)c];
+      if (fabs(bpm - target) <= 0.04 * target) {
+        mass += refSum[(size_t)c];
+        if (peak < 0 || refSum[(size_t)c] > refSum[(size_t)peak]) peak = c;
+      }
+    }
+    const Real gotTempo = rel[side * 2], gotStrength = rel[side * 2 + 1];
+    char what[200];
+    if (peak < 0) {
+      printf("%s of %d bpm is off the scale: no relative\n", which, voted);
+      sprintf(what, "the %s relative is absent when it is off the scale", which);
+      check(gotTempo == (Real)0.0 && gotStrength == (Real)0.0, what);
+      continue;
+    }
+    const double want = mass / own;
+    printf("%s of %d bpm: the reference has %d bpm at strength %.6f; the algorithm %g bpm at %.6f\n",
+           which, voted, peak + tempocnn::kBpmOffset, want, (double)gotTempo, (double)gotStrength);
+    sprintf(what, "the %s relative's tempo is the strongest class of the reference's window", which);
+    check((int)gotTempo == peak + tempocnn::kBpmOffset, what);
+    sprintf(what, "the %s relative's strength is the reference's", which);
+    check(fabs((double)gotStrength - want) <= 1e-3 * (want > 1.0 ? want : 1.0), what);
+  }
+
   // ---- the streaming form, which is what the extractor runs
   for (int c = 0; c < 3; c++) {
     const int producer = c == 0 ? 4096 : (c == 1 ? 997 : 1);
     Real st = 0.0, sa = 0.0;
-    const bool got = streamOnce(signal, model, producer, &st, &sa);
+    Real srel[4] = { 0, 0, 0, 0 };
+    bool shas[4] = { false, false, false, false };
+    const bool got = streamOnce(signal, model, producer, &st, &sa, srel, shas);
+    for (int side = 0; side < 2; side++) {
+      // the standard form says "no such relative" with a zero tempo; the
+      // streaming form has to say it by writing neither key, never a zero
+      const bool want = rel[side * 2] != (Real)0.0;
+      char whatHas[220];
+      sprintf(whatHas, "the streaming form %s the %s relative's two keys, %d samples at a time",
+              want ? "writes both of" : "writes neither of", side == 0 ? "half" : "double", producer);
+      check(shas[side * 2] == want && shas[side * 2 + 1] == want, whatHas);
+    }
+    {
+      char whatRel[200];
+      sprintf(whatRel, "the streaming form gives the standard form's octave relatives, and none where it has none, %d samples at a time", producer);
+      check(memcmp(srel, rel, sizeof(rel)) == 0, whatRel);
+      if (memcmp(srel, rel, sizeof(rel)) != 0)
+        printf("  streaming half %g at %.6f, double %g at %.6f; standard half %g at %.6f, double %g at %.6f\n",
+               (double)srel[0], (double)srel[1], (double)srel[2], (double)srel[3],
+               (double)rel[0], (double)rel[1], (double)rel[2], (double)rel[3]);
+    }
     char what[160];
     sprintf(what, "the streaming form gives the standard form's tempo and agreement, %d samples at a time", producer);
     // The standard form says "nothing to vote on" with a zero tempo; the
