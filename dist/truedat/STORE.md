@@ -209,8 +209,9 @@ chosen, and a strength can pass 1. A pair is NULL together: not measured, or out
 columns above, the per-copy columns, a view) is completed when it is opened: what the script adds and the store lacks is made,
 and a line says which fields were added. Nothing else in it changes and no copy is made, because no row is rewritten. The store
 is then marked (`store_meta` key `rescan.pending`), and while it is, every scan analyzes again the tracks analyzed before the
-update, as `--refresh-chroma` does, so they gain the new values; the mark is removed when a whole library or folder scan has run
-to its end. `--budget` limits one scan, and the next continues. Only a store missing a column that no script line adds is
+update, as `--refresh-chroma` does, so they gain the new values, and a line says how many are left. The mark is removed when
+none is left in the catalog, whichever scans did the work: a scan of one folder, a scan `--budget` stopped and a scan with
+failed tracks each move it forward and none of them ends it. Only a store missing a column that no script line adds is
 refused, with the command that rebuilds it from its catalog.
 
 **What was not measured (schema v7).** When the extractor gives no value for one of eleven always-present fields, the
