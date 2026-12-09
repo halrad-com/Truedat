@@ -647,10 +647,8 @@ same generated audio, three runs a clip, including tempos whose double is cut by
 patch; and all six tempo keys are written, with the same values, by the 2-argument call, the
 scan profile, and the scan profile with a frames file. The low edge of the scale is pinned only
 by hand-worked cases in the native network test: the network does not report a slow tempo for
-generated audio (a drum pattern at 60 reads 120). The values, accuracy and memory-safety gates
-under Verification were then repeated on this binary and hold (the last item of the list).
-**The cost gate has not been repeated on it on a quiet machine**; the cost figures there are
-`136655f0`'s.
+generated audio (a drum pattern at 60 reads 120). The values, accuracy, cost and memory-safety
+gates under Verification were then repeated on this binary and hold (the last item of the list).
 
 **First landed as `136655f07abb984327565059e778d656`, the same day, and replaced.** With
 `ESSENTIA_PROFILE` set, that binary's profile booked time under the wrong phase: the TempoCNN
@@ -740,15 +738,17 @@ other extractor or build running):
     each: no report. The in-Essentia test also checks that an absent relative is absent (a
     pair is written together or not at all), and a deliberately broken build that writes no
     relatives fails it.
-  - *Cost: not repeated.* The machine was running system maintenance through the timed
-    passes; every binary, `.8` included, took about two-thirds longer than on the quiet
-    machine, so no cost figure is taken from that run. Two readings that load does not move
-    agree with the earlier binaries: the TempoCNN phase is 3.0 % of the profiled total over the 29
+  - *Cost.* Process CPU, profiler off, the same binary with the branch on and off, two rounds
+    on a quiet machine: 3.3 % more in the round whose passes repeat within 0.4 % (189.5 s
+    against 183.5 s; `.8` 184.7 s), and 3.7 % over both rounds (190.1 s against 183.3 s; `.8`
+    183.9 s), the first pass of the first round having run 3 s slow. About 3 %, as before.
+    The profiled passes were made earlier, while the machine was under system maintenance
+    (every binary, `.8` included, took about two-thirds longer), so only what load does not
+    move is taken from them: the TempoCNN phase is 3.0 % of the profiled total over the 29
     tracks (2.9 % over two multi-hour tracks), and peak working set is 15.7 MiB higher with
     the branch on (15.0–16.3 over the 29 tracks).
 
-Not verified: the CPU cost of `632eac70` on a quiet machine; another machine; a library scan;
-any codec outside the 29-track corpus and the
+Not verified: another machine; a library scan; any codec outside the 29-track corpus and the
 two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
 test measures what it votes for); a relative at the low edge of the scale, end to end; what a
 strength is worth on full-length tracks.
