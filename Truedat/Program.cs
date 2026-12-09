@@ -3468,7 +3468,7 @@ namespace Truedat
                 bool readVerb = statsMode || duplicatesMode || storeVerb || verifyMode || previewMode || listReviewMode || listSpeechMode
                                 || reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0;   // decides a review record; the store is not its business
                 if (storeAdopted && storePath != null && !readVerb)
-                    (jsonOutput && (analyzeFileMode || fileListMode) ? Console.Error : Console.Out).WriteLine($"  Store:      using the store already at \"{storePath}\"{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
+                    (jsonOutput && (analyzeFileMode || fileListMode) ? Console.Error : Console.Out).WriteLine($"  Store:      {storePath}{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
                 if (storePath != null) ApplyStoreLocation(storePath, storeCatalog);
                 // Nothing named and nothing discovered: the resolved catalog is the cwd GUESS. With the store named explicitly, --store-info
                 // must not report (or recommend publishing) against a catalog nobody named — it reads beside the store, as it did before
@@ -27516,7 +27516,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 _storePath = derived;
                 if (ShouldAdoptEdgesWithStore(true, _noEdgesTyped, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
                 ApplyStoreLocation(derived, catalogPath);
-                Console.WriteLine($"  Store:      using the store already at \"{derived}\"{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
+                Console.WriteLine($"  Store:      {derived}{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
                 return SeedResult.StoreInForce;
             }
 
