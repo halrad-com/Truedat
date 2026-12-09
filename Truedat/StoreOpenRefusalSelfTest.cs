@@ -148,8 +148,16 @@ namespace Truedat
                 };
                 var later = new[] { "tempo", "tempoAgreement", "tempoHalf", "tempoHalfStrength", "tempoDouble", "tempoDoubleStrength" };
                 ImportCommand.ExecuteEntries(store, One(), @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                // ... and the per-copy columns the same script adds (when the tags were read, the change number), with the index and
+                // views built on them: the mapper never lists those three, so a check of the mapper's columns alone misses them and
+                // the store fails later on the first statement that names one (review 2026-12-09).
+                var copyLater = new[] { "tags_read_utc", "tags_read_run_id", "change_seq" };
                 using (var db = SqliteDb.Open(store, false))
+                {
                     foreach (var c in later) db.Exec($"ALTER TABLE track_content DROP COLUMN {c};");
+                    db.Exec("DROP VIEW IF EXISTS present_copy; DROP VIEW IF EXISTS tag_presence; DROP VIEW IF EXISTS tag_fact_typed; DROP INDEX IF EXISTS ix_copy_change_seq;");
+                    foreach (var c in copyLater) db.Exec($"ALTER TABLE track_copy DROP COLUMN {c};");
+                }
 
                 StoreLog.Sink = said.Add; StoreLog.Threshold = StoreLogLevel.Notice;
                 string? message = null; int stillMissing = -1;
@@ -159,6 +167,15 @@ namespace Truedat
                 assert(said.Count(l => l.Contains("tempoHalf")) == 1 && said.Any(l => l.Contains("analyzed again")),
                     $"store-open: one line says which fields were added and that a track gains them when analyzed again ({string.Join(" | ", said)})");
                 assert(Directory.GetFiles(dir, "truedat.db.bak.*").Length == 0, "store-open: no copy of the store is made: adding an empty column rewrites nothing");
+                var lacking = new List<string>();
+                using (var db = SqliteDb.Open(store, false))
+                {
+                    foreach (var c in copyLater)
+                        if (db.ExecScalar($"SELECT count(*) FROM pragma_table_info('track_copy') WHERE name = '{c}';") != "1") lacking.Add("track_copy." + c);
+                    foreach (var o in new[] { "present_copy", "tag_presence", "tag_fact_typed", "ix_copy_change_seq" })
+                        if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE name = '{o}';") != "1") lacking.Add(o);
+                }
+                assert(lacking.Count == 0, $"store-open: everything the script adds is there afterwards, the per-copy columns, their index and the views included ({(lacking.Count == 0 ? "all" : string.Join(", ", lacking))})");
 
                 var target = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 StoreScan.LoadResult? load = null; string? thrown = null;
@@ -166,6 +183,30 @@ namespace Truedat
                 catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
                 assert(thrown == null && load != null && !load.Refused && target.Count == 1 && target.Values.First().Features.Bpm == 120 && target.Values.First().Features.Tempo == null,
                     $"store-open: a scan loads it, with what it held and no tempo yet ({thrown ?? load?.Refusal ?? target.Count + " entries"})");
+                // Detect, upgrade, and force the rescan: the completed store is marked, a scan's load reports it, and the mark stays
+                // through further opens until a whole scan has run to its end.
+                string? mark = null;
+                try { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) mark = os.Dal.MetaGet(StoreScan.RescanPendingKey); } catch { }
+                assert(!string.IsNullOrEmpty(mark) && mark!.Contains("tempo"), $"store-open: the completed store is marked for a rescan, naming what was added ({mark ?? "no mark"})");
+                assert(load != null && load.RescanPending, "store-open: and a scan's load of it says a rescan is pending");
+                StoreScan.ClearRescanPending(store);
+                var after = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
+                assert(!after.Refused && !after.RescanPending, "store-open: once a whole scan has cleared the mark, the next load does not ask again");
+
+                bool refreshWas = Program._refreshChroma, forcedWas = Program._rescanForced;
+                try
+                {
+                    var w = new StringWriter();
+                    Program._refreshChroma = false; Program._rescanForced = false;
+                    Program.NoteRescanPending(false, w);
+                    assert(!Program._refreshChroma && !Program._rescanForced && w.ToString().Length == 0, "store-open: with no rescan pending a scan is as it was, and says nothing");
+                    Program.NoteRescanPending(true, w);
+                    assert(Program._refreshChroma && Program._rescanForced, "store-open: with one pending the scan analyzes again every track analyzed before the upgrade");
+                    assert(w.ToString().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Length == 1 && w.ToString().Contains("analyzed again") && w.ToString().Contains("--budget"),
+                        $"store-open: and says so in one line, with the way to limit a run ({w.ToString().Trim()})");
+                }
+                finally { Program._refreshChroma = refreshWas; Program._rescanForced = forcedWas; }
+
                 int lines = said.Count;
                 try { using (OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } } catch { }
                 assert(said.Count == lines, "store-open: the next open says nothing more: the columns are there");
@@ -186,10 +227,15 @@ namespace Truedat
                 assert(refusedLoad.Refused && (refusedLoad.Refusal ?? "").Contains($"Move \"{other}\" aside and run: truedat --store-import --moods \"{otherCatalog}\" --store \"{other}\""),
                     $"store-open: a scan's refusal of it gives the import for this catalog and store ({refusedLoad.Refusal})");
 
+                var odd = SchemaMigrator.CurrentScriptStatementsNotRepeatable();
+                assert(odd.Count == 0, $"store-open: every statement of the current schema's script can be run again on a store that has it (ADD COLUMN or CREATE IF NOT EXISTS only): {(odd.Count == 0 ? "all" : string.Join(" | ", odd))}");
+
                 MakeStore(Path.Combine(dir, "whole.db"), StoreSchema.CurrentVersion);
                 bool opened = false; lines = said.Count;
                 try { using (OpenStore.Open(Path.Combine(dir, "whole.db"), false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) opened = true; } catch { }
                 assert(opened && said.Count == lines, "store-open: a store with every column opens as before, with nothing said");
+                var wholeLoad = StoreScan.LoadAuthoritative(Path.Combine(dir, "whole.db"), Path.Combine(dir, "whole", Program.MoodsFileName), new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
+                assert(!wholeLoad.RescanPending, "store-open: and no rescan is pending for it");
             }
             catch (Exception ex) { assert(false, "store-open: the earlier-build store test threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { StoreLog.Sink = sinkWas; StoreLog.Threshold = thresholdWas; Writable(store); try { Directory.Delete(dir, true); } catch { } }

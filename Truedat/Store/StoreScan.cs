@@ -21,6 +21,25 @@ namespace Truedat.Store
             /// <summary>Which row of the precondition table applied (TDA 106 / keeper 129).</summary>
             internal string Case = "";
             internal string? Note;
+            /// <summary>The store was completed from an earlier build's shape and its tracks have not all been analyzed again since
+            /// (<see cref="RescanPendingKey"/>): the scan analyzes them again.</summary>
+            internal bool RescanPending;
+        }
+
+        /// <summary>store_meta key: set (to the fields added) when a store made by an earlier build of the current schema is completed
+        /// on open, cleared when a whole scan of the library has run to its end since. While it is set every scan analyzes again
+        /// the tracks analyzed before the upgrade (operator 2026-12-09: "detect DV1 and upgrade it to DV2 and force a rescan").</summary>
+        internal const string RescanPendingKey = "rescan.pending";
+        /// <summary>A whole scan of the library has run to its end: the mark is removed. Never throws - the mark staying only
+        /// means the next scan looks again, and finds every track current.</summary>
+        internal static void ClearRescanPending(string storePath)
+        {
+            try
+            {
+                using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                if (!string.IsNullOrEmpty(os.Dal.MetaGet(RescanPendingKey))) os.Dal.MetaSet(RescanPendingKey, "");
+            }
+            catch (Exception ex) { StoreLog.Warn($"the store's rescan mark was not cleared: {ex.Message}"); }
         }
 
         /// <summary>How many paths a refusal names inline before "and N more". Three, not ten: a refusal has to be READ, and the
@@ -142,6 +161,7 @@ namespace Truedat.Store
             using (var snapshot = os.Db.BeginRead())
             {
                 res.Generation = os.Dal.Generation();
+                res.RescanPending = !string.IsNullOrEmpty(os.Dal.MetaGet(RescanPendingKey));
                 var roots = os.Dal.ListRoots();
                 // The scan works on the LIBRARY — every entry, wherever its file is (StoreDal.LibraryRoots). Loading only the root a
                 // catalog names made every track under the library's other roots look new: re-analysed on every scan, and left out of

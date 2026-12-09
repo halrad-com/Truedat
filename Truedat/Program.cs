@@ -2513,6 +2513,27 @@ namespace Truedat
         /// <summary>Set by <see cref="LoadEdgesStale"/>: --refresh + a store path + edges, and the store file does not exist yet.</summary>
         static bool _edgesStoreAbsent;
 
+        /// <summary>This run analyzes again every track analyzed before the store's upgrade (<see cref="NoteRescanPending"/>).</summary>
+        internal static bool _rescanForced;
+        /// <summary>Called by each scan mode after it has loaded its store. A store completed from an earlier build's shape is marked
+        /// (<see cref="global::Truedat.Store.StoreScan.RescanPendingKey"/>), and while it is, a scan runs as --refresh-chroma does:
+        /// every track analyzed before the upgrade is analyzed again, so it gains what the new fields hold. One line says so.</summary>
+        internal static void NoteRescanPending(bool pending, TextWriter w)
+        {
+            if (!pending) return;
+            _rescanForced = true; _refreshChroma = true;
+            w.WriteLine("  Store:      updated for this version; tracks analyzed before it are analyzed again, over as many scans as it takes (--budget limits one)");
+        }
+
+        /// <summary>A whole scan (the library, or a folder) has run to its end with its store written: the forced rescan is over.
+        /// Not after a stop or a time budget, not for a list of files, and not while the extractor in use cannot give the current
+        /// marker - then nothing was analyzed again and the mark has to stay.</summary>
+        static void RescanCompleted(bool wholeScanRanToItsEnd)
+        {
+            if (_rescanForced && wholeScanRanToItsEnd && _storePath != null && _chromaFoldReachable == ChromaFoldCurrent)
+                global::Truedat.Store.StoreScan.ClearRescanPending(_storePath);
+        }
+
         /// <summary>The import that repairs THIS run's catalog/store pair — explicit, quoted paths (keeper 084: a bare --store-import can
         /// resolve a different catalog beside the exe or in the cwd).</summary>
         internal static string StoreImportCommandFor(string catalogPath, string storePath)
@@ -4884,6 +4905,7 @@ namespace Truedat
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                     var afLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
+                    NoteRescanPending(afLoad.RescanPending, Console.Error);
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -5611,6 +5633,7 @@ namespace Truedat
                 {
                     var flLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, flMoodsTracks, writeLedger: true);   // T18i
                     if (flLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, flLoad.Refusal!, 2); return; }
+                    NoteRescanPending(flLoad.RescanPending, Console.Error);
                     if (flLoad.Note != null) Console.Error.WriteLine($"  store: {flLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -6161,6 +6184,7 @@ namespace Truedat
                 }
                 }
                 catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure (codex Cli.Exception)
+                RescanCompleted(folderMode && flFinalOwned && flFinal.Store == FinalWrite.Written);
                 NoteFinalOutcomeForStop(flCheckpointFailure, flFinal);
                 ScanStop.EndFinal();
                 KeepAwakeRelease();   // scan phase (incl. save) is over; nothing left to hold awake for
@@ -6676,6 +6700,7 @@ namespace Truedat
                 }
                 existingCount = storeLoad.Loaded;
                 if (storeLoad.Note != null) Console.WriteLine($"  store: {storeLoad.Note}");
+                NoteRescanPending(storeLoad.RescanPending, Console.Out);
             }
             else existingCount = LoadExistingMoods(moodsPath, allTracks);
             ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // keeper 083/084 N1, after the catalog load
@@ -7736,6 +7761,7 @@ namespace Truedat
                     : RunFinalWrites(checkpointFailure, true, () => SaveResults(moodsPath, allTracks), () => FlushStoreSink(allTracks.Keys));
             }
             catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure, never left hanging (codex Cli.Exception)
+            RescanCompleted(finalOwned && !cts.IsCancellationRequested && Volatile.Read(ref budgetStop) == 0 && finalWrites.Store == FinalWrite.Written);
             finalSaveSw.Stop();   // the WHOLE final-write phase: catalog, store flush, sidecar, companion
             NoteFinalOutcomeForStop(checkpointFailure, finalWrites);
             ScanStop.EndFinal();

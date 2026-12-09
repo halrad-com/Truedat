@@ -75,17 +75,25 @@ namespace Truedat.Store
                 // 2026-12-09: optional, like no edges - no worse than before, better once rescanned): the columns the script adds
                 // with ADD COLUMN are added here, empty. Only a column nothing can add leaves the store unusable, and that one is
                 // refused before anything is written to it.
-                var missing = TrackEntryMapper.MissingStoreColumns(db);
-                if (missing.Count > 0)
+                // What the mapper needs and no script line adds cannot be made: such a store is refused, untouched.
+                string Names(List<string> cols) => string.Join(", ", cols.ConvertAll(m => m.Substring(m.IndexOf('.') + 1)));
+                var gaps = SchemaMigrator.MissingFromCurrentScript(db);
+                var cannot = TrackEntryMapper.MissingStoreColumns(db).FindAll(c => !gaps.Contains(c));
+                if (cannot.Count > 0)
+                    throw new StoreException($"The store {full} was made by an earlier build of schema {SchemaMigrator.ReadVersion(db)} and lacks "
+                        + $"columns this build cannot add ({Names(cannot)}). It has to be rebuilt from its catalog with truedat --store-import.") { NeedsRebuild = true };
+                string? addedFields = null;
+                if (gaps.Count > 0)
                 {
-                    string Names(List<string> cols) => string.Join(", ", cols.ConvertAll(m => m.Substring(m.IndexOf('.') + 1)));
-                    var cannot = SchemaMigrator.AddColumnsDeclaredSince(db, missing);
-                    if (cannot.Count > 0)
-                        throw new StoreException($"The store {full} was made by an earlier build of schema {SchemaMigrator.ReadVersion(db)} and lacks "
-                            + $"columns this build cannot add ({Names(cannot)}). It has to be rebuilt from its catalog with truedat --store-import.") { NeedsRebuild = true };
-                    StoreLog.Notice($"the store gained {missing.Count} new field{(missing.Count == 1 ? "" : "s")} ({Names(missing)}). A track has {(missing.Count == 1 ? "it" : "them")} once it is analyzed again. {full}");
+                    SchemaMigrator.CompleteFromCurrentScript(db);
+                    var columns = gaps.FindAll(g => g.Contains("."));
+                    addedFields = columns.Count > 0 ? Names(columns) : string.Join(", ", gaps);
+                    StoreLog.Notice($"the store was updated for this version of truedat ({addedFields} added). Its tracks are analyzed again by the scans that follow. {full}");
                 }
                 dal = new StoreDal(db);
+                // Detect, upgrade, force the rescan (operator 2026-12-09): the mark makes every scan analyze again the tracks analyzed
+                // before the upgrade, until a whole scan has run to its end (StoreScan.RescanPendingKey).
+                if (addedFields != null) dal.MetaSet(StoreScan.RescanPendingKey, addedFields);
                 var machine = MachineIdentity.EnsureMinted(dal, Environment.MachineName, nowUtc);
                 FoldNestedRoots(db, dal, nowUtc);   // a store left with nested primary roots is repaired before anything reads it
                 ConvertSpectralFlatness(db, dal);   // rows an older build wrote with the three-band average get Essentia's value

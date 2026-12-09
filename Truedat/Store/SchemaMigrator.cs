@@ -143,30 +143,64 @@ namespace Truedat.Store
             return backup;
         }
 
-        /// <summary>Completes a store an earlier build of the CURRENT schema made: adds each missing column ("table.column") that the
-        /// current schema's script declares with an ALTER TABLE ... ADD COLUMN line, by running that line. Returns the columns no
-        /// such line declares - when there are any, nothing is added at all, and the caller refuses the store. Operator 2026-12-09:
-        /// "it should treat it as optional like no edges, no worse than before but once rescanned or migrated then its better".
-        /// An added column is empty in every row (SQLite rewrites no row for it), so nothing a store held changes and no copy is
-        /// made first; a track gains the value when it is analyzed again.</summary>
-        internal static List<string> AddColumnsDeclaredSince(SqliteDb db, IReadOnlyList<string> missing)
+        const System.Text.RegularExpressions.RegexOptions ScriptLines =
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline;
+        const string AddColumnLine = @"^[ \t]*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b[^;\r\n]*;[ \t]*\r?$";
+
+        /// <summary>What the CURRENT schema's script declares that this store does not have: each column it adds with an
+        /// ALTER TABLE ... ADD COLUMN line ("table.column", for a table that exists) and each table, index and view it creates.
+        /// Empty for a store the migrator brought to the current schema; not empty for one an earlier build of the same schema
+        /// made, before lines were added to its script in place. Read from the script itself, so it covers every column the
+        /// script adds - the per-copy ones no row mapper lists included (review 2026-12-09).</summary>
+        internal static List<string> MissingFromCurrentScript(SqliteDb db)
         {
             var script = LoadScript(StoreSchema.CurrentVersion);
-            var lines = new List<string>(); var cannot = new List<string>();
-            foreach (var m in missing)
+            var missing = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(script, AddColumnLine, ScriptLines))
             {
-                int dot = m.IndexOf('.');
-                string table = m.Substring(0, dot), column = m.Substring(dot + 1);
-                var line = System.Text.RegularExpressions.Regex.Match(script,
-                    $@"^\s*(ALTER\s+TABLE\s+{System.Text.RegularExpressions.Regex.Escape(table)}\s+ADD\s+COLUMN\s+{System.Text.RegularExpressions.Regex.Escape(column)}\b[^;]*;)",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
-                if (line.Success) lines.Add(line.Groups[1].Value); else cannot.Add(m);
+                string table = m.Groups[1].Value, column = m.Groups[2].Value;
+                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}';") != "1") continue;
+                if (db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{table}') WHERE name = '{column}';") != "1") missing.Add(table + "." + column);
             }
-            if (cannot.Count > 0 || lines.Count == 0) return cannot;
-            db.Exec("BEGIN IMMEDIATE;");
-            try { foreach (var l in lines) db.Exec(l); db.Exec("COMMIT;"); }
-            catch { try { db.Exec("ROLLBACK;"); } catch { } throw; }
-            return cannot;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(script, @"^[ \t]*CREATE\s+(?:TABLE|INDEX|VIEW)\s+IF\s+NOT\s+EXISTS\s+(\w+)", ScriptLines))
+                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE name = '{m.Groups[1].Value}';") != "1") missing.Add(m.Groups[1].Value);
+            return missing;
+        }
+
+        /// <summary>Completes a store an earlier build of the CURRENT schema made: runs the current script again with the ADD COLUMN
+        /// lines of columns the store already has taken out. Everything else in the script is CREATE ... IF NOT EXISTS, so what is
+        /// there is left alone and what is missing is made (a test holds the script to those two kinds of statement). Operator
+        /// 2026-12-09: "it should treat it as optional like no edges, no worse than before but once rescanned or migrated then its
+        /// better". An added column is empty in every row (SQLite rewrites no row for it), so nothing the store held changes and
+        /// no copy is made first; one transaction, so a failure leaves the store as it was.</summary>
+        internal static void CompleteFromCurrentScript(SqliteDb db)
+        {
+            var script = System.Text.RegularExpressions.Regex.Replace(LoadScript(StoreSchema.CurrentVersion), AddColumnLine, m =>
+                db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{m.Groups[1].Value}') WHERE name = '{m.Groups[2].Value}';") == "1" ? "" : m.Value, ScriptLines);
+            using (var tx = db.BeginTransaction())
+            {
+                db.Exec(script);
+                tx.Complete();
+            }
+        }
+
+        /// <summary>Self-tests: the kinds of statement the current schema's script holds. <see cref="CompleteFromCurrentScript"/> may
+        /// run it again on a store that already has most of it only while every statement is an ADD COLUMN or a CREATE ... IF NOT
+        /// EXISTS; anything else (an UPDATE, a DROP, a CREATE without the guard) would run twice.</summary>
+        internal static List<string> CurrentScriptStatementsNotRepeatable()
+        {
+            var script = LoadScript(StoreSchema.CurrentVersion);
+            script = System.Text.RegularExpressions.Regex.Replace(script, @"--[^\r\n]*", "");
+            var odd = new List<string>();
+            foreach (var raw in script.Split(';'))
+            {
+                var st = raw.Trim();
+                if (st.Length == 0) continue;
+                if (System.Text.RegularExpressions.Regex.IsMatch(st, @"^ALTER\s+TABLE\s+\w+\s+ADD\s+COLUMN\s", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) continue;
+                if (System.Text.RegularExpressions.Regex.IsMatch(st, @"^CREATE\s+(TABLE|INDEX|VIEW)\s+IF\s+NOT\s+EXISTS\s", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) continue;
+                odd.Add(st.Length > 60 ? st.Substring(0, 60) : st);
+            }
+            return odd;
         }
 
         /// <summary>Disk the migration needs beyond the store itself: the VACUUM INTO backup (about the store's size) AND the transaction's

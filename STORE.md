@@ -205,10 +205,13 @@ strongest tempo TempoCNN found within 4% of half of `tempo` and of double it; `t
 (scaled by 10^4) are the network's evidence there divided by its evidence at `tempo`. No threshold is applied, nothing is
 chosen, and a strength can pass 1. A pair is NULL together: not measured, or outside the network's 30 to 285 BPM range.
 
-**A store from an earlier build of the same schema.** Columns added to a schema's script after a store was made (the tempo
-columns above) are added to that store, empty, when it is opened; a line says which. Nothing else in it changes and no copy
-is made, because no row is rewritten. A track has the new values once it is analyzed again. Only a store missing a column
-that no script line adds is refused, with the command that rebuilds it from its catalog.
+**A store from an earlier build of the same schema.** A store made before lines were added to a schema's script (the tempo
+columns above, the per-copy columns, a view) is completed when it is opened: what the script adds and the store lacks is made,
+and a line says which fields were added. Nothing else in it changes and no copy is made, because no row is rewritten. The store
+is then marked (`store_meta` key `rescan.pending`), and while it is, every scan analyzes again the tracks analyzed before the
+update, as `--refresh-chroma` does, so they gain the new values; the mark is removed when a whole library or folder scan has run
+to its end. `--budget` limits one scan, and the next continues. Only a store missing a column that no script line adds is
+refused, with the command that rebuilds it from its catalog.
 
 **What was not measured (schema v7).** When the extractor gives no value for one of eleven always-present fields, the
 saved value is a stand-in that reads like a measurement: `bpm` 0, `loudness` -20, `spectralCentroid` 2000, `spectralFlux`
