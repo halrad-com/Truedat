@@ -92,6 +92,16 @@ void MusicRhythmDescriptors::createNetworkTempoCNN(SourceBase& source, Pool& poo
   // statistics of
   connectSingleValue(tempocnn->output("globalTempo"), pool, nameSpace + "bpm_tempocnn");
   connectSingleValue(tempocnn->output("agreement"), pool, nameSpace + "bpm_tempocnn_agreement");
+
+  // The tempo's octave relatives (2026-12-09): what the network found at half
+  // and at double the reported tempo, and each one's evidence against the
+  // reported tempo's own. Facts for a reader to compare across the octave with;
+  // nothing is chosen and no threshold is applied. A relative off the 30-285
+  // scale has neither of its keys.
+  connectSingleValue(tempocnn->output("halfTempo"), pool, nameSpace + "bpm_tempocnn_half");
+  connectSingleValue(tempocnn->output("halfStrength"), pool, nameSpace + "bpm_tempocnn_half_strength");
+  connectSingleValue(tempocnn->output("doubleTempo"), pool, nameSpace + "bpm_tempocnn_double");
+  connectSingleValue(tempocnn->output("doubleStrength"), pool, nameSpace + "bpm_tempocnn_double_strength");
 }
 
 void MusicRhythmDescriptors::createNetworkBeatsLoudness(SourceBase& source, Pool& pool){

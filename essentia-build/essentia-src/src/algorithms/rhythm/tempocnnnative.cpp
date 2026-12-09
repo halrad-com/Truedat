@@ -41,6 +41,15 @@ const char* TempoCNNNative::description = DOC(
   "patch carried signal. The streaming form then produces nothing at all, so a "
   "pool it feeds has neither key rather than a zero.\n"
   "\n"
+  "The model is often right about the pulse and an octave out, so beside the "
+  "global tempo the algorithm reports its two octave relatives: the strongest "
+  "tempo within 4% of half the global tempo and of double it, each with a "
+  "strength - the relative's share of the distribution summed over the voting "
+  "patches, divided by the global tempo's own share. Nothing is chosen and no "
+  "threshold is applied: a strength of 0.001 is reported as 0.001, and one "
+  "above 1 as it is. A relative off the model's 30-285 BPM scale is reported "
+  "as 0 by the standard form and not produced at all by the streaming form.\n"
+  "\n"
   "References:\n"
   "\n"
   "1. Hendrik Schreiber, Meinard Muller, A Single-Step Approach to Musical "
@@ -59,6 +68,10 @@ TempoCNNNative::TempoCNNNative() : _melInput(0), _melFrames(0), _melBase(0), _ne
   declareOutput(_agreement, "agreement", "the share of patches that chose it [0,1]");
   declareOutput(_localTempo, "localTempo", "each patch's tempo [bpm]");
   declareOutput(_localTempoProbs, "localTempoProbabilities", "the probability each patch's tempo won with");
+  declareOutput(_halfTempo, "halfTempo", "the strongest tempo within 4% of half the global tempo [bpm]; 0 when that is off the scale or nothing voted");
+  declareOutput(_halfStrength, "halfStrength", "its evidence divided by the global tempo's own, summed over the voting patches; no threshold is applied");
+  declareOutput(_doubleTempo, "doubleTempo", "the strongest tempo within 4% of double the global tempo [bpm]; 0 when that is off the scale or nothing voted");
+  declareOutput(_doubleStrength, "doubleStrength", "its evidence divided by the global tempo's own, summed over the voting patches; no threshold is applied");
 
   _melInput = AlgorithmFactory::create("TensorflowInputTempoCNN");
   _bands.resize(tempocnn::kBands);
@@ -88,6 +101,7 @@ void TempoCNNNative::reset() {
   _silentPatches = 0;
   _local.clear();
   _localProbs.clear();
+  _sum.assign((size_t)tempocnn::kClasses, 0.0);
 }
 
 
@@ -117,6 +131,8 @@ void TempoCNNNative::pushFrame(const vector<Real>& frame) {
       for (int o = 1; o < tempocnn::kClasses; o++) if (_probs[(size_t)o] > _probs[(size_t)best]) best = o;
       _local.push_back(best + tempocnn::kBpmOffset);
       _localProbs.push_back(_probs[(size_t)best]);
+      // the whole distribution, added up: what the octave relatives are read from
+      for (int o = 0; o < tempocnn::kClasses; o++) _sum[(size_t)o] += (double)_probs[(size_t)o];
     }
 
     // frames no later patch can need
@@ -143,6 +159,20 @@ void TempoCNNNative::finish(Real& globalTempo, Real& agreement,
 }
 
 
+bool TempoCNNNative::relative(double mult, Real& tempo, Real& strength) const {
+  tempo = (Real)0.0;
+  strength = (Real)0.0;
+  if (_local.empty()) return false;
+  double share = 0.0, s = 0.0;
+  int bpm = 0;
+  const int winner = tempocnn::majority(_local, share);
+  if (!tempocnn::relative(&_sum[0], winner, mult, bpm, s)) return false;
+  tempo = (Real)bpm;
+  strength = (Real)s;
+  return true;
+}
+
+
 void TempoCNNNative::compute() {
   const vector<Real>& signal = _signal.get();
   reset();
@@ -161,6 +191,8 @@ void TempoCNNNative::compute() {
   }
 
   finish(_globalTempo.get(), _agreement.get(), _localTempo.get(), _localTempoProbs.get());
+  relative(0.5, _halfTempo.get(), _halfStrength.get());
+  relative(2.0, _doubleTempo.get(), _doubleStrength.get());
 }
 
 } // namespace standard
@@ -187,6 +219,10 @@ TempoCNNNative::TempoCNNNative() : _algo(0), _base(0), _total(0), _nextStart(0),
   declareInputStream(_signal, "signal", "the input audio signal, mono, sampled at 11025 Hz");
   declareOutputResult(_globalTempo, "globalTempo", "the tempo most patches chose [bpm]");
   declareOutputResult(_agreement, "agreement", "the share of patches that chose it [0,1]");
+  declareOutputResult(_halfTempo, "halfTempo", "the strongest tempo within 4% of half the global tempo [bpm]");
+  declareOutputResult(_halfStrength, "halfStrength", "its evidence divided by the global tempo's own");
+  declareOutputResult(_doubleTempo, "doubleTempo", "the strongest tempo within 4% of double the global tempo [bpm]");
+  declareOutputResult(_doubleStrength, "doubleStrength", "its evidence divided by the global tempo's own");
   reset();
 }
 
@@ -277,6 +313,19 @@ void TempoCNNNative::finalProduce() {
 
   _globalTempo.push(globalTempo);
   _agreement.push(agreement);
+
+  // The octave relatives, each pushed only when there is one: a relative off the
+  // 30-285 scale (double of 150, half of 50) leaves its two keys absent, on the
+  // same rule as the tempo itself - a zero would be read as a measurement.
+  Real tempo = 0.0, strength = 0.0;
+  if (_algo->relative(0.5, tempo, strength)) {
+    _halfTempo.push(tempo);
+    _halfStrength.push(strength);
+  }
+  if (_algo->relative(2.0, tempo, strength)) {
+    _doubleTempo.push(tempo);
+    _doubleStrength.push(strength);
+  }
 }
 
 } // namespace streaming

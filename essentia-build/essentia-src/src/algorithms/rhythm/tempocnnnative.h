@@ -18,6 +18,12 @@
  *              not a whole-track buffer either (found in review, 2026-12-08)
  * Both run the same framing and the same patches, from the same code.
  *
+ * Beside the vote, both forms report the tempo's two octave relatives - what
+ * the network found at half and at double the reported tempo, and how much of
+ * its evidence each holds (2026-12-09). The reported tempo itself is untouched:
+ * it is still the majority vote, the same number Essentia's TempoCNN gives.
+ * This costs one 256-value sum, whatever the length of the audio.
+ *
  * The framing is written out here rather than taken from Essentia's FrameCutter
  * for one reason beyond not needing the whole signal in hand: the STREAMING
  * FrameCutter adds noise to a silent frame by default ("silentFrames", default
@@ -47,6 +53,10 @@ class TempoCNNNative : public Algorithm {
   Output<Real> _agreement;
   Output<std::vector<Real> > _localTempo;
   Output<std::vector<Real> > _localTempoProbs;
+  Output<Real> _halfTempo;
+  Output<Real> _halfStrength;
+  Output<Real> _doubleTempo;
+  Output<Real> _doubleStrength;
 
   Algorithm* _melInput;             // TensorflowInputTempoCNN
   std::vector<Real> _frame;         // the frame handed to it
@@ -63,6 +73,7 @@ class TempoCNNNative : public Algorithm {
   int _silentPatches;               // patches left out of the vote for carrying no signal
   std::vector<int> _local;          // each VOTING patch's tempo, in BPM
   std::vector<Real> _localProbs;    // and the probability it won with
+  std::vector<double> _sum;         // every VOTING patch's 256 probabilities, added up
   std::vector<float> _patch;        // one patch's standardized network input
   std::vector<float> _probs;        // one patch's 256 class probabilities
 
@@ -95,6 +106,11 @@ class TempoCNNNative : public Algorithm {
   // audio was shorter than one patch, or no patch carried signal.
   void finish(Real& globalTempo, Real& agreement,
               std::vector<Real>& localTempo, std::vector<Real>& localTempoProbs);
+  // The reported tempo's relative at `mult` times it (0.5 or 2), after finish():
+  // the strongest tempo within 4% of that, and its evidence against the reported
+  // tempo's own (tempocnn::relative - no threshold, nothing chosen). False, and
+  // both left at 0, when nothing voted or the relative is off the 30-285 scale.
+  bool relative(double mult, Real& tempo, Real& strength) const;
   // How many patches ran, and how many of those carried no signal and so did
   // not vote (both only meaningful after finish()).
   int patchesRun() const { return _nextPatch; }
@@ -122,6 +138,10 @@ class TempoCNNNative : public AccumulatorAlgorithm {
   Sink<Real> _signal;
   Source<Real> _globalTempo;
   Source<Real> _agreement;
+  Source<Real> _halfTempo;
+  Source<Real> _halfStrength;
+  Source<Real> _doubleTempo;
+  Source<Real> _doubleStrength;
 
   standard::TempoCNNNative* _algo;
 

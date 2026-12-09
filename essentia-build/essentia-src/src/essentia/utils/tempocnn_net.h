@@ -453,6 +453,56 @@ inline int majority(const std::vector<int>& local, double& agreement) {
   return winner;
 }
 
+// The octave relatives of the reported tempo (2026-12-09).
+//
+// The network is often right about the pulse and wrong about the octave, and no
+// rule over its output picks the octave on one kind of music without breaking
+// another (measured: a rule chosen on half of two test sets put right 0 of 95
+// wrong-octave tracks in the other half). So nothing is chosen here. The vote
+// stays the reported tempo, and beside it go the two facts a reader needs to
+// compare across the octave: the tempo found at half and at double the reported
+// one, and how much of the evidence each holds against the reported tempo's own.
+//
+// `sum` is the 256-class distribution summed over every voting patch (any
+// scale - only ratios are taken). The window around a tempo is the classes
+// within 4% of it, the tolerance tempo accuracy is conventionally scored at.
+const double kRelativeWindow = 0.04;
+
+// The evidence in the window around `bpm`, and the strongest class in it as a
+// BPM. False when the whole window lies off the 30-285 scale; a window that
+// only partly reaches the scale is taken for the part that does.
+inline bool windowMass(const double* sum, double bpm, double& mass, int& peak) {
+  int lo = (int)std::ceil(bpm * (1.0 - kRelativeWindow)) - kBpmOffset;
+  int hi = (int)std::floor(bpm * (1.0 + kRelativeWindow)) - kBpmOffset;
+  if (lo < 0) lo = 0;
+  if (hi > kClasses - 1) hi = kClasses - 1;
+  if (hi < lo) return false;
+  mass = 0.0;
+  int best = lo;
+  for (int c = lo; c <= hi; c++) {
+    mass += sum[c];
+    if (sum[c] > sum[best]) best = c;
+  }
+  peak = best + kBpmOffset;
+  return true;
+}
+
+// The relative at `mult` times the reported tempo (0.5 or 2): `bpm` is the
+// strongest class in its window, `strength` its window's evidence divided by
+// the reported tempo's window's. No threshold: a strength of 0.001 is written
+// as 0.001, and whether that counts as support is the reader's decision, which
+// it can change without analyzing the audio again. A strength can pass 1 - the
+// vote counts patches, this weighs them. False (nothing to write) when there is
+// no reported tempo or the relative's window is off the scale.
+inline bool relative(const double* sum, int tempo, double mult, int& bpm, double& strength) {
+  double own = 0.0, mass = 0.0;
+  int ownPeak = 0;
+  if (tempo <= 0 || !windowMass(sum, (double)tempo, own, ownPeak) || own <= 0.0) return false;
+  if (!windowMass(sum, tempo * mult, mass, bpm)) return false;
+  strength = mass / own;
+  return true;
+}
+
 } // namespace tempocnn
 } // namespace essentia
 
