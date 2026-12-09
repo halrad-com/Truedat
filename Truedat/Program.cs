@@ -18480,6 +18480,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
+            StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit
@@ -30481,10 +30482,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 DisableEcoQos(proc.Handle);
                 var pid = proc.Id;
 
-                var stderrTask = proc.StandardError.ReadToEndAsync();
+                // Both streams are read on threads of their own (StreamDrain), never through the thread pool: at full parallelism
+                // the pool could be seconds from a free thread, and the wait for the text of a process that had already exited
+                // then ran into its limit, with a worker idle for the length of it.
+                var stderrTask = StreamDrain.Start(proc.StandardError);
                 // Drain stdout so a chatty essentia build can't deadlock on a full pipe
                 // buffer. Result is discarded — essentia's per-file output is in tempJson.
-                var stdoutDrainTask = proc.StandardOutput.ReadToEndAsync();
+                var stdoutDrainTask = StreamDrain.Start(proc.StandardOutput);
 
                 // CPU activity monitoring — kill the subprocess if it stops burning CPU
                 const int pollMs = EssentiaPollSeconds * 1000;
@@ -30555,8 +30559,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 catch { Interlocked.Increment(ref _nativeCpuUnavailable); _tsNativeCpuSecs = double.NaN; } // diagnostics must never fail a track; NaN keeps this track out of the per-rate split
 
-                // The process has exited, so BOTH pipes are at EOF and these reads can only be
-                // waiting on the thread pool — at 32 workers that wait reached the old 5 s cap in
+                // The process has exited, so BOTH pipes are at EOF. These reads once went through the
+                // thread pool and could only be waiting on it — at 32 workers that wait reached the old 5 s cap in
                 // every run of a measured series (output drain max 5.0-5.3 s over ~72,000
                 // processes). The cap then substituted an empty string, and an empty stderr renders
                 // as a bare "Exit code 1": a reason we never read, reported as a tool that said
