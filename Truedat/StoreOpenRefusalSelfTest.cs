@@ -23,6 +23,94 @@ namespace Truedat
             TestRecordGeneration(assert);
             TestCli(assert);
             TestPreviewStoreCompleted(assert);
+            TestStoreReadErrorIsRefusal(assert);
+            TestCrashReport(assert);
+        }
+
+        // Any SQLite error while a scan loads its store is a refusal, not an unhandled error. The earlier-preview case above is
+        // one shape with its own sentence; this is every other one (a table gone, a damaged page, a store another program left
+        // half written): the scan stops with one sentence naming the store and what SQLite said, and an ordinary exit code.
+        // Field report 2026-12-08: a build without the column check ended a library scan in an unhandled "no such column".
+        static void TestStoreReadErrorIsRefusal(Action<bool, string> assert)
+        {
+            // Each table is removed from its own seeded store (one root, one track), so the failure falls wherever that table is
+            // first read: at open for some, in the load of the entries for others (track_location is the shape of the field report),
+            // not at all for the last three. None may leave the scan as an exception, and a table the load reads refuses it.
+            var thrown = new List<string>(); var notRefused = new List<string>(); var unnamed = new List<string>();
+            foreach (var table in new[] { "library_root", "track_location", "track_copy", "track_content", "file_entity", "identity_facet", "run" })
+            {
+                var dir = NewDir();
+                var store = Path.Combine(dir, "truedat.db");
+                try
+                {
+                    var one = new Dictionary<string, TrackEntry>(PathComparer.Instance)
+                    {
+                        [@"D:\music\a.flac"] = new TrackEntry
+                        {
+                            Features = new TrackFeatures { Artist = "A", Title = "a", Bpm = 120 },
+                            LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = new string('a', 64),
+                        },
+                    };
+                    ImportCommand.ExecuteEntries(store, one, @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                    using (var db = SqliteDb.Open(store, false))
+                    {
+                        db.Exec("PRAGMA foreign_keys=OFF;");
+                        db.Exec($"DROP TABLE {table};");
+                    }
+                    var target = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    try
+                    {
+                        var load = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), target);
+                        bool read = table == "library_root" || table == "track_location" || table == "track_copy" || table == "track_content";
+                        if (read && !load.Refused) notRefused.Add(table);
+                        // track_copy / track_content gone reads as the earlier-preview shape (every column missing), with its own sentence.
+                        bool sqliteSaid = table == "library_root" || table == "track_location";
+                        if (load.Refused && (!(load.Refusal ?? "").Contains("Nothing was scanned") || (sqliteSaid && !(load.Refusal ?? "").Contains(table))))
+                            unnamed.Add($"{table}: {load.Refusal}");
+                    }
+                    catch (Exception ex) { thrown.Add($"{table}: {ex.GetType().Name}: {ex.Message}"); }
+                }
+                finally { Writable(store); try { Directory.Delete(dir, true); } catch { } }
+            }
+            assert(thrown.Count == 0, $"store-open: a store SQLite cannot read never leaves a scan's load as an exception ({(thrown.Count == 0 ? "none" : string.Join(" | ", thrown))})");
+            assert(notRefused.Count == 0, $"store-open: and a table the load reads refuses the scan ({(notRefused.Count == 0 ? "all refused" : string.Join(", ", notRefused))})");
+            assert(unnamed.Count == 0, $"store-open: with a sentence that says nothing was scanned, and what SQLite said when that is the reason ({(unnamed.Count == 0 ? "all" : string.Join(" | ", unnamed))})");
+        }
+
+        // An error nothing handles ends the run with the CLR's own text on the console, which scrolls away or closes with the
+        // window (operator 2026-12-08: "its kind of lost at the console"). Its message, stack, build and command line are also
+        // written to truedat.log beside the catalog, added to what the file holds.
+        static void TestCrashReport(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                Exception caught;
+                try { throw new SqliteException(1, "no such column: c.example"); } catch (Exception ex) { caught = ex; }
+                var when = new DateTime(2026, 12, 8, 23, 43, 20);
+                var block = CrashReport.Block(caught, "1.0.0.0-test", new[] { "--folder", @"D:\music dir", "--audit" }, when);
+                assert(block.Contains("2026-12-08 23:43:20") && block.Contains("1.0.0.0-test"), $"crash report: carries the time and the build ({block})");
+                assert(block.Contains("SqliteException") && block.Contains("no such column: c.example"), "crash report: carries the error's type and message");
+                assert(block.Contains(nameof(TestCrashReport)), "crash report: carries the stack");
+                assert(block.Contains("--folder \"D:\\music dir\" --audit"), $"crash report: carries the command line, quoted where it has a space ({block})");
+
+                var log = Path.Combine(dir, CrashReport.LogName);
+                File.WriteAllText(log, "earlier line\r\n");
+                var where = CrashReport.Append(dir, block);
+                var text = File.Exists(log) ? File.ReadAllText(log) : "";
+                assert(where == log && text.StartsWith("earlier line") && text.Contains("no such column: c.example"),
+                    $"crash report: added to truedat.log beside the catalog, after what it holds ({where ?? "not written"})");
+                assert(CrashReport.Append(null, block) == null, "crash report: no library settled yet means no file, and no error");
+                var line = CrashReport.StoreErrorLine(@"D:\lib\truedat.db", "no such table: example", log);
+                assert(line.StartsWith("Error: The store D:\\lib\\truedat.db could not be used (no such table: example).") && line.Contains("--store-import") && line.EndsWith(log),
+                    $"crash report: a store error's line names the store, what SQLite said, the way out and where the details are ({line})");
+                assert(!CrashReport.StoreErrorLine(null, "x", null).Contains("details") && CrashReport.StoreErrorLine(null, "x", null).StartsWith("Error: The store could not be used (x)."),
+                    "crash report: with no store path and no file written, the line says neither");
+                string? gone = "unset"; string? threw = null;
+                try { gone = CrashReport.Append(Path.Combine(dir, "no-such-folder", "deeper"), block); } catch (Exception ex) { threw = ex.Message; }
+                assert(threw == null && gone == null, $"crash report: a folder it cannot write to is no file, never a second error ({threw ?? gone})");
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         // A store made at schema 7 by an earlier preview build lacks the columns added to v7.sql since (tempo, tempoAgreement,

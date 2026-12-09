@@ -433,8 +433,12 @@ namespace Truedat
         readonly object _lock = new object();
         bool _disposed;
 
+        /// <summary>The log file this tee writes.</summary>
+        public string LogPath { get; }
+
         public TeeWriter(TextWriter console, string logPath)
         {
+            LogPath = logPath;
             _console = console;
             _file = new StreamWriter(
                 new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.SequentialScan),
@@ -2767,11 +2771,34 @@ namespace Truedat
             try { MainCore(args); }
             catch (Exception ex)
             {
-                // An unhandled exception exits the process with the CLR's code, not Environment.ExitCode — the scan's
-                // record (below) must say so rather than "completed" or the provisional "interrupted".
-                global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, "truedat stopped on an unexpected error: " + ex.Message);
-                global::Truedat.Store.StoreResult.FinishScan(unchecked((int)0xE0434352));
-                throw;
+                // A store error that no nearer code handled (--stats or --duplicates reading a store SQLite cannot read, a write
+                // that failed outside a guarded batch) ends the run like any other refusal: one sentence and exit code 1. Anything
+                // else is unexpected and keeps the runtime's own ending, whose code the scan's record must carry rather than
+                // "completed" or the provisional "interrupted".
+                bool storeError = ex is global::Truedat.Store.SqliteException || ex is global::Truedat.Store.StoreException;
+                int code = storeError ? 1 : unchecked((int)0xE0434352);
+                global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed,
+                    (storeError ? "the store could not be used: " : "truedat stopped on an unexpected error: ") + ex.Message);
+                global::Truedat.Store.StoreResult.FinishScan(code);
+                // The console text is gone when the window scrolls or closes, so the whole error — time, build, command line,
+                // stack — also goes into truedat.log beside the catalog (through the --audit tee when one holds the file).
+                // Nothing here may throw: an error is already ending the run.
+                string? where = null;
+                try
+                {
+                    var block = CrashReport.Block(ex, VersionInfo.Display, args, DateTime.Now);
+                    var tee = _tee;
+                    if (tee != null) { tee.FileOnly(block); where = tee.LogPath; }
+                    else where = CrashReport.Append(WorkFolder.Current ?? (_storeCatalogPath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_storeCatalogPath))), block);
+                }
+                catch { }
+                if (!storeError)
+                {
+                    if (where != null) Console.Error.WriteLine($"truedat stopped on an unexpected error. The details are in {where}");
+                    throw;
+                }
+                Console.Error.WriteLine(CrashReport.StoreErrorLine(_storePath, ex.Message, where));
+                Environment.ExitCode = 1;
             }
             finally
             {

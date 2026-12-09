@@ -78,6 +78,12 @@ local tidy-up:
   and reads the exit code. A missing file is a *skip* (exit 0, ledgered to
   `mbxmoods-skipped.csv`), not a failure — changed 2026-07-26 to match MoodsMode; if anything
   ever moves back the other way the plugin's notion of "something went wrong" moves with it.
+- **A store this build cannot read never ends a run as an unhandled error** (2026-12-09). A scan's load of it is a
+  refusal (exit 2, `StoreScan.LoadAuthoritative`, nothing scanned); a store error no nearer code handled ends the run
+  in `Main` with one sentence and exit 1 (`CrashReport.StoreErrorLine`; `store-result.json` reason "the store could not
+  be used: …"). Anything else unexpected keeps the runtime's own ending and exit code, and its message, stack, build and
+  command line are added to `truedat.log` beside the catalog (`CrashReport`), because the console text is lost when the
+  window scrolls or closes.
 - **`--apply-exclusions` writes `apply-result.json`** beside the exclusion file on **every**
   path it reaches — success, not-found, unreadable, merge-error — and exits 1 on an invalid
   document *without writing the exclusion file*. The hub reads that file rather than stdout

@@ -103,6 +103,13 @@ namespace Truedat.Store
             // sentence and an ordinary exit code, never an exception escaping the scan.
             try { r = LoadAuthoritativeCore(storePath, catalogPath, target, writeLedger); }
             catch (StoreException ex) { return Refuse(new LoadResult(), "store-unopenable", ex.Message + " Nothing was scanned."); }
+            // Any other SQLite error while opening or reading it (a table gone, a damaged page, a file another program left half
+            // written) is the same kind of ending. The earlier-preview shape has its own sentence in StoreOpen; this covers what no
+            // check names, so a store this build cannot read never ends a scan in an unhandled error (field report 2026-12-08).
+            catch (SqliteException ex)
+            {
+                return Refuse(new LoadResult(), "store-unreadable", $"The store {storePath} could not be read ({ex.Message}). Nothing was scanned. " + RebuildFromCatalog);
+            }
             if (writeLedger && !r.Refused) ClearDisagreeLedger(catalogPath);
             return r;
         }
@@ -277,6 +284,9 @@ namespace Truedat.Store
             StoreLog.Info($"scan loads from the store: {res.Loaded} entries, generation {res.Generation}, root {res.RootPath ?? "(none yet)"} [{res.Case}]");
             return res;
         }
+
+        /// <summary>The way out of a store this build cannot read, in every message about one: the catalog rebuilds it.</summary>
+        internal const string RebuildFromCatalog = "If it happens again, move truedat.db aside and run truedat --store-import, which rebuilds the store from the catalog without reading audio.";
 
         static LoadResult Refuse(LoadResult res, string why, string sentence)
         {
