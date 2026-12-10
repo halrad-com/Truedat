@@ -2132,19 +2132,38 @@ namespace Truedat
         static readonly HashSet<string> _linkFoldersSwept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>A link folder on a drive the start-of-scan sweep does not visit is swept the first time this run uses it,
         /// under the same two guards: no other truedat running, and only files past the age gate.</summary>
-        static void SweepLinkFolderOnFirstUse(string linkFolder)
+        /// <summary>Self-test seam: runs after a folder's first-use sweep has been claimed and before it sweeps.</summary>
+        internal static Action? BeforeLinkSweepForTest;
+
+        /// <summary>True when the start-of-scan sweep already covered the folder's drive.</summary>
+        static bool LinkFolderSweptAtStart(string linkFolder)
+        {
+            var root = Path.GetPathRoot(linkFolder);
+            if (string.IsNullOrEmpty(root) || root!.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+            return SweepsDriveAtStart(new DriveInfo(root).DriveType);
+        }
+
+        internal static void SweepLinkFolderOnFirstUse(string linkFolder, Func<string, bool>? sweptAtStart = null, Func<int>? siblings = null)
         {
             try
             {
-                lock (_linkFoldersSwept) { if (!_linkFoldersSwept.Add(linkFolder)) return; }
-                var root = Path.GetPathRoot(linkFolder);
-                if (string.IsNullOrEmpty(root) || root!.StartsWith(@"\\", StringComparison.Ordinal)) { if (!Directory.Exists(linkFolder)) return; }
-                else if (SweepsDriveAtStart(new DriveInfo(root).DriveType)) return;   // the start-of-scan sweep had it
-                if (!Directory.Exists(linkFolder) || !ShouldSweepOrphans(CountSiblingTruedatProcesses())) return;
-                SweepAged(linkFolder, "*", "hardlink(s)");
+                // The lock is held until the sweep has finished: every worker passes through here before it makes a link, so
+                // none can put a link in the folder while it is being listed. A link shares its source's time, and one made
+                // mid-sweep to an old file would pass the age test and be removed under the worker using it (review 2026-12-10).
+                lock (_linkFoldersSwept)
+                {
+                    if (!_linkFoldersSwept.Add(linkFolder)) return;
+                    if ((sweptAtStart ?? LinkFolderSweptAtStart)(linkFolder)) return;
+                    if (!Directory.Exists(linkFolder) || !ShouldSweepOrphans((siblings ?? CountSiblingTruedatProcesses)())) return;
+                    BeforeLinkSweepForTest?.Invoke();
+                    SweepAged(linkFolder, "*", "hardlink(s)");
+                }
             }
             catch { }
         }
+
+        /// <summary>Self-test only: forget that a folder was swept.</summary>
+        internal static void ForgetLinkFolderForTest(string linkFolder) { lock (_linkFoldersSwept) _linkFoldersSwept.Remove(linkFolder); }
 
         /// <summary>Other truedat processes on this machine. Best-effort: process enumeration can
         /// be blocked, and a blocked lookup returns 0 so the sweep still happens — the age gate
@@ -23365,6 +23384,38 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "sweep: a scan's start looks for leftover links on local drives");
                 Assert(!SweepsDriveAtStart(DriveType.Network) && !SweepsDriveAtStart(DriveType.CDRom) && !SweepsDriveAtStart(DriveType.Unknown) && !SweepsDriveAtStart(DriveType.NoRootDirectory),
                     "sweep: and never asks a network drive, a disc drive or a letter with nothing behind it whether it is ready");
+                // A link folder swept on first use: a second worker for the same folder waits until that sweep has finished
+                // before it can make its link. A link shares its source's time, so a link made while the sweep was still
+                // listing the folder could look like an old leftover and be removed under the worker using it (review 2026-12-10).
+                {
+                    var linkDir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "linksweep-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(linkDir);
+                    try
+                    {
+                        var leftover = Path.Combine(linkDir, "leftover.flac");
+                        File.WriteAllText(leftover, "x"); File.SetLastWriteTimeUtc(leftover, DateTime.UtcNow.AddDays(-30));
+                        using (var claimed = new ManualResetEventSlim(false))
+                        using (var release = new ManualResetEventSlim(false))
+                        {
+                            BeforeLinkSweepForTest = () => { claimed.Set(); release.Wait(10000); };
+                            var first = Task.Run(() => SweepLinkFolderOnFirstUse(linkDir, _ => false, () => 0));
+                            bool gotClaim = claimed.Wait(10000);
+                            var second = Task.Run(() => SweepLinkFolderOnFirstUse(linkDir, _ => false, () => 0));
+                            bool secondWaited = !second.Wait(500);
+                            release.Set();
+                            bool bothDone = first.Wait(10000) && second.Wait(10000);
+                            Assert(gotClaim && secondWaited && bothDone,
+                                $"sweep: a second worker for the same link folder waits until the first sweep of it has finished (claimed {gotClaim}, second waited {secondWaited}, both done {bothDone})");
+                        }
+                        BeforeLinkSweepForTest = null;
+                        Assert(!File.Exists(leftover), "sweep: an old leftover in that folder is removed by the first use");
+                        var active = Path.Combine(linkDir, "active.flac");
+                        File.WriteAllText(active, "y"); File.SetLastWriteTimeUtc(active, DateTime.UtcNow.AddDays(-30));
+                        SweepLinkFolderOnFirstUse(linkDir, _ => false, () => 0);
+                        Assert(File.Exists(active), "sweep: a link made after that, to an old file, is left alone for the rest of the run");
+                    }
+                    finally { BeforeLinkSweepForTest = null; ForgetLinkFolderForTest(linkDir); try { Directory.Delete(linkDir, true); } catch { } }
+                }
                 // This process is itself a truedat, and must not count itself — otherwise the
                 // sweep would refuse on every run and never collect anything. Asserted as a
                 // difference so it holds whether or not the operator has other scans running.
