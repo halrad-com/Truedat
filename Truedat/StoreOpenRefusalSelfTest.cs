@@ -164,8 +164,8 @@ namespace Truedat
                 try { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) stillMissing = TrackEntryMapper.MissingStoreColumns(os.Db).Count; }
                 catch (Exception ex) { message = ex.GetType().Name + ": " + ex.Message; }
                 assert(message == null && stillMissing == 0, $"store-open: a store from an earlier build of this schema opens, and has the newer columns afterwards ({message ?? stillMissing + " missing"})");
-                assert(said.Count(l => l.Contains("tempoHalf")) == 1 && said.Any(l => l.Contains("analyzed again")),
-                    $"store-open: one line says which fields were added and that a track gains them when analyzed again ({string.Join(" | ", said)})");
+                assert(said.Count == 1 && said[0] == $"[store] the store was updated to schema {StoreSchema.CurrentVersion}.",
+                    $"store-open: one line says the store was updated and to which schema, and lists no fields ({string.Join(" | ", said)})");
                 assert(Directory.GetFiles(dir, "truedat.db.bak.*").Length == 0, "store-open: no copy of the store is made: adding an empty column rewrites nothing");
                 var lacking = new List<string>();
                 using (var db = SqliteDb.Open(store, false))

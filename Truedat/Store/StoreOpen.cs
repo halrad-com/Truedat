@@ -88,7 +88,10 @@ namespace Truedat.Store
                     SchemaMigrator.CompleteFromCurrentScript(db);
                     var columns = gaps.FindAll(g => g.Contains("."));
                     addedFields = columns.Count > 0 ? Names(columns) : string.Join(", ", gaps);
-                    StoreLog.Notice($"the store was updated for this version of truedat ({addedFields} added). Its tracks are analyzed again by the scans that follow. {full}");
+                    // The console gets the schema number only; what was added is for the log (the scan's own Store line says
+                    // how many tracks are analyzed again).
+                    StoreLog.Notice($"the store was updated to schema {SchemaMigrator.ReadVersion(db)}.");
+                    StoreLog.Info($"store completed from the current script: {addedFields} added. {full}");
                 }
                 dal = new StoreDal(db);
                 // Detect, upgrade, force the rescan (operator 2026-12-09): the mark makes every scan analyze again the tracks analyzed

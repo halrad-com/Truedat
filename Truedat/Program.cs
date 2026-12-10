@@ -3479,7 +3479,6 @@ namespace Truedat
             // one: the documented upgrade (--store-import, then --store --edges --refresh) otherwise leaves
             // a populated store that the next plain `truedat` would not open, and with store-authoritative
             // scans the catalog and the store then diverge silently.
-            bool storeAdopted = false;
             if (ShouldAdoptExistingStore(noStore, storePath != null, storeVerb, storeFileExists: false, ConfigSaysOff("store")) || storePath == null)
             {
                 var probeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _);
@@ -3489,7 +3488,6 @@ namespace Truedat
                     if (ShouldAdoptExistingStore(noStore, storePath != null, storeVerb, probe != null && File.Exists(probe), ConfigSaysOff("store")))
                     {
                         storePath = "";
-                        storeAdopted = true;
                         if (ShouldAdoptEdgesWithStore(true, noEdges, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
                         // A per-file run that adopts the store records into the catalog that store serves. Without this, --folder run from
                         // the library folder adopted the store, then refused its edges for want of --moods and aimed its ledgers (and the
@@ -3542,13 +3540,8 @@ namespace Truedat
                 // --store-summary prints a block made to be pasted somewhere else: nothing goes above it, a path least of all.
                 if (storeSummaryMode) global::Truedat.Store.StoreLog.Debug($"store: {storePath} ({storeWhy})");
                 else global::Truedat.Store.StoreLog.Info($"store: {storePath} ({storeWhy})");
-                // The adoption banner is a SCAN's line (it says what this run will write to); on a read verb it is noise
-                // and says nothing about what the verb does (operator's MB3 EV3 pass, 2026-10-22). The resolution INFO line above stays:
-                // a read verb answering from a store should say which one.
-                bool readVerb = statsMode || duplicatesMode || storeVerb || verifyMode || previewMode || listReviewMode || listSpeechMode
-                                || reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0;   // decides a review record; the store is not its business
-                if (storeAdopted && storePath != null && !readVerb)
-                    (jsonOutput && (analyzeFileMode || fileListMode) ? Console.Error : Console.Out).WriteLine($"  Store:      {storePath}{(_stageOpts.Edges ? " with edges" : "")} (see truedat --config for settings)");
+                // A store that was found prints no line of its own here: the scan's header names the store, and a second
+                // Store line above the header said the same thing twice.
                 if (storePath != null) ApplyStoreLocation(storePath, storeCatalog);
                 // Nothing named and nothing discovered: the resolved catalog is the cwd GUESS. With the store named explicitly, --store-info
                 // must not report (or recommend publishing) against a catalog nobody named — it reads beside the store, as it did before
