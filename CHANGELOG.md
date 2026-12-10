@@ -6,6 +6,23 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-DV3] — 2026-12-09
+
+### Added
+
+- The store has a place for what each file is (music, podcast, audiobook, speech and others) and where that came from. Nothing sets it yet.
+
+### Changed
+
+- A scan that finds its store prints one Store line, and the notice for an updated store names the schema only.
+- The Catalog line in a scan's header is printed only when a catalog is found.
+
+### Fixed
+
+- After a store update, a scan of one mirror folder's catalog could end the re-analysis of the rest of the library early.
+- With `--audit`, the store's lines were missing from `truedat.log`.
+- A worker could wait a few seconds for a finished extractor's console text.
+
 ## [0.5.5.5-DV2] — 2026-12-08
 
 ### Added
