@@ -2530,8 +2530,9 @@ namespace Truedat
         /// left the mark is lifted and the scan is an ordinary one.
         /// Decided from the catalog, never from how a scan ended (review 2026-12-09): a scan of one folder, a scan stopped by a
         /// budget and a scan with tracks that failed all leave tracks behind, and each of them used to end the work for the whole
-        /// library. Counted against what the current extractor gives, so an older extractor beside this build never ends it.</summary>
-        internal static void NoteRescanPending(bool pending, IEnumerable<TrackEntry> catalog, TextWriter w, string? storePath = null)
+        /// library. Counted against what the current extractor gives, so an older extractor beside this build never ends it.
+        /// <paramref name="wholeLibrary"/> is false when the load covered one root only (<c>LoadResult.PartOfLibrary</c>).</summary>
+        internal static void NoteRescanPending(bool pending, IEnumerable<TrackEntry> catalog, TextWriter w, string? storePath = null, bool wholeLibrary = true)
         {
             if (!pending) return;
             int left = 0;
@@ -2539,7 +2540,9 @@ namespace Truedat
                 if (e.Features is TrackFeatures f && f.DynamicRange.HasValue && f.LoudnessMomentary.HasValue && BehindThisBuild(f, ChromaFoldCurrent, true)) left++;
             if (left == 0)
             {
-                if ((storePath ?? _storePath) is string sp) global::Truedat.Store.StoreScan.ClearRescanPending(sp);
+                // Only a scan that loaded the library can say nothing is left in it. One that loaded a single mirror root's
+                // catalog has seen a part: it leaves the mark for the scans of the whole (review 2026-12-09).
+                if (wholeLibrary && (storePath ?? _storePath) is string sp) global::Truedat.Store.StoreScan.ClearRescanPending(sp);
                 return;
             }
             _rescanForced = true; _refreshChroma = true;
@@ -4925,7 +4928,7 @@ namespace Truedat
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                     var afLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
-                    NoteRescanPending(afLoad.RescanPending, afMoodsTracks.Values, Console.Error);
+                    NoteRescanPending(afLoad.RescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary);
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -5653,7 +5656,7 @@ namespace Truedat
                 {
                     var flLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, flMoodsTracks, writeLedger: true);   // T18i
                     if (flLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, flLoad.Refusal!, 2); return; }
-                    NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error);
+                    NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error, wholeLibrary: !flLoad.PartOfLibrary);
                     if (flLoad.Note != null) Console.Error.WriteLine($"  store: {flLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -6721,7 +6724,7 @@ namespace Truedat
                 }
                 existingCount = storeLoad.Loaded;
                 if (storeLoad.Note != null) Console.WriteLine($"  store: {storeLoad.Note}");
-                NoteRescanPending(storeLoad.RescanPending, allTracks.Values, Console.Out);
+                NoteRescanPending(storeLoad.RescanPending, allTracks.Values, Console.Out, wholeLibrary: !storeLoad.PartOfLibrary);
             }
             else existingCount = LoadExistingMoods(moodsPath, allTracks);
             ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // keeper 083/084 N1, after the catalog load

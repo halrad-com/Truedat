@@ -222,6 +222,16 @@ namespace Truedat
                     Program.NoteRescanPending(true, new[] { E(5, 120, 60), E(5) }, w, store);
                     assert(!Program._refreshChroma && !Program._rescanForced && w.ToString().Length == 0, "store-open: with nothing left the scan is an ordinary one and says nothing");
                     assert(string.IsNullOrEmpty(Mark()), $"store-open: and the mark is lifted then ({Mark()})");
+
+                    // A scan that loaded one part of the library (the catalog of one mirror root) and finds nothing left in it says
+                    // nothing about the rest: the mark stays for the scans of the whole library (review 2026-12-09).
+                    Pend();
+                    w = new StringWriter(); Program._refreshChroma = false; Program._rescanForced = false;
+                    Program.NoteRescanPending(true, new[] { E(5, 120, 60), E(5) }, w, store, wholeLibrary: false);
+                    assert(!Program._rescanForced && w.ToString().Length == 0 && !string.IsNullOrEmpty(Mark()),
+                        $"store-open: a scan of one part of the library with nothing left in it does not lift the mark ({Mark() ?? "lifted"})");
+                    Program.NoteRescanPending(true, new[] { E(5, 120, 60), E(5) }, w, store);
+                    assert(string.IsNullOrEmpty(Mark()), "store-open: the next scan of the whole library, with nothing left, lifts it");
                 }
                 finally { Program._refreshChroma = refreshWas; Program._rescanForced = forcedWas; }
 

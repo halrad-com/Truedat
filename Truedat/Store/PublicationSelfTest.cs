@@ -140,6 +140,17 @@ namespace Truedat.Store
                 assert(r2.Published && CatalogOrigin.TryRead(out2, out var o2) && o2.RootPath == mirror && o2.RootRole == "mirror",
                     $"explicit --export-root: origin names the selected mirror as STORED, not as typed ({(CatalogOrigin.TryRead(out2, out var x2) ? x2.RootPath + "/" + x2.RootRole : "unreadable")})");
 
+                // A scan that loads the mirror's catalog has loaded one part of the library, and says so: nothing it finds can end
+                // work that is pending for the whole of it (review 2026-12-09). The primary's catalog loads the library.
+                StoreScan.LoadResult lm, lp;
+                using (StoreLog.Quiet())
+                {
+                    lm = StoreScan.LoadAuthoritative(store, out2, new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
+                    lp = StoreScan.LoadAuthoritative(store, out1, new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
+                }
+                assert(!lm.Refused && lm.PartOfLibrary && !lp.Refused && !lp.PartOfLibrary,
+                    $"a load of one mirror root's catalog is marked as a part of the library, a load of the library is not (mirror {lm.PartOfLibrary} {lm.Refusal}; primary {lp.PartOfLibrary} {lp.Refusal})");
+
                 // The same root at a new generation: republish carries the same root and the new generation.
                 ImportCommand.ExecuteEntries(store, One(primary + @"\c.flac", 'c', 122), primary, "primary", true, "import", "1", "fixture", null, null);
                 var r3 = ExportCommand.Execute(new ExportOptions { StorePath = store, OutPath = out1 });

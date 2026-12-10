@@ -24,6 +24,9 @@ namespace Truedat.Store
             /// <summary>The store was completed from an earlier build's shape and its tracks have not all been analyzed again since
             /// (<see cref="RescanPendingKey"/>): the scan analyzes them again.</summary>
             internal bool RescanPending;
+            /// <summary>The load covered one root of the library, not the library: the catalog was exported from a single
+            /// non-primary root. What such a scan finds says nothing about the rest.</summary>
+            internal bool PartOfLibrary;
         }
 
         /// <summary>store_meta key: set (to the fields added) when a store made by an earlier build of the current schema is completed
@@ -188,6 +191,7 @@ namespace Truedat.Store
                                 $"the catalog names root {origin.RootPath} ({origin.RootRole}) and the store {Path.GetFullPath(storePath)} has {match.Count} rows matching it; " +
                                 "the scan cannot tell which root it is publishing. Move the catalog aside and scan (the store publishes the whole library), or run without the store.");
                         load = match;
+                        res.PartOfLibrary = true;
                     }
                 }
                 if (load.Count > 0)
