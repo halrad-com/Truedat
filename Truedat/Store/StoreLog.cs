@@ -21,6 +21,10 @@ namespace Truedat.Store
     {
         internal static StoreLogLevel Threshold = StoreLogLevel.Notice;
         internal static Action<string> Sink = s => Console.Error.WriteLine(s);
+        /// <summary>Where a written line goes besides the console: the run's audit log file, when the run has one. The
+        /// console sink is stderr and truedat.log is made from stdout, so without this the store's lines never reached
+        /// the file.</summary>
+        internal static Action<string>? LogFile = global::Truedat.Program.LogNote;
 
         internal static void SetVerbose(bool audit) => Threshold = audit ? StoreLogLevel.Trace : StoreLogLevel.Notice;
 
@@ -52,7 +56,10 @@ namespace Truedat.Store
         static void Write(StoreLogLevel level, string message)
         {
             if (level < Threshold) return;
-            Sink(level == StoreLogLevel.Notice ? $"[store] {message}" : $"[store] {Tag(level)} {message}");
+            string line = level == StoreLogLevel.Notice ? $"[store] {message}" : $"[store] {Tag(level)} {message}";
+            Sink(line);
+            try { LogFile?.Invoke(line); } catch { }   // the log file is a convenience: it never fails the store's work
+
         }
 
         static string Tag(StoreLogLevel level) => level switch

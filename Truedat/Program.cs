@@ -6397,13 +6397,8 @@ namespace Truedat
             }
             // No store yet: the library scan makes one now that its catalog path is known, and then begins the run record
             // for it (BeginScan above ran with no store and recorded nothing). A --chunk shard never does.
-            var seed = libraryScan ? EnsureDefaultStore(moodsPath, chunked: chunkTotal > 0, auditLog) : SeedResult.NoStore;
-            if (seed == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // the catalog could not be pinned: nothing scanned, nothing rewritten
-            if (seed == SeedResult.StoreInForce)
-                global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
-            // No store in force: the library scan is recorded too. Not a --chunk shard — shards share one folder, and each would
-            // overwrite the others' record.
-            else if (libraryScan && chunkTotal == 0) BeginScanRecordWithoutStore(moodsPath);
+            // The log is opened before the store is made or seeded, so what that step says is in the file too (review 2026-12-09:
+            // the store's own lines go to stderr, and reach truedat.log only through this tee — StoreLog.LogFile).
             var logPath = WorkFolder.Write(outputDir, "truedat.log");
             TeeWriter? tee = null;
             if (auditLog)
@@ -6412,6 +6407,13 @@ namespace Truedat
                 Console.SetOut(tee);
                 _tee = tee;
             }
+            var seed = libraryScan ? EnsureDefaultStore(moodsPath, chunked: chunkTotal > 0, auditLog) : SeedResult.NoStore;
+            if (seed == SeedResult.Refused) { Environment.ExitCode = 1; if (auditLog) { _tee = null; tee?.Dispose(); } return; }   // the catalog could not be pinned: nothing scanned, nothing rewritten
+            if (seed == SeedResult.StoreInForce)
+                global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
+            // No store in force: the library scan is recorded too. Not a --chunk shard — shards share one folder, and each would
+            // overwrite the others' record.
+            else if (libraryScan && chunkTotal == 0) BeginScanRecordWithoutStore(moodsPath);
 
             var modeList = new List<string>();
             if (checkFilenames) modeList.Add("check-filenames");
@@ -6452,8 +6454,8 @@ namespace Truedat
             Console.WriteLine($"  truedat:    {VersionInfo.Display}");
             Console.WriteLine($"  App dir:    {baseDir}");
             Console.WriteLine($"  Output dir: {outputDir}");
-            // The store is resolved in the arg block and settled at the scan's entry (EnsureDefaultStore), both of which run
-            // BEFORE the log tee is attached — so every line they print reaches the console and not truedat.log. A field report's
+            // The store is resolved in the arg block, which runs BEFORE the log tee is attached — so what it prints reaches the
+            // console and not truedat.log (until 2026-12-09 the scan's own store step ran before the tee too). A field report's
             // log (2026-10-26) therefore carried no store line at all while the run paired one library's catalog with another
             // library's store. Name it here, beside the two paths it has to agree with, where the tee can see it.
             Console.WriteLine($"  Store:      {_storePath ?? "none — this scan writes the catalog only"}");
