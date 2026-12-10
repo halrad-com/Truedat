@@ -747,8 +747,10 @@ other extractor or build running):
     move is taken from them: the TempoCNN phase is 3.0 % of the profiled total over the 29
     tracks (2.9 % over two multi-hour tracks), and peak working set is 15.7 MiB higher with
     the branch on (15.0–16.3 over the 29 tracks).
+  - *Cost on a library scan* (2026-12-10). On a full pass over a library on another machine, the
+    extractor's CPU per minute of audio went up **about 1 %** from `.7` to `.9`, measured.
 
-Not verified: another machine; a library scan; any codec outside the 29-track corpus and the
+Not verified: any codec outside the 29-track corpus and the
 two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
 test measures what it votes for); a relative at the low edge of the scale, end to end; what a
 strength is worth on full-length tracks.
