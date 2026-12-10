@@ -2122,6 +2122,30 @@ namespace Truedat
         /// </summary>
         internal static bool ShouldSweepOrphans(int siblingCount) => siblingCount == 0;
 
+        /// <summary>Whether the sweep at a scan's start looks at this drive for leftover links: local drives only. Asking a
+        /// mapped network drive whether it is ready costs the system's whole connection timeout when its machine is off
+        /// (measured: over twenty seconds, at every scan start until Windows remembers the failure), and such a drive
+        /// holds a link of ours only if a run put one there, which <see cref="SweepLinkFolderOnFirstUse"/> covers.</summary>
+        internal static bool SweepsDriveAtStart(DriveType type)
+            => type == DriveType.Fixed || type == DriveType.Removable || type == DriveType.Ram;
+
+        static readonly HashSet<string> _linkFoldersSwept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>A link folder on a drive the start-of-scan sweep does not visit is swept the first time this run uses it,
+        /// under the same two guards: no other truedat running, and only files past the age gate.</summary>
+        static void SweepLinkFolderOnFirstUse(string linkFolder)
+        {
+            try
+            {
+                lock (_linkFoldersSwept) { if (!_linkFoldersSwept.Add(linkFolder)) return; }
+                var root = Path.GetPathRoot(linkFolder);
+                if (string.IsNullOrEmpty(root) || root!.StartsWith(@"\\", StringComparison.Ordinal)) { if (!Directory.Exists(linkFolder)) return; }
+                else if (SweepsDriveAtStart(new DriveInfo(root).DriveType)) return;   // the start-of-scan sweep had it
+                if (!Directory.Exists(linkFolder) || !ShouldSweepOrphans(CountSiblingTruedatProcesses())) return;
+                SweepAged(linkFolder, "*", "hardlink(s)");
+            }
+            catch { }
+        }
+
         /// <summary>Other truedat processes on this machine. Best-effort: process enumeration can
         /// be blocked, and a blocked lookup returns 0 so the sweep still happens — the age gate
         /// is the backstop for that case, which is why both exist.</summary>
@@ -2207,6 +2231,7 @@ namespace Truedat
             {
                 foreach (var drive in DriveInfo.GetDrives())
                 {
+                    if (!SweepsDriveAtStart(drive.DriveType)) continue;   // before IsReady: that is the call that waits on a dead share
                     if (!drive.IsReady) continue;
                     var tmpDir = Path.Combine(drive.RootDirectory.FullName, ".truedat-tmp");
                     if (!Directory.Exists(tmpDir)) continue;
@@ -14337,6 +14362,7 @@ namespace Truedat
             {
                 try
                 {
+                    SweepLinkFolderOnFirstUse(tempDir);
                     Directory.CreateDirectory(tempDir);
                     var linkPath = Path.Combine(tempDir, $"{Guid.NewGuid():N}{ext}");
                     if (CreateHardLink(linkPath, audioPath, IntPtr.Zero))
@@ -23332,6 +23358,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ShouldSweepOrphans(0), "sweep: with no sibling truedat running, the sweep proceeds");
                 Assert(!ShouldSweepOrphans(1), "sweep: ONE sibling truedat is enough to refuse the sweep");
                 Assert(!ShouldSweepOrphans(7), "sweep: several siblings also refuse");
+                // The sweep at the start of a scan asks only local drives. A mapped network drive whose machine is off takes
+                // the system's whole connection timeout to say it is not ready, once per start, and holds nothing of ours
+                // unless this run puts a link there (that folder is swept when the run first uses it).
+                Assert(SweepsDriveAtStart(DriveType.Fixed) && SweepsDriveAtStart(DriveType.Removable) && SweepsDriveAtStart(DriveType.Ram),
+                    "sweep: a scan's start looks for leftover links on local drives");
+                Assert(!SweepsDriveAtStart(DriveType.Network) && !SweepsDriveAtStart(DriveType.CDRom) && !SweepsDriveAtStart(DriveType.Unknown) && !SweepsDriveAtStart(DriveType.NoRootDirectory),
+                    "sweep: and never asks a network drive, a disc drive or a letter with nothing behind it whether it is ready");
                 // This process is itself a truedat, and must not count itself — otherwise the
                 // sweep would refuse on every run and never collect anything. Asserted as a
                 // difference so it holds whether or not the operator has other scans running.
