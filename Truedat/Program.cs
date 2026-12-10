@@ -6443,7 +6443,7 @@ namespace Truedat
 
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var essentiaExe = FindTool("essentia_streaming_extractor_music.exe", baseDir, outputDir, Environment.CurrentDirectory); NoteExtractorForMarker(essentiaExe);
-            var catalogPath = DefaultCatalog(out var catalogWhere);
+            var catalogPath = DefaultCatalog(out _);
 
             Console.WriteLine("=== Tool Check ===");
             Console.WriteLine($"  truedat:    {VersionInfo.Display}");
@@ -6491,7 +6491,9 @@ namespace Truedat
                 string sm = _noSmfm       ? "off" : "on";
                 Console.WriteLine($"  Signal extraction: bitUsage={bu} hfAnalysis={hf} smfm={sm}");
             }
-            Console.WriteLine($"  Catalog:    {(catalogPath != null ? catalogPath : $"not found ({catalogWhere}) — only used by --synthesize and --seed-moods; safe to ignore for a normal scan")}");
+            // A scan does not use this catalog, so the line is printed only when one is there (--synthesize and --seed-moods say
+            // where they looked when they need one and find none).
+            if (catalogPath != null) Console.WriteLine($"  Catalog:    {catalogPath}");
             if (essentiaExe != null) ReportExtractorBuild(essentiaExe);
             string? edgesRefusal = essentiaExe != null ? EdgesPreflight(essentiaExe) : null;   // S2 C3/C4: the run rows' producer version; the --edges gate
             Console.WriteLine();
