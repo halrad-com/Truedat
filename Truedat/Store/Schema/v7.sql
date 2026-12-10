@@ -175,3 +175,23 @@ FROM tag_fact f LEFT JOIN tag_fact_name n ON n.name = f.name;
 -- (a copy read by an earlier v7 build before the stamp, but holding tag rows, was read). --tag-matrix writes this as a sheet.
 CREATE VIEW IF NOT EXISTS tag_presence AS
 SELECT location_id, name, count(*) AS value_count, max(mapped) AS mapped FROM tag_fact GROUP BY location_id, name;
+
+-- What a media is. file_entity.media_type has been there since schema 1 with the default 'music', and nothing ever set it:
+-- the word was a stand-in, never a finding. These give it a meaning. media_type_name lists the types a media can be (a
+-- reader's list; the code holds the same one). media_type_source says where a media's type came from: 'operator' (a person
+-- set it, and nothing else replaces it), or the name of whatever decided it ('declared', 'measured'). NULL source = nobody
+-- has typed this media, and the view below shows no type for it. The place only: nothing in a scan decides a type yet.
+CREATE TABLE IF NOT EXISTS media_type_name (
+  name TEXT PRIMARY KEY,
+  note TEXT NOT NULL
+) WITHOUT ROWID;
+ALTER TABLE file_entity ADD COLUMN media_type_source TEXT;
+ALTER TABLE file_entity ADD COLUMN media_type_utc TEXT;
+
+-- One row per media: its type, where the type came from and when. media_type is NULL until someone or something has typed
+-- the media. Join present_copy on entity_id for the copies on disk.
+CREATE VIEW IF NOT EXISTS entity_media_type AS
+SELECT e.id AS entity_id,
+       CASE WHEN e.media_type_source IS NULL THEN NULL ELSE e.media_type END AS media_type,
+       e.media_type_source AS source, e.media_type_utc AS updated_utc
+FROM file_entity e;

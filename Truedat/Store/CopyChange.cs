@@ -36,6 +36,15 @@ namespace Truedat.Store
             StoreLog.Trace($"change {n}: location {locationId}{(entityId != null ? " and every copy of its media" : "")}");
         }
 
+        /// <summary>Inside the caller's transaction: something kept for the media itself changed (its type), so every copy of it
+        /// takes one number.</summary>
+        internal static void ChangedMedia(StoreDal dal, string entityId)
+        {
+            long n = Next(dal);
+            dal.ExecBound("UPDATE track_copy SET change_seq = ? WHERE location_id IN (SELECT id FROM track_location WHERE entity_id = ?);", n, entityId);
+            StoreLog.Trace($"change {n}: every copy of media {entityId}");
+        }
+
         /// <summary>Inside the caller's transaction: every copy under <paramref name="rootId"/> changed together (the root's path moved,
         /// which every one of them shows as root_path and display_path), so they share one number.</summary>
         internal static void ChangedUnderRoot(StoreDal dal, long rootId)

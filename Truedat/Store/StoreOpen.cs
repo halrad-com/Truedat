@@ -97,6 +97,7 @@ namespace Truedat.Store
                 // Detect, upgrade, force the rescan (operator 2026-12-09): the mark makes every scan analyze again the tracks analyzed
                 // before the upgrade, until a whole scan has run to its end (StoreScan.RescanPendingKey).
                 if (addedFields != null) dal.MetaSet(StoreScan.RescanPendingKey, addedFields);
+                MediaTypes.SyncNames(dal);   // the list of types a media can be, for readers; written only when it differs
                 var machine = MachineIdentity.EnsureMinted(dal, Environment.MachineName, nowUtc);
                 FoldNestedRoots(db, dal, nowUtc);   // a store left with nested primary roots is repaired before anything reads it
                 ConvertSpectralFlatness(db, dal);   // rows an older build wrote with the three-band average get Essentia's value

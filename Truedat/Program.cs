@@ -18471,6 +18471,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StreamCatalogSelfTest.Run(Assert);                       // the catalog read one entry at a time equals the whole-document read
             CopyChangeSelfTest.Run(Assert);                          // store v7: per-copy change numbers, the tags-read stamp, two views
             NotMeasuredSelfTest.Run(Assert);                         // store v7: the fields whose value is a stand-in
+            MediaTypeSelfTest.Run(Assert);                           // store v7: what a media is - the list, the type with its source, the view
             TagMiningSelfTest.Run(Assert);                           // store v7: what is found in comments and lyrics
             TagItemSelfTest.Run(Assert);                             // store v7: the inventory of a file's tag items
             TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)

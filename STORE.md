@@ -263,6 +263,15 @@ Three views, so a reader does not write these queries for itself:
   "not there" or "not known" is the copy's `tags_read_utc`: set, the tags were read and the tag is not there; NULL, not read,
   so not known. `--tag-matrix <file.csv>` writes it for the copies on disk as a sheet, a row per file and a column per tag name.
 
+**What a media is.** `media_type_name` lists the types a media can be: `music`, `podcast`, `audiobook`, `speech` (spoken
+word that is neither of those two), `stream`, `video`, `image`, `document`, `game`, `file`. Each media has a type with where
+it came from and when (`file_entity.media_type`, `media_type_source`, `media_type_utc`), and the view `entity_media_type`
+gives it per media: `entity_id`, `media_type`, `source`, `updated_utc` (join `present_copy` on `entity_id` for the copies on
+disk). `media_type` is NULL in the view until the media has been typed: the column itself defaulted to `music` from the first
+schema on with nothing setting it, so a reader takes the view, never the column. A source of `operator` is a person's choice
+and nothing else replaces it. Setting or clearing a type numbers every copy of the media (`change_seq`). This is the place
+only: no scan decides a type yet, so every media is untyped until that lands.
+
 **Edges and verdicts (schema v4, 2026-10-16).** The edge is a typed `edge` row per edge. By default it holds
 the scalars the readers use — status, window, key name / scale / code / strength / agreement / votes, bpm with
 beats and regularity, start / end / mean LUFS, fade, silence and its source, RMS crest and transition, the
