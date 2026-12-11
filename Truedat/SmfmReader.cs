@@ -40,23 +40,94 @@ namespace Truedat
 
         /// <summary>Returns null if the file has no SMFM payload or parse fails.
         /// Header-only read — never decodes audio.</summary>
-        internal static SmfmResult? TryRead(string path)
+        /// <summary>The file's SMFM payload exactly as stored, and the carrier it came from (flac, mp3, m4a, wma); null when the
+        /// file has none or is not a format that carries one. Never throws.</summary>
+        internal static byte[]? ReadPayload(string path, out string? carrier)
         {
+            carrier = null;
             try
             {
                 var ext = Path.GetExtension(path);
                 if (string.IsNullOrEmpty(ext)) return null;
-
-                byte[]? payload = null;
+                byte[]? payload;
                 switch (ext.ToLowerInvariant())
                 {
-                    case ".flac": payload = ReadFlac(path); break;
-                    case ".mp3":  payload = ReadMp3(path);  break;
-                    case ".m4a":  payload = ReadM4a(path);  break;
-                    case ".mp4":  payload = ReadM4a(path);  break;
-                    case ".wma":  payload = ReadWma(path);  break;
+                    case ".flac": carrier = "flac"; payload = ReadFlac(path); break;
+                    case ".mp3":  carrier = "mp3";  payload = ReadMp3(path);  break;
+                    case ".m4a":
+                    case ".mp4":  carrier = "m4a";  payload = ReadM4a(path);  break;
+                    case ".wma":  carrier = "wma";  payload = ReadWma(path);  break;
                     default:      return null;
                 }
+                if (payload == null) carrier = null;
+                return payload;
+            }
+            catch { carrier = null; return null; }
+        }
+
+        /// <summary>One block of a payload as it sits on disk: its four-character tag, the twelve bytes between the tag and the
+        /// length (the writer magic and four bytes not yet understood), and its data. A part the walk cannot read as a block (an
+        /// unknown magic, a length past the end, a short tail) is one last block with an empty tag and head, its bytes as data.
+        /// Joining every block's tag, head, big-endian length and data, in order, gives the payload back byte for byte.</summary>
+        internal sealed class Block { public string Tag = ""; public byte[] Head = new byte[0]; public byte[] Data = new byte[0]; }
+
+        internal static List<Block> SplitBlocks(byte[] payload)
+        {
+            var r = new List<Block>();
+            int p = 0;
+            while (p + 20 <= payload.Length && HasKnownMagic(payload, p))
+            {
+                int plen = (payload[p + 16] << 24) | (payload[p + 17] << 16) | (payload[p + 18] << 8) | payload[p + 19];
+                if (plen < 0 || p + 20 + plen > payload.Length) break;
+                var b = new Block { Tag = Encoding.ASCII.GetString(payload, p, 4), Head = new byte[12], Data = new byte[plen] };
+                Buffer.BlockCopy(payload, p + 4, b.Head, 0, 12);
+                Buffer.BlockCopy(payload, p + 20, b.Data, 0, plen);
+                r.Add(b);
+                p += 20 + plen;
+            }
+            if (p < payload.Length)
+            {
+                var rest = new byte[payload.Length - p];
+                Buffer.BlockCopy(payload, p, rest, 0, rest.Length);
+                r.Add(new Block { Data = rest });
+            }
+            return r;
+        }
+
+        /// <summary>The payload a list of blocks came from (the inverse of <see cref="SplitBlocks"/>).</summary>
+        internal static byte[] JoinBlocks(IEnumerable<Block> blocks)
+        {
+            using var ms = new MemoryStream();
+            foreach (var b in blocks)
+            {
+                if (b.Tag.Length == 0 && b.Head.Length == 0) { ms.Write(b.Data, 0, b.Data.Length); continue; }
+                var t = Encoding.ASCII.GetBytes(b.Tag);
+                ms.Write(t, 0, t.Length);
+                ms.Write(b.Head, 0, b.Head.Length);
+                int n = b.Data.Length;
+                ms.WriteByte((byte)(n >> 24)); ms.WriteByte((byte)(n >> 16)); ms.WriteByte((byte)(n >> 8)); ms.WriteByte((byte)n);
+                ms.Write(b.Data, 0, n);
+            }
+            return ms.ToArray();
+        }
+
+        static bool HasKnownMagic(byte[] payload, int p)
+        {
+            foreach (var m in _knownMagics)
+            {
+                bool match = true;
+                for (int j = 0; j < 8; j++)
+                    if (payload[p + 4 + j] != m[j]) { match = false; break; }
+                if (match) return true;
+            }
+            return false;
+        }
+
+        internal static SmfmResult? TryRead(string path)
+        {
+            try
+            {
+                var payload = ReadPayload(path, out _);
                 if (payload == null) return null;
 
                 var blocks = ParseSubBlocks(payload);

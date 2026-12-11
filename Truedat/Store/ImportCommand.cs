@@ -659,6 +659,7 @@ namespace Truedat.Store
                 scanCacheHit: source.StartsWith(ScanCachePrefix, StringComparison.Ordinal));
             bool copyChanged = wrote.Any;
             copyChanged |= DurationStore.WriteDecoded(dal, loc, runId, entry, replaceCopy, now);   // v7: the length this analysis decoded, when it is one
+            if (entry.SmfmRead) copyChanged |= SmfmStore.Write(dal, loc, entry.SmfmPayload, entry.SmfmCarrier, now);   // v8: the SMFM blocks, when SMFM was read
             copyChanged |= TagFoundStore.Write(dal, loc, entry.TagFound);      // v7: what was found in this copy's comments and lyrics
             copyChanged |= TagItemStore.Write(dal, loc, entry.TagItems);       // v7: the inventory of this copy's tag items, from the same read
             copyChanged |= TagFactStore.Write(dal, loc, entry.TagFacts, now);   // v7: what this copy's tags declare, when they were read this run

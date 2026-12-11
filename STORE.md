@@ -59,6 +59,7 @@ One row of file facts per copy, one audio description per media:
 | `tag_item` (view) | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below); held in `tag_item_c` |
 | `tag_str` | string | every name, source, block, item key, detail, kind, encoding, mime type, picture type and origin of the tag capture, once each (schema v8) |
 | `tag_copy` | copy | when the copy's tag facts were written (schema v8; the v7 `updated_utc` of each fact) |
+| `smfm` (view) | (copy, block order) | the copy's SMFM payload, every block in file order with its tag, the 12 bytes after the tag, its size and its data: kept when SMFM is read (`--smfm` / config `smfm`) and a store is in force, so the blocks the catalog does not decode can be studied without reading the files again; joined back in order they give the payload byte for byte; held in `smfm_copy` / `smfm_block` (schema v8) |
 | `tag_fact_c`, `tag_item_c`, `tag_found_c` | as the views | the tag capture's rows, each string as its `tag_str` id, a picture hash that is 64 lower-case hex characters as its 32 bytes (schema v8) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |

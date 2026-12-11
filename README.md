@@ -259,6 +259,8 @@ Scanning
   --no-hf-analysis        Do not measure hfEnergyRatio / hfSpectralStructure
   --smfm / --no-smfm      Read Sony SMFM tags (off by default; config key smfm). --no-smfm wins, and is
                           refused beside --refresh-smfm. Blocks already in the catalog are kept either way.
+                          With a store, the whole SMFM payload is kept there too, block by block (view smfm);
+                          --verify --backfill fills it for files analyzed earlier.
   --file-md5              Keep the whole-file fileMd5 field (off by default; --migrate strips stored values)
   --allow-sleep           Let the machine sleep during a run (see Power & sleep)
   --pause                 Hold the console open at exit, for double-click launches

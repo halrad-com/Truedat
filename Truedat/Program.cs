@@ -308,6 +308,11 @@ namespace Truedat
         public List<TagItems.Row>? TagItems;
         // Transient, never written to the catalog: what was found in this file's comments and lyrics, for the store (TagMining).
         public List<TagMining.Found>? TagFound;
+        // Transient, never written to the catalog: this file's SMFM payload, read in this run for the store (SmfmStore), with the
+        // carrier it came from. SmfmRead false = not read (the store keeps what it holds); read with a null payload = the file has none.
+        public bool SmfmRead;
+        public byte[]? SmfmPayload;
+        public string? SmfmCarrier;
     }
 
     class AudioDetails
@@ -10787,6 +10792,7 @@ namespace Truedat
             {
                 ApplyBackfillIdentity(path, fileSize, entry, filled);
                 ApplyBackfillTagFacts(path);
+                ApplyBackfillSmfm(path);
             }
 
             if (level != BackfillLevel.Identity)
@@ -10838,8 +10844,10 @@ namespace Truedat
 
         internal static void AttachStoreFacts(TrackEntry entry, string? file, string fallback, bool storeInForce)
         {
-            if (!storeInForce || (!_chromaprintOn && !_tagCaptureOn)) return;
+            if (!storeInForce || (!_chromaprintOn && !_tagCaptureOn && _noSmfm)) return;
             string target = !string.IsNullOrEmpty(file) && File.Exists(file) ? file! : fallback;
+            ReadSmfmInto(entry, target);
+            if (!_chromaprintOn && !_tagCaptureOn) return;
             ReadTagsInto(entry, target, fallback.Length >= 260 ? ExtendedLengthPath(fallback) : fallback);
             if (!_chromaprintOn || Fpcalc.Path == null) return;
             entry.Chromaprint = Fpcalc.Run(target, out var error);
@@ -10851,6 +10859,7 @@ namespace Truedat
         static void RecordLibraryCacheHit(string file, string key, TrackEntry entry)
         {
             ReadTagsInto(entry, file, key.Length >= 260 ? ExtendedLengthPath(key) : key);
+            ReadSmfmInto(entry, key.Length >= 260 ? ExtendedLengthPath(key) : key);
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }
 
@@ -10866,6 +10875,27 @@ namespace Truedat
             entry.TagFacts = read?.Facts;
             entry.TagItems = read?.Items;
             entry.TagFound = read?.Found;
+        }
+
+        /// <summary>The SMFM payload, kept whole in the store when SMFM is read (--smfm / config smfm) and a store is in force
+        /// (operator 2026-12-11: "keep the blocks… so we can use it for analysis later without reading the files"). Only GBPM and
+        /// STMO are decoded into the catalog; the store keeps every block, the ones not understood yet included.</summary>
+        internal static void ReadSmfmInto(TrackEntry entry, string file)
+        {
+            if (_noSmfm) return;   // not read: the store keeps what it holds
+            entry.SmfmPayload = SmfmReader.ReadPayload(file, out var carrier);
+            entry.SmfmCarrier = carrier;
+            entry.SmfmRead = true;
+        }
+
+        /// <summary>Each walked file's SMFM payload, read by the backfill's identity tier for the store (null value: none).</summary>
+        static readonly ConcurrentDictionary<string, (byte[]? Payload, string? Carrier)> _smfmBackfilled = new ConcurrentDictionary<string, (byte[]?, string?)>(PathComparer.Instance);
+
+        static void ApplyBackfillSmfm(string path)
+        {
+            if (_storePath == null || _noSmfm) return;
+            var payload = SmfmReader.ReadPayload(path.Length >= 260 ? ExtendedLengthPath(path) : path, out var carrier);
+            _smfmBackfilled[path] = (payload, carrier);
         }
 
         static void ApplyBackfillTagFacts(string path)
@@ -10917,7 +10947,17 @@ namespace Truedat
         {
             var lacking = _chromaprintLacking;
             _chromaprintLacking = null;
-            if (_storePath == null || verifyExit == 3) { _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear(); return; }
+            if (_storePath == null || verifyExit == 3) { _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear(); _smfmBackfilled.Clear(); return; }
+            if (_smfmBackfilled.Count > 0)
+            {
+                try
+                {
+                    int changed = global::Truedat.Store.SmfmStore.WriteByPath(_storePath, _smfmBackfilled);
+                    if (changed > 0) Console.WriteLine($"SMFM: {changed:N0} file(s)' SMFM blocks were updated in the store");
+                }
+                catch (Exception ex) { Console.WriteLine($"ERROR: the SMFM blocks were not written to the store: {ex.Message}"); }
+                _smfmBackfilled.Clear();
+            }
             if (_tagFactsBackfilled.Count > 0)
             {
                 try
@@ -18685,7 +18725,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             CaptureOptInSelfTest.Run(Assert);                        // the fingerprint and the tag capture are kept only when asked for
             RunHistorySelfTest.Run(Assert);                          // the run history is measured, and keep-runs caps it
-            TagCompactSelfTest.Run(Assert);                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
+            TagCompactSelfTest.Run(Assert);
+            SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar

@@ -94,3 +94,28 @@ LEFT JOIN tag_copy c ON c.location_id = f.location_id LEFT JOIN tag_fact_name d 
 CREATE VIEW IF NOT EXISTS tag_presence AS
 SELECT f.location_id, n.s AS name, count(*) AS value_count, max(f.mapped) AS mapped
 FROM tag_fact_c f JOIN tag_str n ON n.id = f.name_id GROUP BY f.location_id, f.name_id;
+
+-- The SMFM payload (Sony's analysis, written into the file by its tagger), per copy, kept when SMFM is read (--smfm / config
+-- smfm) and a store is in force. Every block, in file order, byte for byte: the catalog decodes only GBPM and STMO, and the
+-- rest are kept so they can be studied without reading the files again. Joining each block's tag, head, 4-byte big-endian
+-- length of data and data, in seq order, gives the payload back exactly; a row with an empty tag and head is a part the walk
+-- could not read as a block, kept as data alone. A copy read with no payload has no rows. Readers use the view smfm.
+CREATE TABLE IF NOT EXISTS smfm_copy (
+  location_id INTEGER PRIMARY KEY REFERENCES track_location(id),
+  carrier     TEXT NOT NULL,          -- flac | mp3 | m4a | wma
+  bytes       INTEGER NOT NULL,       -- the payload's length
+  read_utc    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS smfm_block (
+  location_id INTEGER NOT NULL REFERENCES smfm_copy(location_id),
+  seq         INTEGER NOT NULL,
+  tag         TEXT NOT NULL,          -- GBPM, STMO, STBF, STHF, STSA, STMM, …; '' for an unreadable part
+  head        BLOB NOT NULL,          -- the 12 bytes between the tag and the length
+  data        BLOB NOT NULL,
+  PRIMARY KEY (location_id, seq)
+) WITHOUT ROWID;
+
+CREATE VIEW IF NOT EXISTS smfm AS
+  SELECT b.location_id, c.carrier, c.read_utc, b.seq, b.tag, length(b.data) AS bytes, b.head, b.data
+  FROM smfm_block b JOIN smfm_copy c ON c.location_id = b.location_id;

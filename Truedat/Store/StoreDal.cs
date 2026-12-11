@@ -558,6 +558,7 @@ namespace Truedat.Store
             TagFactStore.Forget(this, drop);
             TagItemStore.Forget(this, drop);
             TagFoundStore.Forget(this, drop);
+            SmfmStore.Forget(this, drop);
             Exec("DELETE FROM track_location WHERE id = ?;", drop);
             CopyChange.Changed(this, keep);   // C1: the survivor now stands for both; the dropped row is gone (not a deletion feed)
         }
