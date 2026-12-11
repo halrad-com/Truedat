@@ -93,6 +93,14 @@ namespace Truedat.Store
                     StoreLog.Notice($"the store was updated to schema {SchemaMigrator.ReadVersion(db)}.");
                     StoreLog.Info($"store completed from the current script: {addedFields} added. {full}");
                 }
+                // A view whose text changed in the script since this store was made is made again from the script: IF NOT EXISTS
+                // never replaces one. No row changes, so nothing is said on the console and no rescan is asked for.
+                var staleViews = SchemaMigrator.ViewsBehindCurrentScript(db);
+                if (staleViews.Count > 0)
+                {
+                    SchemaMigrator.ReplaceViews(db, staleViews);
+                    StoreLog.Info($"store views made again from the current script: {string.Join(", ", staleViews)}. {full}");
+                }
                 dal = new StoreDal(db);
                 // Detect, upgrade, force the rescan (operator 2026-12-09): the mark makes every scan analyze again the tracks analyzed
                 // before the upgrade, until a whole scan has run to its end (StoreScan.RescanPendingKey).

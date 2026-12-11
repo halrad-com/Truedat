@@ -184,6 +184,61 @@ namespace Truedat.Store
             }
         }
 
+        /// <summary>The views the current schema's script makes, by name, each with its whole CREATE statement (comments out).</summary>
+        static Dictionary<string, string> CurrentScriptViews()
+        {
+            var views = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var script = System.Text.RegularExpressions.Regex.Replace(LoadScript(StoreSchema.CurrentVersion), @"--[^\r\n]*", "");
+            foreach (var raw in script.Split(';'))
+            {
+                var st = raw.Trim();
+                var m = System.Text.RegularExpressions.Regex.Match(st, @"^CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+(\w+)\s", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success) views[m.Groups[1].Value] = st;
+            }
+            return views;
+        }
+
+        /// <summary>What a CREATE VIEW statement selects, for comparing two of them: comments out, the words before AS out (the
+        /// script says IF NOT EXISTS and the store's own record of the statement does not), runs of white space as one space.</summary>
+        internal static string ViewBody(string createStatement)
+        {
+            var s = System.Text.RegularExpressions.Regex.Replace(createStatement, @"--[^\r\n]*", "");
+            var m = System.Text.RegularExpressions.Regex.Match(s, @"^\s*CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?\S+\s+AS\s+(.*)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            var body = m.Success ? m.Groups[1].Value : s;
+            return System.Text.RegularExpressions.Regex.Replace(body, @"\s+", " ").Trim().TrimEnd(';').Trim();
+        }
+
+        /// <summary>The views this store has whose text is not the current script's. CREATE VIEW IF NOT EXISTS leaves an existing
+        /// view as it is, so a view edited in the script after a store was made stayed the older one in that store for good
+        /// (reader review 2026-12-08). A view the store lacks is not listed: <see cref="CompleteFromCurrentScript"/> makes it.</summary>
+        internal static List<string> ViewsBehindCurrentScript(SqliteDb db)
+        {
+            var behind = new List<string>();
+            foreach (var view in CurrentScriptViews())
+            {
+                var stored = db.ExecScalar($"SELECT sql FROM sqlite_master WHERE type = 'view' AND name = '{view.Key}';");
+                if (stored != null && ViewBody(stored) != ViewBody(view.Value)) behind.Add(view.Key);
+            }
+            return behind;
+        }
+
+        /// <summary>Drops each named view and makes it again from the current script, in one transaction. A view holds no rows,
+        /// so nothing the store keeps changes and no copy is made first.</summary>
+        internal static void ReplaceViews(SqliteDb db, List<string> names)
+        {
+            var views = CurrentScriptViews();
+            using (var tx = db.BeginTransaction())
+            {
+                foreach (var name in names)
+                {
+                    db.Exec($"DROP VIEW IF EXISTS {name};");
+                    db.Exec(views[name] + ";");
+                }
+                tx.Complete();
+            }
+        }
+
         /// <summary>Self-tests: the kinds of statement the current schema's script holds. <see cref="CompleteFromCurrentScript"/> may
         /// run it again on a store that already has most of it only while every statement is an ADD COLUMN or a CREATE ... IF NOT
         /// EXISTS; anything else (an UPDATE, a DROP, a CREATE without the guard) would run twice.</summary>

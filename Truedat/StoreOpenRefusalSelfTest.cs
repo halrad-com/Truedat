@@ -24,8 +24,73 @@ namespace Truedat
             TestRecordGeneration(assert);
             TestCli(assert);
             TestPreviewStoreCompleted(assert);
+            TestChangedViewReplaced(assert);
             TestStoreReadErrorIsRefusal(assert);
             TestCrashReport(assert);
+        }
+
+        // A view whose text changed in the current schema's script since a store was made. Every view is made with CREATE VIEW IF
+        // NOT EXISTS, which leaves an existing view as it is, so the store kept the older text for good: a reader asking for a
+        // column the view gained got "no such column" from a store at the right schema number (reader review 2026-12-08). A view
+        // holds no rows, so a store opened for writing has each such view dropped and made again from the script. Nothing the
+        // store holds changes: no copy is made, no line is printed, and no rescan is asked for.
+        static void TestChangedViewReplaced(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Path.Combine(dir, "truedat.db");
+            var said = new List<string>(); var sinkWas = StoreLog.Sink; var thresholdWas = StoreLog.Threshold;
+            try
+            {
+                ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance)
+                {
+                    [@"D:\music\a.flac"] = new TrackEntry
+                    {
+                        Features = new TrackFeatures { Artist = "A", Title = "a", Bpm = 120 },
+                        LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = new string('a', 64),
+                    },
+                }, @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+
+                List<string> behind;
+                using (var db = SqliteDb.Open(store, false)) behind = SchemaMigrator.ViewsBehindCurrentScript(db);
+                assert(behind.Count == 0, $"store-open: a store this build made has no view behind the script ({string.Join(", ", behind)})");
+
+                // An earlier build's present_copy: fewer columns, and no hash kind.
+                string presenceWas;
+                using (var db = SqliteDb.Open(store, false))
+                {
+                    presenceWas = db.ExecScalar("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'tag_presence';") ?? "";
+                    db.Exec("DROP VIEW present_copy; CREATE VIEW present_copy AS SELECT l.id AS location_id, l.display_path FROM track_location l WHERE l.state = 'present';");
+                    behind = SchemaMigrator.ViewsBehindCurrentScript(db);
+                }
+                assert(behind.Count == 1 && behind[0] == "present_copy", $"store-open: a view whose text differs from the script's is found, and only that one ({string.Join(", ", behind)})");
+
+                StoreLog.Sink = said.Add; StoreLog.Threshold = StoreLogLevel.Notice;
+                string? message = null; string? mark = null;
+                try { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) mark = os.Dal.MetaGet(StoreScan.RescanPendingKey); }
+                catch (Exception ex) { message = ex.GetType().Name + ": " + ex.Message; }
+                assert(message == null, $"store-open: a store with an older view opens ({message})");
+
+                string? kind = null, readError = null, presenceNow = null;
+                using (var db = SqliteDb.Open(store, false))
+                {
+                    try { kind = db.ExecScalar("SELECT audio_sha256_kind FROM present_copy LIMIT 1;"); }
+                    catch (Exception ex) { readError = ex.Message; }
+                    behind = SchemaMigrator.ViewsBehindCurrentScript(db);
+                    presenceNow = db.ExecScalar("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'tag_presence';");
+                }
+                assert(readError == null && kind != null && kind.StartsWith("content_hash:audio-stream-sha256", StringComparison.Ordinal),
+                    $"store-open: afterwards the view is the script's: a column it gained can be read ({readError ?? kind ?? "no row"})");
+                assert(behind.Count == 0, $"store-open: and no view is behind the script any more, so the next open replaces nothing ({string.Join(", ", behind)})");
+                assert(presenceNow == presenceWas, "store-open: a view whose text had not changed is left as it was");
+                assert(said.Count == 0, $"store-open: replacing a view prints nothing: no row changed ({string.Join(" | ", said)})");
+                assert(string.IsNullOrEmpty(mark), $"store-open: and asks for no rescan ({mark})");
+                assert(Directory.GetFiles(dir, "truedat.db.bak.*").Length == 0, "store-open: and no copy of the store is made");
+            }
+            finally
+            {
+                StoreLog.Sink = sinkWas; StoreLog.Threshold = thresholdWas;
+                try { Directory.Delete(dir, true); } catch { }
+            }
         }
 
         // Any SQLite error while a scan loads its store is a refusal, not an unhandled error. The earlier-preview case above is
