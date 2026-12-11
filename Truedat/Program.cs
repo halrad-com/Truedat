@@ -7356,7 +7356,11 @@ namespace Truedat
                                         if (_storePath != null)
                                         {
                                             if (global::Truedat.Store.TagsReadIndex.NeedsRead(tagsReadAt, t.Location, _dirStats.Stat)) RecordLibraryCacheHit(scanPath, t.Location, mtimeEntry);
-                                            else global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, mtimeEntry);
+                                            else
+                                            {
+                                                if (_refreshSmfm) ReadSmfmInto(mtimeEntry, scanPath);   // --refresh-smfm asks for SMFM again: the store's blocks too
+                                                global::Truedat.Store.ScanSink.RecordCacheHit(t.Location, mtimeEntry);
+                                            }
                                         }
                                         ClearReviewRecord(t.Location);
                                         Interlocked.Increment(ref cachedCount);
@@ -10953,7 +10957,7 @@ namespace Truedat
                 try
                 {
                     int changed = global::Truedat.Store.SmfmStore.WriteByPath(_storePath, _smfmBackfilled);
-                    if (changed > 0) Console.WriteLine($"SMFM: {changed:N0} file(s)' SMFM blocks were updated in the store");
+                    if (changed > 0) Console.WriteLine($"SMFM: the store's blocks were updated for {changed:N0} file(s)");
                 }
                 catch (Exception ex) { Console.WriteLine($"ERROR: the SMFM blocks were not written to the store: {ex.Message}"); }
                 _smfmBackfilled.Clear();
