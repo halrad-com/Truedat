@@ -612,6 +612,79 @@ namespace Truedat
             catch { }
         }
 
+        // ---------------------------------------------------------------- JSON
+
+        /// <summary>--inspect --json: the whole report as one JSON document, for a page to render (Glass Onion's drill-down, operator
+        /// 2026-12-11: "we need to show all of the tags in the file, even if musicbee does not have them"). Every value whole, never cut;
+        /// a frame holding several strings has each in <c>values</c>; a picture has the size read from its data and the size its block
+        /// declares (null when the format has no such field). Lists keep the order found, so a name given twice appears twice.
+        /// The shape is declared by <c>kind</c> and <c>formatVersion</c>; a reader parses it defensively (not yet a contract).</summary>
+        internal static string ToJson(Report r)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new System.Text.Json.Utf8JsonWriter(ms, new System.Text.Json.JsonWriterOptions { Indented = true }))
+            {
+                void Pairs(string name, List<KeyValuePair<string, string>> list)
+                {
+                    w.WriteStartArray(name);
+                    foreach (var kv in list) { w.WriteStartObject(); w.WriteString("name", kv.Key); w.WriteString("value", kv.Value); w.WriteEndObject(); }
+                    w.WriteEndArray();
+                }
+                void Str(string name, string? v) { if (v == null) w.WriteNull(name); else w.WriteString(name, v); }
+                w.WriteStartObject();
+                w.WriteString("kind", "truedat-inspect");
+                w.WriteNumber("formatVersion", 1);
+                w.WriteString("truedat", VersionInfo.Display);
+                w.WriteString("path", r.Path);
+                w.WriteNumber("size", r.Size);
+                w.WriteString("modifiedUtc", r.ModifiedUtc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+                Str("readError", r.ReadError);
+                Pairs("audio", r.Audio);
+                w.WriteStartArray("blocks");
+                foreach (var b in r.Blocks) w.WriteStringValue(b);
+                w.WriteEndArray();
+                w.WriteStartArray("items");
+                foreach (var it in r.Items)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("block", it.Block);
+                    w.WriteString("id", it.Id);
+                    w.WriteString("detail", it.Detail);
+                    w.WriteString("kind", it.Kind);
+                    Str("encoding", it.Encoding);
+                    w.WriteNumber("bytes", it.Bytes);
+                    w.WriteBoolean("nonAscii", it.NonAscii);
+                    Str("value", it.Value);
+                    if (it.Values == null) w.WriteNull("values");
+                    else { w.WriteStartArray("values"); foreach (var v in it.Values) w.WriteStringValue(v); w.WriteEndArray(); }
+                    if (it.Kind == "picture")
+                    {
+                        Str("mime", it.Mime);
+                        Str("pictureType", it.PictureType);
+                        w.WriteNumber("width", it.Width);
+                        w.WriteNumber("height", it.Height);
+                        if (it.DeclaredWidth < 0) w.WriteNull("declaredWidth"); else w.WriteNumber("declaredWidth", it.DeclaredWidth);
+                        if (it.DeclaredHeight < 0) w.WriteNull("declaredHeight"); else w.WriteNumber("declaredHeight", it.DeclaredHeight);
+                        Str("sha256", it.Sha256);
+                    }
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                Str("flacMd5", r.FlacMd5);
+                w.WriteStartArray("fingerprintFiles");
+                foreach (var f in r.Ffp) { w.WriteStartObject(); w.WriteString("file", f.File); w.WriteBoolean("listed", f.Listed); Str("listedAs", f.ListedAs); w.WriteEndObject(); }
+                w.WriteEndArray();
+                Pairs("identity", r.Identity);
+                w.WriteStartObject("catalog");
+                Str("path", r.CatalogPath);
+                w.WriteBoolean("inCatalog", r.InCatalog);
+                Pairs("fields", r.Catalog);
+                w.WriteEndObject();
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.ToArray());
+        }
+
         // ---------------------------------------------------------------- printing
 
         internal static List<string> Render(Report r, bool full)

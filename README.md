@@ -308,7 +308,8 @@ Reports (read-only)
   --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
   --inspect <file>        Everything one file says about itself: header facts, every tag block and item with
                           its encoding, pictures, a FLAC's audio MD5, the identity a scan records, and the
-                          catalog entry when one is found. --inspect-full prints long values whole.
+                          catalog entry when one is found. --inspect-full prints long values whole;
+                          --json writes the same report as one JSON document, every value whole.
   --check-filenames       File names that break Essentia tools
 
 Exclusions

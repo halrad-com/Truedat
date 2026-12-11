@@ -1128,6 +1128,8 @@ namespace Truedat
             Console.WriteLine("                      pictures with their dimensions, a FLAC's audio MD5 and whether a fingerprint file beside");
             Console.WriteLine("                      it lists it, and the identity a scan records. Needs no library; writes nothing.");
             Console.WriteLine("  --inspect-full      With --inspect: print long values (lyrics, long comments) whole instead of cut.");
+            Console.WriteLine("  --json              With --inspect: the same report as one JSON document on stdout, every value whole,");
+            Console.WriteLine("                      for a page or a script to read. Errors go to stderr.");
             Console.WriteLine("  --transcode <in>    Standalone: ffmpeg-transcode <in> to uncompressed FLAC. Requires --transcode-out.");
             Console.WriteLine("  --transcode-out <p> Output FLAC path for --transcode mode.");
             Console.WriteLine("  --sample-rate <hz>  With --transcode: override output sample rate (default: match source).");
@@ -3755,7 +3757,7 @@ namespace Truedat
                 // The catalog is the one a bare command means (or --moods); when there is none the report is the file alone.
                 string? inspectCatalog = null;
                 try { inspectCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _); } catch { }
-                Environment.ExitCode = RunInspect(inspectPath, inspectFull, inspectCatalog);
+                Environment.ExitCode = RunInspect(inspectPath, inspectFull, inspectCatalog, jsonOutput);
                 return;
             }
 
@@ -31469,7 +31471,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>--inspect: print the report for one file. 1 when the path is not a file; otherwise 0 — a file the tag
         /// reader cannot read still gets a report, which says so in the reader's own words.</summary>
-        static int RunInspect(string path, bool full, string? catalog)
+        static int RunInspect(string path, bool full, string? catalog, bool json = false)
         {
             if (!File.Exists(path))
             {
@@ -31479,6 +31481,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var report = FileInspect.Read(path);
             InspectIdentity(report);
             InspectCatalog(report, catalog);
+            if (json) { Console.Out.Write(FileInspect.ToJson(report)); Console.Out.WriteLine(); return 0; }   // stdout holds the JSON and nothing else
             foreach (var line in FileInspect.Render(report, full)) Console.WriteLine(line);
             return 0;
         }

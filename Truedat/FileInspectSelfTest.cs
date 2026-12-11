@@ -197,6 +197,39 @@ namespace Truedat
             assert(cut.Any(l => l.Contains("6000 x 6000")), "inspect mp3: the picture's size is printed");
             string all = string.Join("\n", whole).ToLowerInvariant();
             assert(!new[] { "oversized", "excessive", "suspicious", "invalid", "warning", "should" }.Any(all.Contains), "inspect mp3: the report passes no judgement on what it lists");
+            Json(assert, r, lyrics, png.Length);
+        }
+
+        /// <summary>--inspect --json: one document holding every item the report holds, each value whole, the picture's read and
+        /// declared size, the blocks in order — what a page drills down into.</summary>
+        static void Json(Action<bool, string> assert, FileInspect.Report r, string lyrics, int pngBytes)
+        {
+            string json = FileInspect.ToJson(r);
+            System.Text.Json.JsonDocument doc;
+            try { doc = System.Text.Json.JsonDocument.Parse(json); }
+            catch (Exception ex) { assert(false, "inspect json: the output parses as one JSON document (" + ex.Message + ")"); return; }
+            using (doc)
+            {
+                var root = doc.RootElement;
+                assert(root.GetProperty("kind").GetString() == "truedat-inspect" && root.GetProperty("formatVersion").GetInt32() == 1, "inspect json: kind and formatVersion name the shape");
+                assert(root.GetProperty("path").GetString() == r.Path && root.GetProperty("size").GetInt64() == r.Size, "inspect json: path and size are the file's");
+                var blocks = root.GetProperty("blocks").EnumerateArray().Select(b => b.GetString()).ToList();
+                assert(blocks.SequenceEqual(r.Blocks), $"inspect json: the blocks, in order ({string.Join(", ", blocks)})");
+                var items = root.GetProperty("items").EnumerateArray().ToList();
+                assert(items.Count == r.Items.Count && r.Items.Count > 8, $"inspect json: every item the report holds ({items.Count} of {r.Items.Count})");
+                System.Text.Json.JsonElement Item(string block, string id) => items.First(e => e.GetProperty("block").GetString()!.StartsWith(block, StringComparison.Ordinal) && e.GetProperty("id").GetString() == id);
+                var uslt = Item("ID3v2", "USLT");
+                assert(uslt.GetProperty("kind").GetString() == "lyrics" && uslt.GetProperty("value").GetString() == lyrics, "inspect json: a long value is whole, never cut");
+                var tpe2 = Item("ID3v2", "TPE2");
+                assert(tpe2.GetProperty("encoding").GetString() == "Latin-1" && tpe2.GetProperty("nonAscii").GetBoolean() && tpe2.GetProperty("value").GetString() == "Café", "inspect json: an item's declared encoding and the non-ASCII mark");
+                var pic = Item("ID3v2", "APIC");
+                assert(pic.GetProperty("kind").GetString() == "picture" && pic.GetProperty("bytes").GetInt64() == pngBytes && pic.GetProperty("width").GetInt32() == 6000
+                       && pic.GetProperty("declaredWidth").ValueKind == System.Text.Json.JsonValueKind.Null && pic.GetProperty("mime").GetString() == "image/png"
+                       && pic.GetProperty("sha256").GetString()!.Length == 64, "inspect json: a picture with its bytes, read size, hash, and a null declared size where the format has none");
+                assert(Item("ID3v1", "title").GetProperty("value").GetString() == "V1 Title", "inspect json: the ID3v1 block's items are there beside ID3v2's");
+                assert(!Item("ID3v2", "TIT2").TryGetProperty("mime", out _), "inspect json: picture fields only on a picture");
+                assert(root.GetProperty("audio").GetArrayLength() == r.Audio.Count && root.GetProperty("identity").GetArrayLength() == r.Identity.Count, "inspect json: the header facts and the identity, one entry each");
+            }
         }
 
         static void FlacEndToEnd(Action<bool, string> assert, string dir)
