@@ -445,8 +445,9 @@ SELECT kind, count(*) FROM conflict WHERE state = 'open' GROUP BY kind;
 ```
 
 A large reference database (MusicBrainz, Discogs) is best kept in its own file and attached read-only rather than copied in:
-the store stays the size of the library. Join on exact ids, which both sides index, and run `ANALYZE` on the reference file
-once after loading it (truedat keeps the store's own statistics current as it closes):
+the store stays the size of the library. Join on exact ids, which both sides index. Whatever loads the reference file should
+run `ANALYZE` on it once, before it is attached: both files are open read-only below, and `ANALYZE` is a write (truedat keeps
+the store's own statistics current as it closes):
 
 ```sql
 ATTACH 'musicbrainz.db' AS mb;   -- under sqlite3 -readonly, both files open read-only

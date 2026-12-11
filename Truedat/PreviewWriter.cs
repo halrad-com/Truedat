@@ -23,6 +23,14 @@ namespace Truedat
     {
         public const string FileName = "preview.json";
 
+        /// <summary>The folder a preview with no named destination is resolved from: the folder of the catalog it reads,
+        /// which is the library XML's folder unless <c>--moods</c> named a catalog somewhere else.</summary>
+        public static string FolderFor(string xmlDir, string moodsPath)
+        {
+            try { return Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? xmlDir; }
+            catch { return xmlDir; }
+        }
+
         /// <summary>Review-folder destination, falling back beside the moods file.</summary>
         public static string ResolveDest(string moodsDir)
         {

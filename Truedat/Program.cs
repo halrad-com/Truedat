@@ -3569,6 +3569,17 @@ namespace Truedat
                 string? storeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var storeRefusal);
                 if (storeRefusal != null) { Console.Error.WriteLine(storeRefusal); Environment.ExitCode = 1; return; }
                 bool storeExplicit = !string.IsNullOrEmpty(storePath);
+                // `--store true` is `--config store true` typed on a scan's command line: it made a store file named "true"
+                // in the current folder. A setting word after --store is refused before anything is resolved or made.
+                if (storeExplicit && StoreValueIsSettingWord(storePath!))
+                {
+                    Console.Error.WriteLine($"Error: --store takes the path of a store file, and \"{storePath}\" is a setting, not a path.");
+                    Console.Error.WriteLine("Hint: --store with nothing after it uses the store for this run; truedat --config store true keeps it on.");
+                    Console.Error.WriteLine($"      (A store file really named {storePath}: --store .\\{storePath})");
+                    Console.Error.WriteLine("Nothing was read and nothing was written.");
+                    Environment.ExitCode = 2;
+                    return;
+                }
                 _storeExplicit = storeExplicit;
                 storePath = global::Truedat.Store.StoreLocation.Resolve(storeExplicit ? storePath : null, storeDir, storeCatalog!, out var storeWhy);
                 // A path of the wrong KIND is refused here, before anything tries to open it, and the
@@ -4762,7 +4773,9 @@ namespace Truedat
                         : ComputeTruedatVerdict(e.Features.FilePath ?? "", e).SpeechLikely,
                 });
 
-                var pvDest = previewOutPath ?? PreviewWriter.ResolveDest(pvOutputDir);
+                // The preview goes with the catalog it was made from. It used to go with the library XML's folder even when
+                // --moods named a catalog elsewhere, so it reported on one library and was written into another's folder.
+                var pvDest = previewOutPath ?? PreviewWriter.ResolveDest(PreviewWriter.FolderFor(pvOutputDir, pvMoodsPath));
                 // Co-emit the review page BEFORE the manifest, and name it in the manifest only
                 // if it actually landed. Writing the manifest first meant a page-write failure
                 // left source.reviewHtml pointing at a file that does not exist — and MBXHub
@@ -6508,7 +6521,7 @@ namespace Truedat
 
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var essentiaExe = FindTool("essentia_streaming_extractor_music.exe", baseDir, outputDir, Environment.CurrentDirectory); NoteExtractorForMarker(essentiaExe);
-            var catalogPath = DefaultCatalog(out _);
+            var catalogPath = DefaultCatalog(out _, atScanStart: true);
 
             Console.WriteLine("=== Tool Check ===");
             Console.WriteLine($"  truedat:    {VersionInfo.Display}");
@@ -14368,21 +14381,30 @@ namespace Truedat
             return XmlName;
         }
 
-        /// <summary>
-        /// Search for the MusicBrainz/AcousticBrainz catalog file in standard locations.
-        /// Checks data/ subdirectory and root of each search dir, for both .jsonl.gz and .jsonl.
-        /// </summary>
         /// <summary>The catalog a bare --synthesize / --seed-moods uses, and the one the startup line reports: the shared catalog
         /// folder first (<see cref="SharedCatalogs"/>, where a downloader keeps it), then beside truedat as before.
-        /// <paramref name="where"/> says which folders were looked in.</summary>
-        internal static string? DefaultCatalog(out string where)
+        /// <paramref name="where"/> says which folders were looked in. <paramref name="atScanStart"/>: a scan's start looks in
+        /// the shared folder only when it is on a local drive (<see cref="LooksInSharedFolder"/>).</summary>
+        internal static string? DefaultCatalog(out string where, bool atScanStart = false)
         {
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var shared = SharedCatalogs.Folder(out var sharedNote);
+            if (shared != null && !LooksInSharedFolder(atScanStart, global::Truedat.Store.StoreLocation.IsNetworkPath(shared)))
+            {
+                sharedNote = $"the shared catalog folder {shared} is on a network drive and a scan's start does not wait on one";
+                shared = null;
+            }
             var grand = Path.GetDirectoryName(Path.GetDirectoryName(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))) ?? "";
             where = shared != null ? $"looked in the shared catalog folder {shared} and beside truedat" : $"looked beside truedat; {sharedNote}";
             return FindCatalog(shared ?? "", baseDir, Environment.CurrentDirectory, grand);
         }
+
+        /// <summary>Whether a lookup of the default catalog opens the shared catalog folder. A verb that needs the catalog
+        /// (--synthesize, --seed-moods) always does. A scan's start, which only reports the catalog in its header, does not when
+        /// the folder is on a network drive: asking a share whose machine is off whether a file exists waits out the system's
+        /// connection timeout, once per name looked for, at every scan start (the same wait the start-of-scan sweep had,
+        /// <see cref="SweepsDriveAtStart"/>).</summary>
+        internal static bool LooksInSharedFolder(bool atScanStart, bool sharedIsOnNetwork) => !atScanStart || !sharedIsOnNetwork;
 
         /// <summary><see cref="DefaultCatalog"/>, saying on the console which file a verb that named none will read.</summary>
         static string? DefaultCatalogAnnounced()
@@ -14392,6 +14414,9 @@ namespace Truedat
             return found;
         }
 
+        /// <summary>The first synthetic-library catalog file found in the given folders, in order: for each folder its
+        /// <c>data</c> subfolder and then the folder itself, as <c>.jsonl.gz</c> and then <c>.jsonl</c>. An empty folder name
+        /// is skipped. Null when none holds one.</summary>
         static string? FindCatalog(params string[] searchDirs)
         {
             var names = new[] { "synthlib-catalog.jsonl.gz", "synthlib-catalog.jsonl" };
@@ -15762,6 +15787,15 @@ namespace Truedat
             if (head[j] == (byte)'<') return "it is an XML document — the iTunes library is XML, a store is a SQLite database";
             if (head[j] == (byte)'{' || head[j] == (byte)'[') return "it is a JSON document — the catalog is JSON, a store is a SQLite database";
             return "it does not begin with the SQLite file header";
+        }
+
+        /// <summary>Whether the value given after <c>--store</c> is one of the words a setting takes (the ones the config file
+        /// accepts for on and off, and yes / no) rather than a path. Only the bare word: <c>.\true</c> is a path.</summary>
+        internal static bool StoreValueIsSettingWord(string value)
+        {
+            foreach (var word in new[] { "true", "false", "on", "off", "yes", "no", "1", "0" })
+                if (string.Equals(value, word, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>Whether <c>args[i + 1]</c> is this flag's value. Three conditions, and the third is
@@ -24814,6 +24848,29 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(TryValidateArgValues(new[] { "--parallel", "32", "--store" }, 3, out _),
                     "arg-required: the config file's own flags carry their own values");
 
+                // `--store true` is the config setting typed as a flag; it made a store file named "true". The bare setting
+                // words are not paths; anything with a folder in it is.
+                var settingWords = new[] { "true", "TRUE", "false", "on", "Off", "yes", "no", "1", "0" }.Where(w => !StoreValueIsSettingWord(w)).ToList();
+                Assert(settingWords.Count == 0, $"store-arg: a setting word after --store is not taken as a path ({string.Join(", ", settingWords)})");
+                var realPaths = new[] { @".\true", @"C:\lib\truedat.db", "truedat.db", "true.db", @"on\truedat.db", "10" }.Where(StoreValueIsSettingWord).ToList();
+                Assert(realPaths.Count == 0, $"store-arg: a path is still a path, a file really named like a setting included when its folder is given ({string.Join(", ", realPaths)})");
+
+                // The default catalog's shared folder can be on a share. A scan's start only reports the catalog, so it does not
+                // wait on a network folder; a verb that needs the catalog looks wherever it is.
+                Assert(LooksInSharedFolder(atScanStart: false, sharedIsOnNetwork: true) && LooksInSharedFolder(atScanStart: false, sharedIsOnNetwork: false),
+                    "shared-catalog: a verb that needs the catalog looks in the shared folder wherever it is");
+                Assert(LooksInSharedFolder(atScanStart: true, sharedIsOnNetwork: false), "shared-catalog: a scan's start looks in a shared folder on a local drive");
+                Assert(!LooksInSharedFolder(atScanStart: true, sharedIsOnNetwork: true), "shared-catalog: a scan's start does not wait on a shared folder on a network drive");
+
+                // The --audit line a parsed analysis prints names its file; with no file known it is the line it always was.
+                Assert(ExtractDebugLine("01 a.flac", 120.04, "C", "major", " [mfcc: 13 coefficients]") == "  DEBUG extract: 01 a.flac: bpm=120 key=Cmajor [mfcc: 13 coefficients]",
+                    $"audit-extract: the line names the file ({ExtractDebugLine("01 a.flac", 120.04, "C", "major", " [mfcc: 13 coefficients]")})");
+                Assert(ExtractDebugLine(null, 120.04, "C", "major", "") == "  DEBUG extract: bpm=120 key=Cmajor", "audit-extract: with no file known the line is as it was");
+
+                // A preview with no named destination goes with the catalog it reads, not with the library XML's folder.
+                Assert(PreviewWriter.FolderFor(@"C:\libA", @"C:\libA\mbxmoods.json") == @"C:\libA", "preview-dest: with the catalog beside the XML the folder is the XML's, as before");
+                Assert(PreviewWriter.FolderFor(@"C:\libA", @"D:\libB\mbxmoods.json") == @"D:\libB", "preview-dest: with --moods naming a catalog elsewhere the folder is that catalog's");
+
                 // A typo in the table would silently protect nothing, so the table is pinned to the
                 // real flag list rather than trusted.
                 var unknownInTable = ValueTakingFlags.Keys.Where(k => !KnownFlags.Contains(k)).OrderBy(k => k).ToList();
@@ -30193,12 +30250,29 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return $"Exit code {exitCode} (stderr: {lines.Last()})";
         }
 
+        /// <summary>The file the analysis on this thread is for, as the console names it, for the --audit line the parser prints
+        /// (the parser sees only the extractor's output). Set for the length of one analysis; null outside one.</summary>
+        [ThreadStatic] static string? _extractShown;
+
         /// <summary>
         /// Run Essentia extractor on an audio file. Uses CPU activity monitoring
         /// instead of arbitrary timeouts. Creates hardlink for non-ASCII paths
         /// when 8.3 short names aren't available.
         /// </summary>
         static (TrackFeatures? Features, string? Error) AnalyzeWithEssentia(string essentiaExe, string audioPath, long fileSizeBytes, CancellationToken ct = default, string? displayName = null)
+        {
+            var shownWas = _extractShown;
+            _extractShown = Path.GetFileName(displayName ?? audioPath);
+            try { return AnalyzeWithEssentiaNamed(essentiaExe, audioPath, fileSizeBytes, ct, displayName); }
+            finally { _extractShown = shownWas; }
+        }
+
+        /// <summary>The --audit line for one parsed analysis. It names the file when the analysis has one: with several workers
+        /// the lines of different files interleave, and a line with no name could not be matched to its file.</summary>
+        internal static string ExtractDebugLine(string? shown, double bpm, string key, string scale, string notes)
+            => $"  DEBUG extract: {(string.IsNullOrEmpty(shown) ? "" : shown + ": ")}bpm={Math.Round(bpm, 1)} key={key}{scale}{notes}";
+
+        static (TrackFeatures? Features, string? Error) AnalyzeWithEssentiaNamed(string essentiaExe, string audioPath, long fileSizeBytes, CancellationToken ct, string? displayName)
         {
             if (!File.Exists(audioPath))
                 // Name the path, and say WHICH file: audioPath is the track on a direct read and a
@@ -31095,7 +31169,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     if (mfcc != null && mfcc.Length > 0) notes.Add($"mfcc: {mfcc.Length} coefficients");
                     else notes.Add("mfcc: missing");
                     var notesStr = notes.Count > 0 ? " " + string.Join(" ", notes.Select(n => $"[{n}]")) : "";
-                    Console.WriteLine($"  DEBUG extract: bpm={Math.Round(bpm, 1)} key={key}{scale}{notesStr}");
+                    Console.WriteLine(ExtractDebugLine(_extractShown, bpm, key, scale, notesStr));
                 }
 
                 return new TrackFeatures
@@ -31200,7 +31274,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             catch (Exception ex)
             {
-                if (_audit) Console.WriteLine($"  DEBUG extract: parse failed: {ex.Message}");
+                if (_audit) Console.WriteLine($"  DEBUG extract: {(string.IsNullOrEmpty(_extractShown) ? "" : _extractShown + ": ")}parse failed: {ex.Message}");
                 return null;
             }
         }
