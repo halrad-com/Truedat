@@ -16,6 +16,8 @@ namespace Truedat.Store
         public long Tracks;                       // descriptions: track_content rows, one per media (a mirror does not add any)
         public long FeatureRows;                  // copies: track_copy rows, one per location (a mirror does add these)
         public long SplitConflicts;               // content-disagree-at-split conflicts recorded by the v1→v2 migration
+        public RunHistory History = new RunHistory();   // the run history and the keep-runs cap in force for this run (0 = all)
+        public int KeepRuns;
         public long ArtifactCount, ArtifactBytes;  // S2 C-A: aggregate artifacts (compressed extractor output) and their bytes on disk
         public Dictionary<string, long> ConflictsByKind = new Dictionary<string, long>(StringComparer.Ordinal);   // open conflicts per kind (review #6)
         public double BytesPerTrack;              // FileBytes / Tracks
@@ -78,6 +80,9 @@ namespace Truedat.Store
                 Console.WriteLine($"  size: {i.FileBytes:N0} bytes = {i.PageCount:N0} pages × {i.PageSize} ({i.FreePages:N0} free)" + (i.WalBytes > 0 ? $" + wal {i.WalBytes:N0}" : ""));
                 Console.WriteLine($"  descriptions: {i.Tracks:N0} (one per media), copies: {i.FeatureRows:N0} (one per location)  →  {i.BytesPerTrack:N0} bytes/track (file size ÷ descriptions)");
                 Console.WriteLine("  rows: " + string.Join(", ", Tables.Select(t => $"{t} {i.Counts[t]:N0}")));
+                Console.WriteLine($"  run history: {i.History.Runs:N0} runs, {i.History.InUse:N0} named by a stored row; "
+                    + (i.History.Bytes.HasValue ? $"{i.History.Bytes.Value:N0} bytes ({i.History.BytesPerRun ?? 0:N0} a run)" : "bytes not measured (this SQLite has no page accounting)")
+                    + "; keep-runs " + (i.KeepRuns > 0 ? i.KeepRuns.ToString() : "not set (all kept)"));
                 Console.WriteLine(i.MedianRtf.HasValue ? $"  analysis speed: median {i.MedianRtf:F1}× realtime over {i.RtfSamples:N0} tracks" : "  analysis speed: no analysisDuration data");
                 Console.WriteLine("  coverage: " + string.Join(", ", CoverageColumns.Select(c => $"{c.Key} {i.Coverage[c.Key]:N0}")));
                 Console.WriteLine(i.FailedComponents.Count > 0
@@ -194,6 +199,8 @@ namespace Truedat.Store
             i.SupersededHashes = long.Parse(db.ExecScalar("SELECT count(*) FROM identity_facet WHERE is_primary = 0 AND substr(kind, 1, 13) = 'content_hash:';") ?? "0");
             i.NoShaFeatures = long.Parse(db.ExecScalar("SELECT count(*) FROM track_content WHERE content_key_kind = 'entity';") ?? "0");
             i.SplitConflicts = long.Parse(db.ExecScalar($"SELECT count(*) FROM conflict WHERE kind = '{SchemaV2Migration.ConflictKind}';") ?? "0");
+            i.History = RunHistory.Measure(db);
+            i.KeepRuns = Program._keepRuns;
             i.ArtifactCount = i.Counts["artifact"];
             i.ArtifactBytes = long.Parse(db.ExecScalar("SELECT coalesce(sum(bytes), 0) FROM artifact;") ?? "0");
             i.ConflictsByKind = dal.OpenConflictsByKind();
@@ -286,6 +293,11 @@ namespace Truedat.Store
                 ["counts"] = counts, ["failedComponents"] = failed, ["coverage"] = cov,
                 ["contentKeysShared"] = i.ContentKeysShared, ["locationsOnSharedKeys"] = i.LocationsOnSharedKeys, ["splitConflicts"] = i.SplitConflicts,
                 ["artifactCount"] = i.ArtifactCount, ["artifactBytes"] = i.ArtifactBytes,
+                ["runHistory"] = new JsonObject
+                {
+                    ["runs"] = i.History.Runs, ["inUse"] = i.History.InUse, ["bytes"] = i.History.Bytes,
+                    ["bytesPerRun"] = i.History.BytesPerRun.HasValue ? Math.Round(i.History.BytesPerRun.Value, 1) : (double?)null, ["keepRuns"] = i.KeepRuns,
+                },
                 ["openConflicts"] = new JsonObject(i.ConflictsByKind.Select(kv => new KeyValuePair<string, JsonNode?>(kv.Key, JsonValue.Create(kv.Value)))),
                 ["supersededHashes"] = i.SupersededHashes, ["noShaFeatures"] = i.NoShaFeatures,
                 ["edges"] = new JsonObject

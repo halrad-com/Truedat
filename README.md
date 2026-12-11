@@ -280,6 +280,7 @@ Checking and repairing a catalog
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
   --keep-backups N        Backups and scan summaries to keep (default 2; 0 = all)
+  --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --snapshot [path]       Bundle the catalog (and the store) into a restorable zip
   --restore <archive>     Restore from a snapshot, backup, .gz or plain catalog
   --clear / --reset       Start over (see Starting over); --imeanit confirms without the typed word

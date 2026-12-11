@@ -313,6 +313,18 @@ makes the migration refuse and roll back, naming the column, rather than round i
 a restore's `truedat.db.bak.<ts>.db` — is written beside the store. `--keep-backups` rotation counts them
 there, and in the folder 0.5.5.4-EV6.2 used until the next scan moves them back.
 
+**Run history (`--keep-runs`).** Every analysis, edge fold and cache-hit write is a row in `run`, and each full scan
+pass adds one per track for each producer, so the history grows with every pass. At the end of a library or `--folder`
+scan the summary prints its size: `[run history: <runs>, <MB> (<bytes> a run); this scan added <n> (about <MB>)]`.
+The bytes come from SQLite's page accounting (`dbstat`); a Windows build of SQLite without it gets the counts and is
+told the bytes were not measured. `--store-info` prints the same, and how many runs a stored row still names, and
+`store-info.json` carries them under `runHistory`. `--keep-runs N` (config key `keep-runs`, default 0 = keep all) keeps,
+per copy and producer, the newest N runs and removes the older ones before the store is compacted, so the same scan gives
+the space back. It never removes a failed run (a failure is what stops a re-attempt), a run with no copy (an imported
+ledger), or a run any stored row names — the description, a copy, edge rows, values, a length, a conflict or the
+tags-read stamp. The removal is one transaction, checked before it commits: if any stored row would be left naming a
+run that is gone, nothing is removed.
+
 ## Verbs
 
 | Verb | Does |

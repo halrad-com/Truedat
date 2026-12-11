@@ -61,7 +61,7 @@ namespace Truedat
             "retry-errors", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma",
             "?", "h", "help", "version", "v",   // these print and exit before any scan, so nothing is reset beside them
             "store", "store-dir", "no-store", "edges", "no-edges", "edge-arrays", "no-edge-arrays", "chromaprint", "no-chromaprint", "tag-capture", "no-tag-capture",
-            "publish", "no-publish", "split-mb", "keep-backups", "scan-summary", "fixup-after-scan", "lyrics-files",
+            "publish", "no-publish", "split-mb", "keep-backups", "keep-runs", "scan-summary", "fixup-after-scan", "lyrics-files",
         };
 
         /// <summary>The first token on the command line that is a flag <paramref name="verb"/> cannot be combined with, as

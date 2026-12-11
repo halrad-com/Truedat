@@ -918,6 +918,10 @@ namespace Truedat
             Console.WriteLine("                      Backups line shows how much smaller than a plain copy.");
             Console.WriteLine("                      Also how many saved scan summaries are kept (see the config key");
             Console.WriteLine("                      scan-summary); one you rename is never rotated out.");
+            Console.WriteLine("  --keep-runs N       With a store: keep the newest N runs per track and producer in its run");
+            Console.WriteLine("                      history (0 = keep all, the default). Applied at the end of a library or");
+            Console.WriteLine("                      --folder scan. A failed run, and a run anything stored names, is kept.");
+            Console.WriteLine("                      The scan prints the history's runs and size, and what the scan added.");
             Console.WriteLine("  --split-mb N        Catalog part size in MB (16-1900, default 1900 = 1.9 GB): past it the catalog is");
             Console.WriteLine("                      written as mbxmoods.json.1, .2, ... instead of one file."); 
             Console.WriteLine();
@@ -1185,7 +1189,7 @@ namespace Truedat
             "long-track-mins", "exclusions", "no-exclusions", "exclude-playlist",
             "accept-flac-tag-drift", "force-clean", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma", "pause", "allow-sleep",
             "stage-dir", "max-duration", "enableshortfiles", "no-bitusage", "no-hf-analysis", "no-smfm", "smfm", "version", "v",
-            "background", "cpu-limit", "snapshot", "restore", "keep-backups",
+            "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs",
             "compact", "prettify", "paths", "json",
             "config", "no-config", "fixup-after-scan",
             // v2 store (S1): the store path is explicit, never guessed (a default beside a mirror
@@ -1224,7 +1228,7 @@ namespace Truedat
             "convert-dir", "compression-level",
             "output", "chunk", "apply-exclusions", "long-track-mins",
             "exclusions", "exclude-playlist", "stage-dir", "max-duration", "cpu-limit",
-            "restore", "keep-backups", "prune-entry",
+            "restore", "keep-backups", "keep-runs", "prune-entry",
             // "store" is deliberately absent: its value is optional (bare --store = the default location, S2 C0).
             "library-root", "root-role", "store-export", "export-root", "store-roundtrip", "page-size", "store-dir",
             "budget",   // "edges-export" is deliberately absent: its value is optional (bare = beside the catalog).
@@ -1747,6 +1751,10 @@ namespace Truedat
         // mutating mode (--fixup / --remap / --merge-moods / --migrate) writes one.
         // Rotation, never truncation — 0 keeps everything. Default 2 (operator 2026-11-06).
         internal static int _keepBackups = 2;
+
+        /// <summary>--keep-runs N / config keep-runs: how many runs per copy and producer the store keeps (0 = all, the default). Applied
+        /// at the end of a library or folder scan, before the store is compacted (<see cref="CompactStoreAfterScan"/>).</summary>
+        internal static int _keepRuns = 0;
 
         static bool _losersM3u = false;
         static string? _losersM3uPath = null;
@@ -3266,6 +3274,7 @@ namespace Truedat
                          && !arg.StartsWith("-") && !arg.StartsWith("/"))
                     prettifyOutPath = args[i];
                 else if (canonical == "keep-backups" && i + 1 < args.Length && int.TryParse(args[i + 1], out var kb) && kb >= 0) { _keepBackups = kb; i++; }
+                else if (canonical == "keep-runs" && i + 1 < args.Length && int.TryParse(args[i + 1], out var kr) && kr >= 0) { _keepRuns = kr; i++; }
                 else if (canonical == "split-mb" && i + 1 < args.Length && int.TryParse(args[i + 1], out var smb) && smb >= SplitMbMin && smb <= SplitMbMax) { CatalogMaxBytes = smb * BytesPerMb; i++; }
                 else if (canonical == "analyze") analyzeMode = true;
                 else if (canonical == "audit") auditLog = true;
@@ -13285,6 +13294,7 @@ namespace Truedat
 
         internal static void CompactStoreAfterScan(string storePath)
         {
+            long removedRuns = PruneRunHistory(storePath);
             try
             {
                 var c = global::Truedat.Store.VacuumCommand.Compact(storePath);
@@ -13293,6 +13303,45 @@ namespace Truedat
                     Console.WriteLine($"  [store compacted: {c.BytesBefore:N0} -> {c.BytesAfter:N0} bytes ({100.0 * (c.BytesAfter - c.BytesBefore) / Math.Max(1, c.BytesBefore):+0.0;-0.0;0.0}%) in {c.Seconds:F1} s]");
             }
             catch (Exception ex) { LogNote($"  NOTE: store not compacted ({ex.Message}); the next scan retries"); }
+            ReportRunHistory(storePath, removedRuns);
+        }
+
+        /// <summary>keep-runs: removes the runs past the cap before the store is compacted, so the same scan gives the space back.
+        /// A failure is a note, never a failed scan: the store's contents are already committed and published.</summary>
+        static long PruneRunHistory(string storePath)
+        {
+            if (_keepRuns <= 0) return 0;
+            try
+            {
+                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                return global::Truedat.Store.RunHistory.Prune(os.Db, _keepRuns);
+            }
+            catch (Exception ex) { LogNote($"  NOTE: old runs not removed ({ex.Message}); the next scan retries"); return 0; }
+        }
+
+        /// <summary>Operator 2026-12-11: "i need size per run metrics". Measured after compaction, so the bytes are the history's real
+        /// pages and not pages a removal emptied.</summary>
+        static void ReportRunHistory(string storePath, long removed)
+        {
+            try
+            {
+                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                var h = global::Truedat.Store.RunHistory.Measure(os.Db);
+                Console.WriteLine(RunHistoryLine(h, global::Truedat.Store.RunHistory.AddedSince(os.Db, _scanStartedUtc), removed, _keepRuns));
+            }
+            catch (Exception ex) { LogNote($"  NOTE: run history not measured ({ex.Message})"); }
+        }
+
+        /// <summary>The scan's run-history line: how many runs, their bytes and bytes a run, what this scan added, and what keep-runs
+        /// removed. With no page accounting in this SQLite the bytes are said to be unmeasured, never estimated.</summary>
+        internal static string RunHistoryLine(global::Truedat.Store.RunHistory h, long added, long removed, int keep)
+        {
+            static string Mb(double b) => (b / 1048576.0).ToString("N1") + " MB";
+            var line = $"  [run history: {h.Runs:N0} runs";
+            line += h.Bytes.HasValue ? $", {Mb(h.Bytes.Value)} ({h.BytesPerRun ?? 0:N0} bytes a run)" : " (bytes not measured: this SQLite has no page accounting)";
+            line += $"; this scan added {added:N0}" + (h.BytesPerRun.HasValue && added > 0 ? $" (about {Mb(added * h.BytesPerRun.Value)})" : "");
+            if (removed > 0) line += $"; removed {removed:N0} older (keep-runs {keep})";
+            return line + "]";
         }
 
         /// <summary>The options truedat.config.json added to this run (after a typed flag overrode any of them); empty without a config.</summary>
@@ -15828,6 +15877,7 @@ namespace Truedat
             ["exclusions"] = "a path",            ["export-root"] = "a path",
             ["file-list"] = "a path",             ["folder"] = "a path",
             ["keep-backups"] = "a number",        ["level"] = "a level",
+            ["keep-runs"] = "a number",
             ["library-root"] = "a path",          ["long-track-mins"] = "a number",
             ["max-duration"] = "a number",        ["merge-output"] = "a path",
             ["review-ignore"] = "a path",         ["review-unignore"] = "a path",
@@ -18615,6 +18665,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             CaptureOptInSelfTest.Run(Assert);                        // the fingerprint and the tag capture are kept only when asked for
+            RunHistorySelfTest.Run(Assert);                          // the run history is measured, and keep-runs caps it
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
