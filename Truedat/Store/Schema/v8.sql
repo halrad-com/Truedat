@@ -119,3 +119,19 @@ CREATE TABLE IF NOT EXISTS smfm_block (
 CREATE VIEW IF NOT EXISTS smfm AS
   SELECT b.location_id, c.carrier, c.read_utc, b.seq, b.tag, length(b.data) AS bytes, b.head, b.data
   FROM smfm_block b JOIN smfm_copy c ON c.location_id = b.location_id;
+
+-- The analysis of each present copy's media, as plain numbers (the stored integers divided by their scale, so a reader needs no
+-- table of places): TempoCNN's tempo with the share of patches that voted for it and its two octave relatives with their
+-- evidence, the beat tracker's bpm beside it (the two can disagree; both are facts), key and mode, loudness (LUFS) and
+-- danceability. chromaFold says which build's rules made the values; notMeasured names the always-present fields that hold a
+-- stand-in. NULL = not computed for this media.
+CREATE VIEW IF NOT EXISTS analysis AS
+SELECT l.id AS location_id, l.entity_id,
+       t.tempo / 10.0 AS tempo, t.tempoAgreement / 10000.0 AS tempoAgreement,
+       t.tempoHalf / 10.0 AS tempoHalf, t.tempoHalfStrength / 10000.0 AS tempoHalfStrength,
+       t.tempoDouble / 10.0 AS tempoDouble, t.tempoDoubleStrength / 10000.0 AS tempoDoubleStrength,
+       t.bpm / 10.0 AS bpm, t.key, t.mode, t.loudness / 100.0 AS loudness, t.danceability / 10000.0 AS danceability,
+       t.chromaFold, t.notMeasured
+FROM track_location l
+JOIN track_content t ON t.entity_id = l.entity_id
+WHERE l.state = 'present';

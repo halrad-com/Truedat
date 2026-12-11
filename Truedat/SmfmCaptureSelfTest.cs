@@ -19,6 +19,29 @@ namespace Truedat
             TestSplit(assert);
             TestStore(assert);
             TestCapture(assert);
+            TestAnalysisView(assert);
+        }
+
+        /// <summary>The analysis view gives each present copy its media's values as plain numbers: what was imported comes back,
+        /// so every divisor in the view matches the scale the store wrote at.</summary>
+        static void TestAnalysisView(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Path.Combine(dir, "truedat.db");
+            try
+            {
+                var e = Entry(false, null);
+                var f = e.Features;
+                f.Bpm = 112.7; f.Tempo = 155; f.TempoAgreement = 0.1556; f.TempoHalf = 78; f.TempoHalfStrength = 0.4321; f.TempoDouble = 226; f.TempoDoubleStrength = 1.2345;
+                f.Key = "A"; f.Mode = "minor"; f.Loudness = -9.87; f.Danceability = 1.2345; f.ChromaFold = 5;
+                Import(store, e);
+                using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                string row = os.Db.ExecScalar("SELECT tempo || '|' || tempoAgreement || '|' || tempoHalf || '|' || tempoHalfStrength || '|' || tempoDouble || '|' || tempoDoubleStrength || '|' || bpm || '|' || key || '|' || mode || '|' || loudness || '|' || danceability || '|' || chromaFold FROM analysis;") ?? "";
+                assert(row == "155.0|0.1556|78.0|0.4321|226.0|1.2345|112.7|A|minor|-9.87|1.2345|5", $"analysis view: each value as imported, at its own scale ({row})");
+                assert(os.Db.ExecScalar("SELECT count(*) FROM analysis;") == "1", "analysis view: one row per present copy");
+            }
+            catch (Exception ex) { assert(false, "analysis view: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         static readonly byte[] Magic = Encoding.ASCII.GetBytes("STAEMMLW");

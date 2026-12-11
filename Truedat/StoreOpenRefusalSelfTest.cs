@@ -219,6 +219,7 @@ namespace Truedat
                 var copyLater = new[] { "tags_read_utc", "tags_read_run_id", "change_seq" };
                 using (var db = SqliteDb.Open(store, false))
                 {
+                    db.Exec("DROP VIEW IF EXISTS analysis;");   // a view on these columns; the earlier build had none, and SQLite will not drop a column a view uses
                     foreach (var c in later) db.Exec($"ALTER TABLE track_content DROP COLUMN {c};");
                     db.Exec("DROP VIEW IF EXISTS present_copy; DROP VIEW IF EXISTS tag_presence; DROP VIEW IF EXISTS tag_fact_typed; DROP INDEX IF EXISTS ix_copy_change_seq;");
                     foreach (var c in copyLater) db.Exec($"ALTER TABLE track_copy DROP COLUMN {c};");
@@ -306,7 +307,7 @@ namespace Truedat
 
                 // A column the scripts create with the table, not with a later ADD COLUMN: nothing can add it back.
                 ImportCommand.ExecuteEntries(other, One(), @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
-                using (var db = SqliteDb.Open(other, false)) db.Exec("ALTER TABLE track_content DROP COLUMN bpm;");
+                using (var db = SqliteDb.Open(other, false)) db.Exec("DROP VIEW IF EXISTS analysis; ALTER TABLE track_content DROP COLUMN bpm;");
                 var before = File.ReadAllBytes(other);
                 bool plain = false; message = null;
                 try { using (OpenStore.Open(other, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } }
