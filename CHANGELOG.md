@@ -6,6 +6,27 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-DV4] — 2026-12-11
+
+### Added
+
+- Store schema 8 keeps the tag capture with each repeated string once, about half the space. A schema 7 store is converted the first time DV4 opens it, with a backup.
+- With SMFM on (`--smfm`) and a store, the whole Sony SMFM payload is kept in the store, every block, for later study without reading the files. A `--refresh-smfm` scan or `--verify --backfill` fills it for tracks already scanned.
+- View `analysis`: each track's tempo, its agreement, half and double tempo with their strengths, bpm, key, mode, loudness and danceability, as plain numbers.
+- `--inspect <file> --json` writes everything a file carries as one JSON document.
+- Scans print the size of the store's run history. `keep-runs` (setting, or `--keep-runs N`) limits how many runs per track are kept; by default all are kept.
+
+### Changed
+
+- The Chromaprint fingerprint (`--chromaprint`, needs `fpcalc.exe` and a store) and the tag capture (`--tag-capture`) are kept only when asked for. The fingerprint is a match key against AcoustID and MusicBrainz.
+
+### Fixed
+
+- A scan no longer waits at its start on an offline network drive.
+- `--store true` is refused instead of making a file named "true".
+- `--preview` is written beside the catalog `--moods` names.
+- A store's changed views are made again when it opens.
+
 ## [0.5.5.5-DV3] — 2026-12-09
 
 ### Added
