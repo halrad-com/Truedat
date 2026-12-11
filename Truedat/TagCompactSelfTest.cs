@@ -27,6 +27,38 @@ namespace Truedat
             TestConvert(assert, fail: false, absent: "tag_item");
             TestConvert(assert, fail: true, absent: "tag_found");
             TestReclaim(assert);
+            TestReclaimAcrossRuns(assert);
+        }
+
+        /// <summary>The cleanup is decided by the store, not the process (review 2026-12-10 F2): rows replaced by one run, closed, are
+        /// cleaned by the next run's end-of-scan step though that run changes no tags; a store with no mark is not swept.</summary>
+        static void TestReclaimAcrossRuns(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Path.Combine(dir, "truedat.db");
+            try
+            {
+                ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\a.flac"] = Entry("a", 'a') },
+                    @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                TagFacts.Fact F(string name) => new TagFacts.Fact { Name = name, Value = "v", Source = "TXXX:" + name };
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                {
+                    long loc = long.Parse(os.Db.ExecScalar("SELECT id FROM track_location LIMIT 1;") ?? "0");
+                    using (var tx = os.Db.BeginTransaction()) { TagFactStore.Write(os.Dal, loc, new List<TagFacts.Fact> { F("first") }, "t1"); tx.Complete(); }
+                    using (var tx = os.Db.BeginTransaction()) { TagFactStore.Write(os.Dal, loc, new List<TagFacts.Fact> { F("second") }, "t2"); tx.Complete(); }
+                }
+                string Count(string s) { using var db = SqliteDb.OpenReadOnly(store); using var st = db.Prepare("SELECT count(*) FROM tag_str WHERE s = ?;"); st.Bind(1, s); st.Step(); return st.GetString(0) ?? ""; }
+                Program.ReclaimTagStrings(store);   // a later run, which changed no tags itself
+                using (var db = SqliteDb.OpenReadOnly(store))
+                    assert(Count("first") == "0" && Count("second") == "1" && !TagStrings.ReclaimPending(db),
+                        "tag strings: a later run's cleanup removes what an earlier run left unused, and clears the mark");
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                    os.Db.Exec("INSERT INTO tag_str(s) VALUES ('left with no mark');");
+                Program.ReclaimTagStrings(store);
+                assert(Count("left with no mark") == "1", "tag strings: with no mark the cleanup does not run (an unchanged scan reads no tag rows)");
+            }
+            catch (Exception ex) { assert(false, "tag strings across runs: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         static string NewDir() { var d = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "tagcompact-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
@@ -79,14 +111,13 @@ namespace Truedat
                 var items = new List<TagItems.Row> { new TagItems.Row { Block = "ID3v2.3", Id = "APIC", Detail = "", Kind = "picture", Bytes = 10, Mime = "image/jpeg", PictureType = "FrontCover", Sha256 = hex, Width = 2, Height = 3 } };
                 var found = new List<TagMining.Found> { new TagMining.Found { Source = "comment", Name = "url", Value = "http://x", Origin = "ID3v2.3 COMM" } };
                 bool wrote;
-                TagStrings.RowsRemovedThisRun = false;
                 using (var tx = os.Db.BeginTransaction())
                 {
                     wrote = TagFactStore.Write(os.Dal, loc, facts, stamp) & TagItemStore.Write(os.Dal, loc, items) & TagFoundStore.Write(os.Dal, loc, found);
                     tx.Complete();
                 }
                 assert(wrote, "schema 8 writers: a new set of facts, items and found rows is written");
-                assert(TagStrings.RowsRemovedThisRun, "schema 8 writers: a write that replaces a copy's rows marks the run, so the end-of-scan string cleanup runs");
+                assert(TagStrings.ReclaimPending(os.Db), "schema 8 writers: a write that replaces a copy's rows marks the store, so the next scan's string cleanup runs whichever process it is");
                 string Q(string sql) => os.Db.ExecScalar(sql) ?? "(null)";
                 assert(Q("SELECT group_concat(name || '|' || value || '|' || source || '|' || mapped || '|' || updated_utc, ';') FROM (SELECT * FROM tag_fact ORDER BY name);")
                        == $"My Tag|v|ID3v2.3 TXXX:My Tag|0|{stamp};title|T|ID3v2.3 TIT2|1|{stamp}",
@@ -231,7 +262,9 @@ namespace Truedat
                 }
                 bool Has(string str) { using var st = os.Db.Prepare("SELECT count(*) FROM tag_str WHERE s = ?;"); st.Bind(1, str); return st.Step() && st.GetInt64(0) == 1; }
                 assert(Has("only on a") && Has("old name.lrc"), "tag strings: a replaced capture's strings are still in the list before the reclaim");
+                assert(TagStrings.ReclaimPending(os.Db), "tag strings: the replaced capture left the store marked for the cleanup");
                 long removed = TagStrings.Reclaim(os.Db);
+                assert(!TagStrings.ReclaimPending(os.Db), "tag strings: a cleanup that succeeds clears the mark");
                 assert(removed == 4 && !Has("only on a") && !Has("TXXX:only on a") && !Has("old name.lrc") && !Has("Only Item Key"),
                     $"tag strings: the four strings no row names any more are removed, an item's among them ({removed})");
                 assert(Has("title") && Has("TIT2") && Has("new name.lrc") && Has("lyrics-file") && Has("lines") && Has("APEv2") && Has("Title") && Has(""),

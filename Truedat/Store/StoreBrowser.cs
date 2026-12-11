@@ -53,7 +53,7 @@ namespace Truedat.Store
                 if (prompt)
                 {
                     output.WriteLine($"truedat store browser — {storePath}");
-                    b.Summary();
+                    using (db.BeginRead()) b.Summary();
                     output.WriteLine("Type help for the commands, exit to leave.");
                 }
                 while (true)
@@ -67,7 +67,10 @@ namespace Truedat.Store
                     string command = (sp < 0 ? line : line.Substring(0, sp)).ToLowerInvariant();
                     string rest = sp < 0 ? "" : line.Substring(sp + 1).Trim();
                     if (command == "exit" || command == "quit" || command == "q") break;
-                    try { b.Do(command, rest); }
+                    // One read snapshot per command: a command resolves a name to its string id and then reads rows by that id in
+                    // later statements, and a writer reclaiming that string and reusing its id in between would make the answer about
+                    // another tag (review 2026-12-10 F1). The snapshot ends before the next line is read, so a writer is never held up.
+                    try { using (db.BeginRead()) b.Do(command, rest); }
                     catch (Exception ex) { output.WriteLine($"That could not be read from the store: {ex.Message}"); }
                     if (prompt) output.WriteLine();
                 }
@@ -238,12 +241,16 @@ namespace Truedat.Store
         /// declared musicbrainz_recordingid) are both found. The spellings come from one read of tag_fact's (name, value) index, and
         /// the query then compares them exactly, so it uses that index; a case-blind compare in the query itself reads every fact.
         /// Choosing only the declared spelling hid the other (GO review F3, 2026-12-06).</summary>
+        /// <summary>Self-test only: runs between a name's lookup and the read that uses its ids.</summary>
+        internal static Action? AfterNameResolvedForTest;
+
         (string Sql, object[] Binds) NameMatch(string typed)
         {
             // Schema 8: the spellings are strings in tag_str that some fact names; the query then compares their ids exactly, so it
             // uses tag_fact_c's (name_id, value) index.
             var ids = Rows("SELECT s.id FROM tag_str s WHERE s.s = ? COLLATE NOCASE AND EXISTS (SELECT 1 FROM tag_fact_c f WHERE f.name_id = s.id);", 1, typed)
                 .Where(r => r[0] != null).Select(r => (object)long.Parse(r[0]!, Inv)).ToArray();
+            AfterNameResolvedForTest?.Invoke();
             return ids.Length == 0 ? ("0", new object[0]) : ("name_id IN (" + string.Join(", ", ids.Select(_ => "?")) + ")", ids);
         }
 

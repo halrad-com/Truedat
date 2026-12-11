@@ -39,10 +39,14 @@ namespace Truedat.Store
 
         static int Nibble(char c) => c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 
-        /// <summary>Set when this process removed or replaced tag rows (the writers' Forget): only then can a string have become unused, so
-        /// the end-of-scan reclaim runs only then. A store left with unused strings by an earlier run is reclaimed by the next run that
-        /// changes tags.</summary>
-        internal static volatile bool RowsRemovedThisRun;
+        /// <summary>store_meta key: set when tag rows were removed or replaced (the writers' Forget), in the same transaction, so a string
+        /// may now be unused; cleared by a reclaim that succeeds. It lives in the store, not in the process: an autoscan's per-file run
+        /// replaces tags and leaves the reclaim to the next library scan, and that scan may change no tags itself (review 2026-12-10 F2).</summary>
+        internal const string ReclaimPendingKey = "tag_str.reclaim_pending";
+
+        internal static void MarkReclaimPending(StoreDal dal) => dal.ExecBound("INSERT OR REPLACE INTO store_meta(key, value) VALUES (?, '1');", ReclaimPendingKey);
+
+        internal static bool ReclaimPending(SqliteDb db) => db.ExecScalar($"SELECT value FROM store_meta WHERE key = '{ReclaimPendingKey}';") == "1";
 
         /// <summary>Every column that names a string, read from the tables' own foreign keys to tag_str, so a later column is covered.</summary>
         internal static System.Collections.Generic.List<(string Table, string Column)> Referrers(SqliteDb db)
@@ -66,7 +70,7 @@ namespace Truedat.Store
         internal static long Reclaim(SqliteDb db)
         {
             var refs = Referrers(db);
-            if (refs.Count == 0) return 0;
+            if (refs.Count == 0) { db.Exec($"DELETE FROM store_meta WHERE key = '{ReclaimPendingKey}';"); return 0; }
             string used = string.Join(" UNION ", refs.ConvertAll(r => $"SELECT \"{r.Column}\" FROM \"{r.Table}\" WHERE \"{r.Column}\" IS NOT NULL"));
             string dangling = string.Join(" + ", refs.ConvertAll(r =>
                 $"(SELECT count(*) FROM \"{r.Table}\" x WHERE x.\"{r.Column}\" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tag_str s WHERE s.id = x.\"{r.Column}\"))"));
@@ -79,6 +83,7 @@ namespace Truedat.Store
                 long removed = db.Changes;
                 long after = long.Parse(db.ExecScalar("SELECT " + dangling + ";") ?? "0");
                 if (after > before) throw new StoreException($"removing unused tag strings would leave {after - before} row(s) naming a string that is gone; nothing was removed.");
+                db.Exec($"DELETE FROM store_meta WHERE key = '{ReclaimPendingKey}';");   // done: only a later removal marks it again
                 tx.Complete();
                 return removed;
             }

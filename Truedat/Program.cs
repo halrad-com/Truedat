@@ -2179,7 +2179,7 @@ namespace Truedat
                     if ((sweptAtStart ?? LinkFolderSweptAtStart)(linkFolder)) return;
                     if (!Directory.Exists(linkFolder) || !ShouldSweepOrphans((siblings ?? CountSiblingTruedatProcesses)())) return;
                     BeforeLinkSweepForTest?.Invoke();
-                    SweepAged(linkFolder, "*", "hardlink(s)");
+                    SweepAged(linkFolder, "*", "hardlink(s)", keep: IsLinkOfThisRun);
                 }
             }
             catch { }
@@ -2211,7 +2211,17 @@ namespace Truedat
         /// <summary>Delete aged-out files matching a pattern; returns how many were left alone
         /// because they were too recent. A non-zero return means the directory itself must be
         /// kept — something may still be using it.</summary>
-        static int SweepAged(string dir, string pattern, string label)
+        /// <summary>The names of the links this process has made. A link's name is a new GUID, so the name alone identifies it under any
+        /// spelling of its folder: two drive letters for one share, or a letter and its UNC path, reach the same folder as different
+        /// strings, and the once-per-folder guard cannot see that they are one (review 2026-12-10 F3). A link takes its source's time,
+        /// so the age test cannot protect it either; the name is recorded before the link is made, so a sweep that lists it sees it.</summary>
+        static readonly ConcurrentDictionary<string, byte> _linksThisRun = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool IsLinkOfThisRun(string path) => _linksThisRun.ContainsKey(Path.GetFileName(path));
+
+        internal static void NoteLinkOfThisRun(string path) => _linksThisRun[Path.GetFileName(path)] = 0;
+
+        internal static int SweepAged(string dir, string pattern, string label, Func<string, bool>? keep = null)
         {
             int skipped = 0, deleted = 0;
             var now = DateTime.UtcNow;
@@ -2219,6 +2229,7 @@ namespace Truedat
             {
                 try
                 {
+                    if (keep != null && keep(f)) { skipped++; continue; }
                     if (!IsSweepableOrphan(File.GetLastWriteTimeUtc(f), now)) { skipped++; continue; }
                     File.Delete(f);
                     deleted++;
@@ -13368,12 +13379,14 @@ namespace Truedat
 
         /// <summary>Schema 8: the tag strings no row names any more are removed before the compaction. Not actionable, so the count
         /// goes to the --audit log only; a failure is a note there, never a failed scan.</summary>
-        static void ReclaimTagStrings(string storePath)
+        internal static void ReclaimTagStrings(string storePath)
         {
-            // Only after a run that replaced or removed tag rows: nothing else leaves a string unused, and the sweep reads every tag row.
-            if (!global::Truedat.Store.TagStrings.RowsRemovedThisRun) return;
+            // Only when the store says tag rows were replaced or removed since the last reclaim (by this run or an earlier one, a per-file
+            // run included): nothing else leaves a string unused, and the sweep reads every tag row.
             try
             {
+                using (var probe = global::Truedat.Store.SqliteDb.OpenReadOnly(storePath))
+                    if (!global::Truedat.Store.TagStrings.ReclaimPending(probe)) return;
                 using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
                 long n = global::Truedat.Store.TagStrings.Reclaim(os.Db);
                 if (n > 0) LogNote($"  [tag strings: {n:N0} no longer used, removed]");
@@ -14578,6 +14591,7 @@ namespace Truedat
                     SweepLinkFolderOnFirstUse(tempDir);
                     Directory.CreateDirectory(tempDir);
                     var linkPath = Path.Combine(tempDir, $"{Guid.NewGuid():N}{ext}");
+                    NoteLinkOfThisRun(linkPath);   // before it exists: a sweep through another spelling of this folder must pass it by
                     if (CreateHardLink(linkPath, audioPath, IntPtr.Zero))
                     {
                         Console.WriteLine($"  DEBUG: hardlink created for non-ASCII path: {audioPath} -> {linkPath}");
@@ -23621,6 +23635,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         File.WriteAllText(active, "y"); File.SetLastWriteTimeUtc(active, DateTime.UtcNow.AddDays(-30));
                         SweepLinkFolderOnFirstUse(linkDir, _ => false, () => 0);
                         Assert(File.Exists(active), "sweep: a link made after that, to an old file, is left alone for the rest of the run");
+                        // The same folder reached through another spelling (another drive letter for the share, or its UNC path): the
+                        // once-per-folder guard sees a new folder and sweeps again, so a link this run made must be known by its name.
+                        var mine = Path.Combine(linkDir, Guid.NewGuid().ToString("N") + ".flac");
+                        NoteLinkOfThisRun(mine);
+                        File.WriteAllText(mine, "z"); File.SetLastWriteTimeUtc(mine, DateTime.UtcNow.AddDays(-30));
+                        var stale = Path.Combine(linkDir, "stale.flac");
+                        File.WriteAllText(stale, "s"); File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-30));
+                        var alias = linkDir + Path.DirectorySeparatorChar + "." + Path.DirectorySeparatorChar;
+                        SweepLinkFolderOnFirstUse(alias, _ => false, () => 0);
+                        ForgetLinkFolderForTest(alias);
+                        Assert(File.Exists(mine) && !File.Exists(stale),
+                            $"sweep: through another spelling of the folder, a link this run made is kept and an old leftover is still removed (kept {File.Exists(mine)}, leftover gone {!File.Exists(stale)})");
                     }
                     finally { BeforeLinkSweepForTest = null; ForgetLinkFolderForTest(linkDir); try { Directory.Delete(linkDir, true); } catch { } }
                 }

@@ -17,6 +17,7 @@ namespace Truedat
             {
                 Directory.CreateDirectory(root);
                 using (StoreLog.Quiet()) Browse(assert, root);
+                using (StoreLog.Quiet()) Snapshot(assert, root);
             }
             catch (Exception ex) { assert(false, "browse: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
@@ -56,6 +57,40 @@ namespace Truedat
         }
 
         static string Sha(string path) { using (var s = SHA256.Create()) return string.Concat(s.ComputeHash(File.ReadAllBytes(path)).Select(b => b.ToString("x2"))); }
+
+        /// <summary>A command answers from one state of the store (review 2026-12-10 F1): between the lookup of a name's string id and
+        /// the read that uses it, another writer removes that tag, reclaims its string and stores a different one under the same id.
+        /// The answer must still be about the name asked for.</summary>
+        static void Snapshot(Action<bool, string> assert, string root)
+        {
+            string music = Path.Combine(root, "snap"); Directory.CreateDirectory(music);
+            var store = Path.Combine(root, "snaplib", "truedat.db"); Directory.CreateDirectory(Path.Combine(root, "snaplib"));
+            var b = Entry(1, false); b.TagFacts = new List<TagFacts.Fact> { Fact("title", "B", "Vorbis comment TITLE") };
+            ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [Path.Combine(music, "b.flac")] = b }, music, "primary", true, "essentia", "snap", "fixture", null, null);
+            var a = Entry(2, false); a.TagFacts = new List<TagFacts.Fact> { Fact("zz only a", "A", "zz only a") };   // name and source one string: the highest id
+            ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [Path.Combine(music, "a.flac")] = a }, music, "primary", true, "essentia", "snap", "fixture", null, null);
+            string? reusedBy = null;
+            StoreBrowser.AfterNameResolvedForTest = () =>
+            {
+                StoreBrowser.AfterNameResolvedForTest = null;
+                using var w = SqliteDb.Open(store, false);
+                long id = long.Parse(w.ExecScalar("SELECT id FROM tag_str WHERE s = 'zz only a';") ?? "0");
+                long locA = long.Parse(w.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%a.flac';") ?? "0");
+                long locB = long.Parse(w.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%b.flac';") ?? "0");
+                w.Exec($"DELETE FROM tag_fact_c WHERE location_id = {locA}; DELETE FROM tag_str WHERE id = {id};");
+                w.Exec("INSERT INTO tag_str(s) VALUES ('another tag');");
+                long reused = long.Parse(w.ExecScalar("SELECT id FROM tag_str WHERE s = 'another tag';") ?? "0");
+                w.Exec($"INSERT INTO tag_fact_c(location_id, name_id, seq, value, source_id, mapped) VALUES ({locB}, {reused}, 0, 'A', {reused}, 0);");
+                reusedBy = reused == id ? "reused" : "not reused (" + id + " vs " + reused + ")";
+            };
+            try
+            {
+                string s = Session(store, "where zz only a = A");
+                assert(reusedBy == "reused", $"browse snapshot: the fixture reused the string id ({reusedBy})");
+                assert(s.Contains("a.flac") && !s.Contains("b.flac"), $"browse snapshot: a command answers from one state, so a reused id does not turn the answer into another tag's ({s.Replace("\n", " | ").Trim()})");
+            }
+            finally { StoreBrowser.AfterNameResolvedForTest = null; }
+        }
 
         static void Browse(Action<bool, string> assert, string root)
         {

@@ -54,7 +54,7 @@ namespace Truedat.Store
         internal static void Forget(StoreDal dal, long locationId)
         {
             dal.ExecBound("DELETE FROM tag_item_c WHERE location_id = ?;", locationId);
-            TagStrings.RowsRemovedThisRun = true;
+            TagStrings.MarkReclaimPending(dal);
         }
     }
 }
