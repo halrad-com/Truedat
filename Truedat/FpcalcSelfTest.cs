@@ -105,7 +105,7 @@ namespace Truedat
             assert(run == "fpcalc:ok:backfill", $"chromaprint: the backfill's rows name its own run ({run})");
 
             // Neither the schema nor the catalog changes for it.
-            assert(StoreSchema.CurrentVersion == 7, $"chromaprint: the store's schema is not raised for the fingerprint ({StoreSchema.CurrentVersion})");
+            assert(StoreSchema.CurrentVersion == 8, $"chromaprint: the store's schema is not raised for the fingerprint; v8 is the compact tag tables ({StoreSchema.CurrentVersion})");
             var publishError = StoreScan.Publish(store, catalog, out _);
             string text = File.Exists(catalog) ? File.ReadAllText(catalog) : "";
             assert(publishError == null && text.Contains("a.flac") && !text.Contains("AQAA") && !text.Contains("hromaprint"), "chromaprint: the fingerprint is not in the catalog");

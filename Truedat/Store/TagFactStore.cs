@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Truedat.Store
 {
-    /// <summary>Schema v7: what each copy's own tags declare (tag_fact), and the declared names (tag_fact_name). Per copy, because two copies of one recording can be
+    /// <summary>Schema v7 (v8: held in tag_fact_c by string id, read back through the tag_fact view): what each copy's own tags declare (tag_fact), and the declared names (tag_fact_name). Per copy, because two copies of one recording can be
     /// tagged differently. A set of facts replaces the copy's earlier set whole; a null set (the tags were not read) changes nothing.</summary>
     internal static class TagFactStore
     {
@@ -65,13 +65,19 @@ namespace Truedat.Store
             foreach (var f in want)
             {
                 if (f.Name != name) { name = f.Name; seq = 0; }
-                dal.ExecBound("INSERT INTO tag_fact(location_id, name, seq, value, source, mapped, updated_utc) VALUES (?, ?, ?, ?, ?, ?, ?);", locationId, f.Name, seq++, f.Value, f.Source, f.Mapped ? 1L : 0L, nowUtc);
+                dal.ExecBound("INSERT INTO tag_fact_c(location_id, name_id, seq, value, source_id, mapped) VALUES (?, ?, ?, ?, ?, ?);",
+                    locationId, TagStrings.Id(dal, f.Name), seq++, f.Value, TagStrings.Id(dal, f.Source), f.Mapped ? 1L : 0L);
             }
+            if (want.Count > 0) dal.ExecBound("INSERT OR REPLACE INTO tag_copy(location_id, facts_updated_utc) VALUES (?, ?);", locationId, nowUtc);   // v8: the time is held once per copy
             return true;
         }
 
         /// <summary>Removes every fact row of a location (one about to be deleted, or one whose set is being replaced).</summary>
-        internal static void Forget(StoreDal dal, long locationId) => dal.ExecBound("DELETE FROM tag_fact WHERE location_id = ?;", locationId);
+        internal static void Forget(StoreDal dal, long locationId)
+        {
+            dal.ExecBound("DELETE FROM tag_fact_c WHERE location_id = ?;", locationId);
+            dal.ExecBound("DELETE FROM tag_copy WHERE location_id = ?;", locationId);
+        }
 
         /// <summary>Writes sets read outside a scan (the backfill), by path, in one transaction. A path the store does not hold is
         /// skipped. Returns how many copies' rows changed.</summary>

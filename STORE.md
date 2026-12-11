@@ -53,10 +53,13 @@ One row of file facts per copy, one audio description per media:
 | `track_content` | media | every Essentia descriptor, bitUsage, the HF signals, the content key — once however many copies |
 | `track_copy` | copy | tags as found in the copy, `fingerprint.v1`, `fileMd5`, SMFM, `analysisDuration` |
 | `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
-| `tag_fact` | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below) |
+| `tag_fact` (view) | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below); held in `tag_fact_c` |
 | `tag_fact_name` | fact name | what is declared about each name: its type, whether a file can hold several, track or album |
-| `tag_found` | (copy, order found) | what was found in the copy's comments and lyrics, never the text (below) |
-| `tag_item` | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below) |
+| `tag_found` (view) | (copy, order found) | what was found in the copy's comments and lyrics, never the text (below); held in `tag_found_c` |
+| `tag_item` (view) | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below); held in `tag_item_c` |
+| `tag_str` | string | every name, source, block, item key, detail, kind, encoding, mime type, picture type and origin of the tag capture, once each (schema v8) |
+| `tag_copy` | copy | when the copy's tag facts were written (schema v8; the v7 `updated_utc` of each fact) |
+| `tag_fact_c`, `tag_item_c`, `tag_found_c` | as the views | the tag capture's rows, each string as its `tag_str` id, a picture hash that is 64 lower-case hex characters as its 32 bytes (schema v8) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
 | `edge` | (content key, producer version, head / tail) | the typed edge row (below): scalars + the edge's HPCP; the opt-in arrays when captured. One version per track: when a fold at the current producer version lands, the track's rows at every other version (`edge`, `segment`, whole-track `value`) are pruned, and every scan sweeps the store for residue an earlier version bump left — the `run` rows are the history. Every library scan and `--folder` scan ends with a routine compaction (a plain VACUUM in WAL mode, safe with the hub attached), so the file shrinks on its own; per-file runs (`--file-list`, `--analyze-file`) leave it to the next one; `--store-vacuum` is for changing the page size |
@@ -66,8 +69,16 @@ One row of file facts per copy, one audio description per media:
 | `work_item` | (entity, producer) | review records imported from the scan ledgers (review state, attempts) |
 | `conflict`, `check_result` | event | drift between runs, sha collisions, split disagreements; checks |
 
-Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v7.sql`); an older store migrates
+Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v8.sql`); an older store migrates
 forward on first open by a newer build (backup first), and an older build refuses a newer store.
+
+**Schema v8 (2026-12-11): the tag capture holds each repeating string once.** The rows are the same as v7's; names, sources
+and the rest are numbers into `tag_str`, so the capture takes a little over half the bytes. `tag_fact`, `tag_item` and
+`tag_found` are views with v7's names and columns over `tag_fact_c`, `tag_item_c` and `tag_found_c`, and `tag_fact_typed` and
+`tag_presence` keep their names and columns, so SQL written against v7 still runs; a reader that wants speed reads the `_c`
+tables and joins `tag_str` once for the strings it needs. A v7 store is converted on its first open by this build: backup
+first, every row copied, and the capture read back through the v7 names must match the original exactly or nothing is
+changed. A string no row uses any more is removed at the end of a library or `--folder` scan, before the compaction.
 
 **A file's lengths, each with its source (schema v7, 2026-12-05).** A file has more than one length, and they can differ.
 The store keeps each one beside where it came from:
@@ -112,9 +123,9 @@ holds rows (those rows then describe the tags as they were at `tags_read_utc`).
 the block and item the value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the
 order found. The values are what the file says and nothing checks them.
 
-`tag_fact` is indexed by `(name, value)`, so "which copies carry this id" and a join from another database on an id
-(a MusicBrainz recording id, an ISRC, a barcode) look up only the matching rows. The compare is exact: `name = 'isrc'` uses
-the index, `name = 'ISRC' COLLATE NOCASE` reads every fact.
+`tag_fact_c` is indexed by `(name_id, value)`, so "which copies carry this id" and a join from another database on an id
+(a MusicBrainz recording id, an ISRC, a barcode) look up only the matching rows, through the view as well: `name = 'isrc'`
+finds the name in `tag_str`, then the index. The compare is exact: `name = 'ISRC' COLLATE NOCASE` reads every fact.
 
 - **Named facts (`mapped` = 1).** An item a known spelling names is kept under one name whatever the container: `title`,
   `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,

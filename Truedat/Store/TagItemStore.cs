@@ -42,13 +42,15 @@ namespace Truedat.Store
             foreach (var r in rows)
             {
                 bool pic = r.Kind == "picture";
-                dal.ExecBound("INSERT INTO tag_item(location_id, seq, block, id, detail, kind, encoding, bytes, non_ascii, mime, picture_type, width, height, content_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
-                    locationId, seq++, r.Block, r.Id, r.Detail, r.Kind, r.Encoding, r.Bytes, r.NonAscii ? 1L : 0L, r.Mime, r.PictureType, pic ? (object)(long)r.Width : null, pic ? (object)(long)r.Height : null, r.Sha256);
+                dal.ExecBound("INSERT INTO tag_item_c(location_id, seq, block_id, id_id, detail_id, kind_id, encoding_id, bytes, non_ascii, mime_id, picture_type_id, width, height, content_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    locationId, seq++, TagStrings.Id(dal, r.Block), TagStrings.Id(dal, r.Id), TagStrings.Id(dal, r.Detail), TagStrings.Id(dal, r.Kind), TagStrings.IdOrNull(dal, r.Encoding),
+                    r.Bytes, r.NonAscii ? 1L : 0L, TagStrings.IdOrNull(dal, r.Mime), TagStrings.IdOrNull(dal, r.PictureType),
+                    pic ? (object)(long)r.Width : null, pic ? (object)(long)r.Height : null, TagStrings.HashValue(r.Sha256));
             }
             return true;
         }
 
         /// <summary>Removes every inventory row of a location (one about to be deleted, or one whose set is being replaced).</summary>
-        internal static void Forget(StoreDal dal, long locationId) => dal.ExecBound("DELETE FROM tag_item WHERE location_id = ?;", locationId);
+        internal static void Forget(StoreDal dal, long locationId) => dal.ExecBound("DELETE FROM tag_item_c WHERE location_id = ?;", locationId);
     }
 }

@@ -140,6 +140,7 @@ namespace Truedat { internal static class BuildInfo { internal const string Bran
     <EmbeddedResource Include="Store\Schema\v5.sql" LogicalName="Truedat.Store.Schema.v5.sql" />
     <EmbeddedResource Include="Store\Schema\v6.sql" LogicalName="Truedat.Store.Schema.v6.sql" />
     <EmbeddedResource Include="Store\Schema\v7.sql" LogicalName="Truedat.Store.Schema.v7.sql" />
+    <EmbeddedResource Include="Store\Schema\v8.sql" LogicalName="Truedat.Store.Schema.v8.sql" />
     <!-- The committed field-emission registry, embedded: FieldPolicy's built-in default when no schema file sits beside the exe. -->
     <EmbeddedResource Include="..\mbxmoods-schema.json" LogicalName="Truedat.mbxmoods-schema.json" />
     <!-- The reference tag name map (TagMap.Reference): what a new store's tag_fact_name and tag_fact_spelling start from. -->

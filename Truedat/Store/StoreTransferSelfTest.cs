@@ -197,7 +197,7 @@ namespace Truedat.Store
                 using (StoreLog.Quiet()) fromOlder = StoreTransfer.RestoreStore(older, destOlder, keepBackups: 5);
                 string installed;
                 using (var r = SqliteDb.Open(destOlder, create: false)) installed = r.ExecScalar("SELECT max(version) FROM schema_version;") ?? "";
-                assert(fromOlder.Restored.Schema == StoreSchema.CurrentVersion - 1 && installed == StoreSchema.CurrentVersion.ToString() && fromOlder.InstalledSchema == StoreSchema.CurrentVersion,
+                assert(fromOlder.Restored.Schema == 6 && installed == StoreSchema.CurrentVersion.ToString() && fromOlder.InstalledSchema == StoreSchema.CurrentVersion,
                     $"older archive: the installed store is at this build's schema and the restore reports that one (archive v{fromOlder.Restored.Schema}, installed v{installed}, reported v{fromOlder.InstalledSchema})");
             }
         }

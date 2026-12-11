@@ -286,7 +286,10 @@ namespace Truedat
             using (var db = SqliteDb.Open(store, create: false))
             {
                 var loc = db.ExecScalar($"SELECT id FROM track_location WHERE display_path = '{a}';");
-                db.Exec($"INSERT INTO tag_fact(location_id, name, seq, value, source, mapped, updated_utc) VALUES ({loc}, 'isrc', 0, 'X', 'ID3v2.4 TSRC', 1, 'now'), ({loc}, 'DISCOGS_RELEASE_ID', 0, '9', 'ID3v2.4 TXXX', 0, 'now');");
+                // v8: the facts are held by string id (tag_fact_c); tag_fact_typed reads them back by name.
+                db.Exec("INSERT OR IGNORE INTO tag_str(s) VALUES ('isrc'), ('ID3v2.4 TSRC'), ('DISCOGS_RELEASE_ID'), ('ID3v2.4 TXXX');");
+                db.Exec($"INSERT INTO tag_fact_c(location_id, name_id, seq, value, source_id, mapped) SELECT {loc}, n.id, 0, 'X', s.id, 1 FROM tag_str n, tag_str s WHERE n.s = 'isrc' AND s.s = 'ID3v2.4 TSRC';");
+                db.Exec($"INSERT INTO tag_fact_c(location_id, name_id, seq, value, source_id, mapped) SELECT {loc}, n.id, 0, '9', s.id, 0 FROM tag_str n, tag_str s WHERE n.s = 'DISCOGS_RELEASE_ID' AND s.s = 'ID3v2.4 TXXX';");
             }
             string typed = Q(store, "SELECT group_concat(name || ':' || coalesce(type, 'NULL') || ':' || mapped, ',') FROM (SELECT * FROM tag_fact_typed ORDER BY name);");
             assert(typed == "DISCOGS_RELEASE_ID:NULL:0,isrc:code:1", $"copy-change: tag_fact_typed gives each fact its declared type and keeps a name with none ({typed})");

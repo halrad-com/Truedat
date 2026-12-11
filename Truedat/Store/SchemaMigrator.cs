@@ -29,7 +29,7 @@ namespace Truedat.Store
     /// <summary>Names shared by the DDL (Schema/v1.sql), the drift test and the C4 mapper.</summary>
     internal static class StoreSchema
     {
-        internal const int CurrentVersion = 7;   // v7: a file's lengths with their sources (track_duration, the duration view); v6: ten fields hold more decimal places (FieldPrecision.StoreDpBeforeV6), existing values rescaled exactly; v5: track_content.chromaFold (how hpcp12 / thpcp12 were grouped); v4 (T05 + T19): the typed edge table + value.dtype, the per-location verdict projection; v3 (T04): typed columns
+        internal const int CurrentVersion = 8;   // v8: the tag capture keeps each repeating string once (tag_str), same rows, v7 names kept as views; v7: a file's lengths with their sources (track_duration, the duration view); v6: ten fields hold more decimal places (FieldPrecision.StoreDpBeforeV6), existing values rescaled exactly; v5: track_content.chromaFold (how hpcp12 / thpcp12 were grouped); v4 (T05 + T19): the typed edge table + value.dtype, the per-location verdict projection; v3 (T04): typed columns
 
         /// <summary>Columns of track_content / track_copy that are not catalog JSON keys (v2 split).</summary>
         internal static readonly string[] TrackContentMetaColumns = { "entity_id", "content_key", "content_key_kind", "run_id", "updated_utc" };
@@ -113,6 +113,7 @@ namespace Truedat.Store
                     SchemaV3Migration.RunDataStep(db, v);
                     SchemaV4Migration.RunDataStep(db, v);
                     SchemaV6Migration.RunDataStep(db, v, current);
+                    SchemaV8Migration.RunDataStep(db, v);
                     using (var st = db.Prepare("INSERT INTO schema_version(version, applied_utc, truedat_version) VALUES (?, ?, ?);"))
                     {
                         st.Bind(1, (long)v).Bind(2, DateTime.UtcNow.ToString("o")).Bind(3, truedatVersion);
@@ -152,18 +153,57 @@ namespace Truedat.Store
         /// Empty for a store the migrator brought to the current schema; not empty for one an earlier build of the same schema
         /// made, before lines were added to its script in place. Read from the script itself, so it covers every column the
         /// script adds - the per-copy ones no row mapper lists included (review 2026-12-09).</summary>
+        /// <summary>The first schema whose script is run again on open. v7 was edited in place while unreleased, so stores from its
+        /// earlier builds exist; from v8 on its script is frozen, but those stores still need what it adds. Every script from here
+        /// to the current one holds only ADD COLUMN lines and CREATE ... IF NOT EXISTS statements (pinned by a self-test).</summary>
+        internal const int FirstRepeatableScript = 7;
+
+        /// <summary>What the repeatable scripts declare, in the order they run: every ADD COLUMN line (table, column, statement),
+        /// and each CREATE statement by object name, where a later script's definition of a name replaces an earlier one's (v8's
+        /// tag_fact is a view where v7's was a table). An index on a name whose latest definition is a view is left out: the table
+        /// it indexed is gone.</summary>
+        internal static (List<(string Table, string Column, string Sql)> Columns, List<(string Name, string Kind, string Sql)> Objects) RepeatableDeclarations()
+        {
+            var columns = new List<(string, string, string)>();
+            var order = new List<string>();
+            var latest = new Dictionary<string, (string Kind, string Sql, string On)>(StringComparer.OrdinalIgnoreCase);
+            for (int v = FirstRepeatableScript; v <= StoreSchema.CurrentVersion; v++)
+            {
+                var script = System.Text.RegularExpressions.Regex.Replace(LoadScript(v), @"--[^\r\n]*", "");
+                foreach (var raw in script.Split(';'))
+                {
+                    var st = raw.Trim();
+                    if (st.Length == 0) continue;
+                    var add = System.Text.RegularExpressions.Regex.Match(st, @"^ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (add.Success) { columns.Add((add.Groups[1].Value, add.Groups[2].Value, st)); continue; }
+                    var cr = System.Text.RegularExpressions.Regex.Match(st, @"^CREATE\s+(TABLE|INDEX|VIEW)\s+IF\s+NOT\s+EXISTS\s+(\w+)(?:\s+ON\s+(\w+))?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (!cr.Success) continue;
+                    string name = cr.Groups[2].Value;
+                    order.Remove(name); order.Add(name);
+                    latest[name] = (cr.Groups[1].Value.ToUpperInvariant(), st, cr.Groups[3].Value);
+                }
+            }
+            var objects = new List<(string, string, string)>();
+            foreach (var name in order)
+            {
+                var o = latest[name];
+                if (o.Kind == "INDEX" && latest.TryGetValue(o.On, out var target) && target.Kind == "VIEW") continue;
+                objects.Add((name, o.Kind, o.Sql));
+            }
+            return (columns, objects);
+        }
+
         internal static List<string> MissingFromCurrentScript(SqliteDb db)
         {
-            var script = LoadScript(StoreSchema.CurrentVersion);
+            var (columns, objects) = RepeatableDeclarations();
             var missing = new List<string>();
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(script, AddColumnLine, ScriptLines))
+            foreach (var c in columns)
             {
-                string table = m.Groups[1].Value, column = m.Groups[2].Value;
-                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}';") != "1") continue;
-                if (db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{table}') WHERE name = '{column}';") != "1") missing.Add(table + "." + column);
+                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{c.Table}';") != "1") continue;
+                if (db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{c.Table}') WHERE name = '{c.Column}';") != "1") missing.Add(c.Table + "." + c.Column);
             }
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(script, @"^[ \t]*CREATE\s+(?:TABLE|INDEX|VIEW)\s+IF\s+NOT\s+EXISTS\s+(\w+)", ScriptLines))
-                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE name = '{m.Groups[1].Value}';") != "1") missing.Add(m.Groups[1].Value);
+            foreach (var o in objects)
+                if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE name = '{o.Name}';") != "1") missing.Add(o.Name);
             return missing;
         }
 
@@ -175,11 +215,14 @@ namespace Truedat.Store
         /// no copy is made first; one transaction, so a failure leaves the store as it was.</summary>
         internal static void CompleteFromCurrentScript(SqliteDb db)
         {
-            var script = System.Text.RegularExpressions.Regex.Replace(LoadScript(StoreSchema.CurrentVersion), AddColumnLine, m =>
-                db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{m.Groups[1].Value}') WHERE name = '{m.Groups[2].Value}';") == "1" ? "" : m.Value, ScriptLines);
+            var (columns, objects) = RepeatableDeclarations();
             using (var tx = db.BeginTransaction())
             {
-                db.Exec(script);
+                foreach (var c in columns)
+                    if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{c.Table}';") == "1"
+                        && db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{c.Table}') WHERE name = '{c.Column}';") != "1")
+                        db.Exec(c.Sql + ";");
+                foreach (var o in objects) db.Exec(o.Sql + ";");   // every one is CREATE ... IF NOT EXISTS: what is there is left alone
                 tx.Complete();
             }
         }
@@ -188,13 +231,7 @@ namespace Truedat.Store
         static Dictionary<string, string> CurrentScriptViews()
         {
             var views = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var script = System.Text.RegularExpressions.Regex.Replace(LoadScript(StoreSchema.CurrentVersion), @"--[^\r\n]*", "");
-            foreach (var raw in script.Split(';'))
-            {
-                var st = raw.Trim();
-                var m = System.Text.RegularExpressions.Regex.Match(st, @"^CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+(\w+)\s", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (m.Success) views[m.Groups[1].Value] = st;
-            }
+            foreach (var o in RepeatableDeclarations().Objects) if (o.Kind == "VIEW") views[o.Name] = o.Sql;
             return views;
         }
 
@@ -244,10 +281,9 @@ namespace Truedat.Store
         /// EXISTS; anything else (an UPDATE, a DROP, a CREATE without the guard) would run twice.</summary>
         internal static List<string> CurrentScriptStatementsNotRepeatable()
         {
-            var script = LoadScript(StoreSchema.CurrentVersion);
-            script = System.Text.RegularExpressions.Regex.Replace(script, @"--[^\r\n]*", "");
             var odd = new List<string>();
-            foreach (var raw in script.Split(';'))
+            for (int v = FirstRepeatableScript; v <= StoreSchema.CurrentVersion; v++)
+            foreach (var raw in System.Text.RegularExpressions.Regex.Replace(LoadScript(v), @"--[^\r\n]*", "").Split(';'))
             {
                 var st = raw.Trim();
                 if (st.Length == 0) continue;
@@ -267,7 +303,15 @@ namespace Truedat.Store
         /// migrate one. Unreleased schemas are never upgraded in place by the product (CLAUDE.md), so nothing else calls this.</summary>
         internal static void DowngradeToV6ForTest(SqliteDb db)
         {
-            var script = LoadScript(7);
+            for (int v = StoreSchema.CurrentVersion; v >= 7; v--) UndoScriptForTest(db, v);
+            db.Exec("DELETE FROM schema_version WHERE version >= 7;");
+        }
+
+        /// <summary>Self-tests only: drops what one script made (views, indexes, tables, then its added columns). Undoing v8 leaves
+        /// no tag tables at all; undoing v7 after it is then a no-op for them.</summary>
+        static void UndoScriptForTest(SqliteDb db, int version)
+        {
+            var script = LoadScript(version);
             System.Text.RegularExpressions.MatchCollection M(string p) => System.Text.RegularExpressions.Regex.Matches(script, p,
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
             foreach (System.Text.RegularExpressions.Match m in M(@"^\s*CREATE\s+VIEW\s+IF\s+NOT\s+EXISTS\s+(\w+)")) db.Exec($"DROP VIEW IF EXISTS {m.Groups[1].Value};");
@@ -276,10 +320,9 @@ namespace Truedat.Store
             foreach (System.Text.RegularExpressions.Match m in M(@"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)"))
                 if (db.ExecScalar($"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{m.Groups[1].Value}';") == "1")
                     db.Exec($"ALTER TABLE {m.Groups[1].Value} DROP COLUMN {m.Groups[2].Value};");
-            db.Exec("DELETE FROM schema_version WHERE version >= 7;");
         }
 
-        static string LoadScript(int version)
+        internal static string LoadScript(int version)
         {
             var name = $"Truedat.Store.Schema.v{version}.sql";
             using var s = typeof(SchemaMigrator).Assembly.GetManifestResourceStream(name)

@@ -13295,6 +13295,7 @@ namespace Truedat
         internal static void CompactStoreAfterScan(string storePath)
         {
             long removedRuns = PruneRunHistory(storePath);
+            ReclaimTagStrings(storePath);
             try
             {
                 var c = global::Truedat.Store.VacuumCommand.Compact(storePath);
@@ -13317,6 +13318,19 @@ namespace Truedat
                 return global::Truedat.Store.RunHistory.Prune(os.Db, _keepRuns);
             }
             catch (Exception ex) { LogNote($"  NOTE: old runs not removed ({ex.Message}); the next scan retries"); return 0; }
+        }
+
+        /// <summary>Schema 8: the tag strings no row names any more are removed before the compaction. Not actionable, so the count
+        /// goes to the --audit log only; a failure is a note there, never a failed scan.</summary>
+        static void ReclaimTagStrings(string storePath)
+        {
+            try
+            {
+                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                long n = global::Truedat.Store.TagStrings.Reclaim(os.Db);
+                if (n > 0) LogNote($"  [tag strings: {n:N0} no longer used, removed]");
+            }
+            catch (Exception ex) { LogNote($"  NOTE: unused tag strings not removed ({ex.Message}); the next scan retries"); }
         }
 
         /// <summary>Operator 2026-12-11: "i need size per run metrics". Measured after compaction, so the bytes are the history's real
@@ -18666,6 +18680,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             CaptureOptInSelfTest.Run(Assert);                        // the fingerprint and the tag capture are kept only when asked for
             RunHistorySelfTest.Run(Assert);                          // the run history is measured, and keep-runs caps it
+            TagCompactSelfTest.Run(Assert);                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar

@@ -127,11 +127,11 @@ namespace Truedat
                 assert(none.Contains("No file carries \"nosuchname\""), $"browse F3: a name nothing carries says so ({none})");
             }
 
-            using (var db = SqliteDb.Open(store, create: false)) db.Exec("DELETE FROM schema_version WHERE version = 7;");
+            using (var db = SqliteDb.Open(store, create: false)) db.Exec($"DELETE FROM schema_version WHERE version = {StoreSchema.CurrentVersion};");
             s = Session(store, "summary");
             string version;
             using (var db = SqliteDb.OpenReadOnly(store)) version = db.ExecScalar("SELECT max(version) FROM schema_version;") ?? "";
-            assert(s.StartsWith("exit 1") && s.Contains("schema 6") && version == "6", $"browse: an older store is not browsed and is not updated ({s}; schema {version})");
+            assert(s.StartsWith("exit 1") && s.Contains($"schema {StoreSchema.CurrentVersion - 1}") && version == (StoreSchema.CurrentVersion - 1).ToString(), $"browse: an older store is not browsed and is not updated ({s}; schema {version})");
             assert(Session(Path.Combine(root, "none.db"), "summary").StartsWith("exit 1"), "browse: a store that does not exist is an error, and none is created");
             assert(!File.Exists(Path.Combine(root, "none.db")), "browse: no store is created by browsing");
         }

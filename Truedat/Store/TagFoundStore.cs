@@ -27,11 +27,12 @@ namespace Truedat.Store
             Forget(dal, locationId);
             long seq = 0;
             foreach (var r in rows)
-                dal.ExecBound("INSERT INTO tag_found(location_id, seq, source, name, value, origin) VALUES (?, ?, ?, ?, ?, ?);", locationId, seq++, r.Source, r.Name, r.Value, r.Origin);
+                dal.ExecBound("INSERT INTO tag_found_c(location_id, seq, source_id, name_id, value, origin_id) VALUES (?, ?, ?, ?, ?, ?);",
+                    locationId, seq++, TagStrings.Id(dal, r.Source), TagStrings.Id(dal, r.Name), r.Value, TagStrings.Id(dal, r.Origin));
             return true;
         }
 
         /// <summary>Removes every row of a location (one about to be deleted, or one whose set is being replaced).</summary>
-        internal static void Forget(StoreDal dal, long locationId) => dal.ExecBound("DELETE FROM tag_found WHERE location_id = ?;", locationId);
+        internal static void Forget(StoreDal dal, long locationId) => dal.ExecBound("DELETE FROM tag_found_c WHERE location_id = ?;", locationId);
     }
 }
