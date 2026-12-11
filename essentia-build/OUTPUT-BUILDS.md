@@ -748,7 +748,9 @@ other extractor or build running):
     tracks (2.9 % over two multi-hour tracks), and peak working set is 15.7 MiB higher with
     the branch on (15.0–16.3 over the 29 tracks).
   - *Cost on a library scan* (2026-12-10). On a full pass over a library on another machine, the
-    extractor's CPU per minute of audio went up **about 1 %** from `.7` to `.9`, measured.
+    extractor's CPU per minute of audio went up **about 1 %** from `.7` to `.9`, measured. That
+    is both builds together: `.8` took about 2 % off and `.9` put about 3 % on. TempoCNN's own
+    cost is the 3 %, not the 1 %.
 
 Not verified: any codec outside the 29-track corpus and the
 two tempo datasets; near-silence that is not digitally constant (it votes, by design, and no
