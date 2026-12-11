@@ -1046,6 +1046,12 @@ namespace Truedat
             Console.WriteLine("                      vectors) in the store. Off by default: the edge row is the scalars + HPCP. Sticky per");
             Console.WriteLine("                      track — a track that holds arrays keeps them. Config key: edge-arrays;");
             Console.WriteLine("                      --no-edge-arrays overrides it for one run (tracks already captured keep theirs).");
+            Console.WriteLine("  --chromaprint       With a store: also keep each analyzed file's Chromaprint fingerprint (needs fpcalc.exe");
+            Console.WriteLine("                      beside truedat). Off by default. Config key: chromaprint; --no-chromaprint overrides");
+            Console.WriteLine("                      it for one run. Fingerprints already in a store stay.");
+            Console.WriteLine("  --tag-capture       With a store: also keep what each file's tags declare and the list of its tag items.");
+            Console.WriteLine("                      Off by default. Config key: tag-capture; --no-tag-capture overrides it for one run.");
+            Console.WriteLine("                      What a store already holds stays.");
             Console.WriteLine("  --edge-arrays-drop [--dry-run]");
             Console.WriteLine("                      With --store: remove captured edge arrays (the scalar rows stay); --dry-run names them.");
             Console.WriteLine();
@@ -1191,6 +1197,8 @@ namespace Truedat
             "edges", "budget", "edges-export", "no-store", "no-edges",
             // store-v3 T05: the opt-in edge-array capture (config key `edge-arrays`, default off) and its explicit discard verb.
             "edge-arrays", "edge-arrays-drop", "no-edge-arrays",
+            // what a store keeps beyond the analysis, each off by default (config keys `chromaprint`, `tag-capture`); the --no- flags are one-run overrides
+            "chromaprint", "no-chromaprint", "tag-capture", "no-tag-capture",
             // the saved end-of-scan summary (config key `scan-summary`, default true; the parser accepts the injected flag, the scan reads the value)
             "scan-summary",
             // the catalog part size (config key `split-mb`, default 1900)
@@ -3016,6 +3024,8 @@ namespace Truedat
             bool noEdgeArrays = false;            // TDA F5: the one-run override of config edge-arrays = true (sticky tracks still keep theirs)
             string? edgesExportPath = null;
             bool noStore = false, noEdges = false; // --no-store / --no-edges: one-run overrides of the config keys `store` / `edges`
+            bool chromaprintAsked = false, noChromaprint = false;   // --chromaprint / config chromaprint: keep the Chromaprint fingerprint in the store (off by default)
+            bool tagCaptureAsked = false, noTagCapture = false;     // --tag-capture / config tag-capture: keep what the files' tags declare in the store (off by default)
             bool noPublish = false, publishTyped = false;   // --no-publish / --publish: the config key `publish`
             bool smfmOn = false;                  // --smfm: read Sony SMFM tags (off by default since 2026-10-14; see ResolveNoSmfm)
             bool pathsMode = false;   // --paths: read-only report of every path this run would use
@@ -3339,6 +3349,10 @@ namespace Truedat
                 else if (canonical == "edge-arrays") edgeArrays = true;
                 else if (canonical == "scan-summary") { }   // the config injects it when true; the scan reads ConfigSaysOff("scan-summary") itself
                 else if (canonical == "no-edge-arrays") noEdgeArrays = true;
+                else if (canonical == "chromaprint") chromaprintAsked = true;
+                else if (canonical == "no-chromaprint") noChromaprint = true;
+                else if (canonical == "tag-capture") tagCaptureAsked = true;
+                else if (canonical == "no-tag-capture") noTagCapture = true;
                 else if (canonical == "edge-arrays-drop") edgeArraysDropMode = true;
                 else if (canonical == "no-store") noStore = true;
                 else if (canonical == "no-publish") noPublish = true;
@@ -3478,6 +3492,8 @@ namespace Truedat
                 WorkFolder.BeginOnFirstUse = dir => { BeginWork(SelectedCatalogIn(dir, analyzeFileMoods)); ShowWork(Console.Error); };
             if (noEdges) { _stageOpts.Edges = false; _edgesFromConfig = false; }
             global::Truedat.Edges.EdgeStore.CaptureArraysDefault = edgeArrays && !noEdgeArrays;   // the persistence gate only — the fold is unchanged (DBA review F6)
+            _chromaprintOn = ResolveOptIn(chromaprintAsked, noChromaprint); _chromaprintRefused = noChromaprint;
+            _tagCaptureOn = ResolveOptIn(tagCaptureAsked, noTagCapture);
             if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = 1; return; }
             if (workBudgetText != null && (analyzeFilePath != null || fileListMode || folderPath != null))
                 Console.Error.WriteLine("  WARNING: --budget caps the library scan; it does nothing in --analyze-file / --file-list / --folder");
@@ -6505,7 +6521,8 @@ namespace Truedat
             Console.WriteLine($"  Store:      {_storePath ?? "none — this scan writes the catalog only"}");
             Console.WriteLine($"  Essentia:   {essentiaExe ?? "NOT FOUND"}");
             Console.WriteLine($"  ffmpeg:     {_ffmpegPath.Value ?? "not found (multi-channel files will be skipped)"}");
-            if (Fpcalc.Path != null) Console.WriteLine($"  fpcalc:     {Fpcalc.Path}{(_storePath == null ? " (not used: fingerprints are kept in a store, and this run has none)" : "")}");
+            { var fp = FpcalcHeaderLine(Fpcalc.Path, _chromaprintOn, _storePath != null); if (fp != null) Console.WriteLine($"  fpcalc:     {fp}"); }
+            { var tg = TagCaptureHeaderLine(_tagCaptureOn, _storePath != null); if (tg != null) Console.WriteLine($"  Tags:       {tg}"); }
 
             // --- Source staging config summary + validation -----------------
             if (_stageOpts.NoStage)
@@ -7038,7 +7055,7 @@ namespace Truedat
 
             KeepAwakePump(workMode: true);   // initial assert (AC + !--allow-sleep) before the scan phase
             // When the store last read each copy's tags: an unchanged hit reads them only where the store lacks them.
-            var tagsReadAt = _storePath != null ? global::Truedat.Store.TagsReadIndex.Load(_storePath) : null;
+            var tagsReadAt = TagsReadIndexForScan(_storePath);
             try
             {
                 // Two-lane triage: the per-track body below is IDENTICAL to the single
@@ -10761,12 +10778,46 @@ namespace Truedat
         /// <summary>The scan's hook for what only a store keeps about a file that was just analyzed: what its tags declare, and its
         /// fingerprint when fpcalc is found. <paramref name="file"/> is the copy at hand (a staged copy when there is one); the entry
         /// carries the results to the store.</summary>
-        internal static void AttachStoreFacts(TrackEntry entry, string? file, string fallback)
+        internal static void AttachStoreFacts(TrackEntry entry, string? file, string fallback) => AttachStoreFacts(entry, file, fallback, _storePath != null);
+
+        /// <summary>What a store keeps beyond the analysis is asked for (operator 2026-12-10: "the default is just get the mood
+        /// data. the other things are options"; "we cant blow out someones db for features they dont use"). Two captures, each
+        /// off unless its flag or config key turns it on: the Chromaprint fingerprint (--chromaprint), and what the files' tags
+        /// declare with the inventory of their items (--tag-capture). Off stops the capture and the work it costs; it never
+        /// removes what a store already holds.</summary>
+        internal static bool _chromaprintOn, _tagCaptureOn, _chromaprintRefused;
+
+        /// <summary>An opt-in is on when it was asked for (flag or config key) and its --no- flag was not given this run.</summary>
+        internal static bool ResolveOptIn(bool asked, bool refused) => asked && !refused;
+
+        /// <summary>Whether a backfill computes fingerprints: when they are on, or when the fingerprint tier was asked for by
+        /// name, which is asking for fingerprints. --no-chromaprint wins over both.</summary>
+        internal static bool ChromaprintWantedForBackfill(bool on, bool refused, bool askedByName) => !refused && (on || askedByName);
+
+        /// <summary>The scan header's fpcalc line: nothing while fingerprints are off; when they were asked for, the tool, or
+        /// why none will be computed.</summary>
+        internal static string? FpcalcHeaderLine(string? fpcalcPath, bool on, bool store)
         {
-            if (_storePath == null) return;
+            if (!on) return null;
+            if (fpcalcPath == null) return "not found (--chromaprint: no fingerprints will be computed)";
+            return store ? fpcalcPath : fpcalcPath + " (not used: fingerprints are kept in a store, and this run has none)";
+        }
+
+        /// <summary>The scan header's line for a tag capture that cannot happen; nothing otherwise.</summary>
+        internal static string? TagCaptureHeaderLine(bool on, bool store)
+            => on && !store ? "not kept (--tag-capture needs a store, and this run has none)" : null;
+
+        /// <summary>Which copies have had their tags read, for a library scan's cache hits; not asked for while the tag capture
+        /// is off, so a cache hit reads no tags.</summary>
+        internal static Dictionary<string, DateTime>? TagsReadIndexForScan(string? storePath)
+            => storePath != null && _tagCaptureOn ? global::Truedat.Store.TagsReadIndex.Load(storePath) : null;
+
+        internal static void AttachStoreFacts(TrackEntry entry, string? file, string fallback, bool storeInForce)
+        {
+            if (!storeInForce || (!_chromaprintOn && !_tagCaptureOn)) return;
             string target = !string.IsNullOrEmpty(file) && File.Exists(file) ? file! : fallback;
             ReadTagsInto(entry, target, fallback.Length >= 260 ? ExtendedLengthPath(fallback) : fallback);
-            if (Fpcalc.Path == null) return;
+            if (!_chromaprintOn || Fpcalc.Path == null) return;
             entry.Chromaprint = Fpcalc.Run(target, out var error);
             if (entry.Chromaprint == null) global::Truedat.Store.StoreLog.Debug($"no fingerprint for {fallback}: {error}");
         }
@@ -10786,6 +10837,7 @@ namespace Truedat
         /// be read leaves both null, which the store takes as "not read" and changes nothing.</summary>
         internal static void ReadTagsInto(TrackEntry entry, string file, string? beside = null)
         {
+            if (!_tagCaptureOn) return;   // not read: the store takes null as "not read" and keeps what it holds
             var read = TagFacts.ReadAll(file, beside);
             entry.TagFacts = read?.Facts;
             entry.TagItems = read?.Items;
@@ -10794,7 +10846,7 @@ namespace Truedat
 
         static void ApplyBackfillTagFacts(string path)
         {
-            if (_storePath == null) return;
+            if (_storePath == null || !_tagCaptureOn) return;
             var facts = TagFacts.ReadAll(path.Length >= 260 ? ExtendedLengthPath(path) : path);
             if (facts != null) _tagFactsBackfilled[path] = facts;
         }
@@ -10807,6 +10859,11 @@ namespace Truedat
         {
             _chromaprintLacking = null; _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear();
             if (level != BackfillLevel.All && level != BackfillLevel.Fingerprint) return;
+            if (!ChromaprintWantedForBackfill(_chromaprintOn, _chromaprintRefused, level == BackfillLevel.Fingerprint))
+            {
+                if (level == BackfillLevel.Fingerprint) Console.WriteLine("No fingerprints will be computed: --no-chromaprint was given.");
+                return;
+            }
             if (_storePath == null || Fpcalc.Path == null)
             {
                 // Said only when the fingerprint was asked for by name; under the default it is one tier of several.
@@ -18523,6 +18580,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TagItemSelfTest.Run(Assert);                             // store v7: the inventory of a file's tag items
             TagFactSelfTest.Run(Assert);                             // store v7: what a file's own tags declare (the tagged fingerprint)
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
+            CaptureOptInSelfTest.Run(Assert);                        // the fingerprint and the tag capture are kept only when asked for
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar

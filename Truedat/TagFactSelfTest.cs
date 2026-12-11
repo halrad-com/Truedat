@@ -196,6 +196,18 @@ namespace Truedat
                 computed = db.ExecScalar("SELECT group_concat(txt, ',') FROM value WHERE field = 'chromaprint.fingerprint';") + "|" + db.ExecScalar("SELECT count(*) FROM value WHERE txt LIKE 'AQtag%';");
             assert(computed == "AQcomputedA|0", $"tag-fact: the tagged fingerprint and the computed one are held in different places ({computed})");
 
+            // A library scan asks the store which copies have had their tags read; with the tag capture off it does not ask.
+            bool capture = Program._tagCaptureOn;
+            try
+            {
+                Program._tagCaptureOn = false;
+                assert(Program.TagsReadIndexForScan(store) == null, "capture: with the tag capture off a scan does not load which copies have had their tags read");
+                Program._tagCaptureOn = true;
+                assert(Program.TagsReadIndexForScan(store) != null, "capture: with the tag capture on a scan loads it");
+                assert(Program.TagsReadIndexForScan(null) == null, "capture: no store, nothing to load");
+            }
+            finally { Program._tagCaptureOn = capture; }
+
             Scan(store, music, a, Entry('a', null), "import");
             assert(Rows(store) == rows, $"tag-fact: an arrival whose tags were not read changes nothing ({Rows(store)})");
 

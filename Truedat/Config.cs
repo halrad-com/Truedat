@@ -101,6 +101,10 @@ namespace Truedat
             // edge arrays (series, beats, sub-window summaries, MFCC/spectral vectors) in the store. Off = the default row (scalars + HPCP).
             // Sticky per track: a track that already holds arrays keeps them whatever this says; --edge-arrays-drop is the only discard.
             new Setting { Key = "edge-arrays",     Kind = Kind.Bool, Default = "false", Help = "also keep the edge arrays" },
+            // What a store keeps beyond the analysis is asked for (operator 2026-12-10: "the default is just get the mood data. the other
+            // things are options"). Off stops the capture; what a store already holds stays. --no-chromaprint / --no-tag-capture override for one run.
+            new Setting { Key = "chromaprint",     Kind = Kind.Bool, Default = "false", Help = "keep the Chromaprint fingerprint in the store" },
+            new Setting { Key = "tag-capture",     Kind = Kind.Bool, Default = "false", Help = "keep what the files' tags declare in the store" },
             // The one entry that is not purely a knob: it makes a scan run --fixup afterwards
             // (as a child process). It earns its place because "keep the catalog matching what
             // is on disk" is a standing policy, not a per-invocation decision — and it removes

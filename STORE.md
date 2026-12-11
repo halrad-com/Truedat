@@ -85,7 +85,9 @@ kept as read; the store does not compare them or pick one. Neither the library's
 `mbxmoods.json`, so a scan with no store keeps neither, and a file analyzed before v7 has no decoded row until it is analyzed
 again. A store at v6 gains the table when it is opened, after a backup (`truedat.db.bak.v6.<time>`).
 
-**The Chromaprint fingerprint (no schema change, 2026-12-05).** When `fpcalc.exe` sits beside truedat, every file a scan
+**The Chromaprint fingerprint (no schema change, 2026-12-05; asked for since 2026-12-10).** Off by default: `--chromaprint`
+(config key `chromaprint`) turns it on, and `--no-chromaprint` turns it off for one run. Turning it off stops new
+fingerprints; the ones a store holds stay. When it is on and `fpcalc.exe` sits beside truedat, every file a scan
 analyzes is also given to `fpcalc -json -length 120` (the first 120 seconds, the call MusicBrainz Picard makes), and the
 result is kept in `value` under the audio's content key, producer `fpcalc`:
 
@@ -97,8 +99,13 @@ result is kept in `value` under the audio's content key, producer `fpcalc`:
 `producer_version` is the tool's version and the length asked for (`1.6.2;len120`). There is one fingerprint per audio: a
 write at one tool version removes the rows of any other. `--verify --backfill` (the `fingerprint` tier, part of the default)
 computes it for present files whose audio has none, under one run row with source `backfill`. It is what truedat computed,
-not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
+not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: fingerprints off, no fpcalc, analyzed
 before this, or fpcalc gave nothing.
+
+**The tag capture is asked for (2026-12-10).** `tag_fact`, `tag_item` and `tag_found` below are filled only when
+`--tag-capture` (config key `tag-capture`, off by default) is set; `--no-tag-capture` turns it off for one run. Without it
+a scan reads no tags for the store and these tables stay as they are: empty in a new store, unchanged in one that already
+holds rows (those rows then describe the tags as they were at `tags_read_utc`).
 
 **What a file's own tags declare (schema v7, 2026-12-05).** `tag_fact` holds, per copy, the facts read from the file's tags
 (`location_id`, `name`, `seq`, `value`, `source`, `mapped`, `updated_utc`). Every tag item with a reading is a fact. `source` is
