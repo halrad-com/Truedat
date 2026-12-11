@@ -134,7 +134,7 @@ namespace Truedat.Store
             {
                 for (int i = 0; i < binds.Length; i++)
                 {
-                    if (binds[i] is long l) st.Bind(i + 1, l); else st.Bind(i + 1, binds[i]?.ToString());
+                    if (binds[i] is long l) st.Bind(i + 1, l); else if (binds[i] is byte[] b) st.Bind(i + 1, b); else st.Bind(i + 1, binds[i]?.ToString());   // bytes: a picture hash held as its 32 bytes (schema 8)
                 }
                 while (st.Step())
                 {
@@ -189,13 +189,15 @@ namespace Truedat.Store
         {
             long files = Count("SELECT count(*) FROM track_location WHERE state = 'present';");
             var lengths = Rows($"SELECT source, count(*) FROM duration WHERE location_id IN {Present} GROUP BY source ORDER BY source;", 2);
-            long read = Count($"SELECT count(DISTINCT location_id) FROM tag_item WHERE location_id IN {Present};");
-            long facts = Count($"SELECT count(DISTINCT location_id) FROM tag_fact WHERE location_id IN {Present};");
-            long lyrics = Count($"SELECT count(DISTINCT location_id) FROM tag_item WHERE kind = 'lyrics' AND location_id IN {Present};");
-            var pic = Rows($"SELECT count(DISTINCT location_id), count(*), coalesce(sum(bytes), 0), count(DISTINCT content_sha256) FROM tag_item WHERE kind = 'picture' AND location_id IN {Present};", 4)[0];
+            // Library-wide reads go to the compact tables (schema 8), a string compared by its tag_str id: through the views every row
+            // would join tag_str for every string it carries.
+            long read = Count($"SELECT count(DISTINCT location_id) FROM tag_item_c WHERE location_id IN {Present};");
+            long facts = Count($"SELECT count(DISTINCT location_id) FROM tag_fact_c WHERE location_id IN {Present};");
+            long lyrics = Count($"SELECT count(DISTINCT location_id) FROM tag_item_c WHERE kind_id = {StrId("lyrics")} AND location_id IN {Present};");
+            var pic = Rows($"SELECT count(DISTINCT location_id), count(*), coalesce(sum(bytes), 0), count(DISTINCT content_sha256) FROM tag_item_c WHERE kind_id = {StrId("picture")} AND location_id IN {Present};", 4)[0];
             long computed = Count($"SELECT count(DISTINCT l.id) FROM track_location l JOIN track_content c ON c.entity_id = l.entity_id JOIN value v ON v.content_hash = c.content_key " +
                                   $"WHERE l.state = 'present' AND v.producer_key = '{ChromaprintStore.ProducerKey}' AND v.field = 'chromaprint.fingerprint';");
-            long tagged = Count($"SELECT count(DISTINCT location_id) FROM tag_fact WHERE name = '{TagFacts.AcoustidFingerprint}' AND location_id IN {Present};");
+            long tagged = Count($"SELECT count(DISTINCT location_id) FROM tag_fact_c WHERE name_id = {StrId(TagFacts.AcoustidFingerprint)} AND location_id IN {Present};");
             long pictures = long.Parse(pic[1] ?? "0", Inv);
             _out.WriteLine($"  Files          {N(files)}");
             _out.WriteLine("  Lengths        " + (lengths.Count == 0 ? "none" : string.Join(", ", lengths.Select(r => r[0] + " " + N(r[1])))));
@@ -238,9 +240,18 @@ namespace Truedat.Store
         /// Choosing only the declared spelling hid the other (GO review F3, 2026-12-06).</summary>
         (string Sql, object[] Binds) NameMatch(string typed)
         {
-            var names = Rows("SELECT DISTINCT name FROM tag_fact WHERE name = ? COLLATE NOCASE;", 1, typed)
-                .Where(r => r[0] != null).Select(r => (object)r[0]!).ToArray();
-            return names.Length == 0 ? ("0", new object[0]) : ("name IN (" + string.Join(", ", names.Select(_ => "?")) + ")", names);
+            // Schema 8: the spellings are strings in tag_str that some fact names; the query then compares their ids exactly, so it
+            // uses tag_fact_c's (name_id, value) index.
+            var ids = Rows("SELECT s.id FROM tag_str s WHERE s.s = ? COLLATE NOCASE AND EXISTS (SELECT 1 FROM tag_fact_c f WHERE f.name_id = s.id);", 1, typed)
+                .Where(r => r[0] != null).Select(r => (object)long.Parse(r[0]!, Inv)).ToArray();
+            return ids.Length == 0 ? ("0", new object[0]) : ("name_id IN (" + string.Join(", ", ids.Select(_ => "?")) + ")", ids);
+        }
+
+        /// <summary>A string's tag_str id, as SQL: the id, or NULL (which matches nothing) when the store holds no such string.</summary>
+        string StrId(string s)
+        {
+            var r = Rows("SELECT id FROM tag_str WHERE s = ?;", 1, s);
+            return r.Count == 0 || r[0][0] == null ? "NULL" : r[0][0]!;
         }
 
         void Where(string rest)
@@ -250,8 +261,8 @@ namespace Truedat.Store
             string name = (eq < 0 ? rest : rest.Substring(0, eq)).Trim().TrimEnd('*').Trim();
             var (match, binds) = NameMatch(name);
             var rows = eq < 0
-                ? Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match}) ORDER BY display_path;", 2, binds)
-                : Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact WHERE {match} AND value = ?) ORDER BY display_path;", 2, binds.Concat(new object[] { rest.Substring(eq + 3).Trim() }).ToArray());
+                ? Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact_c WHERE {match}) ORDER BY display_path;", 2, binds)
+                : Rows($"SELECT id, display_path FROM track_location WHERE state = 'present' AND id IN (SELECT location_id FROM tag_fact_c WHERE {match} AND value = ?) ORDER BY display_path;", 2, binds.Concat(new object[] { rest.Substring(eq + 3).Trim() }).ToArray());
             SetList(rows, eq < 0 ? $"No file carries \"{name}\"." : $"No file carries \"{name}\" with that value.");
         }
 
@@ -274,8 +285,9 @@ namespace Truedat.Store
 
         void Names(string text)
         {
-            var rows = Rows("SELECT f.name, max(f.mapped), count(DISTINCT f.location_id), count(*), n.type, n.level, n.multi FROM tag_fact f LEFT JOIN tag_fact_name n ON n.name = f.name " +
-                            $"WHERE f.location_id IN {Present} AND f.name LIKE ? ESCAPE '\\' GROUP BY f.name ORDER BY f.name COLLATE NOCASE;", 7, LikeText(text));
+            var rows = Rows("SELECT s.s, x.m, x.files, x.vals, n.type, n.level, n.multi FROM (SELECT name_id, max(mapped) AS m, count(DISTINCT location_id) AS files, count(*) AS vals " +
+                            $"FROM tag_fact_c WHERE location_id IN {Present} GROUP BY name_id) x JOIN tag_str s ON s.id = x.name_id LEFT JOIN tag_fact_name n ON n.name = s.s " +
+                            "WHERE s.s LIKE ? ESCAPE '\\' ORDER BY s.s COLLATE NOCASE;", 7, LikeText(text));
             if (rows.Count == 0) { _out.WriteLine(text.Length == 0 ? "The store holds no tag facts." : $"No fact name contains \"{text}\"."); return; }
             Table(new[] { "Name", "Files", "Values", "Declared as" },
                   rows.Select(r => new[] { r[0] + (r[1] == "0" ? " *" : ""), N(r[2]), N(r[3]), r[4] == null ? "" : r[4] + ", " + r[5] + (r[6] == "1" ? ", several allowed" : "") }).ToList());
@@ -287,24 +299,26 @@ namespace Truedat.Store
             name = name.TrimEnd('*').Trim();
             if (name.Length == 0) { _out.WriteLine("values <name>: give a fact name from names."); return; }
             var (match, binds) = NameMatch(name);
-            var rows = Rows($"SELECT value, count(DISTINCT location_id) FROM tag_fact WHERE {match} AND location_id IN {Present} GROUP BY value ORDER BY count(DISTINCT location_id) DESC, value LIMIT {Page};", 2, binds);
+            var rows = Rows($"SELECT value, count(DISTINCT location_id) FROM tag_fact_c WHERE {match} AND location_id IN {Present} GROUP BY value ORDER BY count(DISTINCT location_id) DESC, value LIMIT {Page};", 2, binds);
             if (rows.Count == 0) { _out.WriteLine($"No file carries \"{name}\"."); return; }
-            long distinct = Count($"SELECT count(DISTINCT value) FROM tag_fact WHERE {match} AND location_id IN {Present};", binds);
+            long distinct = Count($"SELECT count(DISTINCT value) FROM tag_fact_c WHERE {match} AND location_id IN {Present};", binds);
             Table(new[] { "Value", "Files" }, rows.Select(r => new[] { r[0]!.Length == 0 ? "(empty)" : Cut(r[0]), N(r[1]) + " file(s)" }).ToList());
             if (distinct > rows.Count) _out.WriteLine($"  the {N(rows.Count)} carried by the most files, of {N(distinct)} values");
         }
 
         void Blocks()
         {
-            var rows = Rows($"SELECT block, count(DISTINCT location_id), count(*) FROM tag_item WHERE location_id IN {Present} GROUP BY block ORDER BY block;", 3);
+            var rows = Rows($"SELECT s.s, x.files, x.items FROM (SELECT block_id, count(DISTINCT location_id) AS files, count(*) AS items FROM tag_item_c WHERE location_id IN {Present} GROUP BY block_id) x " +
+                            "JOIN tag_str s ON s.id = x.block_id ORDER BY s.s;", 3);
             if (rows.Count == 0) { _out.WriteLine("The store holds no tag inventory."); return; }
             Table(new[] { "Block", "Files", "Items" }, rows.Select(r => new[] { r[0] ?? "", N(r[1]), N(r[2]) }).ToList());
         }
 
         void Encodings()
         {
-            var rows = Rows($"SELECT block, coalesce(encoding, '(none)'), count(DISTINCT location_id), count(*), sum(non_ascii) FROM tag_item WHERE kind IN ('text', 'lyrics') AND location_id IN {Present} " +
-                            "GROUP BY block, encoding ORDER BY block, encoding;", 5);
+            var rows = Rows("SELECT b.s, coalesce(e.s, '(none)'), x.files, x.items, x.nonascii FROM (SELECT block_id, encoding_id, count(DISTINCT location_id) AS files, count(*) AS items, sum(non_ascii) AS nonascii " +
+                            $"FROM tag_item_c WHERE kind_id IN ({StrId("text")}, {StrId("lyrics")}) AND location_id IN {Present} GROUP BY block_id, encoding_id) x " +
+                            "JOIN tag_str b ON b.id = x.block_id LEFT JOIN tag_str e ON e.id = x.encoding_id ORDER BY b.s, e.s;", 5);
             if (rows.Count == 0) { _out.WriteLine("The store holds no tag inventory."); return; }
             Table(new[] { "Block", "Declared encoding", "Files", "Items", "Items with a character above 0x7F in single-byte text" },
                   rows.Select(r => new[] { r[0] ?? "", r[1] ?? "", N(r[2]), N(r[3]), N(r[4]) }).ToList());
@@ -355,10 +369,11 @@ namespace Truedat.Store
 
         void Found()
         {
-            if (Count("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tag_found';") == 0) { _out.WriteLine("This store was made before comments and lyrics were read; a scan adds it."); return; }
+            if (Count("SELECT count(*) FROM sqlite_master WHERE name = 'tag_found';") == 0) { _out.WriteLine("This store was made before comments and lyrics were read; a scan adds it."); return; }
             if (_file == null)
             {
-                var all = Rows($"SELECT source, name, count(DISTINCT location_id), count(DISTINCT value) FROM tag_found WHERE location_id IN {Present} GROUP BY source, name ORDER BY source, name;", 4);
+                var all = Rows($"SELECT so.s, n.s, x.files, x.vals FROM (SELECT source_id, name_id, count(DISTINCT location_id) AS files, count(DISTINCT value) AS vals FROM tag_found_c WHERE location_id IN {Present} GROUP BY source_id, name_id) x " +
+                               "JOIN tag_str so ON so.id = x.source_id JOIN tag_str n ON n.id = x.name_id ORDER BY so.s, n.s;", 4);
                 if (all.Count == 0) { _out.WriteLine("Nothing found in any file's comments or lyrics is held."); return; }
                 Table(new[] { "Found in", "Name", "Files", "Distinct values" }, all.Select(r => new[] { r[0] ?? "", r[1] ?? "", N(r[2]), N(r[3]) }).ToList());
                 return;
@@ -377,7 +392,7 @@ namespace Truedat.Store
                   {
                       r[0] ?? "", r[1] ?? "", r[2] ?? "", r[3] ?? "", r[4] == "0" && r[5] == "0" ? "not stated" : r[4] + "x" + r[5], N(r[6]),
                       r[7] == null ? "" : r[7]!.Substring(0, Math.Min(12, r[7]!.Length)),
-                      r[7] == null ? "" : N(Count($"SELECT count(DISTINCT location_id) FROM tag_item WHERE content_sha256 = ? AND location_id IN {Present};", r[7]!)),
+                      r[7] == null ? "" : N(Count($"SELECT count(DISTINCT location_id) FROM tag_item_c WHERE content_sha256 = ? AND location_id IN {Present};", TagStrings.HashValue(r[7])!)),
                   }).ToList());
         }
 

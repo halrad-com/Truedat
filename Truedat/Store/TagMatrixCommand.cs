@@ -33,26 +33,27 @@ namespace Truedat.Store
                 }
                 using (var tx = db.BeginRead())   // one consistent state of the store for every read below
                 {
-                    var names = new List<(string Name, long Files)>();
-                    using (var st = db.Prepare("SELECT p.name, count(*) FROM tag_presence p JOIN track_location l ON l.id = p.location_id " +
-                                               "WHERE l.state = 'present' GROUP BY p.name;"))
-                        while (st.Step()) names.Add((st.GetString(0) ?? "", st.GetInt64(1)));
+                    // Schema 8: read by name id from tag_fact_c (what tag_presence is a view of), and each name looked up once.
+                    var names = new List<(long Id, string Name, long Files)>();
+                    using (var st = db.Prepare("SELECT x.name_id, s.s, x.files FROM (SELECT p.name_id, count(*) AS files FROM (SELECT location_id, name_id FROM tag_fact_c GROUP BY location_id, name_id) p " +
+                                               "JOIN track_location l ON l.id = p.location_id WHERE l.state = 'present' GROUP BY p.name_id) x JOIN tag_str s ON s.id = x.name_id;"))
+                        while (st.Step()) names.Add((st.GetInt64(0), st.GetString(1) ?? "", st.GetInt64(2)));
                     names = names.OrderByDescending(n => n.Files).ThenBy(n => n.Name, StringComparer.Ordinal).ToList();
-                    var col = new Dictionary<string, int>(StringComparer.Ordinal);
-                    for (int i = 0; i < names.Count; i++) col[names[i].Name] = i;
+                    var col = new Dictionary<long, int>();
+                    for (int i = 0; i < names.Count; i++) col[names[i].Id] = i;
 
                     var counts = new Dictionary<long, int[]>();
-                    using (var st = db.Prepare("SELECT location_id, name, value_count FROM tag_presence;"))
+                    using (var st = db.Prepare("SELECT location_id, name_id, count(*) FROM tag_fact_c GROUP BY location_id, name_id;"))
                         while (st.Step())
                         {
-                            if (!col.TryGetValue(st.GetString(1) ?? "", out int c)) continue;
+                            if (!col.TryGetValue(st.GetInt64(1), out int c)) continue;
                             long loc = st.GetInt64(0);
                             if (!counts.TryGetValue(loc, out var row)) counts[loc] = row = new int[names.Count];
                             row[c] = (int)st.GetInt64(2);
                         }
                     // Known = read by a build that stamps it, or holding any tag row (read by an earlier v7 build, before the stamp).
                     var held = new HashSet<long>();
-                    using (var st = db.Prepare("SELECT location_id FROM tag_item UNION SELECT location_id FROM tag_fact;"))
+                    using (var st = db.Prepare("SELECT location_id FROM tag_item_c UNION SELECT location_id FROM tag_fact_c;"))
                         while (st.Step()) held.Add(st.GetInt64(0));
 
                     string tmp = outPath + ".tmp";
