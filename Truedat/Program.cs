@@ -13324,6 +13324,8 @@ namespace Truedat
         /// goes to the --audit log only; a failure is a note there, never a failed scan.</summary>
         static void ReclaimTagStrings(string storePath)
         {
+            // Only after a run that replaced or removed tag rows: nothing else leaves a string unused, and the sweep reads every tag row.
+            if (!global::Truedat.Store.TagStrings.RowsRemovedThisRun) return;
             try
             {
                 using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
@@ -13339,9 +13341,10 @@ namespace Truedat
         {
             try
             {
-                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
-                var h = global::Truedat.Store.RunHistory.Measure(os.Db);
-                Console.WriteLine(RunHistoryLine(h, global::Truedat.Store.RunHistory.AddedSince(os.Db, _scanStartedUtc), removed, _keepRuns));
+                // Read-only: the scan has already opened, migrated and repaired the store; this reads two counts and the page sizes.
+                using var db = global::Truedat.Store.SqliteDb.OpenReadOnly(storePath);
+                var h = global::Truedat.Store.RunHistory.Measure(db, countInUse: false);
+                Console.WriteLine(RunHistoryLine(h, global::Truedat.Store.RunHistory.AddedSince(db, _scanStartedUtc), removed, _keepRuns));
             }
             catch (Exception ex) { LogNote($"  NOTE: run history not measured ({ex.Message})"); }
         }

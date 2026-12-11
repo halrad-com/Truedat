@@ -61,6 +61,8 @@ namespace Truedat
                 assert(m.Runs == total, $"run history: every run is counted ({m.Runs} of {total})");
                 long named = long.Parse(db.ExecScalar("SELECT count(*) FROM run r WHERE EXISTS (SELECT 1 FROM track_content c WHERE c.run_id = r.id) OR EXISTS (SELECT 1 FROM track_copy c WHERE c.run_id = r.id OR c.tags_read_run_id = r.id) OR EXISTS (SELECT 1 FROM conflict c WHERE c.run_a = r.id OR c.run_b = r.id) OR EXISTS (SELECT 1 FROM value v WHERE v.run_id = r.id) OR EXISTS (SELECT 1 FROM track_duration d WHERE d.run_id = r.id);") ?? "0");
                 assert(m.InUse == named && named >= 3, $"run history: the runs a stored row names are counted as in use ({m.InUse}, expected {named})");
+                var quick = RunHistory.Measure(db, countInUse: false);
+                assert(quick.Runs == total && quick.InUse == 0, $"run history: the scan's measure counts runs and skips the in-use count ({quick.Runs}, {quick.InUse})");
                 long pageSize = long.Parse(db.ExecScalar("PRAGMA page_size;") ?? "0");
                 assert(m.Bytes == null || (m.Bytes > 0 && m.Bytes % pageSize == 0), $"run history: its bytes are whole pages, or not measured ({m.Bytes})");
                 assert(m.BytesPerRun == null || Math.Abs(m.BytesPerRun.Value - m.Bytes!.Value / (double)m.Runs) < 1e-9, "run history: bytes per run is bytes over runs");

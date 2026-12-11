@@ -51,6 +51,10 @@ namespace Truedat.Store
         }
 
         /// <summary>Removes every inventory row of a location (one about to be deleted, or one whose set is being replaced).</summary>
-        internal static void Forget(StoreDal dal, long locationId) => dal.ExecBound("DELETE FROM tag_item_c WHERE location_id = ?;", locationId);
+        internal static void Forget(StoreDal dal, long locationId)
+        {
+            dal.ExecBound("DELETE FROM tag_item_c WHERE location_id = ?;", locationId);
+            TagStrings.RowsRemovedThisRun = true;
+        }
     }
 }

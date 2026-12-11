@@ -39,6 +39,11 @@ namespace Truedat.Store
 
         static int Nibble(char c) => c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 
+        /// <summary>Set when this process removed or replaced tag rows (the writers' Forget): only then can a string have become unused, so
+        /// the end-of-scan reclaim runs only then. A store left with unused strings by an earlier run is reclaimed by the next run that
+        /// changes tags.</summary>
+        internal static volatile bool RowsRemovedThisRun;
+
         /// <summary>Every column that names a string, read from the tables' own foreign keys to tag_str, so a later column is covered.</summary>
         internal static System.Collections.Generic.List<(string Table, string Column)> Referrers(SqliteDb db)
         {

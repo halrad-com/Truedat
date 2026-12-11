@@ -44,11 +44,13 @@ namespace Truedat.Store
             => referrers.Count == 0 ? "SELECT NULL WHERE 0"
              : string.Join(" UNION ", referrers.Select(kv => $"SELECT \"{kv.Value}\" FROM \"{kv.Key}\" WHERE \"{kv.Value}\" IS NOT NULL"));
 
-        internal static RunHistory Measure(SqliteDb db)
+        /// <summary><paramref name="countInUse"/>: whether to count the runs a stored row names, which reads every table that names a
+        /// run (value has no index on run_id, so the whole of it). --store-info asks; the scan's line does not print it and skips it.</summary>
+        internal static RunHistory Measure(SqliteDb db, bool countInUse = true)
         {
             var h = new RunHistory();
             h.Runs = long.Parse(db.ExecScalar("SELECT count(*) FROM run;") ?? "0");
-            h.InUse = long.Parse(db.ExecScalar($"SELECT count(*) FROM run WHERE id IN ({NamedRuns(Referrers(db))});") ?? "0");
+            if (countInUse) h.InUse = long.Parse(db.ExecScalar($"SELECT count(*) FROM run WHERE id IN ({NamedRuns(Referrers(db))});") ?? "0");
             h.Bytes = PageBytes(db);
             return h;
         }

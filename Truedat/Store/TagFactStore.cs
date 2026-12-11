@@ -76,6 +76,7 @@ namespace Truedat.Store
         internal static void Forget(StoreDal dal, long locationId)
         {
             dal.ExecBound("DELETE FROM tag_fact_c WHERE location_id = ?;", locationId);
+            TagStrings.RowsRemovedThisRun = true;
             dal.ExecBound("DELETE FROM tag_copy WHERE location_id = ?;", locationId);
         }
 

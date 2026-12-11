@@ -79,12 +79,14 @@ namespace Truedat
                 var items = new List<TagItems.Row> { new TagItems.Row { Block = "ID3v2.3", Id = "APIC", Detail = "", Kind = "picture", Bytes = 10, Mime = "image/jpeg", PictureType = "FrontCover", Sha256 = hex, Width = 2, Height = 3 } };
                 var found = new List<TagMining.Found> { new TagMining.Found { Source = "comment", Name = "url", Value = "http://x", Origin = "ID3v2.3 COMM" } };
                 bool wrote;
+                TagStrings.RowsRemovedThisRun = false;
                 using (var tx = os.Db.BeginTransaction())
                 {
                     wrote = TagFactStore.Write(os.Dal, loc, facts, stamp) & TagItemStore.Write(os.Dal, loc, items) & TagFoundStore.Write(os.Dal, loc, found);
                     tx.Complete();
                 }
                 assert(wrote, "schema 8 writers: a new set of facts, items and found rows is written");
+                assert(TagStrings.RowsRemovedThisRun, "schema 8 writers: a write that replaces a copy's rows marks the run, so the end-of-scan string cleanup runs");
                 string Q(string sql) => os.Db.ExecScalar(sql) ?? "(null)";
                 assert(Q("SELECT group_concat(name || '|' || value || '|' || source || '|' || mapped || '|' || updated_utc, ';') FROM (SELECT * FROM tag_fact ORDER BY name);")
                        == $"My Tag|v|ID3v2.3 TXXX:My Tag|0|{stamp};title|T|ID3v2.3 TIT2|1|{stamp}",
