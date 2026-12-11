@@ -20,6 +20,10 @@ namespace Truedat
             TestStore(assert);
             TestCapture(assert);
             TestAnalysisView(assert);
+            TestReadFailure(assert);
+            TestBackfillScope(assert);
+            TestBadLength(assert);
+            TestCachedFolderCli(assert);
         }
 
         /// <summary>The analysis view gives each present copy its media's values as plain numbers: what was imported comes back,
@@ -171,11 +175,226 @@ namespace Truedat
                 Program.ReadSmfmInto(on, path);
                 assert(on.SmfmRead && on.SmfmPayload?.SequenceEqual(payload) == true && on.SmfmCarrier == "flac", "smfm capture: SMFM on reads the payload for the store");
                 var none = new TrackEntry();
-                Program.ReadSmfmInto(none, Path.Combine(dir, "none.flac"));
+                var plainPath = Path.Combine(dir, "none.flac"); File.WriteAllBytes(plainPath, PlainFlac());
+                Program.ReadSmfmInto(none, plainPath);
                 assert(none.SmfmRead && none.SmfmPayload == null, "smfm capture: a file with no payload is read as having none");
             }
             catch (Exception ex) { assert(false, "smfm capture: " + ex.GetType().Name + ": " + ex.Message); }
             finally { Program._noSmfm = wasOff; try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>N1: a read that fails is not a read that found none. A failed SMFM read leaves the store's blocks; only a read
+        /// that opened the file and found no payload removes them. Scan and backfill alike.</summary>
+        static void TestReadFailure(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            bool wasOff = Program._noSmfm;
+            var wasStore = Program._storePath;
+            try
+            {
+                Program._noSmfm = false;
+                var payload = Payload();
+                var path = Path.Combine(dir, "held.flac");
+                File.WriteAllBytes(path, Flac(payload));
+                var plain = Path.Combine(dir, "plain.flac");
+                File.WriteAllBytes(plain, PlainFlac());
+                var store = Path.Combine(dir, "truedat.db");
+                Import(store, Entry(true, payload));
+
+                var failed = new TrackEntry();
+                using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var none = SmfmReader.ReadPayload(path, out _, out bool didFail);
+                    assert(none == null && didFail, "smfm read: a file another program holds is a failed read, not a file with none");
+                    Program.ReadSmfmInto(failed, path);
+                    Program._storePath = store;
+                    Program.ApplyBackfillSmfm(path);
+                    Program._storePath = wasStore;
+                }
+                assert(!failed.SmfmRead, "smfm read: a failed read is not marked read, so the store keeps what it holds");
+                assert(!Program._smfmBackfilled.ContainsKey(path), "smfm backfill: a failed read is not written to the store");
+                Import(store, failed);
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                    assert(os.Db.ExecScalar("SELECT count(*) FROM smfm;") == "7", "smfm store: after a failed read the copy keeps its blocks");
+
+                var absent = new TrackEntry();
+                Program.ReadSmfmInto(absent, plain);
+                assert(absent.SmfmRead && absent.SmfmPayload == null, "smfm read: a FLAC that opens and holds no payload is read as having none");
+                Import(store, absent);
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                    assert(os.Db.ExecScalar("SELECT count(*) FROM smfm_copy;") == "0", "smfm store: a read that found none removes the copy's blocks");
+            }
+            catch (Exception ex) { assert(false, "smfm read failure: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { Program._noSmfm = wasOff; Program._storePath = wasStore; Program._smfmBackfilled.Clear(); try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>A FLAC with STREAMINFO only: it opens and holds no SMFM payload.</summary>
+        static byte[] PlainFlac()
+        {
+            var f = new List<byte>(Encoding.ASCII.GetBytes("fLaC"));
+            f.AddRange(new byte[] { 0x80, 0, 0, 34 }); f.AddRange(new byte[34]);
+            return f.ToArray();
+        }
+
+        /// <summary>N2: the backfill writes to this computer's copy of a path, never to another machine's copy at the same path,
+        /// whichever row the store lists last.</summary>
+        static void TestBackfillScope(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                foreach (bool remove in new[] { false, true })
+                {
+                    string root = Path.Combine(dir, remove ? "r" : "w");
+                    string music = Path.Combine(root, "m"); Directory.CreateDirectory(music);
+                    string file = Path.Combine(music, "x.flac");
+                    string store = Path.Combine(root, "truedat.db");
+                    var mine = Payload(); var theirs = Payload(tail: new byte[] { 4, 4, 4 }); var fresh = Payload(tail: new byte[] { 6 });
+                    var e = Entry(true, mine);
+                    ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [file] = e },
+                        music, "primary", true, "essentia", "x", "fixture", null, null);
+                    long local, foreign;
+                    string now = DateTime.UtcNow.ToString("o");
+                    using (var os = OpenStore.Open(store, false, "selftest", now))
+                    using (var tx = os.Db.BeginTransaction())
+                    {
+                        var dal = os.Dal;
+                        string other = Uuid7.New();
+                        dal.InsertMachine(other, "OTHER-HOST", now);
+                        long otherRoot = dal.EnsureRoot(other, music, "mirror", now);
+                        using (var st = os.Db.Prepare("SELECT id FROM track_location;")) { st.Step(); local = st.GetInt64(0); }
+                        var cols = new List<string>();
+                        using (var st = os.Db.Prepare("PRAGMA table_info(track_location);")) while (st.Step()) cols.Add(st.GetString(1)!);
+                        string copy = string.Join(", ", cols.Where(c => c != "id"));
+                        string pick = string.Join(", ", cols.Where(c => c != "id").Select(c => c == "root_id" ? otherRoot.ToString() : c));
+                        os.Db.Exec($"INSERT INTO track_location({copy}) SELECT {pick} FROM track_location WHERE id = {local};");
+                        using (var st = os.Db.Prepare("SELECT max(id) FROM track_location;")) { st.Step(); foreign = st.GetInt64(0); }
+                        SmfmStore.Write(dal, foreign, theirs, "flac", now);
+                        tx.Complete();
+                    }
+                    var write = new Dictionary<string, (byte[]? Payload, string? Carrier)>(PathComparer.Instance) { [file] = remove ? (null, null) : (fresh, "flac") };
+                    int changed = SmfmStore.WriteByPath(store, write);
+                    using (var os = OpenStore.Open(store, false, "selftest", now))
+                    {
+                        var l = SmfmStore.Held(os.Dal, local, out _);
+                        var f = SmfmStore.Held(os.Dal, foreign, out _);
+                        string what = remove ? "a read that found none" : "a new payload";
+                        assert(changed == 1 && (remove ? l == null : l?.SequenceEqual(fresh) == true), $"smfm backfill: {what} reaches this computer's copy");
+                        assert(f?.SequenceEqual(theirs) == true, $"smfm backfill: {what} leaves another machine's copy at the same path as it was");
+                    }
+                }
+            }
+            catch (Exception ex) { assert(false, "smfm backfill scope: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>N4: a block whose stated length runs past the end of the payload, however large, is kept as the opaque tail
+        /// and never sized from that length; a store batch holding it commits its other entries too.</summary>
+        static void TestBadLength(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var gbpm = BitConverter.GetBytes(120.5f); Array.Reverse(gbpm);
+                var bad = new List<byte>(Block("GBPM", gbpm));
+                var huge = Block("STMM", new byte[3]);
+                huge[16] = 0x7f; huge[17] = 0xff; huge[18] = 0xff; huge[19] = 0xff;
+                bad.AddRange(huge);
+                var payload = bad.ToArray();
+                List<SmfmReader.Block>? blocks = null;
+                try { blocks = SmfmReader.SplitBlocks(payload); } catch (Exception ex) { assert(false, "smfm: a stated length past the end threw " + ex.GetType().Name); }
+                if (blocks != null)
+                    assert(blocks.Count == 2 && blocks[0].Tag == "GBPM" && blocks[1].Tag == "" && SmfmReader.JoinBlocks(blocks).SequenceEqual(payload),
+                        $"smfm: a block whose length is past the end is the opaque tail, nothing lost ({string.Join(",", blocks.Select(b => b.Tag))})");
+                var store = Path.Combine(dir, "truedat.db");
+                var good = Entry(true, Payload());
+                var odd = Entry(true, payload); odd.AudioStreamSha256 = new string('d', 64);
+                ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\a.flac"] = good, [@"D:\music\b.flac"] = odd },
+                    @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                assert(os.Db.ExecScalar("SELECT count(*) FROM smfm_copy;") == "2", "smfm store: a batch with a malformed payload commits both copies' blocks");
+            }
+            catch (Exception ex) { assert(false, "smfm bad length: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>N3: a cached --folder run with SMFM read and --refresh-smfm fills the store's blocks, through the real
+        /// command line, not only the catalog's fields.</summary>
+        static void TestCachedFolderCli(Action<bool, string> assert)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var exeDir = Path.GetDirectoryName(exe) ?? ".";
+            var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
+            if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
+            {
+                Console.WriteLine("  NOT RUN  SMFM on a cached folder scan: needs essentia_streaming_extractor_music.exe and ffmpeg.exe beside the test binary");
+                return;
+            }
+            var root = NewDir();
+            bool keep = false;
+            try
+            {
+                var music = Path.Combine(root, "music"); Directory.CreateDirectory(music);
+                var tone = Path.Combine(music, "tone.flac");
+                Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=440:duration=25 -ac 2 -ar 44100 -y tone.flac", out _, out _);
+                string Q(string v) => "\"" + v + "\"";
+                var catalog = Path.Combine(root, "mbxmoods.json");
+                var store = Path.Combine(root, "truedat.db");
+                string args = "--no-config --folder " + Q(music) + " --moods " + Q(catalog) + " --store " + Q(store) + " -p 1";
+                var first = Child(exe, root, args, out int firstExit, out _);
+                File.WriteAllText(Path.Combine(root, "first.log"), first);
+                var stamp = File.GetLastWriteTimeUtc(tone);
+                File.WriteAllBytes(tone, WithSmfm(File.ReadAllBytes(tone), Payload()));
+                File.SetLastWriteTimeUtc(tone, stamp);   // unchanged to the scan: a cached hit
+                var second = Child(exe, root, args + " --smfm --refresh-smfm", out int secondExit, out _);
+                File.WriteAllText(Path.Combine(root, "second.log"), second);
+                string held;
+                using (var db = SqliteDb.OpenReadOnly(store)) held = db.ExecScalar("SELECT count(*) FROM smfm_copy;") ?? "";
+                bool ok = firstExit == 0 && secondExit == 0 && second.Contains("CACHED") && held == "1";
+                if (!ok) keep = true;
+                assert(ok, $"smfm cached folder: --refresh-smfm on a cached track fills the store's blocks (exits {firstExit}/{secondExit}, cached {second.Contains("CACHED")}, copies {held})" + (ok ? "" : "  [fixture kept: " + root + "]"));
+            }
+            catch (Exception ex) { keep = true; assert(false, "smfm cached folder: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
+            finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
+        }
+
+        /// <summary>The FLAC with an SMFM APPLICATION block added as its last metadata block, audio untouched.</summary>
+        static byte[] WithSmfm(byte[] flac, byte[] payload)
+        {
+            var o = new List<byte>(flac.Take(4));
+            int p = 4;
+            while (true)
+            {
+                bool last = (flac[p] & 0x80) != 0;
+                int len = (flac[p + 1] << 16) | (flac[p + 2] << 8) | flac[p + 3];
+                o.Add((byte)(flac[p] & 0x7f)); o.AddRange(flac.Skip(p + 1).Take(3 + len));
+                p += 4 + len;
+                if (last) break;
+            }
+            int n = payload.Length + 4;
+            o.AddRange(new byte[] { 0x80 | 2, (byte)(n >> 16), (byte)(n >> 8), (byte)n });
+            o.AddRange(Encoding.ASCII.GetBytes("SMFM")); o.AddRange(payload);
+            o.AddRange(flac.Skip(p));
+            return o.ToArray();
+        }
+
+        internal static string Child(string exe, string cwd, string args, out int exitCode, out string stderrText) => Child(exe, cwd, args, out exitCode, out _, out stderrText);
+
+        internal static string Child(string exe, string cwd, string args, out int exitCode, out string stdoutText, out string stderrText)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exe, WorkingDirectory = cwd, Arguments = args, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+            };
+            using var child = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("could not start the child");
+            child.StandardInput.Close();
+            var stdout = child.StandardOutput.ReadToEndAsync(); var stderr = child.StandardError.ReadToEndAsync();
+            if (!child.WaitForExit(180000)) { try { child.Kill(); } catch { } throw new TimeoutException("the child did not exit within 180 seconds"); }
+            exitCode = child.ExitCode;
+            stderrText = stderr.GetAwaiter().GetResult();
+            stdoutText = stdout.GetAwaiter().GetResult();
+            return stdoutText + stderrText;
         }
     }
 }

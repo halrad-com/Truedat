@@ -42,9 +42,15 @@ namespace Truedat
         /// Header-only read — never decodes audio.</summary>
         /// <summary>The file's SMFM payload exactly as stored, and the carrier it came from (flac, mp3, m4a, wma); null when the
         /// file has none or is not a format that carries one. Never throws.</summary>
-        internal static byte[]? ReadPayload(string path, out string? carrier)
+        internal static byte[]? ReadPayload(string path, out string? carrier) => ReadPayload(path, out carrier, out _);
+
+        /// <summary>As <see cref="ReadPayload(string, out string?)"/>, and says whether the read failed: null with
+        /// <paramref name="failed"/> false = the file opened and holds no payload; null with it true = the file could not be read
+        /// (another program holds it, it is gone), which says nothing about a payload, so nothing may be removed on it.</summary>
+        internal static byte[]? ReadPayload(string path, out string? carrier, out bool failed)
         {
             carrier = null;
+            failed = false;
             try
             {
                 var ext = Path.GetExtension(path);
@@ -62,7 +68,7 @@ namespace Truedat
                 if (payload == null) carrier = null;
                 return payload;
             }
-            catch { carrier = null; return null; }
+            catch { carrier = null; failed = true; return null; }
         }
 
         /// <summary>One block of a payload as it sits on disk: its four-character tag, the twelve bytes between the tag and the
@@ -78,7 +84,7 @@ namespace Truedat
             while (p + 20 <= payload.Length && HasKnownMagic(payload, p))
             {
                 int plen = (payload[p + 16] << 24) | (payload[p + 17] << 16) | (payload[p + 18] << 8) | payload[p + 19];
-                if (plen < 0 || p + 20 + plen > payload.Length) break;
+                if (plen < 0 || plen > payload.Length - p - 20) break;   // by subtraction: a stated length near 2^31 overflowed the sum and passed (review 2026-12-11 N4)
                 var b = new Block { Tag = Encoding.ASCII.GetString(payload, p, 4), Head = new byte[12], Data = new byte[plen] };
                 Buffer.BlockCopy(payload, p + 4, b.Head, 0, 12);
                 Buffer.BlockCopy(payload, p + 20, b.Data, 0, plen);

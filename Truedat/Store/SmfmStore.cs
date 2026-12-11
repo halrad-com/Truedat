@@ -62,9 +62,7 @@ namespace Truedat.Store
             string now = DateTime.UtcNow.ToString("o");
             int changed = 0;
             using var os = OpenStore.Open(storePath, false, VersionInfo.Display, now);
-            var ids = new Dictionary<string, long>(PathComparer.Instance);
-            using (var st = os.Db.Prepare("SELECT id, display_path FROM track_location WHERE state = 'present';"))
-                while (st.Step()) { var p = st.GetString(1); if (p != null) ids[p] = st.GetInt64(0); }
+            var ids = LocalCopies.Ids(os.Db, Environment.MachineName);   // this computer's copy, never another machine's at the same path
             using (var tx = os.Db.BeginTransaction())
             {
                 foreach (var kv in byPath)

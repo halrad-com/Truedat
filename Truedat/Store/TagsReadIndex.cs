@@ -26,9 +26,7 @@ namespace Truedat.Store
                 var map = new Dictionary<string, DateTime>(PathComparer.Instance);
                 using (var db = SqliteDb.OpenReadOnly(storePath))
                 using (var st = db.Prepare(
-                    "SELECT display_path, tags_read_utc FROM present_copy WHERE root_role = 'primary' " +
-                    "AND (hostname = ?1 COLLATE NOCASE OR machine_id = (SELECT value FROM store_meta WHERE key = 'machine_id')) " +
-                    "ORDER BY hostname = ?1 COLLATE NOCASE;").Bind(1, currentHost))   // this host's row last, so it wins a path both hold
+                    $"SELECT display_path, tags_read_utc FROM present_copy WHERE {LocalCopies.Where} {LocalCopies.ThisHostLast};").Bind(1, currentHost))   // this host's row last, so it wins a path both hold
                     while (st.Step())
                     {
                         var path = st.GetString(0);

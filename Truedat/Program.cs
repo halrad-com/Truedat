@@ -1563,7 +1563,7 @@ namespace Truedat
         static bool _audit;
         // v2 store (S1, C7): --store / --export-root as seen by verbs that run deep in the scan path
         // (RunDuplicates(outputDir)) and cannot see Main's locals. Null = the JSON-backed path, unchanged.
-        static string? _storePath;
+        internal static string? _storePath;
         static string? _storeExportRoot;
         /// <summary>Every path the running scan will consider, captured once before analysis starts: the root hint for its store
         /// flushes, beside the catalog's keys. The catalog alone is not enough on a FRESH scan — at the first checkpoint it holds only
@@ -10898,18 +10898,21 @@ namespace Truedat
         internal static void ReadSmfmInto(TrackEntry entry, string file)
         {
             if (_noSmfm) return;   // not read: the store keeps what it holds
-            entry.SmfmPayload = SmfmReader.ReadPayload(file, out var carrier);
+            var payload = SmfmReader.ReadPayload(file, out var carrier, out bool failed);
+            if (failed) { global::Truedat.Store.StoreLog.Debug($"smfm not read, the store keeps what it holds: {file}"); return; }   // a failed read is not a file with none (review 2026-12-11 N1)
+            entry.SmfmPayload = payload;
             entry.SmfmCarrier = carrier;
             entry.SmfmRead = true;
         }
 
         /// <summary>Each walked file's SMFM payload, read by the backfill's identity tier for the store (null value: none).</summary>
-        static readonly ConcurrentDictionary<string, (byte[]? Payload, string? Carrier)> _smfmBackfilled = new ConcurrentDictionary<string, (byte[]?, string?)>(PathComparer.Instance);
+        internal static readonly ConcurrentDictionary<string, (byte[]? Payload, string? Carrier)> _smfmBackfilled = new ConcurrentDictionary<string, (byte[]?, string?)>(PathComparer.Instance);
 
-        static void ApplyBackfillSmfm(string path)
+        internal static void ApplyBackfillSmfm(string path)
         {
             if (_storePath == null || _noSmfm) return;
-            var payload = SmfmReader.ReadPayload(path.Length >= 260 ? ExtendedLengthPath(path) : path, out var carrier);
+            var payload = SmfmReader.ReadPayload(path.Length >= 260 ? ExtendedLengthPath(path) : path, out var carrier, out bool failed);
+            if (failed) { global::Truedat.Store.StoreLog.Debug($"smfm not read, the store keeps what it holds: {path}"); return; }
             _smfmBackfilled[path] = (payload, carrier);
         }
 
@@ -29487,7 +29490,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static void RecordPerFileCacheHit(string key, TrackEntry entry)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
-            if (_storePath != null) ReadTagsInto(entry, key.Length >= 260 ? ExtendedLengthPath(key) : key);
+            if (_storePath != null)
+            {
+                string file = key.Length >= 260 ? ExtendedLengthPath(key) : key;
+                ReadTagsInto(entry, file);
+                ReadSmfmInto(entry, file);   // the store's SMFM blocks too, as a library scan's cache hit reads them (review 2026-12-11 N3)
+            }
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }
 
@@ -31549,10 +31557,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Console.Error.WriteLine($"Error: --inspect file not found: {path}");
                 return 1;
             }
+            using var scope = new JsonConsoleScope(json);   // with --json, what the helpers print (a catalog warning) goes to stderr (review 2026-12-11 N5)
             var report = FileInspect.Read(path);
             InspectIdentity(report);
             InspectCatalog(report, catalog);
-            if (json) { Console.Out.Write(FileInspect.ToJson(report)); Console.Out.WriteLine(); return 0; }   // stdout holds the JSON and nothing else
+            if (json) { scope.ResultWriter.Write(FileInspect.ToJson(report)); scope.ResultWriter.WriteLine(); return 0; }   // stdout holds the JSON and nothing else
             foreach (var line in FileInspect.Render(report, full)) Console.WriteLine(line);
             return 0;
         }

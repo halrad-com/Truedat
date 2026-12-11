@@ -22,6 +22,7 @@ namespace Truedat
                 Mp3EndToEnd(assert, dir);
                 FlacEndToEnd(assert, dir);
                 Unreadable(assert, dir);
+                JsonCli(assert, dir);
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
@@ -314,6 +315,31 @@ namespace Truedat
             try { r = FileInspect.Read(path); } catch (Exception ex) { threw = ex.GetType().Name; }
             assert(threw == null && r != null && r.Size == 4096, $"inspect: a file the tag reader cannot make sense of still gets a report ({threw})");
             assert(r != null && FileInspect.Render(r, false).Count > 0, "inspect: and that report prints");
+        }
+
+        /// <summary>N5: --inspect --json through the command line keeps stdout one JSON document when the catalog cannot be read:
+        /// the loader's warning goes to stderr.</summary>
+        static void JsonCli(Action<bool, string> assert, string dir)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var clip = Path.Combine(dir, "clip.flac");
+            var src = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "..", "..", "..", "..", "tests", "edges", "fixtures", "clip-44k-stereo-short.flac");
+            if (!File.Exists(src)) { Console.WriteLine("  NOT RUN  inspect json through the command line: the repo's test clip is not beside the build"); return; }
+            File.Copy(src, clip, true);
+            var catalog = Path.Combine(dir, "held", "mbxmoods.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(catalog)!);
+            File.WriteAllText(catalog, "{\"tracks\":{}}");
+            try
+            {
+                string stdout, stderr; int exit;
+                using (new FileStream(catalog, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    SmfmCaptureSelfTest.Child(exe, dir, "--no-config --inspect \"" + clip + "\" --moods \"" + catalog + "\" --json", out exit, out stdout, out stderr);
+                bool parses;
+                try { using (System.Text.Json.JsonDocument.Parse(stdout)) parses = true; } catch { parses = false; }
+                assert(exit == 0 && parses, $"inspect json cli: with the catalog held by another program, stdout is still one JSON document (exit {exit}, starts {(stdout.Length > 40 ? stdout.Substring(0, 40) : stdout).Replace("\r", " ").Replace("\n", " ")})");
+                assert(stderr.Contains("WARNING"), "inspect json cli: and the catalog warning goes to stderr");
+            }
+            catch (Exception ex) { assert(false, "inspect json cli: threw " + ex.GetType().Name + ": " + ex.Message); }
         }
     }
 }
