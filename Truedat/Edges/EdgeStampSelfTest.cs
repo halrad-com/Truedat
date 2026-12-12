@@ -32,6 +32,40 @@ namespace Truedat.Edges
             Block(assert, "older-only rows", () => TestOlderOnly(assert));
             Block(assert, "publish fails after restamp", () => TestPublishFailsAfterRestamp(assert));
             Block(assert, "algorithm generation", () => TestAlgorithmGeneration(assert));
+            Block(assert, "older extractor's edges", () => TestOlderExtractorEdges(assert));
+        }
+
+        /// <summary>Review X1 (2026-12-12): edges made by an extractor before build 10 hold the old loudness. --refresh makes them again
+        /// once the newer extractor is installed, once, and an older extractor never asks for any.</summary>
+        static void TestOlderExtractorEdges(Action<bool, string> assert)
+        {
+            using var d = new Dir("oldext");
+            var store = d.P("truedat.db");
+            BuildStore(d.Root, store);
+            using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            var x = os.Db.ExecScalar("SELECT content_key FROM track_content WHERE content_key_kind <> 'entity' ORDER BY content_key LIMIT 1;") ?? "";
+            var entity = os.Db.ExecScalar("SELECT entity_id FROM track_content WHERE content_key = '" + x + "';") ?? "";
+            void Fold(string extractor, string status = "ok")
+            {
+                using var tx = os.Db.BeginTransaction();
+                var fold = EdgeSelfTest.SyntheticFold(d.Root, status == "ok" ? 240 : 10, true); fold.Extractor = extractor;
+                os.Dal.EnsureProducer(EdgeStore.ProducerKey, Current, "analysis", needsAudio: true);
+                long run = os.Dal.InsertRun(EdgeStore.ProducerKey, Current, entity, x, KindSha, null, DateTime.UtcNow.ToString("o"), 1, "selftest", "selftest", "ok", null, null, null, "selftest");
+                EdgeStore.Write(os.Dal, x, KindSha, run, fold, false); tx.Complete();
+            }
+            bool Asked(string? installed, bool includeFailed = false) => os.Dal.ContentKeysWithOlderEdges(EdgeStore.ProducerKey, Current, installed, includeFailed).Contains(x);
+            assert(x.Length == 64 && !Asked("output-x64.10"), "a track with no edges is not on this list (the lacking list has it)");
+            Fold("output-x64.9");
+            assert(Asked("output-x64.10"), "edges made by .9, with .10 installed: --refresh makes them again");
+            assert(!Asked("output-x64.9") && !Asked("output-x64.8") && !Asked("unknown") && !Asked(null), "with an older extractor installed none is asked for, so it cannot loop");
+            os.Dal.InsertRun(EdgeStore.ProducerKey, Current, entity, x, KindSha, null, DateTime.UtcNow.ToString("o"), 1, "selftest", "selftest", "failed", null, null, "selftest", "selftest");
+            assert(!Asked("output-x64.10") && Asked("output-x64.10", includeFailed: true), "a fold that failed since is not tried on every --refresh, only with --retry-errors");
+            Fold("output-x64.10");
+            assert(!Asked("output-x64.10") && !Asked("output-x64.10", includeFailed: true), "made by .10: done");
+            Fold("");
+            assert(Asked("output-x64.10"), "edges that name no extractor are older");
+            Fold("output-x64.9", status: "unavailable");
+            assert(!Asked("output-x64.10"), "a track too short for edges is not analyzed again for them");
         }
 
         /// <summary>R4: a fold-rule change is a new producer version (EdgeSettings' own contract). The key estimator changed in 969086f;

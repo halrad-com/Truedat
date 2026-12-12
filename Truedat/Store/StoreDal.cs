@@ -895,6 +895,27 @@ namespace Truedat.Store
             return set;
         }
 
+        /// <summary>The tracks whose edges an older extractor made, when the one this run uses makes them from different frames: from
+        /// build 10 on the loudness counts low bass in full, and an edge's loudness is folded from it. They are asked for again by
+        /// --refresh, as a track with no edges is. An older extractor asks for none. A track whose fold failed since is left out
+        /// unless <paramref name="includeFailed"/>, the rule of <see cref="ContentKeysLackingEdges"/>; so is one too short for edges.</summary>
+        internal HashSet<string> ContentKeysWithOlderEdges(string producerKey, string version, string? installedBuild, bool includeFailed)
+        {
+            const int FullBassFrom = 10;
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Program.ExtractorBuildNumber(installedBuild) < FullBassFrom) return set;
+            using var st = Db.Prepare(
+                "SELECT c.content_key, x.txt FROM track_content c " +
+                "JOIN value s ON s.content_hash = c.content_key AND s.producer_key = ?1 AND s.producer_version = ?2 AND s.segment_id = 0 AND s.field = 'edges.status' AND s.txt = 'ok' " +
+                "LEFT JOIN value x ON x.content_hash = c.content_key AND x.producer_key = ?1 AND x.producer_version = ?2 AND x.segment_id = 0 AND x.field = 'edges.extractor' " +
+                "WHERE c.content_key_kind <> 'entity' " +
+                "AND (?3 = 1 OR NOT EXISTS (SELECT 1 FROM run r WHERE r.entity_id = c.entity_id AND r.producer_key = ?1 AND r.producer_version = ?2 AND +r.outcome = 'failed' " +
+                "AND coalesce(r.failed_components, '') <> 'spill-lost' AND r.id > coalesce(s.run_id, 0)));");
+            st.Bind(1, producerKey); st.Bind(2, version); st.Bind(3, includeFailed ? 1L : 0L);
+            while (st.Step()) if (Program.ExtractorBuildNumber(st.GetString(1)) < FullBassFrom) set.Add(st.GetString(0)!);
+            return set;
+        }
+
         /// <summary>Every hashed content key the store holds (the lacking-edges query's own <c>content_key_kind &lt;&gt; 'entity'</c> filter):
         /// a catalog entry whose sha is not in this set is invisible to <see cref="ContentKeysLackingEdges"/>, so --refresh cannot
         /// re-analyse it for edges (keeper 083 / TDA 062, N1 — the scan says so).</summary>

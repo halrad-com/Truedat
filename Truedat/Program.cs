@@ -2778,10 +2778,16 @@ namespace Truedat
         /// output-x64.5): TempoCNN's fields exist from output-x64.9 on, averages over the sound only from output-x64.10. A missing or unreadable id is an older build.</summary>
         internal static int ChromaFoldForBuild(string? build)
         {
+            int n = ExtractorBuildNumber(build);
+            return n >= 10 ? ChromaFoldCurrent : n >= 9 ? ChromaFoldTempo : ChromaFoldBeforeTempo;
+        }
+
+        /// <summary>The number in an extractor's build id; 0 for a missing or unreadable one, which is an older build.</summary>
+        internal static int ExtractorBuildNumber(string? build)
+        {
             const string prefix = "output-x64.";
             return build != null && build.StartsWith(prefix, StringComparison.Ordinal)
-                   && int.TryParse(build.Substring(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n)
-                   && n >= 9 ? (n >= 10 ? ChromaFoldCurrent : ChromaFoldTempo) : ChromaFoldBeforeTempo;
+                   && int.TryParse(build.Substring(prefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : 0;
         }
         /// <summary><c>--refresh-chroma</c>: re-analyze every track that does not carry the current marker. Opt-in — on
         /// a library scanned before the marker's current number that is every track, a full pass.</summary>
@@ -12924,6 +12930,7 @@ namespace Truedat
         {
             _edgesStale = null;
             _edgesHeld = null;
+            int older = 0;
             // Keeper 083/084, TDA 062/063 (N1): with no store yet, --refresh used to fall silent here and the scan reported "0 edge rows
             // written", exit 0, with no hint. Noted only for refresh + a store path + edges + no store file — never for the other
             // reasons this returns early (no refresh, no store, no edges), which are not asking for edges at all. Printed once the
@@ -12936,9 +12943,12 @@ namespace Truedat
                 using (var os = global::Truedat.Store.OpenStore.Open(_storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 {
                     _edgesStale = os.Dal.ContentKeysLackingEdges(global::Truedat.Edges.EdgeStore.ProducerKey, _edgeSettings.ProducerVersion, retryErrors);
+                    var made = os.Dal.ContentKeysWithOlderEdges(global::Truedat.Edges.EdgeStore.ProducerKey, _edgeSettings.ProducerVersion, global::Truedat.Store.ScanSink.ExtractorBuild, retryErrors);
+                    older = made.Count; _edgesStale.UnionWith(made);
                     _edgesHeld = os.Dal.ContentKeysHeld();
                 }
-                Console.WriteLine($"  Edges:      {_edgesStale.Count:N0} tracks in the store lack edge rows at {_edgeSettings.ProducerVersion}; --refresh re-analyses them in this scan" +
+                if (older > 0) Console.WriteLine($"  Edges:      {older:N0} tracks have edges an older extractor made; --refresh makes them again in this scan");
+                Console.WriteLine($"  Edges:      {_edgesStale.Count - older:N0} tracks in the store lack edge rows at {_edgeSettings.ProducerVersion}; --refresh re-analyses them in this scan" +
                                   (retryErrors ? " (failed folds included: --retry-errors)" : ""));
             }
             catch (Exception ex) { Console.Error.WriteLine($"  WARNING: edge coverage not read from the store ({ex.Message}); this --refresh re-analyses no track for edges"); }

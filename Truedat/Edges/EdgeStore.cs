@@ -75,7 +75,9 @@ namespace Truedat.Edges
             { dal.UpsertValue(contentKey, contentKeyKind, seg, field, ProducerKey, r.ProducerVersion, runId, num, txt, vec, dims, unit, dtype); n++; }
             Put(WholeTrack, "edges.status", null, r.Status, null, null, null);
             Put(WholeTrack, "edges.durationMs", r.DurationMs, null, null, null, null);
-            if (!string.IsNullOrEmpty(r.Extractor)) Put(WholeTrack, "edges.extractor", null, r.Extractor, null, null, null);   // the frames depend on the build (review M4)
+            // the frames depend on the build (review M4); a fold naming none leaves no earlier fold's name standing beside it
+            if (!string.IsNullOrEmpty(r.Extractor)) Put(WholeTrack, "edges.extractor", null, r.Extractor, null, null, null);
+            else dal.ExecBound("DELETE FROM value WHERE content_hash = ? AND producer_key = ? AND producer_version = ? AND segment_id = 0 AND field = 'edges.extractor';", contentKey, ProducerKey, r.ProducerVersion);
             if (r.Status == "unavailable") { supersededPruned = (int)PruneSupersededVersions(dal, r.ProducerVersion, contentKey); return n; }
             if (r.HeadTail != null)
             {
