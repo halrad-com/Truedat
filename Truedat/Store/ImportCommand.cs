@@ -409,6 +409,10 @@ namespace Truedat.Store
         [ThreadStatic] internal static bool ExactArrival;
         /// <summary>Source prefix of a scan's cache-hit flush (ScanSink.RecordCacheHit): written under the import producer so it is never a
         /// measurement, but it is the SCAN's entry, not a catalog's — its NULLs are not present, never a supplied empty string.</summary>
+        static bool SameInstant(string? stored, DateTime arriving)
+            => stored != null && DateTime.TryParse(stored, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var t)
+               && t.ToUniversalTime() == arriving.ToUniversalTime();
+
         internal const string ScanCachePrefix = "scan-cache:";
 
         /// <summary>Test seam (codex 2026-10-23 F5): fail inside the last batch's transaction, where the run outcomes are written.</summary>
@@ -663,7 +667,8 @@ namespace Truedat.Store
             copyChanged |= TagFoundStore.Write(dal, loc, entry.TagFound);      // v7: what was found in this copy's comments and lyrics
             copyChanged |= TagItemStore.Write(dal, loc, entry.TagItems);       // v7: the inventory of this copy's tag items, from the same read
             copyChanged |= TagFactStore.Write(dal, loc, entry.TagFacts, now);   // v7: what this copy's tags declare, when they were read this run
-            if (entry.TagFacts != null && CopyChange.TagsRead(dal, loc, runId, now)) copyChanged = true;   // v7: read, even when they declare nothing; a first read is a change
+            if (entry.TagFacts != null) { if (CopyChange.TagsRead(dal, loc, runId, now)) copyChanged = true; }   // v7: read, even when they declare nothing; a first read is a change
+            else if (locBefore != null && (replaceCopy || !SameInstant(locBefore.Value.Modified, entry.LastModified)) && CopyChange.TagsOutdated(dal, loc)) copyChanged = true;
             if (copyChanged) CopyChange.Changed(dal, loc, wrote.Content ? res.EntityId : null);   // v7: the copy's change number
             if (entry.Chromaprint != null) ChromaprintStore.Write(dal, contentKey, contentKeyKind, runId, entry.Chromaprint);   // the fingerprint fpcalc gave this run
             // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).

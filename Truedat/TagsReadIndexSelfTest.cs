@@ -25,6 +25,53 @@ namespace Truedat
             assert(TagsReadIndex.NeedsRead(index, @"D:\m\read.flac", Stat), "tags-read: a lyrics file written after the read is");
             assert(!TagsReadIndex.NeedsRead(null, @"D:\m\unread.flac", Stat), "tags-read: with no index (the store could not be read) no hit reads tags on its account");
             Collision(assert);
+            FileChangedWhileOff(assert);
+        }
+
+        // Review 2026-12-12, TD-TAGS: a file replaced, or only retagged, while the capture is off. The store keeps the tags it read
+        // before, but they are no longer this file's: the next scan with the capture on must read them again.
+        static void FileChangedWhileOff(Action<bool, string> assert)
+        {
+            string root = Path.Combine(SelfTestTemp.Root, "tagsoff-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var what in new[] { "replaced by other audio", "replaced, its date unchanged", "retagged, its audio unchanged", "not changed" })
+                foreach (bool cacheHit in new[] { false, true })
+                {
+                    string dir = Path.Combine(root, Guid.NewGuid().ToString("N")), music = Path.Combine(dir, "m"); Directory.CreateDirectory(music);
+                    string file = Path.Combine(music, "x.flac"), store = Path.Combine(dir, "truedat.db");
+                    var day = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+                    TrackEntry Make(char sha, DateTime modified, string? title) => new TrackEntry
+                    {
+                        Features = new TrackFeatures { Artist = "Fixture", Title = "x", Bpm = 120, Danceability = 0.5, Mfcc = new[] { 1.5, -2.25 } },
+                        AudioStreamSha256 = new string(sha, 64), AudioStreamSha256Source = "flac-frames", LastModified = modified,
+                        TagFacts = title == null ? null : new List<TagFacts.Fact> { new TagFacts.Fact { Name = "title", Value = title, Source = "TITLE" } },
+                        TagItems = title == null ? null : new List<TagItems.Row>(),
+                    };
+                    void Scan(TrackEntry e, bool hit) => ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [file] = e },
+                        music, "primary", !hit, hit ? "import" : "essentia", hit ? "1" : "tagsoff-selftest", hit ? ImportCommand.ScanCachePrefix + "fixture" : "fixture", null, null);
+                    string Title() { using var db = SqliteDb.OpenReadOnly(store); return db.ExecScalar("SELECT value FROM tag_fact WHERE name = 'title';") ?? "(none)"; }
+                    long Seq() { using var db = SqliteDb.OpenReadOnly(store); return long.Parse(db.ExecScalar("SELECT change_seq FROM track_copy;") ?? "0"); }
+                    bool Needs() => TagsReadIndex.NeedsRead(TagsReadIndex.Load(store), file, _ => default);
+                    string label = $"tags-read: a file {what} while the capture is off ({(cacheHit ? "cached" : "analyzed")})";
+
+                    Scan(Make('a', day, "First"), false);
+                    assert(!Needs() && Title() == "First", label + ": the fixture's tags were read");
+                    long before = Seq();
+                    var off = what[0] == 'n' ? Make('a', day, null) : what.StartsWith("retagged") ? Make('a', day.AddDays(1), null) : Make('b', what.Contains("date") ? day : day.AddDays(1), null);
+                    Scan(off, cacheHit);
+                    bool changed = what != "not changed";
+                    assert(Needs() == changed, label + (changed ? ": the next scan with it on reads the tags again" : ": the tags are not read again"));
+                    assert(Title() == "First", label + ": what was captured before is kept until then");
+                    if (changed) assert(Seq() > before, label + ": a reader of changes is told the copy's tags are not known any more");
+                    if (!changed) continue;
+                    off.TagFacts = new List<TagFacts.Fact> { new TagFacts.Fact { Name = "title", Value = "Second", Source = "TITLE" } }; off.TagItems = new List<TagItems.Row>();
+                    Scan(off, true);
+                    assert(Title() == "Second" && !Needs(), label + ": that read replaces them and is not repeated (" + Title() + ")");
+                }
+            }
+            catch (Exception ex) { assert(false, "tags-read: a file changed while the capture is off threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(root, true); } catch { } }
         }
 
         // CR-2 (code review 2026-12-07): present_copy holds every machine's copies, and two machines can hold the same path. The index is

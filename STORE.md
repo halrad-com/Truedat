@@ -263,6 +263,8 @@ Store only: the catalog never carries it, and no saved value changes, so `chroma
   `--verify --backfill`, which records no run). With them a reader can tell three cases apart: no stamp means the tags were not
   read by a build that keeps them; a stamp and no `tag_fact` rows means read, declaring none; a stamp and rows means read,
   declaring these.
+  When a file changes while the tag capture is off, both go back to NULL: the rows kept are the earlier file's tags, and the
+  next library scan with the capture on reads the file again.
 - `change_seq`: the number of the last change to the copy. These are changes: its tags, the tag inventory, what was found in
   comments and lyrics, its lengths, its copy facts or location, the description of its media (which gives every copy of that
   media the same number), its tags being read for the first time (not known became known, even when no tags were found), and

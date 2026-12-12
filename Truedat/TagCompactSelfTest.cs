@@ -26,6 +26,7 @@ namespace Truedat
             TestConvert(assert, fail: false, absent: "tag_found");   // an earlier v7 build's store (review 2026-12-11, finding 1)
             TestConvert(assert, fail: false, absent: "tag_item");
             TestConvert(assert, fail: true, absent: "tag_found");
+            TestConvertFirstV7(assert);
             TestReclaim(assert);
             TestReclaimAcrossRuns(assert);
         }
@@ -227,6 +228,83 @@ namespace Truedat
             }
             catch (Exception ex) { assert(false, label + ": " + ex.GetType().Name + ": " + ex.Message); }
             finally { SchemaV8Migration.FailAfterCopyForTest = false; try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>The first schema 7 script that held tags (7d8d95d, 2026-12-05), statement for statement: tag_fact with no
+        /// <c>mapped</c>, no inventory, no found rows, no read stamps. Kept as it was, so the conversion is tested on the shape such
+        /// a store really has and not on today's v7.</summary>
+        const string FirstV7WithTags = @"
+CREATE TABLE IF NOT EXISTS track_duration (
+  location_id INTEGER NOT NULL REFERENCES track_location(id),
+  source      TEXT NOT NULL,
+  ms          INTEGER NOT NULL,
+  run_id      INTEGER REFERENCES run(id),
+  updated_utc TEXT NOT NULL,
+  PRIMARY KEY (location_id, source)
+) WITHOUT ROWID;
+CREATE VIEW IF NOT EXISTS duration AS
+  SELECT location_id, 'container' AS source, fingerprint_v1_durationMs AS ms, run_id, updated_utc
+    FROM track_copy WHERE fingerprint_v1_durationMs IS NOT NULL
+  UNION ALL
+  SELECT location_id, source, ms, run_id, updated_utc FROM track_duration;
+CREATE TABLE IF NOT EXISTS tag_fact (
+  location_id INTEGER NOT NULL REFERENCES track_location(id),
+  name        TEXT NOT NULL,
+  seq         INTEGER NOT NULL,
+  value       TEXT NOT NULL,
+  source      TEXT NOT NULL,
+  updated_utc TEXT NOT NULL,
+  PRIMARY KEY (location_id, name, seq)
+) WITHOUT ROWID;";
+
+        // Review 2026-12-12, TD-MIGRATE: a store made by that build could not be opened ("no such column: mapped").
+        static void TestConvertFirstV7(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Path.Combine(dir, "truedat.db");
+            const string label = "schema 8 conversion of the first v7 store";
+            try
+            {
+                ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\a.flac"] = Entry("a", 'a') },
+                    @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                using (var db = SqliteDb.Open(store, false))
+                {
+                    // Back to schema 6: everything the scripts from 7 on add is dropped, then the original script runs.
+                    db.Exec("PRAGMA foreign_keys=OFF;");
+                    var later = SchemaMigrator.LoadScript(7) + "\n" + SchemaMigrator.LoadScript(8);
+                    later = System.Text.RegularExpressions.Regex.Replace(later, @"--[^\r\n]*", "");
+                    foreach (var kind in new[] { "VIEW", "INDEX", "TABLE" })
+                        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(later, @"CREATE\s+" + kind + @"\s+IF\s+NOT\s+EXISTS\s+(\w+)"))
+                        {
+                            var held = db.ExecScalar($"SELECT type FROM sqlite_master WHERE name = '{m.Groups[1].Value}';");
+                            if (held != null) db.Exec($"DROP {held.ToUpperInvariant()} {m.Groups[1].Value};");
+                        }
+                    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(later, @"ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)"))
+                        db.Exec($"ALTER TABLE {m.Groups[1].Value} DROP COLUMN {m.Groups[2].Value};");
+                    db.Exec(FirstV7WithTags);
+                    db.Exec("DELETE FROM schema_version WHERE version > 7;");
+                    long a = long.Parse(db.ExecScalar("SELECT id FROM track_location;") ?? "0");
+                    db.Exec($"INSERT INTO tag_fact VALUES ({a}, 'title', 0, 'Song A', 'TIT2', '2026-12-05T10:00:00.0000000Z'), ({a}, 'musicbrainz_recordingid', 0, 'id-1', 'UFID', '2026-12-05T10:00:00.0000000Z');");
+                    assert(SchemaMigrator.ReadVersion(db) == 7 && !Columns(db, "tag_fact").Contains("mapped") && !Columns(db, "track_copy").Contains("tags_read_utc"),
+                        $"{label}: the fixture is that store (v{SchemaMigrator.ReadVersion(db)})");
+                }
+                string? error = null;
+                try { using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { } }
+                catch (Exception ex) { error = ex.Message; }
+                using (var db = SqliteDb.Open(store, false))
+                {
+                    assert(error == null, $"{label}: it opens ({error})");
+                    assert(SchemaMigrator.ReadVersion(db) == 8, $"{label}: the store is at 8 ({SchemaMigrator.ReadVersion(db)})");
+                    if (error != null) return;
+                    assert(db.ExecScalar("SELECT group_concat(name || '=' || value || '|' || source || '|' || mapped || '|' || updated_utc, ';') FROM (SELECT * FROM tag_fact ORDER BY name);")
+                           == "musicbrainz_recordingid=id-1|UFID|1|2026-12-05T10:00:00.0000000Z;title=Song A|TIT2|1|2026-12-05T10:00:00.0000000Z",
+                        $"{label}: both facts read back, each a mapped name, which is all that build kept ({db.ExecScalar("SELECT group_concat(name || '|' || mapped, ';') FROM tag_fact;")})");
+                    assert(SchemaMigrator.MissingFromCurrentScript(db).Count == 0, $"{label}: nothing of today's schema is missing ({string.Join(", ", SchemaMigrator.MissingFromCurrentScript(db))})");
+                    assert(db.ExecScalar("SELECT count(*) FROM present_copy WHERE tags_read_utc IS NULL;") == "1", $"{label}: when its tags were read is not known, so the next capture reads them");
+                }
+            }
+            catch (Exception ex) { assert(false, label + ": " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         // Strings no row names any more are removed; a string still in use stays; every reference still resolves.

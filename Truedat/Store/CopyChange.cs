@@ -63,5 +63,17 @@ namespace Truedat.Store
             dal.ExecBound("UPDATE track_copy SET tags_read_utc = ?, tags_read_run_id = ? WHERE location_id = ?;", nowUtc, runId, locationId);
             return first;
         }
+
+        /// <summary>Inside the caller's transaction: the file is not the one whose tags were read (other audio, or written since), and
+        /// this run did not read them. The facts stay, as an option that is off never removes what the store holds, but the copy goes
+        /// back to "not read", so the next capture reads the file (<see cref="TagsReadIndex"/>; review 2026-12-12, TD-TAGS). True when
+        /// they had been read: "known" became "not known", which is a change for a reader.</summary>
+        internal static bool TagsOutdated(StoreDal dal, long locationId)
+        {
+            if (dal.ScalarLong("SELECT count(*) FROM track_copy WHERE location_id = ? AND tags_read_utc IS NOT NULL;", locationId) != 1) return false;
+            dal.ExecBound("UPDATE track_copy SET tags_read_utc = NULL, tags_read_run_id = NULL WHERE location_id = ?;", locationId);
+            StoreLog.Trace($"tags of location {locationId}: the file changed and they were not read; to be read by the next capture");
+            return true;
+        }
     }
 }

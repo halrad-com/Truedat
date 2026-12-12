@@ -31,6 +31,9 @@ namespace Truedat.Store
                     foreach (var st in v7.Split(';'))
                         if (System.Text.RegularExpressions.Regex.IsMatch(st, @"^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+" + table + @"\s*\(")) db.Exec(st + ";");
                 }
+            // The first v7 build that held tags had no `mapped` column and kept only names it maps (review 2026-12-12, TD-MIGRATE): its
+            // facts are mapped ones, which is the default the column was given when it was added.
+            if (!HasColumn(db, "tag_fact", "mapped")) db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
             var counts = Counts(db);
             string before = CaptureHash(db);
 
@@ -72,6 +75,13 @@ namespace Truedat.Store
         {
             using var st = db.Prepare("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?;");
             st.Bind(1, name);
+            return st.Step() && st.GetInt64(0) == 1;
+        }
+
+        static bool HasColumn(SqliteDb db, string table, string column)
+        {
+            using var st = db.Prepare("SELECT count(*) FROM pragma_table_info(?) WHERE name = ?;");
+            st.Bind(1, table).Bind(2, column);
             return st.Step() && st.GetInt64(0) == 1;
         }
 

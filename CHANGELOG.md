@@ -17,6 +17,11 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - Only one truedat writes to a library at a time. A second scan, or a command that changes the catalog, the store or the review list, stops at once with exit code 5, says what is already running, and changes nothing. Commands that only read still run, and so do scans of other libraries.
 
+### Fixed
+
+- A file replaced or retagged while the tag capture is off has its tags read again once the capture is back on. The store used to keep the earlier file's tags.
+- A store made by the first preview build that kept tags opens again.
+
 ## [0.5.5.5-DV4] — 2026-12-11
 
 ### Added
