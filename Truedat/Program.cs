@@ -5060,6 +5060,7 @@ namespace Truedat
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                     LoadExistingMoods(analyzeFileMoods!, afMoodsTracks);
                 }
+                LoadEdgesStale(retryErrors, oneFile: true);   // --refresh: this file is stale when it lacks edges, as in the list and library scans
 
                 TrackEntry? trackEntry = null;
                 string afHitTag = "analyzed";
@@ -12926,7 +12927,8 @@ namespace Truedat
         /// producer version, so the scan's own cache gate (<see cref="HasCurrentEntry"/>) treats them as stale and its workers
         /// re-analyse them; the store hand-off then writes their edges (operator 2026-10-12: the backfill is the scan — same workers,
         /// same progress, same saves — not a second pipeline). A recorded failed fold is left out unless --retry-errors.</summary>
-        static void LoadEdgesStale(bool retryErrors)
+        /// <param name="oneFile">--analyze-file: the counts are of the whole store, so they are not printed.</param>
+        static void LoadEdgesStale(bool retryErrors, bool oneFile = false)
         {
             _edgesStale = null;
             _edgesHeld = null;
@@ -12947,6 +12949,7 @@ namespace Truedat
                     older = made.Count; _edgesStale.UnionWith(made);
                     _edgesHeld = os.Dal.ContentKeysHeld();
                 }
+                if (oneFile) return;
                 if (older > 0) Console.WriteLine($"  Edges:      {older:N0} tracks have edges an older extractor made; --refresh makes them again in this scan");
                 Console.WriteLine($"  Edges:      {_edgesStale.Count - older:N0} tracks in the store lack edge rows at {_edgeSettings.ProducerVersion}; --refresh re-analyses them in this scan" +
                                   (retryErrors ? " (failed folds included: --retry-errors)" : ""));

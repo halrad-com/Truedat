@@ -33,6 +33,7 @@ namespace Truedat.Edges
             Block(assert, "publish fails after restamp", () => TestPublishFailsAfterRestamp(assert));
             Block(assert, "algorithm generation", () => TestAlgorithmGeneration(assert));
             Block(assert, "older extractor's edges", () => TestOlderExtractorEdges(assert));
+            Block(assert, "single-file refresh", () => TestSingleFileRefresh(assert));
         }
 
         /// <summary>Review X1 (2026-12-12): edges made by an extractor before build 10 hold the old loudness. --refresh makes them again
@@ -66,6 +67,43 @@ namespace Truedat.Edges
             assert(Asked("output-x64.10"), "edges that name no extractor are older");
             Fold("output-x64.9", status: "unavailable");
             assert(!Asked("output-x64.10"), "a track too short for edges is not analyzed again for them");
+        }
+
+        /// <summary>Review X1, the caller it was missing from: --analyze-file --refresh asks the store about this file's edges, as the
+        /// library and list scans do. Through the real command line and the installed extractor.</summary>
+        static void TestSingleFileRefresh(Action<bool, string> assert)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var extractor = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe");
+            if (!File.Exists(extractor) || !Program.AveragesSoundOnly(extractor)) { Console.WriteLine("  NOT RUN  single-file refresh: needs extractor output-x64.10 beside the test binary"); return; }
+            using var d = new Dir("onefile");
+            string wav = d.P("tone.wav"), store = d.P("truedat.db"), moods = d.P("mbxmoods.json");
+            using (var w = new BinaryWriter(File.Create(wav)))
+            {
+                const int rate = 44100, n = rate * 40;
+                w.Write(0x46464952); w.Write(36 + n * 2); w.Write(0x45564157); w.Write(0x20746d66); w.Write(16);
+                w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16); w.Write(0x61746164); w.Write(n * 2);
+                for (int i = 0; i < n; i++) w.Write((short)(6000 * Math.Sin(2 * Math.PI * 440 * i / rate) * (i % 22050 < 11025 ? 1 : 0.4)));
+            }
+            string One(string more, out string stdout)
+            {
+                SmfmCaptureSelfTest.Child(exe, d.Root, $"--no-config --analyze-file \"{wav}\" --moods \"{moods}\" --store \"{store}\" --json-output {more}", out int exit, out stdout, out var stderr);
+                return exit + " " + (stderr.Contains("Done (analyzed)") ? "analyzed" : stderr.Contains("Done (cached)") ? "cached" : stderr);
+            }
+            string? MadeBy() { using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")); return os.Db.ExecScalar("SELECT txt FROM value WHERE producer_key = 'edges' AND field = 'edges.extractor';"); }
+            var first = One("--no-edges", out _);
+            assert(first == "0 analyzed" && MadeBy() == null, $"one file, no edges asked for ({first}, edges by {MadeBy() ?? "nobody"})");
+            var plain = One("--edges", out _);
+            assert(plain == "0 cached", $"one file again without --refresh is cached ({plain})");
+            var missing = One("--edges --refresh", out _);
+            assert(missing == "0 analyzed" && MadeBy() == "output-x64.10", $"--analyze-file --refresh makes the edges a file lacks ({missing}, edges by {MadeBy() ?? "nobody"})");
+            using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) os.Db.Exec("UPDATE value SET txt = 'output-x64.9' WHERE producer_key = 'edges' AND field = 'edges.extractor';");
+            var older = One("--edges --refresh", out var json);
+            assert(older == "0 analyzed" && MadeBy() == "output-x64.10", $"and makes again the edges an older extractor made ({older}, edges by {MadeBy() ?? "nobody"})");
+            bool isJson; try { using (JsonDocument.Parse(json)) isJson = true; } catch { isJson = false; }
+            assert(isJson, "with the result alone on stdout");
+            var again = One("--edges --refresh", out _);
+            assert(again == "0 cached", $"once: the next run is cached ({again})");
         }
 
         /// <summary>R4: a fold-rule change is a new producer version (EdgeSettings' own contract). The key estimator changed in 969086f;
