@@ -2745,7 +2745,7 @@ namespace Truedat
         {
             "d74641d3e7ebe23821603c1e44e2959f",   // .10
         };
-        internal static bool AveragesSoundOnly(string exePath) => SoundOnlyMd5s.Contains(ExtractorMd5(exePath) ?? "");
+        internal static bool AveragesSoundOnly(string exePath) => SoundOnlyMd5s.Contains(_extractorMd5ByPath.GetOrAdd(exePath, p => ExtractorMd5(p) ?? ""));
         /// <summary>The extractor builds (by MD5) that compute TempoCNN's tempo (rhythm.bpm_tempocnn): output-x64.9 and later.</summary>
         static readonly HashSet<string> TempoCapableMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -30839,13 +30839,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // 2-arg call — never a failed track; with edges on that is also a failed fold for this track, as before.
             bool scanProfile = ScanProfileCapable(essentiaExe);
             bool spools = SpoolCapable(essentiaExe);
+            bool chroma = AveragesSoundOnly(essentiaExe);   // ChromaOverSound: every analysis by such a build, edges or not
             SpoolBudget.Grant? spoolGrant = null;
-            if (_stageOpts.Edges || scanProfile || spools)
+            if (_stageOpts.Edges || scanProfile || spools || chroma)
             {
                 // .7: this track's room in the RAM the extractors share. Given back in the finally below, or here if the track stops first.
                 if (spools) spoolGrant = ReserveSpool(audioPath);
                 long? spoolCap = spoolGrant?.SpoolBytes;
-                try { (edgesProfile, edgesFrames) = global::Truedat.Edges.EdgeProducer.PrepareFor(tempJson, edges: _stageOpts.Edges, scan: scanProfile, spoolMaxBytes: spoolCap); }
+                try { (edgesProfile, edgesFrames) = global::Truedat.Edges.EdgeProducer.PrepareFor(tempJson, edges: _stageOpts.Edges, scan: scanProfile, spoolMaxBytes: spoolCap, chroma: chroma); }
                 catch (Exception ex) { edgesPrepError = $"could not write the extractor profile beside the extractor output: {ex.Message}"; }
                 // Without the profile .7 spools up to its own 256 MiB default, past the cap just computed — the 2-arg fallback would lift
                 // the memory bound silently (review 2026-10-25 R4), so for a spooling build the track fails with the reason instead.
@@ -31008,6 +31009,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     json = File.ReadAllText(tempJson);
                     features = ParseEssentiaOutput(json);
+                    if (chroma && features != null && ChromaOverSound.Correct(features, edgesFrames) is string why) return (null, edgesPrepError ?? why);
                 }
                 finally { _stageParse.RecordSince(parseStartedAt); }
                 if (features != null)

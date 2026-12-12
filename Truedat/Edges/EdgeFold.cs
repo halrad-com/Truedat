@@ -127,6 +127,9 @@ namespace Truedat.Edges
             public float[] BeatPos = Array.Empty<float>(), BeatLoud = Array.Empty<float>();
             public double? Integrated;
             public double[] WholeMfcc = new double[13], WholeHpcp = new double[36];
+            /// <summary>The frames that hold sound, as the extractor's own averages count them. A silent low-level frame holds the noise
+            /// the extractor fills it with, a silent tonal frame an empty chroma.</summary>
+            public bool[] Sound = Array.Empty<bool>(), Pitched = Array.Empty<bool>();
         }
 
         internal static EdgeFoldResult Fold(EspbFile frames, double durationSec, EdgeSettings settings)
@@ -184,14 +187,27 @@ namespace Truedat.Edges
             if (f.TryGetF32("rhythm.beats_loudness", out var bl, out _) && bl.Length == inp.BeatPos.Length) inp.BeatLoud = bl;
             if (f.TryGetF32("lowlevel.loudness_ebu128.integrated", out var ig, out _) && ig.Length == 1) inp.Integrated = ig[0];
             if (missing.Count > 0) return inp;
+            int mfccFrames = inp.Mfcc.Length / 13, hpcpFrames = inp.Hpcp.Length / 36;
+            var energy = inp.Spectral[EnergyIndex];
+            inp.Sound = new bool[mfccFrames]; for (int i = 0; i < mfccFrames; i++) inp.Sound[i] = i < energy.Length && energy[i] >= SoundEnergy;
+            inp.Pitched = new bool[hpcpFrames]; for (int i = 0; i < hpcpFrames; i++) for (int b = 0; b < 36 && !inp.Pitched[i]; b++) inp.Pitched[i] = inp.Hpcp[i * 36 + b] > 0;
             // whole-track references for the divergence scalars
-            int mfccFrames = inp.Mfcc.Length / 13;
-            for (int i = 0; i < mfccFrames; i++) for (int c = 0; c < 13; c++) inp.WholeMfcc[c] += inp.Mfcc[i * 13 + c];
-            if (mfccFrames > 0) for (int c = 0; c < 13; c++) inp.WholeMfcc[c] /= mfccFrames;
-            int hpcpFrames = inp.Hpcp.Length / 36;
-            for (int i = 0; i < hpcpFrames; i++) for (int b = 0; b < 36; b++) inp.WholeHpcp[b] += inp.Hpcp[i * 36 + b];
-            if (hpcpFrames > 0) for (int b = 0; b < 36; b++) inp.WholeHpcp[b] /= hpcpFrames;
+            var low = Frames(inp.Sound, 0, mfccFrames); var tonal = Frames(inp.Pitched, 0, hpcpFrames);
+            foreach (int i in low) for (int c = 0; c < 13; c++) inp.WholeMfcc[c] += inp.Mfcc[i * 13 + c] / (double)low.Count;
+            foreach (int i in tonal) for (int b = 0; b < 36; b++) inp.WholeHpcp[b] += inp.Hpcp[i * 36 + b] / (double)tonal.Count;
             return inp;
+        }
+
+        const double SoundEnergy = 1e-9;   // lowlevel.spectral_energy of a frame with sound in it; a frame the extractor filled with noise is under it
+        static readonly int EnergyIndex = Array.IndexOf(SpectralOrder, "lowlevel.spectral_energy");
+
+        /// <summary>The frames of [from, to) an average is over: those marked, or all of them when none is.</summary>
+        static List<int> Frames(bool[] marked, int from, int to)
+        {
+            var l = new List<int>(Math.Max(0, to - from));
+            for (int i = from; i < to; i++) if (marked[i]) l.Add(i);
+            if (l.Count == 0) for (int i = from; i < to; i++) l.Add(i);
+            return l;
         }
 
         static void FoldEdge(EdgeRow row, double start, double end, bool clipped, Inputs inp, EdgeSettings s, double durationSec, bool outerAtStart)
@@ -259,27 +275,28 @@ namespace Truedat.Edges
         {
             var w = new EdgeWindowSummary { StartMs = (int)Math.Round(start * 1000), EndMs = (int)Math.Round(end * 1000) };
             // tonal frames: t_i = i * TonalHop
-            int t0 = (int)Math.Ceiling(start / TonalHop - 1e-9), t1 = (int)Math.Ceiling(end / TonalHop - 1e-9), tonalFrames = inp.Hpcp.Length / 36, nt = 0;
-            for (int i = Math.Max(0, t0); i < Math.Min(tonalFrames, t1); i++, nt++) for (int b = 0; b < 36; b++) w.HpcpMean[b] += inp.Hpcp[i * 36 + b];
-            if (nt > 0) for (int b = 0; b < 36; b++) w.HpcpMean[b] /= nt;
-            w.Key = nt > 0 ? EdgeKey.Vote(w.HpcpMean) : null;
+            int t0 = (int)Math.Ceiling(start / TonalHop - 1e-9), t1 = (int)Math.Ceiling(end / TonalHop - 1e-9), tonalFrames = inp.Hpcp.Length / 36;
+            var tonal = Frames(inp.Pitched, Math.Max(0, t0), Math.Min(tonalFrames, t1));
+            foreach (int i in tonal) for (int b = 0; b < 36; b++) w.HpcpMean[b] += inp.Hpcp[i * 36 + b];
+            if (tonal.Count > 0) for (int b = 0; b < 36; b++) w.HpcpMean[b] /= tonal.Count;
+            w.Key = tonal.Count > 0 ? EdgeKey.Vote(w.HpcpMean) : null;
             // low-level frames: t_i = i * LowLevelHop
             int l0 = (int)Math.Ceiling(start / LowLevelHop - 1e-9), l1 = (int)Math.Ceiling(end / LowLevelHop - 1e-9), llFrames = inp.Mfcc.Length / 13;
-            int from = Math.Max(0, l0), to = Math.Min(llFrames, l1), n = Math.Max(0, to - from);
+            var low = Frames(inp.Sound, Math.Max(0, l0), Math.Min(llFrames, l1)); int n = low.Count;
             if (n > 0)
             {
                 for (int c = 0; c < 13; c++)
                 {
-                    double m = 0; for (int i = from; i < to; i++) m += inp.Mfcc[i * 13 + c]; m /= n;
-                    double v = 0; for (int i = from; i < to; i++) { double d = inp.Mfcc[i * 13 + c] - m; v += d * d; }
+                    double m = 0; foreach (int i in low) m += inp.Mfcc[i * 13 + c]; m /= n;
+                    double v = 0; foreach (int i in low) { double d = inp.Mfcc[i * 13 + c] - m; v += d * d; }
                     w.MfccMean[c] = m; w.MfccSpread[c] = Math.Sqrt(v / n);
                 }
                 for (int k = 0; k < SpectralOrder.Length; k++)
                 {
-                    var sv = inp.Spectral[k]; int sto = Math.Min(sv.Length, l1), sn = Math.Max(0, sto - from);
+                    var sv = inp.Spectral[k]; int sn = 0; double m = 0, v = 0;
+                    foreach (int i in low) if (i < sv.Length) { m += sv[i]; sn++; }
                     if (sn == 0) continue;
-                    double m = 0; for (int i = from; i < sto; i++) m += sv[i]; m /= sn;
-                    double v = 0; for (int i = from; i < sto; i++) { double d = sv[i] - m; v += d * d; }
+                    m /= sn; foreach (int i in low) if (i < sv.Length) { double d = sv[i] - m; v += d * d; }
                     w.SpectralMean[k] = m; w.SpectralSpread[k] = Math.Sqrt(v / sn);
                 }
             }

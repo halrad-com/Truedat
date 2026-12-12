@@ -108,6 +108,10 @@ namespace Truedat.Edges
                    && EdgeProducer.ProfileTextFor(true, false) == EdgeProducer.ProfileText()
                    && EdgeProducer.ScanProfileKeys.Contains("x6.md5: 1\n"),
                 "profile text: scan keys alone, frames + scan keys, frames alone; x6.md5 stays ON (the frames prefix needs md5_encoded)");
+            const string ChromaFrames = "tonal.hpcp_entropy, tonal.hpcp_crest";
+            assert(EdgeProducer.ProfileTextFor(false, true, null, chroma: true) == "outputFrames: 1\noutputFormat: json\nframesInclude: [" + ChromaFrames + "]\n" + EdgeProducer.ScanProfileKeys
+                   && EdgeProducer.ProfileTextFor(true, true, null, chroma: true) == EdgeProducer.ProfileText().Replace("]\n", ", " + ChromaFrames + "]\n") + EdgeProducer.ScanProfileKeys,
+                "profile text: the two chroma series alone with edges off, after the edges' own with edges on");
             // The CURRENT extractor (.9) with exactly what truedat writes for it: the scan keys + the RAM spool cap (here 256 MiB, so the
             // clip spools), parsed against the full 2-arg output of the same exe.
             var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "output-x64.10", "essentia_streaming_extractor_music.exe"));
@@ -929,7 +933,7 @@ namespace Truedat.Edges
         // Digital silence as the extractor actually emits it: the momentary operator clips power to 1e-30 before log10
         // (unaryoperator.cpp:83-84) and shifts by -0.691 (loudnessebur128.cpp:157-162) -> -300.691 LUFS. Momentary is NOT gated.
         internal const double ExtractorSilence = 10 * -30 - 0.691;
-        static string BuildSyntheticFrames(string dir, double durationSec = 240, bool withBeats = true, bool withHpcp = true, double silentTailSec = 1, double silentLevel = ExtractorSilence)
+        static string BuildSyntheticFrames(string dir, double durationSec = 240, bool withBeats = true, bool withHpcp = true, double silentTailSec = 1, double silentLevel = ExtractorSilence, double noiseFrom = double.MaxValue)
         {
             int ll = (int)Math.Round(durationSec / EdgeFold.LowLevelHop), tn = (int)Math.Round(durationSec / EdgeFold.TonalHop), eb = (int)Math.Round(durationSec / EdgeFold.EbuHop);
             // EBU series as the extractor emits them: trailing windows every 0.1 s, so momentary has eb-3 frames (400 ms window) and
@@ -960,6 +964,15 @@ namespace Truedat.Edges
                 for (int c = 0; c < 13; c++) mfcc[i * 13 + c] = head ? (float)(-500 + 10 * c) : (float)(-600 + 10 * c);
                 for (int k = 0; k < spectral.Length; k++) spectral[k][i] = head ? (float)(100 * (k + 1)) : (float)(200 * (k + 1));
             }
+            // noiseFrom: from here on the track is silent, as the extractor writes it - noise in the low-level frames, an empty chroma.
+            for (int i = 0; i < ll; i++)
+                if (i * EdgeFold.LowLevelHop >= noiseFrom)
+                {
+                    for (int c = 0; c < 13; c++) mfcc[i * 13 + c] = -1100 + 37 * c;
+                    for (int k = 0; k < spectral.Length; k++) spectral[k][i] = 6000;
+                    spectral[Array.IndexOf(EdgeFold.SpectralOrder, "lowlevel.spectral_energy")][i] = 1e-12f;
+                }
+            for (int i = 0; i < tn; i++) if (i * EdgeFold.TonalHop >= noiseFrom) Array.Clear(hpcp, i * 36, 36);
             var beats = new List<float>(); for (double t = 0.25; t < durationSec; t += 0.5) beats.Add((float)t);
             var beatsLoud = new float[beats.Count]; for (int i = 0; i < beatsLoud.Length; i++) beatsLoud[i] = 0.3f;
 
@@ -1036,6 +1049,22 @@ namespace Truedat.Edges
                         $"loudness divergence is NULL when one side has no level (edge-vs-whole {(ts.Divergence?.Loudness.HasValue == true ? ts.Divergence.Loudness.Value.ToString("F2") : "null")}, head-tail {(r.HeadTail?.Loudness.HasValue == true ? r.HeadTail.Loudness.Value.ToString("F2") : "null")})");
                     assert(hs.Loudness?.MeanLufs != null && hs.Loudness.MeanLufs > -60, $"the head is unaffected ({hs.Loudness?.MeanLufs:F1})");
                 }
+
+                // The tail's last 5 s are silent: its averages are over the 25 s of sound, the same as without the silence.
+                EdgeFoldResult plain;
+                using (var f = EspbFile.Open(BuildSyntheticFrames(dir))) plain = EdgeFold.Fold(f, 240, settings);
+                using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, noiseFrom: 235))) r = EdgeFold.Fold(f, 240, settings);
+                {
+                    var a = r.Tail.Whole!; var b = plain.Tail.Whole!;
+                    assert(Math.Abs(a.SpectralMean[0] - b.SpectralMean[0]) < 1e-3 && a.SpectralSpread[0] < 1e-3 && Math.Abs(a.SpectralMean[5] - b.SpectralMean[5]) < 1e-3,
+                        $"silence in an edge leaves its centroid and dissonance alone ({a.SpectralMean[0]:F1} / {b.SpectralMean[0]:F1}, {a.SpectralMean[5]:F1} / {b.SpectralMean[5]:F1})");
+                    assert(Math.Abs(a.MfccMean[3] - b.MfccMean[3]) < 1e-3 && Math.Abs(a.HpcpMean[0] - b.HpcpMean[0]) < 1e-6, $"and its MFCC and chroma means ({a.MfccMean[3]:F1} / {b.MfccMean[3]:F1}, {a.HpcpMean[0]:F3} / {b.HpcpMean[0]:F3})");
+                    assert(Math.Abs(r.HeadTail!.Texture!.Value - plain.HeadTail!.Texture!.Value) < 1e-9,
+                        $"and the texture divergence from edge to edge ({r.HeadTail.Texture:F4} / {plain.HeadTail.Texture:F4})");
+                    assert(r.Tail.Sub[2].SpectralMean[0] == b.SpectralMean[0], $"a sub-window half silent too ({r.Tail.Sub[2].SpectralMean[0]:F1})");
+                }
+                using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, noiseFrom: 205))) r = EdgeFold.Fold(f, 240, settings);
+                assert(r.Status == "ok" && r.Tail.Whole!.SpectralMean[0] == 6000, $"an edge with no sound at all keeps the averages of what is there ({r.Tail.Whole?.SpectralMean[0]:F1})");
 
                 // T02 review finding 1: a QUIET tail (-65 LUFS, below the -60 silenceMs floor) is measurable — its scalars stay finite
                 // while silenceMs still reports the run. Nothing above the extractor's own silence floor (-300.691) is "no level";

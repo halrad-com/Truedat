@@ -34,7 +34,8 @@ TempoCNN's tempo beside `bpm`, from extractor output-x64.9 — the first marker 
 the output's own build id (`ChromaFoldForBuild`: .10 on gives 6, .9 gives 5, older gives 4) and `--refresh-chroma` re-analyzes only below
 what the installed extractor can produce (`_chromaFoldReachable`), never looping on an older one; 6 = extractor output-x64.10: the spectral averages and the momentary /
 short-term loudness averages leave out silence, low bass counts in full in the loudness, and `tempo` is the peak of TempoCNN's
-summed output. The rescan a store's upgrade forces stops at 5 (`_refreshMarkerCap`), so a raised marker never starts it over).
+summed output; with it truedat takes `hpcpEntropy`, `hpcpEntropyStdev` and `hpcpCrest` over the frames that have sound (`ChromaOverSound`,
+from two frame series the extractor writes on every analysis), since the extractor still averages a silent frame's zeros in. The rescan a store's upgrade forces stops at 5 (`_refreshMarkerCap`), so a raised marker never starts it over).
 `KnownAnswerSelfTest` holds loudness and the spectral values to answers known beforehand (EBU signals, tones, noise, silence)
 through the real command line: extend it with any field whose computation changes. **Raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
 would have saved for the same audio** — a fold, a count of decimal places, which key a field is read from — **and never add

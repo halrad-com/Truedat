@@ -360,7 +360,8 @@ and last 30 s folded from a binary frames file the `output-x64.5` extractor writ
 output (`--frames-bin`, a curated descriptor list; the file is deleted after the fold). Per edge: the
 EBU momentary and short-term loudness series at 10 per second (int16 centi-dB), the beats inside the
 window, tempo from their intervals, a key vote per edge and per 10 s sub-window (the extractor's own
-Key algorithm over the window's chroma), MFCC and spectral means and spreads, fade and silence, and
+Key algorithm over the window's chroma), MFCC and spectral means and spreads (the averages of a window are over
+the frames that have sound in them), fade and silence, and
 from a short ffmpeg PCM pass the RMS crest and the transition into silence. The fold computes all of
 it; the store keeps the typed default row (scalars + HPCP; measured about 1.6 KB per track in a vacuumed
 store) and, only with `--edge-arrays`, the arrays as well (`edge-row/1`, documented in

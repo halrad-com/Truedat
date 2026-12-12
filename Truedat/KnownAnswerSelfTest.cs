@@ -23,6 +23,19 @@ namespace Truedat
             foreach (var (db, s) in parts) { int n = (int)(s * Rate); for (int i = 0; i < n; i++) o.Add(db <= -200 ? 0f : (float)(Amp(db) * Math.Sin(2 * Math.PI * hz * i / Rate + 0.3))); }
             return o.ToArray();
         }
+        /// <summary>A major triad of plain tones, with silence (digital zero) before, inside and after it.</summary>
+        static float[] Chord(double before, double gap, double after)
+        {
+            var o = new List<float>();
+            void Zero(double s) { for (int i = 0; i < (int)(s * Rate); i++) o.Add(0f); }
+            void Play(double s)
+            {
+                for (int i = 0; i < (int)(s * Rate); i++)
+                { double t = i / (double)Rate, v = 0; foreach (var hz in new[] { 261.63, 329.63, 392.00 }) v += 0.1 * Math.Sin(2 * Math.PI * hz * t); o.Add((float)v); }
+            }
+            Zero(before); Play(15); Zero(gap); Play(15); Zero(after);
+            return o.ToArray();
+        }
         static float[] White(double db, double seconds)
         {
             var r = new Random(7); var o = new float[(int)(seconds * Rate)];
@@ -40,8 +53,32 @@ namespace Truedat
             foreach (var v in x) { w.Write(v); w.Write(v); }
         }
 
+        /// <summary>The rule itself, on frames written out here: what counts as silent, and what is left alone.</summary>
+        static void OverSound(Action<bool, string> assert)
+        {
+            TrackFeatures Saved() => new TrackFeatures { HpcpEntropy = 1.1, HpcpEntropyStdev = 1.2, HpcpCrest = 7.7 };
+            var f = Saved();
+            assert(ChromaOverSound.Apply(f, new[] { 0f, 2f, 4f, 0f }, new[] { 0f, 10f, 14f, 0f }) && f.HpcpEntropy == 3 && f.HpcpEntropyStdev == 1 && f.HpcpCrest == 12,
+                $"chroma over the sound: silent frames leave the averages (entropy {f.HpcpEntropy}, spread {f.HpcpEntropyStdev}, crest {f.HpcpCrest})");
+            f = Saved();
+            assert(ChromaOverSound.Apply(f, new[] { 2f, 4f }, new[] { 10f, 14f }) && f.HpcpEntropy == 1.1 && f.HpcpEntropyStdev == 1.2 && f.HpcpCrest == 7.7,
+                "chroma over the sound: a track with no silent frame keeps the extractor's own values");
+            f = Saved();
+            assert(ChromaOverSound.Apply(f, new[] { 0f, 4f }, new[] { 36f, 14f }) && f.HpcpEntropy == 1.1,
+                "chroma over the sound: a frame of one single note (entropy 0, crest not 0) is sound");
+            f = Saved();
+            assert(ChromaOverSound.Apply(f, new[] { 0f, 0f }, new[] { 0f, 0f }) && f.HpcpEntropy == 1.1,
+                "chroma over the sound: a track with no sound at all keeps the extractor's own values");
+            assert(!ChromaOverSound.Apply(Saved(), new[] { 0f, 4f }, new[] { 14f }) && !ChromaOverSound.Apply(Saved(), new float[0], new float[0]),
+                "chroma over the sound: frames that do not match, or none, are a failure, never a guess");
+            f = Saved();
+            assert(ChromaOverSound.Correct(f, null) != null && ChromaOverSound.Correct(f, typeof(Program).Assembly.Location) != null && f.HpcpEntropy == 1.1,
+                "chroma over the sound: a frames file that is missing, or not one, gives a reason");
+        }
+
         internal static void Run(Action<bool, string> assert)
         {
+            OverSound(assert);
             Console.WriteLine("Known answers: loudness and spectral values against the EBU test signals and their own definitions");
             var exe = typeof(Program).Assembly.Location;
             var extractor = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe");
@@ -65,6 +102,7 @@ namespace Truedat
                     ["lra4"] = Tone(1000, (-50, 20), (-35, 20), (-20, 20), (-35, 20), (-50, 20)),
                     ["low30"] = Tone(30, (-12, 20)), ["low100"] = Tone(100, (-12, 20)), ["high5000"] = Tone(5000, (-20, 20)),
                     ["quiet"] = Tone(1000, (-300, 10), (-23, 20), (-300, 10)), ["white"] = White(-20, 30),
+                    ["chord"] = Chord(0, 0, 0), ["chordquiet"] = Chord(6, 4, 20),
                 };
                 foreach (var s in signals) WriteWav(Path.Combine(music, s.Key + ".wav"), s.Value);
                 var catalog = Path.Combine(root, "mbxmoods.json");
@@ -119,6 +157,12 @@ namespace Truedat
                 // The same tone with as much silence around it measures the same: an average is over the sound
                 ToneIs("quiet", 1000, -23);
                 Near("quiet: spread of the centroid over time", F("quiet").SpectralCentroidStdev, 0, 5);
+
+                // A chord is as plain and as peaked with 30 s of silence around it as without: a silent frame has no notes, so it counts in neither
+                var c = F("chord"); var q = F("chordquiet");
+                Near("chroma entropy of a chord with silence around it, over the chord's own", q.HpcpEntropy / c.HpcpEntropy, 1, 0.02);
+                Near("chroma crest of a chord with silence around it, over the chord's own", q.HpcpCrest / c.HpcpCrest, 1, 0.02);
+                Near("spread of the chroma entropy of a chord with silence around it, less the chord's own", q.HpcpEntropyStdev - c.HpcpEntropyStdev, 0, 0.2);
 
                 // White noise: equal power in every bin, so each answer is a count of bins
                 var n = F("white");

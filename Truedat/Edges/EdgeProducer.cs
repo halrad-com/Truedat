@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace Truedat.Edges
@@ -33,12 +34,12 @@ namespace Truedat.Edges
         internal static bool SupportsFrames(string? build)
             => build != null && Array.Exists(SupportedBuilds, b => string.Equals(b, build, StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>The two-line profile plus the include list, as the extractor parses it.</summary>
-        internal static string ProfileText()
+        /// <summary>The frames block: the two-line profile plus the include list, as the extractor parses it.</summary>
+        internal static string ProfileText(bool edges = true, bool chroma = false)
         {
             var sb = new StringBuilder();
             sb.Append("outputFrames: 1\noutputFormat: json\nframesInclude: [");
-            sb.Append(string.Join(", ", FramesInclude));
+            sb.Append(string.Join(", ", (edges ? FramesInclude : new string[0]).Concat(chroma ? new[] { ChromaOverSound.Entropy, ChromaOverSound.Crest } : new string[0])));
             sb.Append("]\n");
             return sb.ToString();
         }
@@ -56,21 +57,22 @@ namespace Truedat.Edges
         /// <summary>What truedat hands the extractor as its one profile file: the frames block when edges are on, the scan keys when the
         /// build honours them (<see cref="Program.ScanProfileCapable"/>), both when both — the extractor takes a single profile. Extractor .7
         /// also gets its RAM spool cap (<paramref name="spoolMaxBytes"/>, <see cref="SpoolBudget"/>): the room this track was given for the
-        /// in-memory decode it replays to its later passes; above it the track decodes per pass as before, same output.</summary>
-        internal static string ProfileTextFor(bool edges, bool scan, long? spoolMaxBytes = null)
-            => (edges ? ProfileText() : "") + (scan ? ScanProfileKeys : "")
+        /// in-memory decode it replays to its later passes; above it the track decodes per pass as before, same output.
+        /// <paramref name="chroma"/> asks for the two frame series <see cref="ChromaOverSound"/> averages, edges or not.</summary>
+        internal static string ProfileTextFor(bool edges, bool scan, long? spoolMaxBytes = null, bool chroma = false)
+            => (edges || chroma ? ProfileText(edges, chroma) : "") + (scan ? ScanProfileKeys : "")
                + (spoolMaxBytes.HasValue ? "x7.spoolMaxBytes: " + spoolMaxBytes.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" : "");
 
         /// <summary>Writes the profile beside the extractor's temp JSON (same directory, so the same ASCII guarantee) and
-        /// returns its path with the frames path the extractor is told to write (null when edges are off: no frames file is asked for).
+        /// returns its path with the frames path the extractor is told to write (null when neither edges nor the chroma frames are asked for).
         /// Null profile when neither edges nor the scan profile apply — the caller makes the plain 2-arg call.</summary>
-        internal static (string? ProfilePath, string? FramesPath) PrepareFor(string tempJson, bool edges = true, bool scan = false, long? spoolMaxBytes = null)
+        internal static (string? ProfilePath, string? FramesPath) PrepareFor(string tempJson, bool edges = true, bool scan = false, long? spoolMaxBytes = null, bool chroma = false)
         {
-            if (!edges && !scan && !spoolMaxBytes.HasValue) return (null, null);
+            if (!edges && !scan && !chroma && !spoolMaxBytes.HasValue) return (null, null);
             string stem = Path.Combine(Path.GetDirectoryName(tempJson) ?? ".", Path.GetFileNameWithoutExtension(tempJson));
             string profile = stem + ".profile.yaml", frames = stem + ".frames.bin";
-            File.WriteAllText(profile, ProfileTextFor(edges, scan, spoolMaxBytes), new UTF8Encoding(false));
-            return (profile, edges ? frames : null);
+            File.WriteAllText(profile, ProfileTextFor(edges, scan, spoolMaxBytes, chroma), new UTF8Encoding(false));
+            return (profile, edges || chroma ? frames : null);
         }
 
         /// <summary>Frames file → fold → PCM pass. Never throws: a missing or unreadable frames file is a failed result that
