@@ -2604,6 +2604,10 @@ namespace Truedat
         /// <summary>Content the store lists as lacking edge rows at the current producer version (loaded before a --refresh scan when a
         /// store and edges are in force; null otherwise). <see cref="HasCurrentEntry"/> treats those entries as stale.</summary>
         internal static HashSet<string>? _edgesStale;
+        /// <summary>The same question for one file (--analyze-file): asked of the store for that file's audio when a cache tier needs it,
+        /// so a one-file run reads no other track's row. Null outside such a run.</summary>
+        static Func<string, bool>? _edgesStaleOne;
+        static bool EdgesListedStale(string sha) => _edgesStale != null && _edgesStale.Contains(sha) || _edgesStaleOne != null && _edgesStaleOne(sha);
         /// <summary>Every hashed content key the store holds, loaded beside <see cref="_edgesStale"/> (null otherwise): the partial-store
         /// half of keeper 083's N1 — catalog entries outside it are never on the lacking-edges list.</summary>
         static HashSet<string>? _edgesHeld;
@@ -2817,7 +2821,7 @@ namespace Truedat
         static bool HasCurrentEntry(TrackEntry? e)
             => HasCurrentFeatures(e?.Features)
                // The lacking-edges list is read once, when the scan begins; content this run has analyzed since is no longer lacking.
-               && !(_refreshFeatures && _edgesStale != null && !string.IsNullOrEmpty(e?.AudioStreamSha256) && _edgesStale.Contains(e!.AudioStreamSha256!)
+               && !(_refreshFeatures && !string.IsNullOrEmpty(e?.AudioStreamSha256) && EdgesListedStale(e!.AudioStreamSha256!)
                     && !EdgesFreshThisRun(e.AudioStreamSha256))
                && !(_refreshAuthenticity && AuthenticityStale(e?.Features));
 
@@ -13178,10 +13182,11 @@ namespace Truedat
         /// producer version, so the scan's own cache gate (<see cref="HasCurrentEntry"/>) treats them as stale and its workers
         /// re-analyse them; the store hand-off then writes their edges (operator 2026-10-12: the backfill is the scan — same workers,
         /// same progress, same saves — not a second pipeline). A recorded failed fold is left out unless --retry-errors.</summary>
-        /// <param name="oneFile">--analyze-file: the counts are of the whole store, so they are not printed.</param>
+        /// <param name="oneFile">--analyze-file: the store is asked about this file's audio alone, when a cache tier needs it.</param>
         static void LoadEdgesStale(bool retryErrors, bool oneFile = false)
         {
             _edgesStale = null;
+            _edgesStaleOne = null;
             _edgesHeld = null;
             int older = 0;
             // Keeper 083/084, TDA 062/063 (N1): with no store yet, --refresh used to fall silent here and the scan reported "0 edge rows
@@ -13190,6 +13195,22 @@ namespace Truedat
             // catalog is loaded (ReportEdgesRefreshPrerequisites), because the remedy names that catalog.
             _edgesStoreAbsent = _refreshFeatures && _storePath != null && _stageOpts.Edges && !File.Exists(_storePath);
             if (!_refreshFeatures || _storePath == null || !_stageOpts.Edges || !File.Exists(_storePath)) return;
+            if (oneFile)
+            {
+                string store = _storePath;
+                var asked = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                _edgesStaleOne = sha => asked.GetOrAdd(sha, s =>
+                {
+                    try
+                    {
+                        using (global::Truedat.Store.StoreLog.Quiet())
+                        using (var os = global::Truedat.Store.OpenStore.Open(store, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                            return os.Dal.EdgesStaleFor(s, global::Truedat.Edges.EdgeStore.ProducerKey, _edgeSettings.ProducerVersion, global::Truedat.Store.ScanSink.ExtractorBuild, retryErrors);
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine($"  WARNING: edge coverage not read from the store ({ex.Message}); this --refresh does not analyze the file for edges"); return false; }
+                });
+                return;
+            }
             try
             {
                 using (global::Truedat.Store.StoreLog.Quiet())
@@ -13200,7 +13221,6 @@ namespace Truedat
                     older = made.Count; _edgesStale.UnionWith(made);
                     _edgesHeld = os.Dal.ContentKeysHeld();
                 }
-                if (oneFile) return;
                 if (older > 0) Console.WriteLine($"  Edges:      {older:N0} tracks have edges an older extractor made; --refresh makes them again in this scan");
                 Console.WriteLine($"  Edges:      {_edgesStale.Count - older:N0} tracks in the store lack edge rows at {_edgeSettings.ProducerVersion}; --refresh re-analyses them in this scan" +
                                   (retryErrors ? " (failed folds included: --retry-errors)" : ""));
@@ -21404,6 +21424,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"failure reason: a genuinely silent exit says so ({ExtractorFailureReason("", "", 1, false)})");
                 Assert(ExtractorFailureReason(info, "", 1, false).IndexOf("All done", StringComparison.Ordinal) >= 0,
                     $"failure reason: trace-only output still shows its last line ({ExtractorFailureReason(info, "", 1, false)})");
+                // Seen only on made-up signals so far (implementation review 2026-12-12): if a real file ever does this, the error list has
+                // to say so in these words, since that is how it would be found.
+                foreach (var covariance in new[] { "SingleGaussian: Cannot solve linear system because matrix is singular", "SingleGaussian: Cannot operate on a matrix with one row" })
+                    Assert(ExtractorFailureReason(info + "\n" + covariance, "", 1, false) == covariance,
+                        $"failure reason: the extractor's covariance error is recorded in its own words ({ExtractorFailureReason(info + "\n" + covariance, "", 1, false)})");
                 Assert(TryExtractToolError(info, out _) == false && TryExtractToolError(complaint, out _),
                     "failure reason: trace is not an error, a complaint is");
                 // The caps are the other half of it: a run that failed is the one run whose output

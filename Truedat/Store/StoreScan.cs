@@ -170,7 +170,8 @@ namespace Truedat.Store
                 res.Generation = os.Dal.Generation();
                 res.RescanPending = !string.IsNullOrEmpty(os.Dal.MetaGet(RescanPendingKey));
                 var deferral = (os.Dal.MetaGet(DeferredFromKey) ?? "").Split('@');
-                if (deferral.Length == 2 && long.TryParse(deferral[0], out var from)) { deferredFrom = from; retiredSince.UnionWith(os.Dal.PathsRetiredSince(deferral[1])); }
+                // A deferral is owed only to the catalog it was made beside; a later publication settled it, and then nothing is read.
+                if (deferral.Length == 2 && long.TryParse(deferral[0], out var from) && origin?.Generation == from) { deferredFrom = from; retiredSince.UnionWith(os.Dal.PathsRetiredSince(deferral[1])); }
                 var roots = os.Dal.ListRoots();
                 // The scan works on the LIBRARY — every entry, wherever its file is (StoreDal.LibraryRoots). Loading only the root a
                 // catalog names made every track under the library's other roots look new: re-analysed on every scan, and left out of

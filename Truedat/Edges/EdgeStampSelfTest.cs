@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Truedat.Store;
 
@@ -54,7 +55,14 @@ namespace Truedat.Edges
                 long run = os.Dal.InsertRun(EdgeStore.ProducerKey, Current, entity, x, KindSha, null, DateTime.UtcNow.ToString("o"), 1, "selftest", "selftest", "ok", null, null, null, "selftest");
                 EdgeStore.Write(os.Dal, x, KindSha, run, fold, false); tx.Complete();
             }
-            bool Asked(string? installed, bool includeFailed = false) => os.Dal.ContentKeysWithOlderEdges(EdgeStore.ProducerKey, Current, installed, includeFailed).Contains(x);
+            int alike = 0, apart = 0;
+            bool Asked(string? installed, bool includeFailed = false)
+            {
+                bool older = os.Dal.ContentKeysWithOlderEdges(EdgeStore.ProducerKey, Current, installed, includeFailed).Contains(x);
+                bool either = older || os.Dal.ContentKeysLackingEdges(EdgeStore.ProducerKey, Current, includeFailed).Contains(x);
+                if (os.Dal.EdgesStaleFor(x, EdgeStore.ProducerKey, Current, installed, includeFailed) == either) alike++; else apart++;
+                return older;
+            }
             assert(x.Length == 64 && !Asked("output-x64.10"), "a track with no edges is not on this list (the lacking list has it)");
             Fold("output-x64.9");
             assert(Asked("output-x64.10"), "edges made by .9, with .10 installed: --refresh makes them again");
@@ -67,6 +75,17 @@ namespace Truedat.Edges
             assert(Asked("output-x64.10"), "edges that name no extractor are older");
             Fold("output-x64.9", status: "unavailable");
             assert(!Asked("output-x64.10"), "a track too short for edges is not analyzed again for them");
+            assert(apart == 0 && alike >= 12, $"one file's own question answers as the two lists do ({alike} alike, {apart} apart)");
+            assert(!os.Dal.EdgesStaleFor(new string('7', 64), EdgeStore.ProducerKey, Current, "output-x64.10", false), "audio the store does not hold is not asked for");
+            // Implementation review 2026-12-12: one file read every track's row.
+            // The fixture's statistics say one row, for which walking the table is the right plan; without them the planner answers as for a library.
+            if (os.Db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat1';") == "1") os.Db.Exec("DELETE FROM sqlite_stat1;");
+            if (os.Db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat4';") == "1") os.Db.Exec("DELETE FROM sqlite_stat4;");
+            os.Db.Exec("ANALYZE sqlite_master;");
+            var plan = new List<string>();
+            foreach (var sql in StoreDal.EdgesStaleForSql)
+                using (var st = os.Db.Prepare("EXPLAIN QUERY PLAN " + sql)) while (st.Step()) plan.Add(st.GetString(3) ?? "");
+            assert(plan.Count > 0 && !plan.Any(p => p.StartsWith("SCAN")), "one file's question walks no table: " + string.Join("; ", plan));
         }
 
         /// <summary>Review X1, the caller it was missing from: --analyze-file --refresh asks the store about this file's edges, as the

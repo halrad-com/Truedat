@@ -21,6 +21,9 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - A file replaced or retagged while the tag capture is off has its tags read again once the capture is back on. The store used to keep the earlier file's tags.
 - A store made by the first preview build that kept tags opens again.
+- With the tag capture on, deleting a lyrics file (`.lrc`) removes what the store kept from it at the next scan.
+- With the tag capture on, a library that moved from another computer no longer has every file's tags read again on each scan.
+- `--analyze-file --refresh` with edges looks up only its own file in the store, not every track.
 
 ## [0.5.5.5-DV4] — 2026-12-11
 

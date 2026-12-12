@@ -933,20 +933,44 @@ namespace Truedat.Store
         /// unless <paramref name="includeFailed"/>, the rule of <see cref="ContentKeysLackingEdges"/>; so is one too short for edges.</summary>
         internal HashSet<string> ContentKeysWithOlderEdges(string producerKey, string version, string? installedBuild, bool includeFailed)
         {
-            const int FullBassFrom = 10;
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (Program.ExtractorBuildNumber(installedBuild) < FullBassFrom) return set;
-            using var st = Db.Prepare(
+            using var st = Db.Prepare(OlderEdgesSql);
+            st.Bind(1, producerKey); st.Bind(2, version); st.Bind(3, includeFailed ? 1L : 0L);
+            while (st.Step()) if (Program.ExtractorBuildNumber(st.GetString(1)) < FullBassFrom) set.Add(st.GetString(0)!);
+            return set;
+        }
+
+        /// <summary>The extractor build whose loudness counts low bass in full.</summary>
+        const int FullBassFrom = 10;
+        const string OlderEdgesSql =
                 "SELECT c.content_key, x.txt FROM track_content c " +
                 "JOIN value s ON s.content_hash = c.content_key AND s.producer_key = ?1 AND s.producer_version = ?2 AND s.segment_id = 0 AND s.field = 'edges.status' AND s.txt = 'ok' " +
                 "LEFT JOIN value x ON x.content_hash = c.content_key AND x.producer_key = ?1 AND x.producer_version = ?2 AND x.segment_id = 0 AND x.field = 'edges.extractor' " +
                 "WHERE c.content_key_kind <> 'entity' " +
                 "AND (?3 = 1 OR NOT EXISTS (SELECT 1 FROM run r WHERE r.entity_id = c.entity_id AND r.producer_key = ?1 AND r.producer_version = ?2 AND +r.outcome = 'failed' " +
-                "AND coalesce(r.failed_components, '') <> 'spill-lost' AND r.id > coalesce(s.run_id, 0)));");
-            st.Bind(1, producerKey); st.Bind(2, version); st.Bind(3, includeFailed ? 1L : 0L);
-            while (st.Step()) if (Program.ExtractorBuildNumber(st.GetString(1)) < FullBassFrom) set.Add(st.GetString(0)!);
-            return set;
+                "AND coalesce(r.failed_components, '') <> 'spill-lost' AND r.id > coalesce(s.run_id, 0)));";
+
+        /// <summary><see cref="ContentKeysLackingEdges"/> and <see cref="ContentKeysWithOlderEdges"/> for one track's audio, by the index on
+        /// it: --analyze-file asks about its own file and reads no other track's row.</summary>
+        internal bool EdgesStaleFor(string sha, string producerKey, string version, string? installedBuild, bool includeFailed)
+        {
+            using (var st = Db.Prepare(EdgesStaleForSql[0]))
+            {
+                st.Bind(1, producerKey); st.Bind(2, version); st.Bind(3, includeFailed ? 1L : 0L); st.Bind(4, sha.ToLowerInvariant());
+                if (st.Step()) return true;
+            }
+            if (Program.ExtractorBuildNumber(installedBuild) < FullBassFrom) return false;
+            using (var st = Db.Prepare(EdgesStaleForSql[1]))
+            {
+                st.Bind(1, producerKey); st.Bind(2, version); st.Bind(3, includeFailed ? 1L : 0L); st.Bind(4, sha.ToLowerInvariant());
+                return st.Step() && Program.ExtractorBuildNumber(st.GetString(1)) < FullBassFrom;
+            }
         }
+
+        /// <summary>The two lists' own queries, held to one track's audio.</summary>
+        internal static readonly string[] EdgesStaleForSql =
+            { LackingEdgesSql.TrimEnd(';') + " AND c.content_key = ?4;", OlderEdgesSql.TrimEnd(';') + " AND c.content_key = ?4;" };
 
         /// <summary>Every hashed content key the store holds (the lacking-edges query's own <c>content_key_kind &lt;&gt; 'entity'</c> filter):
         /// a catalog entry whose sha is not in this set is invisible to <see cref="ContentKeysLackingEdges"/>, so --refresh cannot

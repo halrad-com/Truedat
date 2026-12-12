@@ -26,6 +26,8 @@ namespace Truedat
             assert(!TagsReadIndex.NeedsRead(null, @"D:\m\unread.flac", Stat), "tags-read: with no index (the store could not be read) no hit reads tags on its account");
             Collision(assert);
             FileChangedWhileOff(assert);
+            LyricsFileRemoved(assert);
+            AdoptedLibrary(assert);
         }
 
         // Review 2026-12-12, TD-TAGS: a file replaced, or only retagged, while the capture is off. The store keeps the tags it read
@@ -71,6 +73,68 @@ namespace Truedat
                 }
             }
             catch (Exception ex) { assert(false, "tags-read: a file changed while the capture is off threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(root, true); } catch { } }
+        }
+
+        static TrackEntry Plain(List<TagMining.Found>? found = null) => new TrackEntry
+        {
+            Features = new TrackFeatures { Artist = "Fixture", Title = "x", Bpm = 120, Danceability = 0.5, Mfcc = new[] { 1.5, -2.25 } },
+            AudioStreamSha256 = new string('d', 64), AudioStreamSha256Source = "flac-frames", LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc),
+            TagFacts = new List<TagFacts.Fact>(), TagItems = new List<TagItems.Row>(), TagFound = found,
+        };
+
+        // Implementation review 2026-12-12: a lyrics file deleted since the read left what was found in it in the store for good.
+        static void LyricsFileRemoved(Action<bool, string> assert)
+        {
+            string root = Path.Combine(SelfTestTemp.Root, "tagslrc-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string music = Path.Combine(root, "m"); Directory.CreateDirectory(music);
+                string file = Path.Combine(music, "x.flac"), lrc = Path.Combine(music, "x.lrc"), store = Path.Combine(root, "truedat.db");
+                File.WriteAllText(lrc, "[00:01.00]one\n[00:02.00]two\n");
+                File.SetLastWriteTimeUtc(lrc, new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc));
+                FileStat Stat(string p) => File.Exists(p) ? new FileStat { Exists = true, LastWriteTimeUtc = File.GetLastWriteTimeUtc(p) } : default;
+                void Scan() => ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [file] = Plain(TagMining.FromLyricsFiles(file)) },
+                    music, "primary", true, "essentia", "tagslrc-selftest", "fixture", null, null);
+                string Held() { using var db = SqliteDb.OpenReadOnly(store); return db.ExecScalar("SELECT count(*) FROM tag_found WHERE source = 'lyrics-file';") ?? ""; }
+                Scan();
+                assert(Held() != "0" && !TagsReadIndex.NeedsRead(TagsReadIndex.Load(store), file, Stat), "tags-read: a lyrics file still there and not written since is not read again (" + Held() + " rows)");
+                File.Delete(lrc);
+                assert(TagsReadIndex.NeedsRead(TagsReadIndex.Load(store), file, Stat), "tags-read: a lyrics file the store has facts from, now gone, is a reason to read again");
+                Scan();
+                assert(Held() == "0" && !TagsReadIndex.NeedsRead(TagsReadIndex.Load(store), file, Stat), "tags-read: that read removes them and is not repeated (" + Held() + " rows)");
+            }
+            catch (Exception ex) { assert(false, "tags-read: a lyrics file removed threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(root, true); } catch { } }
+        }
+
+        // Implementation review 2026-12-12: a store that came from another computer, whose library folder is still that computer's
+        // because this one had the same path as a mirror. A scan here writes that copy, so it is the one whose read counts.
+        static void AdoptedLibrary(Action<bool, string> assert)
+        {
+            string root = Path.Combine(SelfTestTemp.Root, "tagsadopt-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string music = Path.Combine(root, "m"); Directory.CreateDirectory(music);
+                string file = Path.Combine(music, "x.flac"), store = Path.Combine(root, "truedat.db"), now = DateTime.UtcNow.ToString("o");
+                void Scan() => ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [file] = Plain() },
+                    music, "primary", true, "essentia", "tagsadopt-selftest", "fixture", null, null);
+                Scan();
+                using (var os = OpenStore.Open(store, false, "selftest", now))
+                using (var tx = os.Db.BeginTransaction())
+                {
+                    string other = Uuid7.New(); os.Dal.InsertMachine(other, "FORMER-HOST", now);
+                    os.Dal.ExecBound("UPDATE library_root SET machine_id = ?;", other);
+                    os.Dal.ExecBound("INSERT INTO library_root(machine_id, path, role, created_utc) VALUES ((SELECT value FROM store_meta WHERE key = 'machine_id'), (SELECT path FROM library_root LIMIT 1), 'mirror', ?);", now);
+                    tx.Complete();
+                }
+                Scan();
+                using (var db = SqliteDb.OpenReadOnly(store))
+                    assert(db.ExecScalar("SELECT count(*) || '|' || max(root_role) || '|' || max(hostname) FROM present_copy;") == "1|primary|FORMER-HOST",
+                        "tags-read: the fixture's copy is the former computer's, and a scan here writes that one (" + db.ExecScalar("SELECT count(*) || '|' || max(root_role) || '|' || max(hostname) FROM present_copy;") + ")");
+                assert(!TagsReadIndex.NeedsRead(TagsReadIndex.Load(store), file, _ => default), "tags-read: its tags were read, so an unchanged file is not read again on every scan");
+            }
+            catch (Exception ex) { assert(false, "tags-read: an adopted library threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
         }
 
