@@ -20,6 +20,7 @@ namespace Truedat
             TestWrites(assert);
             TestControlParse(assert);
             TestControlFile(assert);
+            TestControlWrittenWhileStarting(assert);
             TestGate(assert);
             TestAdmission(assert);
             TestEnding(assert);
@@ -169,7 +170,7 @@ namespace Truedat
 
             // A word left by an earlier run is the baseline: a stale "stop" must not end this scan before it starts.
             File.WriteAllText(path, "stop");
-            using (var c = ScanControl.Start(path, _ => { }, periodSeconds: 3600))
+            using (var c = ScanControl.Start(path, _ => { }, periodSeconds: 3600, startedUtc: DateTime.UtcNow.AddMinutes(1)))
             {
                 assert(c != null, "control: a path starts a watcher");
                 assert(c!.Poll() == ScanControl.Command.None,
@@ -191,7 +192,7 @@ namespace Truedat
             var dir2 = NewDir();
             var path2 = Path.Combine(dir2, "control");
             File.WriteAllText(path2, "stop");
-            using (var c2 = ScanControl.Start(path2, _ => { }, periodSeconds: 3600))
+            using (var c2 = ScanControl.Start(path2, _ => { }, periodSeconds: 3600, startedUtc: DateTime.UtcNow.AddMinutes(1)))
             {
                 assert(c2!.Poll() == ScanControl.Command.None, "control: stale stop ignored");
                 Thread.Sleep(1100);
@@ -199,6 +200,23 @@ namespace Truedat
                 assert(c2.Poll() == ScanControl.Command.Stop,
                     "control: the same word written again is acted on — the baseline is what the file said AND when, not the word alone");
             }
+        }
+
+        // restfulbee 2026-12-12: the watcher starts after the catalog has loaded, which is long after the run did. A stop written in
+        // between was taken for an earlier run's and never acted on.
+        static void TestControlWrittenWhileStarting(Action<bool, string> assert)
+        {
+            var path = Path.Combine(NewDir(), "control");
+            File.WriteAllText(path, "stop");
+            using (var c = ScanControl.Start(path, _ => { }, periodSeconds: 3600, startedUtc: DateTime.UtcNow.AddMinutes(-5)))
+                assert(c!.Poll() == ScanControl.Command.Stop, "control: a stop written after the run began, before it was watching, is acted on");
+            File.WriteAllText(path, "stop");
+            File.SetLastWriteTimeUtc(path, System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime().AddMinutes(-1));
+            using (var c = ScanControl.Start(path, _ => { }, periodSeconds: 3600))
+                assert(c!.Poll() == ScanControl.Command.None, "control: a word older than this process is an earlier run's");
+            File.WriteAllText(path, "stop");
+            using (var c = ScanControl.Start(path, _ => { }, periodSeconds: 3600))
+                assert(c!.Poll() == ScanControl.Command.Stop, "control: and one written since this process began is this run's");
         }
 
         // ---- what pause, continue and stop do to a running scan

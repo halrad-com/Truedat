@@ -10,8 +10,8 @@ namespace Truedat
     /// in-flight ones finish and save, nothing is killed mid-analysis — a stop that cancels an extractor records those
     /// tracks as failures, and later scans then skip them until --retry-errors.
     /// The file is not needed after it has been read (the hub may write stop and leave at once, restfulbee 2026-12-12):
-    /// the word is acted on once and the file removed. A word left by an earlier run is the baseline and is never acted
-    /// on — only a change is — so a stale "stop" cannot end the next scan before it starts; the baseline is the text AND
+    /// the word is acted on once and the file removed. A word older than this process is an earlier run's: it is the baseline and
+    /// is never acted on — only a change is — so a stale "stop" cannot end the next scan before it starts; the baseline is the text AND
     /// its time, so the caller writing the same word again is a fresh ask rather than an echo.</summary>
     internal sealed class ScanControl : IDisposable
     {
@@ -43,7 +43,8 @@ namespace Truedat
             _path = path; _act = act; _period = periodSeconds > 0 ? periodSeconds : 1.0;
         }
 
-        internal static ScanControl? Start(string path, Action<Command> act, double periodSeconds = 1.0)
+        /// <param name="startedUtc">When this run began; its process start when not given.</param>
+        internal static ScanControl? Start(string path, Action<Command> act, double periodSeconds = 1.0, DateTime? startedUtc = null)
         {
             try
             {
@@ -52,7 +53,7 @@ namespace Truedat
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
                     throw new DirectoryNotFoundException("the folder " + dir + " does not exist");
                 var c = new ScanControl(full, act, periodSeconds);
-                c.TakeBaseline();
+                c.TakeBaseline(startedUtc ?? System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime());
                 c._thread = new Thread(c.Loop) { IsBackground = true, Name = "truedat-control" };
                 c._thread.Start();
                 return c;
@@ -64,12 +65,15 @@ namespace Truedat
             }
         }
 
-        void TakeBaseline()
+        void TakeBaseline(DateTime startedUtc)
         {
             try
             {
                 if (!File.Exists(_path)) return;
                 _staleAt = File.GetLastWriteTimeUtc(_path);
+                // Written since this run began, while its catalog was still loading: meant for this scan, not left by another
+                // (restfulbee 2026-12-12: the program that started it can close, and ask for a stop, in that time).
+                if (_staleAt >= startedUtc) return;
                 _staleText = ReadAll();
             }
             catch { _staleText = null; }

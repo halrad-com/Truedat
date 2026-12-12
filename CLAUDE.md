@@ -119,8 +119,9 @@ local tidy-up:
   is null when the scan has no honest estimate, never a guessed zero, and `updatedUtc` keeps moving while paused so a
   reader can tell a paused scan from a dead one. Each line is written to a temp name and renamed, and the file is left
   in a final state on every exit path, the crash path included (`Program._progressActive`). The control file is read
-  once and removed — the caller may write a word and leave at once — and a word already in it when the scan starts is
-  the baseline, never acted on, so a stale `stop` cannot end the next scan. **Pause and stop DRAIN, they never cancel**
+  once and removed — the caller may write a word and leave at once — and a word older than the process is an earlier
+  run's, never acted on, so a stale `stop` cannot end the next scan; one written since, while the catalog is still
+  loading, is acted on as soon as the scan watches the file. **Pause and stop DRAIN, they never cancel**
   (`ScanGate.Apply`): new tracks stop starting, the in-flight analyses finish and save, and only then does the scan end.
   A cancel mid-analysis is what records those tracks as failed "Cancelled", which later scans then skip until
   `--retry-errors` — which is also why the headless Ctrl+C path is NOT the stop to offer a launcher. Both are one run's
