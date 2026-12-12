@@ -29,6 +29,11 @@ namespace Truedat
             internal double? EtaSeconds;
         }
 
+        /// <summary>The state a scan's file is left in: what the run came to, the saving included (review 2026-12-12,
+        /// TD-PROGRESS-1). <paramref name="saveFailed"/> comes first: a stop that could not save did not end well.</summary>
+        internal static State Ending(bool stopped, bool sourceLost, int failedTracks, bool saveFailed)
+            => saveFailed ? State.Failed : stopped ? State.Stopped : sourceLost || failedTracks > 0 ? State.Failed : State.Finished;
+
         static readonly int Pid = System.Diagnostics.Process.GetCurrentProcess().Id;
 
         static string Word(State s) => s.ToString().ToLowerInvariant();

@@ -147,6 +147,33 @@ namespace Truedat
         }
     }
 
+    /// <summary>The scan's one door: a worker is let in and counted in the same step, so a pause or a stop that has shut the
+    /// door and reads nobody inside knows nobody is about to start. Waiting and counting as two steps left a gap: a worker past
+    /// the wait and not yet counted was cancelled mid-analysis and its track recorded as a failure (review 2026-12-12,
+    /// TD-CONTROL-1). Whoever comes in must leave, also when it finds the scan is over.</summary>
+    internal sealed class ScanAdmission
+    {
+        readonly object _door = new object();
+        bool _shut;
+        int _inside;
+
+        internal int Inside { get { lock (_door) return _inside; } }
+
+        /// <summary>Waits while the door is shut, then comes in and is counted, in one step.</summary>
+        internal void Enter()
+        {
+            lock (_door)
+            {
+                while (_shut) Monitor.Wait(_door);
+                _inside++;
+            }
+        }
+
+        internal void Leave() { lock (_door) _inside--; }
+        internal void Shut() { lock (_door) _shut = true; }
+        internal void Open() { lock (_door) { _shut = false; Monitor.PulseAll(_door); } }
+    }
+
     /// <summary>What a word does to a running scan, apart from the scan itself so it can be driven in a test: park the
     /// feed, drain what is in flight, report, and only then cancel. The order is the whole point — a cancel while an
     /// extractor is running kills it, and that track is then recorded as a failure that later scans skip.</summary>

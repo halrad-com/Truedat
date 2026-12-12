@@ -21,7 +21,10 @@ namespace Truedat
             TestControlParse(assert);
             TestControlFile(assert);
             TestGate(assert);
+            TestAdmission(assert);
+            TestEnding(assert);
             TestScanStoppedFromOutside(assert);
+            TestSaveThatFails(assert);
         }
 
         static string NewDir()
@@ -249,6 +252,114 @@ namespace Truedat
             log.Clear();
             ScanGate.Apply(ScanControl.Command.None, hooks, ref paused, ref stopped);
             assert(log.Count == 0, "gate: no word, no change");
+        }
+
+        // Review 2026-12-12, TD-CONTROL-1: a worker past the door but not yet counted was cancelled mid-analysis. Many workers and
+        // many stops, with the word applied by the scan's own gate: nobody may be working when a pause reports paused or a stop cancels.
+        static void TestAdmission(Action<bool, string> assert)
+        {
+            int workedWhilePaused = 0, cancelledAtWork = 0, stillInside = 0, rounds = 60;
+            for (int round = 0; round < rounds; round++)
+            {
+                var door = new ScanAdmission();
+                int working = 0; bool cancelled = false;
+                var workers = Enumerable.Range(0, 6).Select(_ => new Thread(() =>
+                {
+                    while (true)
+                    {
+                        door.Enter();
+                        try
+                        {
+                            if (Volatile.Read(ref cancelled)) return;
+                            Interlocked.Increment(ref working);
+                            Thread.Sleep(1);
+                            if (Volatile.Read(ref cancelled)) Interlocked.Increment(ref cancelledAtWork);
+                            Interlocked.Decrement(ref working);
+                        }
+                        finally { door.Leave(); }
+                    }
+                }) { IsBackground = true }).ToList();
+                var hooks = new ScanGate.Hooks
+                {
+                    Park = door.Shut, Resume = door.Open, Cancel = () => Volatile.Write(ref cancelled, true), InFlight = () => door.Inside, Wait = () => Thread.Sleep(0),
+                    Report = st => { if (st == ScanProgress.State.Paused) { Thread.Sleep(3); if (Volatile.Read(ref working) > 0) Interlocked.Increment(ref workedWhilePaused); } },
+                };
+                bool paused = false, stopped = false;
+                workers.ForEach(w => w.Start());
+                Thread.Sleep(2);
+                ScanGate.Apply(ScanControl.Command.Pause, hooks, ref paused, ref stopped);
+                ScanGate.Apply(ScanControl.Command.Continue, hooks, ref paused, ref stopped);
+                Thread.Sleep(2);
+                ScanGate.Apply(ScanControl.Command.Stop, hooks, ref paused, ref stopped);
+                foreach (var w in workers) if (!w.Join(10000)) stillInside++;
+                if (door.Inside != 0) stillInside++;
+            }
+            assert(workedWhilePaused == 0, $"admission: once a pause says paused nothing is being worked on ({workedWhilePaused} of {rounds} pauses found work)");
+            assert(cancelledAtWork == 0, $"admission: a stop never cancels under a track that was let in ({cancelledAtWork} cancelled at work in {rounds} stops)");
+            assert(stillInside == 0, $"admission: after a stop every worker leaves and the count is back to nothing ({stillInside})");
+        }
+
+        // Review 2026-12-12, TD-PROGRESS-1: the file must not say finished for a run that could not save.
+        static void TestEnding(Action<bool, string> assert)
+        {
+            assert(ScanProgress.Ending(false, false, 0, false) == ScanProgress.State.Finished, "ending: everything done and saved is finished");
+            assert(ScanProgress.Ending(true, false, 0, false) == ScanProgress.State.Stopped, "ending: a stop that saved is stopped");
+            assert(ScanProgress.Ending(false, true, 0, false) == ScanProgress.State.Failed && ScanProgress.Ending(false, false, 2, false) == ScanProgress.State.Failed,
+                "ending: a lost source and failed tracks are failed");
+            assert(ScanProgress.Ending(false, false, 0, true) == ScanProgress.State.Failed, "ending: every track analyzed but the save failed is failed");
+            assert(ScanProgress.Ending(true, false, 0, true) == ScanProgress.State.Failed, "ending: a stop whose save failed is failed, not stopped");
+            assert(Program.SaveFailed(new Program.FinalWrites { Store = Program.FinalWrite.Failed, Catalog = Program.FinalWrite.Skipped }, null), "ending: a failed store write is a save that failed");
+            assert(Program.SaveFailed(new Program.FinalWrites { Store = Program.FinalWrite.Written, Catalog = Program.FinalWrite.Failed }, null), "ending: a failed publication is a save that failed");
+            assert(!Program.SaveFailed(new Program.FinalWrites { Store = Program.FinalWrite.Written, Catalog = Program.FinalWrite.Written }, null)
+                && !Program.SaveFailed(new Program.FinalWrites(), null), "ending: both written, or nothing to write, is not");
+        }
+
+        // The same through the real command line: a list scan analyzes its one file, and the catalog cannot be replaced because
+        // this process holds it open. The process exits 1; the progress file must say so too.
+        static void TestSaveThatFails(Action<bool, string> assert)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
+            {
+                Console.WriteLine("  NOT RUN  progress after a save that fails: needs essentia_streaming_extractor_music.exe beside the test binary");
+                return;
+            }
+            foreach (bool store in new[] { false, true })
+            {
+                var root = NewDir();
+                string label = store ? "progress, publication that fails" : "progress, catalog write that fails";
+                try
+                {
+                    var lib = Path.Combine(root, "Library"); var music = Path.Combine(root, "music");
+                    Directory.CreateDirectory(lib); Directory.CreateDirectory(music); Directory.CreateDirectory(Path.Combine(root, "stage"));
+                    var wav = Path.Combine(music, "a.wav"); Tone(wav, 440, 30);
+                    var list = Path.Combine(root, "list.txt"); File.WriteAllText(list, wav + "\r\n");
+                    var catalog = Path.Combine(lib, "mbxmoods.json"); File.WriteAllText(catalog, "{\"trackCount\":0,\"tracks\":{}}");
+                    var progress = Path.Combine(root, "progress.json");
+                    var start = new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = exe, WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+                        RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+                        Arguments = "--file-list " + Q(list) + " --moods " + Q(catalog) + (store ? " --store " + Q(Path.Combine(lib, "truedat.db")) : " --no-store")
+                            + " --no-config --no-edges --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1 --progress " + Q(progress),
+                    };
+                    int exit; string log;
+                    using (new FileStream(catalog, FileMode.Open, FileAccess.Read, FileShare.Read))   // readable by everyone, replaceable by nobody
+                    using (var child = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("could not start the child"))
+                    {
+                        child.StandardInput.Close();
+                        var o = child.StandardOutput.ReadToEndAsync(); var e = child.StandardError.ReadToEndAsync();
+                        if (!child.WaitForExit(180000)) { try { child.Kill(); } catch { } throw new TimeoutException("the scan did not exit within 180 seconds"); }
+                        exit = child.ExitCode; log = o.GetAwaiter().GetResult() + e.GetAwaiter().GetResult();
+                    }
+                    var end = Read(progress);
+                    bool ok = (store ? exit == 1 : exit != 0) && end.GetProperty("failed").GetInt64() == 0 && end.GetProperty("analyzed").GetInt64() == 1;   // without a store a failed catalog write ends as an unexpected error
+                    assert(ok, $"{label}: the fixture's one track is analyzed and the run does not exit 0 (exit {exit}, failed {end.GetProperty("failed").GetInt64()}){(ok ? "" : " " + log)}");
+                    assert(end.GetProperty("state").GetString() == "failed", $"{label}: the file says failed, not {end.GetProperty("state").GetString()}");
+                }
+                catch (Exception ex) { assert(false, label + ": " + ex.GetType().Name + ": " + ex.Message); }
+                finally { try { Directory.Delete(root, true); } catch { } }
+            }
         }
 
         // ---- the real command line: a library scan stopped from outside while it runs

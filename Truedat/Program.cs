@@ -704,10 +704,9 @@ namespace Truedat
         // such observer bias: if all P ran together at any point in the window,
         // the gauge says P.
         static int _essentiaPeak;
-        // In-flight worker count: incremented past the pause gate, decremented in the
-        // per-track finally. The Ctrl+C handler drains this to 0 before it prints the
-        // summary and prompts, so the summary reflects a settled (idle) state.
-        static int _inFlight;
+        // The scan's door, shared by the library and list scans: the workers inside are the tracks being worked on. A pause or a
+        // stop (Ctrl+C, or --control) shuts it and waits until nobody is inside before it reports, prompts or cancels.
+        static readonly ScanAdmission _admission = new ScanAdmission();
 
         /// <summary>CAS-max: record a newly observed concurrent-essentia count into
         /// the trailing peak. Monotonic within a window — a lower observation never
@@ -5909,7 +5908,6 @@ namespace Truedat
 
                 // --progress / --control, the same contract as a library scan. A list run has no cancellation token: stopping it
                 // is simply not starting another file, so the loop ends once the files already started have finished and saved.
-                var flPauseEvent = new ManualResetEventSlim(true);
                 int flStopRequested = 0;
                 string flPhase = "analyzing";
                 var flReportState = ScanProgress.State.Running;
@@ -5942,14 +5940,14 @@ namespace Truedat
                     {
                         var flHooks = new ScanGate.Hooks
                         {
-                            Park = () => { flPauseEvent.Reset(); Console.Error.WriteLine("-- Pausing (asked for): the files already started will finish --"); },
-                            Resume = () => flPauseEvent.Set(),
+                            Park = () => { _admission.Shut(); Console.Error.WriteLine("-- Pausing (asked for): the files already started will finish --"); },
+                            Resume = _admission.Open,
                             Cancel = () =>
                             {
                                 Console.Error.WriteLine("Stopping (asked for) - saving what has completed...");
                                 Volatile.Write(ref flStopRequested, 1);
                             },
-                            InFlight = () => Volatile.Read(ref _inFlight),
+                            InFlight = () => _admission.Inside,
                             Report = st =>
                             {
                                 flReportState = st;
@@ -5966,10 +5964,9 @@ namespace Truedat
                 // Two-lane triage (see MoodsMode for the rationale): the per-file body below
                 // is IDENTICAL to the single loop it replaces. Split dispatch only, so cheap
                 // cache hits catch up fast while the slow analyses spread evenly across threads.
-                Action<string> processFile = filePath =>
+                Action<string> processAdmitted = filePath =>
                 {
                     string? flClaimedSha = null;   // review #17: set when this file claimed its audio; published in the finally
-                    flPauseEvent.Wait();                                       // --control pause: no new file starts
                     if (Volatile.Read(ref flStopRequested) != 0) return;       // --control stop: and none after it either
                     if (Volatile.Read(ref flSourceLost) != 0) return;
                     // T18 (TDA 120 / keeper 132): no new file starts once checkpoints have failed persistently.
@@ -6043,7 +6040,6 @@ namespace Truedat
                     SourceHandle? flStagedSrc = null;
                     try
                     {
-                        Interlocked.Increment(ref _inFlight);   // past the gate: a pause or a stop waits for this file
                         var fullPath = Path.GetFullPath(filePath);
                         var hasMoods = !string.IsNullOrEmpty(analyzeFileMoods);
 
@@ -6385,7 +6381,6 @@ namespace Truedat
                     }
                     finally
                     {
-                        Interlocked.Decrement(ref _inFlight);   // paired with the increment at the top of the try
                         // Review #17: what this file's analysis made, for a copy of its audio met later or waiting now.
                         if (flClaimedSha != null)
                         {
@@ -6396,6 +6391,13 @@ namespace Truedat
                         }
                         flStagedSrc?.Dispose(); KeepAwakePump(workMode: true);
                     }
+                };
+                // --control: a paused scan lets no new file in, and one that is in is counted until it is saved (ScanAdmission).
+                Action<string> processFile = filePath =>
+                {
+                    _admission.Enter();
+                    try { processAdmitted(filePath); }
+                    finally { _admission.Leave(); }
                 };
 
                 // Perf-hint split (no file IO): a path already in the loaded catalog with
@@ -6522,9 +6524,7 @@ namespace Truedat
                 }
                 if (flProgress != null)
                 {
-                    var flEnding = Volatile.Read(ref flStopRequested) != 0 ? ScanProgress.State.Stopped
-                                 : Volatile.Read(ref flSourceLost) != 0 || flFailed > 0 ? ScanProgress.State.Failed
-                                 : ScanProgress.State.Finished;
+                    var flEnding = ScanProgress.Ending(Volatile.Read(ref flStopRequested) != 0, Volatile.Read(ref flSourceLost) != 0, flFailed, SaveFailed(flFinal, flCheckpointFailure));
                     flProgress.Final(flEnding, flEnding.ToString().ToLowerInvariant());
                     flProgress.Dispose();
                     _progressActive = null;
@@ -7165,11 +7165,10 @@ namespace Truedat
             // missing file (re-probe its ROOT; a healthy root always answers) and stopped there.
             int scanSourceLost = 0;
             string scanSourceLostDetail = "";
-            // Ctrl+C pause gate. Signaled = running. The first Ctrl+C resets it so
-            // workers park at the top of their next track, drains the in-flight ones,
+            // Ctrl+C. The first one shuts the door (_admission) so workers wait before
+            // their next track, drains the in-flight ones,
             // prints the summary on a settled state, then prompts Exit/Continue; a
             // second Ctrl+C during the drain or the prompt aborts now.
-            var pauseEvent = new ManualResetEventSlim(true);
             Console.CancelKeyPress += (_, e) =>
             {
                 // Second Ctrl+C outside the prompt (e.g. a headless drain in progress) —
@@ -7196,7 +7195,7 @@ namespace Truedat
 
                 // Interactive: stop feeding new tracks, drain the in-flight ones, print
                 // the summary on a settled state, THEN ask exit/continue.
-                pauseEvent.Reset();
+                _admission.Shut();
                 Console.WriteLine();
                 bool prevTreat = Console.TreatControlCAsInput;
                 Console.TreatControlCAsInput = true;   // route a 2nd Ctrl+C to ReadKey as abort
@@ -7206,7 +7205,7 @@ namespace Truedat
                     // 2nd Ctrl+C during the drain aborts now; the count ticks down so a
                     // slow in-flight analysis doesn't look like a hang.
                     int remaining;
-                    while ((remaining = Volatile.Read(ref _inFlight)) > 0)
+                    while ((remaining = _admission.Inside) > 0)
                     {
                         Console.Write($"\r-- Pausing: draining {remaining} in-flight track(s)...   ");
                         if (Console.KeyAvailable)
@@ -7261,7 +7260,7 @@ namespace Truedat
                 finally
                 {
                     Console.TreatControlCAsInput = prevTreat;
-                    pauseEvent.Set();   // Continue resumes; Exit unblocks parked workers to see the cancel
+                    _admission.Open();   // Continue resumes; Exit unblocks parked workers to see the cancel
                 }
             };
             // Console closed / logoff / shutdown, and the stop paths above: save the completed analyses now (operator 2026-10-23).
@@ -7301,8 +7300,8 @@ namespace Truedat
                 {
                     var hooks = new ScanGate.Hooks
                     {
-                        Park = () => { pauseEvent.Reset(); Console.WriteLine("-- Pausing (asked for): the tracks already started will finish --"); },
-                        Resume = () => pauseEvent.Set(),
+                        Park = () => { _admission.Shut(); Console.WriteLine("-- Pausing (asked for): the tracks already started will finish --"); },
+                        Resume = _admission.Open,
                         Cancel = () =>
                         {
                             Console.WriteLine("Stopping (asked for) - saving what has completed...");
@@ -7310,7 +7309,7 @@ namespace Truedat
                             Interlocked.Exchange(ref cancelRequested, 1);   // a Ctrl+C after this is the force-exit, as after E
                             cts.Cancel();
                         },
-                        InFlight = () => Volatile.Read(ref _inFlight),
+                        InFlight = () => _admission.Inside,
                         Report = st =>
                         {
                             reportState = st;
@@ -7356,15 +7355,13 @@ namespace Truedat
                 // cache-hit catch-up (% races up) AND an even spread of the slow Essentia
                 // analyses across threads. See the split + two Parallel.ForEach passes after
                 // this lambda.
-                Action<ITunesTrack> processTrack = t =>
+                Action<ITunesTrack> processAdmitted = t =>
                 {
-                    pauseEvent.Wait();   // Ctrl+C prompt parks new-track starts here; in-flight tracks finish
                     if (cts.IsCancellationRequested || Volatile.Read(ref budgetStop) != 0) return;   // --budget: no new tracks once the time is up
                     // T18 (TDA 120 / keeper 132): once a checkpoint has failed persistently nothing new can be made durable, so every
                     // further analysis would only grow what a crash costs — no new track starts; in-flight ones finish.
                     if (periodicSave.PersistentFailure != null) { Interlocked.Increment(ref notStartedAfterCheckpointFailure); return; }
                     var current = Interlocked.Increment(ref processed);
-                    Interlocked.Increment(ref _inFlight);   // committed past the pause gate; drained by the Ctrl+C handler
                     // Outcome telemetry: thread-time + class per track, recorded in the
                     // finally below. Default "failed" covers exception paths.
                     var trackSw = Stopwatch.StartNew();
@@ -8048,7 +8045,6 @@ namespace Truedat
                     }
                     finally
                     {
-                        Interlocked.Decrement(ref _inFlight);   // paired with the increment past the pause gate
                         // Review #17: what this track's analysis made, for a copy of its audio met later or waiting now; nothing usable
                         // (a failure, a stop, edges not written under --refresh) releases the audio for the next copy to analyze.
                         if (msClaimedSha != null)
@@ -8060,6 +8056,13 @@ namespace Truedat
                         RecordTrackOutcome(trackClass, trackSw.ElapsedTicks);
                         KeepAwakePump(workMode: true);   // throttled internally; handles AC<->battery mid-run
                     }
+                };
+                // A pause (Ctrl+C, or --control) lets no new track in, and one that is in is counted until it is done (ScanAdmission).
+                Action<ITunesTrack> processTrack = t =>
+                {
+                    _admission.Enter();
+                    try { processAdmitted(t); }
+                    finally { _admission.Leave(); }
                 };
 
                 // Split by a cheap perf-hint (no file IO): a track already in the loaded
@@ -8462,9 +8465,8 @@ namespace Truedat
             control?.Dispose();
             if (progress != null)
             {
-                var ending = Volatile.Read(ref controlStopRequested) != 0 || wasCancelled ? ScanProgress.State.Stopped
-                           : Volatile.Read(ref scanSourceLost) != 0 || failed > 0 || Environment.ExitCode != 0 ? ScanProgress.State.Failed
-                           : ScanProgress.State.Finished;
+                var ending = ScanProgress.Ending(Volatile.Read(ref controlStopRequested) != 0 || wasCancelled,
+                    Volatile.Read(ref scanSourceLost) != 0 || Environment.ExitCode != 0, failed, SaveFailed(finalWrites, checkpointFailure));
                 progress.Final(ending, ending.ToString().ToLowerInvariant());
                 progress.Dispose();
                 _progressActive = null;
@@ -14072,6 +14074,9 @@ namespace Truedat
         /// stage belongs to the persistent-checkpoint report (which already fails the run); NotAttempted is "not in force". Until
         /// 2026-10-20 a first failure AT THE END left exit 0 in every scan mode — the record said failed, the launcher saw success
         /// (codex review #3).</summary>
+        /// <summary>Whether a scan's own work was not saved: a final write that failed, or checkpoints that had stopped working.</summary>
+        internal static bool SaveFailed(FinalWrites w, CheckpointOutcome? checkpointFailure) => checkpointFailure != null || FinalWriteFailure(w) != null;
+
         internal static string? FinalWriteFailure(FinalWrites w)
         {
             if (w.Store == FinalWrite.Failed)
