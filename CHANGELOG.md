@@ -6,6 +6,17 @@ validation), `PV` (public validation), `RC` (release candidate). There is no fin
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-DV5] — 2026-12-12
+
+### Added
+
+- `--progress <path>` writes what a scan is doing to a file every few seconds: done, total, time left and state. It is for a program that starts a scan and cannot see its window, such as MBXHub.
+- `--control <path>` lets that program pause, continue or stop the scan. A stop finishes and saves the tracks already started, and the next scan carries on from there.
+
+### Changed
+
+- Only one truedat writes to a library at a time. A second scan, or a command that changes the catalog, the store or the review list, stops at once with exit code 5, says what is already running, and changes nothing. Commands that only read still run, and so do scans of other libraries.
+
 ## [0.5.5.5-DV4] — 2026-12-11
 
 ### Added

@@ -125,13 +125,15 @@ local tidy-up:
   A cancel mid-analysis is what records those tracks as failed "Cancelled", which later scans then skip until
   `--retry-errors` — which is also why the headless Ctrl+C path is NOT the stop to offer a launcher. Both are one run's
   paths and neither may become a config key. Wired into the library scan and `--file-list` / `--folder`.
-- **Exit code 5 = another scan of this library is already running** (2026-12-12, `ScanLock`). A library scan, `--clear`,
-  `--reset`, `--folder`, `--file-list` and `--analyze-file` with a catalog take a lock on that catalog (`<catalog>-scan.lock`
-  beside it, held open; the handle is the lock, so a dead run leaves nothing to clean up). It is taken **before** the run
-  record, the store, the reset and any file move, because `store-result.json` sits where the running scan's does: a refused
-  scan writes nothing, so a launcher learns of it from the exit code alone. A lock that cannot be made never stops a scan.
-  Not covered: verbs that rewrite the catalog (`--fixup`, `--migrate`, `--verify --backfill` and the rest), and two catalogs
-  sharing one `--store`. Any new scan entry calls `TakeScanLock` first.
+- **Exit code 5 = another truedat is writing to this library** (2026-12-12, `WriterLock`; operator: "only one writer").
+  Every scan and every verb that changes the catalog, the store or the review list calls `Program.TakeLibrary` with its
+  catalog and its store, **before** anything is written or moved, the run record included (`store-result.json` sits where
+  the running one's does). A refused run writes nothing, so a launcher learns of it from the exit code alone. The lock is
+  `<file>.writer.lock` beside the catalog and beside the store, held open: the handle is the lock, so a dead run leaves
+  nothing to clean up, and the file existing does not mean a run is alive. A lock that cannot be made never stops a run.
+  **A new verb that writes any of those files must call it, and join the table in `WriterLockSelfTest`.** A run that
+  starts another truedat on the same library calls `ReleaseLibrary` first (`--fixup-after-scan`). Not locked: verbs that
+  read, a `--dry-run`, and `--apply-exclusions`, which writes only the rule file and has that file's own lock.
 - **Every file truedat writes for a library lives beside that library's catalog** (2026-11-22, operator: "if you have
   multiple libraries the files dont make sense in 1 location"). 0.5.5.4-EV6.2 moved the working files (ledgers,
   summaries, logs, backups, snapshots, clear/reset archives, list reports) to a folder by the exe; that is removed —

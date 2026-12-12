@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,14 +7,14 @@ using System.Threading;
 
 namespace Truedat
 {
-    /// <summary>One scan of a library at a time: what the lock is, what the second scan is told, and what it does NOT do
-    /// (write anything, or release a lock it does not hold). The last test drives the real command line: a scan is left
-    /// running and a second one is started against the same library.</summary>
-    internal static class ScanLockSelfTest
+    /// <summary>One writer of a library at a time: what the lock is, what the second one is told, and what it does NOT do (write
+    /// anything, or release a lock it does not hold). The last tests drive the real command line: every writing command is started
+    /// against a library a scan is holding, and a scan against one another command is holding.</summary>
+    internal static class WriterLockSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Scan lock self-test (one scan of a library at a time)");
+            Console.WriteLine("Writer lock self-test (one writer of a library at a time)");
             TestNaming(assert);
             TestMessage(assert);
             TestTakeAndRelease(assert);
@@ -23,93 +23,93 @@ namespace Truedat
 
         static string NewDir()
         {
-            var d = Path.Combine(SelfTestTemp.Root, "scanlock-" + Guid.NewGuid().ToString("N"));
+            var d = Path.Combine(SelfTestTemp.Root, "writerlock-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(d);
             return d;
         }
 
         static void TestNaming(Action<bool, string> assert)
         {
-            var plain = ScanLock.PathFor(@"C:\lib\mbxmoods.json");
-            assert(plain == @"C:\lib\mbxmoods-scan.lock",
-                "scan lock: it sits beside the catalog it locks (" + plain + ")");
-            var shard = ScanLock.PathFor(@"C:\lib\mbxmoods.BOXA.json");
-            assert(shard == @"C:\lib\mbxmoods.BOXA-scan.lock",
-                "scan lock: another machine's --chunk shard writes its own catalog, so it has its own lock (" + shard + ")");
-            assert(ScanLock.PathFor(@"C:\lib\mbxmoods.json") != ScanLock.PathFor(@"C:\other\mbxmoods.json"),
-                "scan lock: two libraries scan at the same time");
-            assert(!WorkFolder.IsWorkingFile("mbxmoods-scan.lock", "mbxmoods.json", "mbxmoods.mbxs", "mbxedges.v1.json", "truedat.db")
-                   && Program.ClassifySideFile("mbxmoods-scan.lock", "mbxmoods.json", "mbxmoods.mbxs", "mbxedges.v1.json", "truedat.db") == Program.SideFile.None,
-                "scan lock: it is a runtime artifact, not one of the library's files — no archive carries it, and --clear and --reset do not see it");
+            var plain = WriterLock.PathFor(@"C:\lib\mbxmoods.json");
+            assert(plain == @"C:\lib\mbxmoods.json.writer.lock",
+                "writer lock: it sits beside the catalog it locks (" + plain + ")");
+            var shard = WriterLock.PathFor(@"C:\lib\mbxmoods.BOXA.json");
+            assert(shard == @"C:\lib\mbxmoods.BOXA.json.writer.lock",
+                "writer lock: another machine's --chunk shard writes its own catalog, so it has its own lock (" + shard + ")");
+            assert(WriterLock.PathFor(@"C:\lib\mbxmoods.json") != WriterLock.PathFor(@"C:\other\mbxmoods.json"),
+                "writer lock: two libraries scan at the same time");
+            assert(!WorkFolder.IsWorkingFile("mbxmoods.json.writer.lock", "mbxmoods.json", "mbxmoods.mbxs", "mbxedges.v1.json", "truedat.db")
+                   && Program.ClassifySideFile("mbxmoods.json.writer.lock", "mbxmoods.json", "mbxmoods.mbxs", "mbxedges.v1.json", "truedat.db") == Program.SideFile.None,
+                "writer lock: it is a runtime artifact, not one of the library's files — no archive carries it, and --clear and --reset do not see it");
         }
 
         static void TestMessage(Action<bool, string> assert)
         {
-            var holder = new ScanLock.Holder { Pid = 4242, StartedUtc = "2026-12-12T19:30:00.0000000Z", Truedat = "1.0.0.0-vX" };
-            var msg = ScanLock.BusyMessage(@"C:\lib\mbxmoods.json", holder);
-            assert(msg.Contains("4242"), "scan lock: the refusal names the process already scanning (" + msg.Replace("\n", " | ") + ")");
-            assert(msg.Contains("started " + new DateTime(2026, 12, 12, 19, 30, 0, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")), "scan lock: and when it started, in this machine's time");
-            assert(msg.Contains(@"C:\lib\mbxmoods.json"), "scan lock: and which library");
+            var holder = new WriterLock.Holder { Doing = "--fixup", Pid = 4242, StartedUtc = "2026-12-12T19:30:00.0000000Z", Truedat = "1.0.0.0-vX" };
+            var msg = WriterLock.BusyMessage(@"C:\lib\mbxmoods.json", holder);
+            assert(msg.Contains("--fixup, process 4242"), "writer lock: the refusal names what is already running, and its process (" + msg.Replace("\n", " | ") + ")");
+            assert(msg.Contains("started " + new DateTime(2026, 12, 12, 19, 30, 0, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")), "writer lock: and when it started, in this machine's time");
+            assert(msg.Contains(@"C:\lib\mbxmoods.json"), "writer lock: and which library");
             assert(msg.IndexOf("truedat --help", StringComparison.OrdinalIgnoreCase) < 0 && msg.Split('\n').Length <= 4,
-                "scan lock: a headline and what to do about it, nothing more (" + msg.Split('\n').Length + " lines)");
+                "writer lock: a headline and what to do about it, nothing more (" + msg.Split('\n').Length + " lines)");
 
-            var unknown = ScanLock.BusyMessage(@"C:\lib\mbxmoods.json", null);
+            var unknown = WriterLock.BusyMessage(@"C:\lib\mbxmoods.json", null);
             assert(unknown.Contains(@"C:\lib\mbxmoods.json") && unknown.Length > 0,
-                "scan lock: a lock whose holder cannot be read still refuses, and says so");
+                "writer lock: a lock whose holder cannot be read still refuses, and says so");
         }
 
         static void TestTakeAndRelease(Action<bool, string> assert)
         {
             var dir = NewDir();
             var catalog = Path.Combine(dir, "mbxmoods.json");
-            var lockPath = ScanLock.PathFor(catalog);
+            var lockPath = WriterLock.PathFor(catalog);
 
-            var first = ScanLock.TryTake(catalog, "2026-12-12T19:30:00.0000000Z", out var o1, out var h1, out var why1);
-            assert(first != null && o1 == ScanLock.Outcome.Held && why1 == null, $"scan lock: the first scan takes it ({o1}, {why1})");
-            assert(File.Exists(lockPath), "scan lock: the file is there while it is held");
-            var self = ScanLock.ReadHolder(lockPath);
+            var first = WriterLock.TryTake(catalog, "a scan", "2026-12-12T19:30:00.0000000Z", out var o1, out var h1, out var why1);
+            assert(first != null && o1 == WriterLock.Outcome.Held && why1 == null, $"writer lock: the first scan takes it ({o1}, {why1})");
+            assert(File.Exists(lockPath), "writer lock: the file is there while it is held");
+            var self = WriterLock.ReadHolder(lockPath);
             assert(self != null && self!.Pid == System.Diagnostics.Process.GetCurrentProcess().Id && self.StartedUtc == "2026-12-12T19:30:00.0000000Z",
-                "scan lock: it records who holds it and since when, and stays readable while held");
+                "writer lock: it records who holds it and since when, and stays readable while held");
 
-            var second = ScanLock.TryTake(catalog, "2026-12-12T19:40:00.0000000Z", out var o2, out var h2, out _);
-            assert(second == null && o2 == ScanLock.Outcome.Busy, $"scan lock: a second scan of the same catalog does not get it ({o2})");
+            var second = WriterLock.TryTake(catalog, "a scan", "2026-12-12T19:40:00.0000000Z", out var o2, out var h2, out _);
+            assert(second == null && o2 == WriterLock.Outcome.Busy, $"writer lock: a second scan of the same catalog does not get it ({o2})");
             assert(h2 != null && h2!.Pid == System.Diagnostics.Process.GetCurrentProcess().Id,
-                "scan lock: and is told who has it");
-            assert(ScanLock.ReadHolder(lockPath)!.StartedUtc == "2026-12-12T19:30:00.0000000Z",
-                "scan lock: the refused scan writes nothing — the holder's own record is untouched");
+                "writer lock: and is told who has it");
+            assert(WriterLock.ReadHolder(lockPath)!.StartedUtc == "2026-12-12T19:30:00.0000000Z",
+                "writer lock: the refused scan writes nothing — the holder's own record is untouched");
 
             // A shard of the same library writes another catalog: its own lock, taken at the same time.
             var shardCatalog = Path.Combine(dir, "mbxmoods.BOXA.json");
-            var shard = ScanLock.TryTake(shardCatalog, "2026-12-12T19:41:00.0000000Z", out var o3, out _, out _);
-            assert(shard != null && o3 == ScanLock.Outcome.Held, $"scan lock: another machine's --chunk shard scans beside it ({o3})");
+            var shard = WriterLock.TryTake(shardCatalog, "a scan", "2026-12-12T19:41:00.0000000Z", out var o3, out _, out _);
+            assert(shard != null && o3 == WriterLock.Outcome.Held, $"writer lock: another machine's --chunk shard scans beside it ({o3})");
             shard?.Dispose();
 
             first!.Dispose();
-            assert(!File.Exists(lockPath), "scan lock: releasing it removes the file");
-            var third = ScanLock.TryTake(catalog, "x", out var o4, out _, out _);
-            assert(third != null && o4 == ScanLock.Outcome.Held, $"scan lock: the next scan takes it ({o4})");
+            assert(!File.Exists(lockPath), "writer lock: releasing it removes the file");
+            var third = WriterLock.TryTake(catalog, "a scan", "x", out var o4, out _, out _);
+            assert(third != null && o4 == WriterLock.Outcome.Held, $"writer lock: the next scan takes it ({o4})");
             third!.Dispose();
 
             // What a run that died leaves: the content, with no handle. The OS released the lock, so there is nothing to clean up.
-            File.WriteAllText(lockPath, ScanLock.Content(999999, "2026-01-01T00:00:00.0000000Z", "an older build", catalog));
-            var after = ScanLock.TryTake(catalog, "2026-12-12T20:00:00.0000000Z", out var o5, out _, out _);
-            assert(after != null && o5 == ScanLock.Outcome.Held,
-                $"scan lock: a lock file a dead run left behind is not a lock — the handle was the lock ({o5})");
-            assert(ScanLock.ReadHolder(lockPath)!.Pid == System.Diagnostics.Process.GetCurrentProcess().Id,
-                "scan lock: and the stale content is replaced by this run's");
+            File.WriteAllText(lockPath, WriterLock.Content("a scan", 999999, "2026-01-01T00:00:00.0000000Z", "an older build"));
+            var after = WriterLock.TryTake(catalog, "a scan", "2026-12-12T20:00:00.0000000Z", out var o5, out _, out _);
+            assert(after != null && o5 == WriterLock.Outcome.Held,
+                $"writer lock: a lock file a dead run left behind is not a lock — the handle was the lock ({o5})");
+            assert(WriterLock.ReadHolder(lockPath)!.Pid == System.Diagnostics.Process.GetCurrentProcess().Id,
+                "writer lock: and the stale content is replaced by this run's");
             after!.Dispose();
 
             // Releasing must never remove a lock this run does not hold.
-            var held = ScanLock.TryTake(catalog, "a", out _, out _, out _);
-            var refused = ScanLock.TryTake(catalog, "b", out _, out _, out _);
+            var held = WriterLock.TryTake(catalog, "a scan", "a", out _, out _, out _);
+            var refused = WriterLock.TryTake(catalog, "a scan", "b", out _, out _, out _);
             refused?.Dispose();
-            assert(File.Exists(lockPath), "scan lock: a refused scan's cleanup does not remove the holder's lock");
+            assert(File.Exists(lockPath), "writer lock: a refused scan's cleanup does not remove the holder's lock");
             held!.Dispose();
 
             // A path that cannot hold a lock is a note, never a refusal: the scan is the work.
-            var bad = ScanLock.TryTake(Path.Combine(dir, "nope", "deeper", "mbxmoods.json"), "c", out var o6, out _, out var why6);
-            assert(bad == null && o6 == ScanLock.Outcome.Unavailable && !string.IsNullOrEmpty(why6),
-                $"scan lock: where one cannot be taken the scan goes on, with a note ({o6}, {why6})");
+            var bad = WriterLock.TryTake(Path.Combine(dir, "nope", "deeper", "mbxmoods.json"), "a scan", "c", out var o6, out _, out var why6);
+            assert(bad == null && o6 == WriterLock.Outcome.Unavailable && !string.IsNullOrEmpty(why6),
+                $"writer lock: where one cannot be taken the scan goes on, with a note ({o6}, {why6})");
         }
 
         // ---- the real command line: a second scan while the first is running
@@ -148,6 +148,7 @@ namespace Truedat
                 sb.Append("\t</dict>\n</dict>\n</plist>\n");
                 var xml = Path.Combine(lib, "iTunes Music Library.xml");
                 File.WriteAllText(xml, sb.ToString());
+                File.WriteAllText(Path.Combine(lib, "mbxmoods.json"), "{\"trackCount\":0,\"tracks\":{}}");   // scanned before: there is a catalog to change
 
                 var progress = Path.Combine(root, "progress.json");
                 var control = Path.Combine(root, "control");
@@ -184,29 +185,53 @@ namespace Truedat
                         try { state = JsonDocument.Parse(File.ReadAllText(progress)).RootElement.GetProperty("state").GetString(); } catch (Exception) { }
                     Check(state == "paused", $"and is held paused for the test ({state})");
 
-                    var lockPath = ScanLock.PathFor(Path.Combine(lib, "mbxmoods.json"));
-                    var holder = ScanLock.ReadHolder(lockPath);
+                    var lockPath = WriterLock.PathFor(Path.Combine(lib, "mbxmoods.json"));
+                    var holder = WriterLock.ReadHolder(lockPath);
                     Check(holder != null && holder!.Pid == first.Id, $"it holds the lock beside its catalog (pid {holder?.Pid}, scan {first.Id})");
                     Check(File.Exists(Path.Combine(lib, "store-result.json")), "and its run record is there to be overwritten");
 
                     var list = Path.Combine(root, "list.txt");
                     File.WriteAllText(list, Path.Combine(music, "t3.wav"));
                     string moodsArg = " --moods " + Q(Path.Combine(lib, "mbxmoods.json"));
+                    string catalog = Path.Combine(lib, "mbxmoods.json"), store = Path.Combine(lib, "truedat.db");
+                    string named = " --moods " + Q(catalog) + " --store " + Q(store), elsewhere = Path.Combine(root, "elsewhere.json");
+                    File.WriteAllText(Path.Combine(lib, "a.json"), "{}");
                     foreach (var (name, args) in new[]
                     {
-                        ("a library scan", "--no-config " + Q(xml) + common),
-                        ("--clear", "--no-config " + Q(xml) + " --clear --imeanit" + common),
-                        ("--file-list", "--no-config --file-list " + Q(list) + moodsArg + common),
-                        ("--analyze-file", "--no-config --analyze-file " + Q(Path.Combine(music, "t3.wav")) + moodsArg + common),
+                        ("a library scan", Q(xml) + common),
+                        ("--clear", Q(xml) + " --clear --imeanit" + common),
+                        ("--file-list", "--file-list " + Q(list) + moodsArg + common),
+                        ("--analyze-file", "--analyze-file " + Q(Path.Combine(music, "t3.wav")) + moodsArg + common),
+                        // two catalogs, one store
+                        ("--analyze-file into another catalog with the same store", "--analyze-file " + Q(Path.Combine(music, "t3.wav")) + " --moods " + Q(elsewhere) + common),
+                        ("--fixup", Q(xml) + " --fixup --store " + Q(store)),
+                        ("--fixup --remap", "--fixup --remap " + Q(music + "=" + root) + named),
+                        ("--migrate", Q(xml) + " --migrate --store " + Q(store)),
+                        ("--verify --backfill", "--verify --backfill" + named),
+                        ("--strip-smfm", "--strip-smfm" + named),
+                        ("--prune-entry", "--prune-entry " + Q(Path.Combine(music, "t0.wav")) + named),
+                        ("--prune-excluded", "--prune-excluded" + named),
+                        ("--merge-moods", "--merge-moods --merge-source " + Q(catalog) + " --merge-source " + Q(Path.Combine(lib, "a.json")) + " --merge-output " + Q(catalog) + " --store " + Q(store)),
+                        ("--restore", "--restore " + Q(Path.Combine(lib, "a.json")) + named),
+                        ("--compact", "--compact" + named),
+                        ("--prettify", "--prettify" + named),
+                        ("--review-ignore", "--review-ignore " + Q(Path.Combine(music, "t0.wav")) + named),
+                        ("--store-import", "--store-import" + named),
+                        ("--store-export", "--store-export " + Q(elsewhere) + " --store " + Q(store)),
+                        ("--store-vacuum", "--store-vacuum --store " + Q(store)),
+                        ("--edges-export", "--edges-export" + named),
+                        ("--edge-arrays-drop", "--edge-arrays-drop" + named),
                     })
                     {
                         var before = Contents(lib);
-                        var said = RunChild(exe, lib, args, out int exit);
-                        Check(exit == ScanLock.AlreadyRunningExit && said.Contains("process " + first.Id),
-                            $"{name} of the same library exits {ScanLock.AlreadyRunningExit} and names the running scan (exit {exit})");
+                        var said = RunChild(exe, lib, "--no-config " + args, out int exit);
+                        var tail = said.Trim(); if (tail.Length > 300) tail = tail.Substring(tail.Length - 300);
+                        Check(exit == WriterLock.BusyExit && said.Contains("a scan, process " + first.Id),
+                            $"{name} is refused with exit {WriterLock.BusyExit} and names the running scan (exit {exit})" + (exit == WriterLock.BusyExit ? "" : ": " + tail));
                         var after = Contents(lib);
-                        Check(before == after, $"{name}: a refused scan changes no file beside the catalog" + (before == after ? "" : "\n--- before\n" + before + "\n--- after\n" + after));
+                        Check(before == after, $"{name}: refused, it changes no file beside the catalog" + (before == after ? "" : "\n--- before\n" + before + "\n--- after\n" + after));
                     }
+                    Check(!File.Exists(elsewhere), "and nothing was written elsewhere either");
 
                     // A read-only verb is not refused while a scan runs.
                     RunChild(exe, lib, "--no-config --paths", out int pathsExit);
@@ -219,8 +244,23 @@ namespace Truedat
                 }
                 var firstLog = outT.GetAwaiter().GetResult() + errT.GetAwaiter().GetResult();
                 File.WriteAllText(Path.Combine(root, "first.log"), firstLog);
-                Check(!File.Exists(ScanLock.PathFor(Path.Combine(lib, "mbxmoods.json"))),
+                Check(!File.Exists(WriterLock.PathFor(Path.Combine(lib, "mbxmoods.json"))),
                     "the lock is gone once the scan has ended");
+                Check(!Directory.GetFiles(lib, "*" + WriterLock.Suffix).Any(), "and so is the store's");
+
+                // The other way round: a scan meets another writer.
+                using (WriterLock.TryTake(Path.Combine(lib, "mbxmoods.json"), "--fixup", DateTime.UtcNow.ToString("o"), out _, out _, out _))
+                {
+                    var said = RunChild(exe, lib, "--no-config " + Q(xml) + common, out int exit);
+                    Check(exit == WriterLock.BusyExit && said.Contains("--fixup, process " + System.Diagnostics.Process.GetCurrentProcess().Id),
+                        $"a scan is refused while --fixup is running, and is told so (exit {exit})");
+                }
+
+                // A scan asked to run --fixup after itself starts it as another process, which needs the library the scan was holding.
+                var chained = RunChild(exe, lib, "--no-config " + Q(xml) + common + " --fixup-after-scan", out int chainedExit);
+                File.WriteAllText(Path.Combine(root, "chained.log"), chained);
+                Check(chained.Contains("Post-scan fixup") && !chained.Contains("already working on this library") && chainedExit == 0,
+                    $"--fixup-after-scan is not refused by its own scan (exit {chainedExit})");
             }
             finally
             {

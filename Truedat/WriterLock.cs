@@ -6,27 +6,25 @@ using System.Text.Json;
 
 namespace Truedat
 {
-    /// <summary>One scan of a library at a time. Two scans of the same catalog race on every write it makes — the catalog
-    /// and its parts, the sidecar, the companion, the error and skipped lists, the review ledger, the store — and on the
-    /// start-of-run sweep of an earlier run's temporary files, which cannot tell a live run's staged copy from a dead
-    /// one's. Nothing refused that before (restfulbee 2026-12-12: the hub looks for a running truedat itself, but only for
-    /// the scans it starts, which covers neither a console nor a script).
+    /// <summary>One writer of a library at a time (operator 2026-12-12: "only one writer"). A scan and every verb that changes the
+    /// catalog, the store or the review list read the library's files, work, and write them back whole, so two at once lose one
+    /// of the two results: the catalog and its parts, the sidecar, the companion, the error lists, the review list, the store.
     ///
-    /// The lock is a file beside the catalog, held open for the run with <see cref="FileShare.Read"/>: the file's
-    /// existence means nothing, the handle is the lock, so a run that died leaves nothing to clean up — the OS released
-    /// its handle and the next scan takes the lock and writes over the stale content. Readers are allowed, which is how
-    /// the second scan reads who holds it.
+    /// The lock is a file beside the one it guards, held open with <see cref="FileShare.Read"/>. The open handle is the lock, not
+    /// the file: a run that died leaves nothing to clean up, and the next writer takes the lock and replaces the stale content.
+    /// Reading is allowed, which is how the one refused learns who holds it.
     ///
-    /// Keyed on the CATALOG, not the machine: two libraries scan at once, and so do <c>--chunk</c> shards on two machines,
-    /// whose catalogs are named for the machine. Two shards on ONE machine write the same file and are refused. <c>ClassifySideFile</c>
-    /// deliberately does not count it: it is a runtime artifact, not data, so no archive carries it and
-    /// <c>--clear</c> / <c>--reset</c> (which run inside the scan that holds it) cannot refuse themselves over it.</summary>
-    internal sealed class ScanLock : IDisposable
+    /// A run locks its catalog AND its store: two catalogs can name one store, and a verb on the store alone
+    /// (<c>--store-vacuum</c>) knows no catalog. Two libraries can be written at once, and so can <c>--chunk</c> shards on two
+    /// machines, whose catalogs are named for the machine; two shards on ONE machine write one file and are refused.
+    /// <c>ClassifySideFile</c> does not count it: it is not data, no archive carries it, and a <c>--clear</c> / <c>--reset</c>
+    /// must not meet the lock its own run holds.</summary>
+    internal sealed class WriterLock : IDisposable
     {
-        /// <summary>A second scan of this library was refused. 1 failed, 2 refused, 3 source gone, 4 store unavailable.</summary>
-        internal const int AlreadyRunningExit = 5;
+        /// <summary>Another writer has this library. 1 failed, 2 refused, 3 source gone, 4 store unavailable.</summary>
+        internal const int BusyExit = 5;
 
-        internal const string Suffix = "-scan.lock";
+        internal const string Suffix = ".writer.lock";
 
         internal enum Outcome { Held, Busy, Unavailable }
 
@@ -34,43 +32,40 @@ namespace Truedat
         /// point, and half an answer is better than none.</summary>
         internal sealed class Holder
         {
+            /// <summary>What it is doing: "a scan", or the verb as typed.</summary>
+            internal string? Doing;
             internal int Pid;
             internal string? StartedUtc;
             internal string? Truedat;
         }
 
-        /// <summary>Beside the catalog, named after it: <c>mbxmoods.json</c> gives <c>mbxmoods-scan.lock</c>, and a shard's
-        /// <c>mbxmoods.BOXA.json</c> gives <c>mbxmoods.BOXA-scan.lock</c>.</summary>
-        internal static string PathFor(string catalogPath)
-        {
-            var full = Path.GetFullPath(catalogPath);
-            var dir = Path.GetDirectoryName(full) ?? ".";
-            var stem = Path.GetFileNameWithoutExtension(full);
-            return Path.Combine(dir, stem + Suffix);
-        }
+        /// <summary>Beside the file it guards, the whole name kept so a catalog and a store never share one.</summary>
+        internal static string PathFor(string guarded) => Path.GetFullPath(guarded) + Suffix;
 
         internal static string Describe(Holder? holder)
         {
-            if (holder == null) return "another truedat";
+            if (holder == null) return "process unknown";
             var when = "";
             if (!string.IsNullOrEmpty(holder.StartedUtc)
                 && DateTime.TryParse(holder.StartedUtc, CultureInfo.InvariantCulture,
                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var utc))
                 when = ", started " + utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-            return "process " + holder.Pid.ToString(CultureInfo.InvariantCulture) + when;
+            return (string.IsNullOrEmpty(holder.Doing) ? "" : holder.Doing + ", ") + "process " + holder.Pid.ToString(CultureInfo.InvariantCulture) + when;
         }
 
-        /// <summary>The whole refusal: what is already running, which library, and what to do about it.</summary>
-        internal static string BusyMessage(string catalogPath, Holder? holder)
-            => "Another truedat is already scanning this library: " + Describe(holder) + "." + "\n"
-             + "  Library: " + catalogPath + "\n"
-             + "  Wait for it to finish, or stop it with Ctrl+C in its window. Nothing was scanned.";
+        internal const string AScan = "a scan";
 
-        internal static string Content(int pid, string startedUtc, string truedat, string catalogPath)
+        /// <summary>The whole refusal: what is already running, on which file, and what to do about it.</summary>
+        internal static string BusyMessage(string guarded, Holder? holder)
+            => "Another truedat is already working on this library: " + Describe(holder) + ".\n"
+             + "  " + guarded + "\n"
+             + "  Wait for it to finish" + (holder?.Doing == AScan ? ", or stop it with Ctrl+C in its window" : "") + ". Nothing was changed.";
+
+        internal static string Content(string doing, int pid, string startedUtc, string truedat)
             => "{\"pid\":" + pid.ToString(CultureInfo.InvariantCulture)
              + ",\"startedUtc\":" + JsonSerializer.Serialize(startedUtc ?? "")
              + ",\"truedat\":" + JsonSerializer.Serialize(truedat ?? "")
-             + ",\"catalog\":" + JsonSerializer.Serialize(catalogPath ?? "") + "}\n";
+             + ",\"doing\":" + JsonSerializer.Serialize(doing ?? "") + "}\n";
 
         /// <summary>Who the lock file says holds it, or null when it cannot be read or makes no sense. Shared-mode read:
         /// the holder keeps the file open, and that is the point.</summary>
@@ -88,6 +83,7 @@ namespace Truedat
                 if (root.TryGetProperty("pid", out var pid) && pid.ValueKind == JsonValueKind.Number) h.Pid = pid.GetInt32();
                 if (root.TryGetProperty("startedUtc", out var st) && st.ValueKind == JsonValueKind.String) h.StartedUtc = st.GetString();
                 if (root.TryGetProperty("truedat", out var tv) && tv.ValueKind == JsonValueKind.String) h.Truedat = tv.GetString();
+                if (root.TryGetProperty("doing", out var dg) && dg.ValueKind == JsonValueKind.String) h.Doing = dg.GetString();
                 return h;
             }
             catch { return null; }
@@ -96,17 +92,17 @@ namespace Truedat
         readonly string _path;
         bool _released;
 
-        ScanLock(string path, FileStream stream) { _path = path; _stream = stream; }
+        WriterLock(string path, FileStream stream) { _path = path; _stream = stream; }
         readonly FileStream _stream;
 
         /// <summary>Takes the lock for this run, or says who has it. <see cref="Outcome.Unavailable"/> (with a reason) is
-        /// not a refusal: a lock that cannot be taken must never stop a scan, because the scan is the work and the lock
+        /// not a refusal: a lock that cannot be taken must never stop a run, because the run is the work and the lock
         /// is only a guard.</summary>
-        internal static ScanLock? TryTake(string catalogPath, string startedUtc, out Outcome outcome, out Holder? holder, out string? why)
+        internal static WriterLock? TryTake(string guarded, string doing, string startedUtc, out Outcome outcome, out Holder? holder, out string? why)
         {
             holder = null; why = null;
             string path;
-            try { path = PathFor(catalogPath); }
+            try { path = PathFor(guarded); }
             catch (Exception ex) { outcome = Outcome.Unavailable; why = ex.Message; return null; }
 
             FileStream? stream = null;
@@ -131,12 +127,12 @@ namespace Truedat
             try
             {
                 // A run that died leaves its content behind; this run's replaces it whole.
-                var bytes = new UTF8Encoding(false).GetBytes(Content(System.Diagnostics.Process.GetCurrentProcess().Id, startedUtc, VersionInfo.Display, Path.GetFullPath(catalogPath)));
+                var bytes = new UTF8Encoding(false).GetBytes(Content(doing, System.Diagnostics.Process.GetCurrentProcess().Id, startedUtc, VersionInfo.Display));
                 stream.SetLength(0);
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(true);
                 outcome = Outcome.Held;
-                return new ScanLock(path, stream);
+                return new WriterLock(path, stream);
             }
             catch (Exception ex)
             {
@@ -147,8 +143,8 @@ namespace Truedat
             }
         }
 
-        /// <summary>Releases this run's lock and removes the file. Only ever called on a lock this run holds — a refused
-        /// scan has no lock to dispose, so it can never remove the running scan's.</summary>
+        /// <summary>Releases this run's lock and removes the file. Only ever called on a lock this run holds: a refused
+        /// run has none to dispose, so it can never remove the holder's.</summary>
         public void Dispose()
         {
             if (_released) return;

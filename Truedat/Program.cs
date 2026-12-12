@@ -2986,7 +2986,7 @@ namespace Truedat
                 // sees — persistence succeeded at the flush, but source loss, analysis failures and Ctrl+C are decided after
                 // it (keeper review of 9706c5b, P1). No-op when no scan with a store ran.
                 global::Truedat.Store.StoreResult.FinishScan(Environment.ExitCode);
-                _scanLock?.Dispose();   // after the record: the next scan may start from here
+                ReleaseLibrary();   // after the record: the next writer may start from here
                 // Idempotent — a mode that never asserted (read-only) or already released
                 // just no-ops here. Guarantees a finished run sitting at the pause prompt
                 // never pins the machine awake overnight.
@@ -3915,6 +3915,7 @@ namespace Truedat
                 }
                 string targetMoods = seedTarget ?? Path.Combine(
                     Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".", "mbxmoods.json");
+                if (!TakeLibrary("--seed-moods", targetMoods, null)) return;
                 Environment.ExitCode = new SeedCommand(seedCatalog!, xmlPath, targetMoods).Run();
                 return;
             }
@@ -3962,6 +3963,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (verifyBackfill && !TakeLibrary("--verify --backfill", verifyPath, _storePath)) return;
                 if (_storePath != null && verifyBackfill)
                 {
                     int walkExit = 0;
@@ -3983,6 +3985,7 @@ namespace Truedat
                 // A backup, snapshot or reset archive named by its file name alone, as every earlier build's hint printed it: those
                 // live in the library's work folder now (WorkFolder), so the name is looked for there and beside the catalog too.
                 var restoreCatalogGuess = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _, includeMarkerScan: false);
+                if (!TakeLibrary("--restore", restoreCatalogGuess, _storePath)) return;
                 // A --reset archive holds the operator's own files (exclusion rules, apply-result.json, duplicate verdicts); they go
                 // back beside the catalog, byte for byte — but never over one that exists now, which may be a newer decision. That
                 // is checked FIRST, as a reading run would look (work folder, then beside the catalog), with nothing settled: a
@@ -4160,6 +4163,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (!TakeLibrary(compactMode ? "--compact" : "--prettify", prettifyMode && !string.IsNullOrEmpty(prettifyOutPath) ? prettifyOutPath : srcCatalog, null)) return;
                 Environment.ExitCode = RunReformat(srcCatalog!, prettifyMode, prettifyMode ? prettifyOutPath : null);
                 return;
             }
@@ -4242,6 +4246,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (!TakeLibrary("--store-import", importCatalog, storePath)) return;
                 SettleWorkForStoreVerb(importCatalog, storePath);   // item B: its record carries workFolder
                 Environment.ExitCode = global::Truedat.Store.ImportCommand.Run(new global::Truedat.Store.ImportOptions
                 {
@@ -4256,6 +4261,7 @@ namespace Truedat
             }
             if (storeExportPath != null)
             {
+                if (!TakeLibrary("--store-export", Directory.Exists(storeExportPath) ? null : storeExportPath, storePath)) return;
                 SettleWorkForStoreVerb(_storeCatalogPath, storePath);   // item B: its record carries workFolder
                 Environment.ExitCode = global::Truedat.Store.ExportCommand.Run(new global::Truedat.Store.ExportOptions
                 {
@@ -4298,17 +4304,20 @@ namespace Truedat
             }
             if (storeVacuumMode)
             {
+                if (!TakeLibrary("--store-vacuum", null, storePath)) return;
                 Environment.ExitCode = global::Truedat.Store.VacuumCommand.Run(storePath, storePageSizeText, auditLog);
                 return;
             }
             if (edgesExportMode)
             {
+                if (!TakeLibrary("--edges-export", _storeCatalogPath, _storePath)) return;
                 SettleWorkForStoreVerb(_storeCatalogPath, _storePath);   // item B: its record carries workFolder
                 Environment.ExitCode = RunEdgesExport(_storePath, edgesExportPath ?? _edgesCompanionPath, _edgeSettings);
                 return;
             }
             if (edgeArraysDropMode)
             {
+                if (!dryRun && !TakeLibrary("--edge-arrays-drop", _storeCatalogPath, _storePath)) return;
                 SettleWorkForStoreVerb(_storeCatalogPath, _storePath);   // item B: its record carries workFolder
                 Environment.ExitCode = RunEdgeArraysDrop(_storePath, dryRun);
                 return;
@@ -4421,6 +4430,8 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                // A scan reads the review list at its start and writes it whole at its end: a decision made in between would be lost.
+                if (!TakeLibrary(reviewIgnorePaths.Count > 0 ? "--review-ignore" : "--review-unignore", rdPath, null)) return;
                 Environment.ExitCode = RunReviewDecision(rdPath!, reviewIgnorePaths, reviewUnignorePaths);
                 return;
             }
@@ -4572,6 +4583,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (!dryRun && !TakeLibrary("--strip-smfm", stripPath, _storePath)) return;
                 if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("strip", "--strip-smfm", stripPath!, () => { RunStripSmfm(stripPath!, dryRun); return Environment.ExitCode; });   // store-v3 T06
                 else RunStripSmfm(stripPath!, dryRun);
                 return;
@@ -4597,6 +4609,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (!dryRun && !TakeLibrary("--prune-entry", peCatalog, _storePath)) return;
                 if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("prune", "--prune-entry", peCatalog!, () => { RunPruneEntry(peCatalog!, pruneEntryPaths, dryRun); return Environment.ExitCode; });   // store-v3 T06
                 else RunPruneEntry(peCatalog!, pruneEntryPaths, dryRun);
                 return;
@@ -4625,6 +4638,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (!dryRun && !TakeLibrary("--prune-excluded", prunePath, _storePath)) return;
                 if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("prune", "--prune-excluded", prunePath!, () => { RunPruneExcluded(prunePath!, dryRun); return Environment.ExitCode; });   // store-v3 T06
                 else RunPruneExcluded(prunePath!, dryRun);
                 return;
@@ -4925,6 +4939,7 @@ namespace Truedat
                 // is published first, the merge runs unchanged, and its result is written into the store exactly, then
                 // republished. The merge output must therefore BE the catalog the store publishes; merging into some
                 // other file would leave the store holding one thing and that file another.
+                if (!TakeLibrary("--merge-moods", mergeOutput, _storePath)) return;
                 if (_storePath != null)
                     Environment.ExitCode = RunStoreBackedVerb("merge-moods", "--merge-moods", Path.GetFullPath(mergeOutput!),
                         () => RunMergeMoods(mergeSources, mergeOutput!));
@@ -4938,9 +4953,10 @@ namespace Truedat
             {
                 using var afConsole = new JsonConsoleScope(jsonOutput);
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
-                if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeScanLock(analyzeFileMoods!)) return;   // first: a refused scan changes nothing
+                if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // first: a refused scan changes nothing
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
+                if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
                 if (deferPublish && _storePath == null)
@@ -5607,9 +5623,10 @@ namespace Truedat
             {
                 using var flConsole = new JsonConsoleScope(jsonOutput);
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
-                if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeScanLock(analyzeFileMoods!)) return;   // first: a refused scan changes nothing
+                if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // first: a refused scan changes nothing
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
+                if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
                 List<string> filePaths;
@@ -6560,6 +6577,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+                if (!TakeLibrary("--fixup --remap", moodsForRemap, _storePath)) return;
                 if (_storePath != null)
                 {
                     var remapSources = new Dictionary<string, string>(PathComparer.Instance);
@@ -6577,13 +6595,13 @@ namespace Truedat
             bool xmlExplicit = !string.IsNullOrEmpty(xmlPath);
             // Under --reset the record begins after the reset (EnsureDefaultStore / EdgesPreflight below): the previous run's
             // store-result.json is one of the files being archived, and a reset that is refused must leave it as it was.
-            // One scan of a library at a time. Before the run record (it sits where the running scan's does and would replace it), before a
-            // --clear / --reset, and before any file is moved: a refused scan changes nothing. No library found is the refusal below.
-            if (libraryScan)
+            // One writer of a library at a time. Before the run record (it sits where the running scan's does and would replace it), before
+            // a --clear / --reset, and before any file is moved: a refused run changes nothing. No library found is the refusal below.
+            if (libraryScan || migrateMode || fixupMode)
             {
                 var lockXml = ResolveITunesXml(xmlPath);
                 if (File.Exists(lockXml) && ITunesParser.NotALibraryReason(lockXml) == null
-                    && !TakeScanLock(LibraryCatalogPath(lockXml, chunkTotal, out _))) return;
+                    && !TakeLibrary(libraryScan ? WriterLock.AScan : migrateMode ? "--migrate" : "--fixup", LibraryCatalogPath(lockXml, chunkTotal, out _), _storePath)) return;
             }
             if (libraryScan && !StartOverRequested) global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
             // T18e (Q4): shards on different machines would each publish the catalog from their own store, and combining stores is the
@@ -6672,6 +6690,7 @@ namespace Truedat
             }
             var seed = libraryScan ? EnsureDefaultStore(moodsPath, chunked: chunkTotal > 0, auditLog) : SeedResult.NoStore;
             if (seed == SeedResult.Refused) { Environment.ExitCode = 1; if (auditLog) { _tee = null; tee?.Dispose(); } return; }   // the catalog could not be pinned: nothing scanned, nothing rewritten
+            if (libraryScan && !TakeLibrary(WriterLock.AScan, moodsPath, _storePath)) { if (auditLog) { _tee = null; tee?.Dispose(); } return; }   // the store it just made
             if (seed == SeedResult.StoreInForce)
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
             // No store in force: the library scan is recorded too. Not a --chunk shard — shards share one folder, and each would
@@ -8526,6 +8545,7 @@ namespace Truedat
                     CreateNoWindow = true,
                 };
                 psi.Arguments = $"--fixup {PathHelper.QuoteArg(xmlPath!)} --moods {PathHelper.QuoteArg(moodsPath)}";
+                ReleaseLibrary();   // the scan is over, and the fixup takes the library for itself
                 using var proc = Process.Start(psi);
                 if (proc == null) { Console.Error.WriteLine("Post-scan fixup: could not start truedat."); Environment.ExitCode = 1; return; }
                 proc.WaitForExit();
@@ -14753,22 +14773,36 @@ namespace Truedat
             return Path.Combine(Environment.CurrentDirectory, MoodsFileName);
         }
 
-        /// <summary>The lock this run holds on its library (<see cref="ScanLock"/>), until the process ends.</summary>
-        static ScanLock? _scanLock;
+        /// <summary>The locks this run holds on its library (<see cref="WriterLock"/>), by guarded file, until it ends.</summary>
+        static readonly Dictionary<string, WriterLock> _writerLocks = new Dictionary<string, WriterLock>(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>Takes this library's scan lock. False = another scan of it is running: said, exit code set, nothing written. A lock
-        /// that cannot be made is a note and the scan goes on.</summary>
-        static bool TakeScanLock(string catalogPath)
+        /// <summary>Takes this library for writing: its catalog and its store, whichever are known. Call it before anything is written
+        /// or moved, the run record included. False = another truedat has it: said, exit code set, nothing written. May be called again
+        /// once more is known. A lock that cannot be made is a note and the run goes on.</summary>
+        static bool TakeLibrary(string doing, string? catalogPath, string? storePath)
         {
-            _scanLock = ScanLock.TryTake(catalogPath, _scanStartedUtc, out var outcome, out var holder, out var why);
-            if (outcome == ScanLock.Outcome.Busy)
+            foreach (var guarded in new[] { catalogPath, storePath })
             {
-                Console.Error.WriteLine(ScanLock.BusyMessage(catalogPath, holder));
-                Environment.ExitCode = ScanLock.AlreadyRunningExit;
-                return false;
+                if (string.IsNullOrEmpty(guarded)) continue;
+                string key; try { key = Path.GetFullPath(guarded!); } catch { continue; }
+                if (_writerLocks.ContainsKey(key)) continue;
+                var taken = WriterLock.TryTake(key, doing, _scanStartedUtc, out var outcome, out var holder, out var why);
+                if (taken != null) { _writerLocks[key] = taken; continue; }
+                if (outcome == WriterLock.Outcome.Busy)
+                {
+                    Console.Error.WriteLine(WriterLock.BusyMessage(key, holder));
+                    Environment.ExitCode = WriterLock.BusyExit;
+                    return false;
+                }
+                LogNote($"no writer lock beside {key} ({why}): another truedat writing this library would not be refused");
             }
-            if (outcome == ScanLock.Outcome.Unavailable) LogNote($"no scan lock beside the catalog ({why}): a second scan of this library would not be refused");
             return true;
+        }
+
+        static void ReleaseLibrary()
+        {
+            foreach (var l in _writerLocks.Values) l.Dispose();
+            _writerLocks.Clear();
         }
 
         /// <summary>The catalog a library scan writes: beside the library. Under --chunk each shard writes a file named for its machine,
@@ -16341,9 +16375,9 @@ namespace Truedat
         internal static SideFile ClassifySideFile(string name, string catalogName, string sidecarName, string? companionName, string? storeName)
         {
             if (string.IsNullOrEmpty(name)) return SideFile.None;
-            // A running scan's lock, not data: counted, it would go into every archive, and a --clear / --reset would meet the lock
+            // A running writer's lock, not data: counted, it would go into every archive, and a --clear / --reset would meet the lock
             // its own scan holds and refuse itself.
-            if (name.EndsWith(ScanLock.Suffix, StringComparison.OrdinalIgnoreCase)) return SideFile.None;
+            if (name.EndsWith(WriterLock.Suffix, StringComparison.OrdinalIgnoreCase)) return SideFile.None;
             bool Is(string? other) => !string.IsNullOrEmpty(other) && string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
             // "<parent>.<something>" — a child of a file we already name, which is how every
             // one of truedat's uncounted artifacts is named.
@@ -19052,7 +19086,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
-            ScanLockSelfTest.Run(Assert);                            // one scan of a library at a time
+            WriterLockSelfTest.Run(Assert);                            // one writer of a library at a time
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit
