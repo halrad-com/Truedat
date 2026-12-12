@@ -41,6 +41,8 @@ LoudnessEBUR128Filter::LoudnessEBUR128Filter() : AlgorithmComposite() {
 
   _filterLeft     = factory.create("IIR");
   _filterRight    = factory.create("IIR");
+  _filterLeft2    = factory.create("IIR");
+  _filterRight2   = factory.create("IIR");
   _squareLeft     = factory.create("UnaryOperatorStream");
   _squareRight    = factory.create("UnaryOperatorStream");
   _sum            = factory.create("BinaryOperatorStream");
@@ -55,8 +57,10 @@ LoudnessEBUR128Filter::LoudnessEBUR128Filter() : AlgorithmComposite() {
   _stereoDemuxer->output("left")    >> _filterLeft->input("signal");
   _stereoDemuxer->output("right")   >> _filterRight->input("signal");
 
-  _filterLeft->output("signal")    >> _squareLeft->input("array");
-  _filterRight->output("signal")   >> _squareRight->input("array");
+  _filterLeft->output("signal")    >> _filterLeft2->input("signal");
+  _filterRight->output("signal")   >> _filterRight2->input("signal");
+  _filterLeft2->output("signal")   >> _squareLeft->input("array");
+  _filterRight2->output("signal")  >> _squareRight->input("array");
 
   // NOTE: It is not recommended to use scheduler with diamond shape graphs 
   // according to documentation. However, this works in practise. The agorithm 
@@ -120,23 +124,14 @@ void LoudnessEBUR128Filter::configure() {
   filterA2[1] = 2.0 * (K * K - 1.0) / (1.0 + K / Q + K * K);
   filterA2[2] = (1.0 - K / Q + K * K) / (1.0 + K / Q + K * K);
 
-  // combine two filters into one
-  vector<Real> filterB(5, 0.), filterA(5, 0.);
-
-  filterB[0] = filterB1[0] * filterB2[0];
-  filterB[1] = filterB1[0] * filterB2[1] + filterB1[1] * filterB2[0];
-  filterB[2] = filterB1[0] * filterB2[2] + filterB1[1] * filterB2[1] + filterB1[2] * filterB2[0];
-  filterB[3] = filterB1[1] * filterB2[2] + filterB1[2] * filterB2[1];
-  filterB[4] = filterB1[2] * filterB2[2];
-
-  filterA[0] = filterA1[0] * filterA2[0];
-  filterA[1] = filterA1[0] * filterA2[1] + filterA1[1] * filterA2[0];
-  filterA[2] = filterA1[0] * filterA2[2] + filterA1[1] * filterA2[1] + filterA1[2] * filterA2[0];
-  filterA[3] = filterA1[1] * filterA2[2] + filterA1[2] * filterA2[1];
-  filterA[4] = filterA1[2] * filterA2[2];
-
-  _filterLeft->configure("numerator", filterB, "denominator", filterA);
-  _filterRight->configure("numerator", filterB, "denominator", filterA);
+  // The two stages run one after the other, each second-order. They used to be
+  // multiplied into one fourth-order filter, whose poles near 0 Hz single
+  // precision cannot hold: a 100 Hz tone read 0.18 LU low, a 30 Hz tone 1.05 LU,
+  // and music up to 0.25 LU (measured 2026-12-11; fixed in output-x64.10).
+  _filterLeft->configure("numerator", filterB1, "denominator", filterA1);
+  _filterRight->configure("numerator", filterB1, "denominator", filterA1);
+  _filterLeft2->configure("numerator", filterB2, "denominator", filterA2);
+  _filterRight2->configure("numerator", filterB2, "denominator", filterA2);
 
   _squareLeft->configure("type", "square");
   _squareRight->configure("type", "square");

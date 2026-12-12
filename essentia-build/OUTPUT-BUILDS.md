@@ -757,6 +757,37 @@ two tempo datasets; near-silence that is not digitally constant (it votes, by de
 test measures what it votes for); a relative at the low edge of the scale, end to end; what a
 strength is worth on full-length tracks.
 
+## output-x64.10 — averages over the sound only, bass in full in the loudness, tempo from the summed output (2026-12-11)
+
+Found by holding the loudness and spectral values to answers known beforehand: the EBU Tech 3341/3342 signals, tones, white
+noise, and tones with silence around them, checked against a separate double-precision calculation from each definition. 22
+of 24 signals already matched to the rounding. Four changes:
+
+- **Spectral averages leave out frames with no sound.** The frame cutter fills a silent frame with random noise, so its spectrum
+  is the noise's: a 1 kHz tone between silences read a 6 kHz centroid. Every `lowlevel` per-frame series is aggregated over the
+  frames whose spectral energy is at least 1e-9 (about -95 dB after the gain stage). The silence rates still count every
+  frame. A track with no other frame keeps its old statistics. On 127 real tracks, 80% hold such frames; the centroid moves by
+  17% of the spread between tracks, or more, on one track in ten.
+- **`loudness_ebu128.momentary` and `.short_term` statistics leave out windows at or under -70 LUFS**, the absolute gate the
+  integrated loudness has. A silent window is -300, and a few of them made the average meaningless.
+- **The loudness filter runs as two second-order stages.** Multiplied into one fourth-order filter, single precision could not
+  hold its poles: a 30 Hz tone read 1.05 LU low, a 100 Hz tone 0.18, music 0.05 in the middle and 0.25 at most (254 tracks).
+- **`rhythm.bpm_tempocnn` is the peak of the summed output, not the majority.** The majority fell back on one class, 155, where
+  the network is unsure. Within 4% of the published tempo: 633 against 626 of 698 (Ballroom), 260 against 253 of 464 (ISMIR
+  2004), the same 47 of 60 generated. On 190 full tracks, against the beat tracker: 18 better, none worse, 155 given 42 times
+  against 63. `_agreement` is still the share of patches whose own best class is the tempo, and can now be small or 0.
+
+Unchanged, on 47 real tracks run twice on `.9` as a control: every key, chord, beat, chroma, onset and danceability value, the
+per-frame frames file apart from the loudness series, the time (428 s against 445 s) and the peak memory.
+
+MD5 `d74641d3e7ebe23821603c1e44e2959f`. Recipe: `run-x10-build.sh` (`.8`'s, unchanged), profile recorded on the same 29 training files.
+
+Known and left: the gain stage clips where a quiet track with high peaks is raised past full scale. A 12 kHz tone shows it;
+in 127 real tracks it touched 2% of them and at most 0.003% of a track's samples. `replay_gain` is on the 83 dB reference, 6 dB
+under the figure most players write (89 dB).
+
+Not verified: the memory-safety builds `.9` had were not repeated; the tempo against full tracks with a published tempo.
+
 ## Spikes
 
 - **x8 (2026-11-21): profile-guided, link-time-optimized and `-march` builds.** The

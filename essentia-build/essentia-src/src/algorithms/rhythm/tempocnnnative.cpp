@@ -131,7 +131,7 @@ void TempoCNNNative::pushFrame(const vector<Real>& frame) {
       for (int o = 1; o < tempocnn::kClasses; o++) if (_probs[(size_t)o] > _probs[(size_t)best]) best = o;
       _local.push_back(best + tempocnn::kBpmOffset);
       _localProbs.push_back(_probs[(size_t)best]);
-      // the whole distribution, added up: what the octave relatives are read from
+      // the whole distribution, added up: the tempo and its octave relatives are read from it
       for (int o = 0; o < tempocnn::kClasses; o++) _sum[(size_t)o] += (double)_probs[(size_t)o];
     }
 
@@ -153,7 +153,7 @@ void TempoCNNNative::finish(Real& globalTempo, Real& agreement,
   localTempoProbs = _localProbs;
 
   double share = 0.0;
-  const int winner = tempocnn::majority(_local, share);
+  const int winner = _local.empty() ? 0 : tempocnn::strongest(&_sum[0], _local, share);
   globalTempo = _local.empty() ? (Real)0.0 : (Real)winner;
   agreement = (Real)share;
 }
@@ -165,7 +165,7 @@ bool TempoCNNNative::relative(double mult, Real& tempo, Real& strength) const {
   if (_local.empty()) return false;
   double share = 0.0, s = 0.0;
   int bpm = 0;
-  const int winner = tempocnn::majority(_local, share);
+  const int winner = tempocnn::strongest(&_sum[0], _local, share);
   if (!tempocnn::relative(&_sum[0], winner, mult, bpm, s)) return false;
   tempo = (Real)bpm;
   strength = (Real)s;

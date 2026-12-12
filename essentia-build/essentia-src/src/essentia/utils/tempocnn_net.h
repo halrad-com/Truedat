@@ -453,13 +453,36 @@ inline int majority(const std::vector<int>& local, double& agreement) {
   return winner;
 }
 
+// The reported tempo since output-x64.10 (2026-12-11): the class with the most
+// evidence when every voting patch's whole distribution is added up. The
+// majority above counts only each patch's single best class, so where the
+// network is unsure the real tempo's patches scatter over its neighbors and one
+// class the network falls back on, 155, wins with a handful of votes. Measured
+// against that majority: within 4% of the published tempo on 633 against 626 of
+// 698 Ballroom clips, 260 against 253 of 464 ISMIR 2004 and the same 47 of 60
+// generated; on 190 full tracks, 18 move to the beat tracker's tempo and none
+// moves away. `agreement` keeps its meaning: the share of patches whose own best
+// class is the reported one, which can be small, or 0, where they scatter.
+// The lowest of equal classes wins.
+inline int strongest(const double* sum, const std::vector<int>& local, double& agreement) {
+  agreement = 0.0;
+  if (local.empty()) return 0;
+  int best = 0;
+  for (int c = 1; c < kClasses; c++) if (sum[c] > sum[best]) best = c;
+  const int winner = best + kBpmOffset;
+  int n = 0;
+  for (size_t i = 0; i < local.size(); i++) if (local[i] == winner) n++;
+  agreement = (double)n / (double)local.size();
+  return winner;
+}
+
 // The octave relatives of the reported tempo (2026-12-09).
 //
 // The network is often right about the pulse and wrong about the octave, and no
 // rule over its output picks the octave on one kind of music without breaking
 // another (measured: a rule chosen on half of two test sets put right 0 of 95
-// wrong-octave tracks in the other half). So nothing is chosen here. The vote
-// stays the reported tempo, and beside it go the two facts a reader needs to
+// wrong-octave tracks in the other half). So nothing is chosen here. The
+// reported tempo stays as it is, and beside it go the two facts a reader needs to
 // compare across the octave: the tempo found at half and at double the reported
 // one, and how much of the evidence each holds against the reported tempo's own.
 //
@@ -491,8 +514,8 @@ inline bool windowMass(const double* sum, double bpm, double& mass, int& peak) {
 // strongest class in its window, `strength` its window's evidence divided by
 // the reported tempo's window's. No threshold: a strength of 0.001 is written
 // as 0.001, and whether that counts as support is the reader's decision, which
-// it can change without analyzing the audio again. A strength can pass 1 - the
-// vote counts patches, this weighs them. False (nothing to write) when there is
+// it can change without analyzing the audio again. A strength can pass 1: the
+// reported tempo is the strongest class, not the strongest window. False (nothing to write) when there is
 // no reported tempo or the relative's window is off the scale.
 inline bool relative(const double* sum, int tempo, double mult, int& bpm, double& strength) {
   double own = 0.0, mass = 0.0;

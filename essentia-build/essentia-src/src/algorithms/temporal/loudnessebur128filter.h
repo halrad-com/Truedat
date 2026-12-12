@@ -33,6 +33,8 @@ class LoudnessEBUR128Filter : public AlgorithmComposite {
   Algorithm* _stereoDemuxer;
   Algorithm* _filterLeft;
   Algorithm* _filterRight; 
+  Algorithm* _filterLeft2;
+  Algorithm* _filterRight2;
   Algorithm* _squareLeft;
   Algorithm* _squareRight;
   Algorithm* _sum;

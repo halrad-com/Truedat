@@ -412,6 +412,74 @@ void MusicExtractor::compute() {
 }
 
 
+namespace {
+
+// One descriptor's frames, those `keep` marks, aggregated and put in place of
+// the statistics taken over every frame. One descriptor at a time, so a long
+// track's frames are never held twice.
+template <typename T>
+void reaggregate(const string& name, const vector<T>& frames, const vector<char>& keep,
+                 standard::Algorithm* aggregator, Pool& poolStats) {
+  Pool kept, stats;
+  for (size_t i = 0; i < frames.size(); i++) if (keep[i]) kept.add(name, frames[i]);
+  aggregator->input("input").set(kept);
+  aggregator->output("output").set(stats);
+  aggregator->compute();
+  poolStats.merge(stats, "replace");
+}
+
+// Marks the frames worth keeping; true when some are dropped and some are left.
+bool someOfEach(const vector<char>& keep) {
+  size_t n = 0;
+  for (size_t i = 0; i < keep.size(); i++) if (keep[i]) n++;
+  return n > 0 && n < keep.size();
+}
+
+// Averages over the sound, not over the silence (output-x64.10, 2026-12-11).
+// The frame cutter puts random noise in a frame with no sound, so that frame's
+// spectrum is the noise's: a 1 kHz tone with as much silence around it read a
+// 6 kHz centroid, and 80% of a sample of real tracks have such frames at their
+// ends. A frame is left out when its spectral energy is under 1e-9, which every
+// noise-filled frame is and which is about -95 dB after the gain stage. The
+// silence rates count those frames and stay over all of them. The momentary and
+// short-term loudness averages leave out windows at or under -70 LUFS, the
+// absolute gate the integrated loudness has (a silent window is -300).
+// The per-frame series in the frames output are untouched. A track with nothing
+// else keeps its statistics over every frame.
+void aggregateWithoutSilence(Pool& pool, Pool& poolStats, standard::Algorithm* aggregator) {
+  const map<string, vector<Real> >& scalars = pool.getRealPool();
+  const map<string, vector<vector<Real> > >& vectors = pool.getVectorRealPool();
+
+  map<string, vector<Real> >::const_iterator energy = scalars.find("lowlevel.spectral_energy");
+  if (energy != scalars.end()) {
+    vector<char> keep(energy->second.size());
+    for (size_t i = 0; i < keep.size(); i++) keep[i] = energy->second[i] >= (Real)1e-9 ? 1 : 0;
+    if (someOfEach(keep)) {
+      for (map<string, vector<Real> >::const_iterator it = scalars.begin(); it != scalars.end(); ++it) {
+        if (it->first.compare(0, 9, "lowlevel.") != 0 || it->second.size() != keep.size()) continue;
+        if (it->first.compare(0, 21, "lowlevel.silence_rate") == 0 || it->first.compare(0, 22, "lowlevel.loudness_ebu1") == 0) continue;
+        reaggregate(it->first, it->second, keep, aggregator, poolStats);
+      }
+      for (map<string, vector<vector<Real> > >::const_iterator it = vectors.begin(); it != vectors.end(); ++it) {
+        if (it->first.compare(0, 9, "lowlevel.") != 0 || it->second.size() != keep.size()) continue;
+        reaggregate(it->first, it->second, keep, aggregator, poolStats);
+      }
+    }
+  }
+
+  const char* levels[] = { "lowlevel.loudness_ebu128.momentary", "lowlevel.loudness_ebu128.short_term" };
+  for (int l = 0; l < 2; l++) {
+    map<string, vector<Real> >::const_iterator it = scalars.find(levels[l]);
+    if (it == scalars.end()) continue;
+    vector<char> keep(it->second.size());
+    for (size_t i = 0; i < keep.size(); i++) keep[i] = it->second[i] > (Real)-70.0 ? 1 : 0;
+    if (someOfEach(keep)) reaggregate(it->first, it->second, keep, aggregator, poolStats);
+  }
+}
+
+} // namespace
+
+
 void MusicExtractor::computeAggregation(Pool& pool, Pool& poolStats){
 
   // choose which descriptors stats to output
@@ -450,6 +518,7 @@ void MusicExtractor::computeAggregation(Pool& pool, Pool& poolStats){
 
   aggregator->compute();
 
+  aggregateWithoutSilence(pool, poolStats, aggregator);
 
   // add descriptors that may be missing due to content
   const Real emptyVector[] = { 0, 0, 0, 0, 0, 0};

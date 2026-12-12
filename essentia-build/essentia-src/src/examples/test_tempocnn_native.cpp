@@ -21,7 +21,8 @@
  * What it checks, in order: the streaming buffer at every length boundary
  * (no fixture needed); the framing (one frame per reference frame); the mel
  * bands; every patch's whole distribution, for patches with signal; the
- * majority vote over patches with signal only, which is the production rule;
+ * majority over patches with signal only, which Essentia reports, and the strongest
+ * class of the summed distributions, which is the production rule since output-x64.10;
  * that the ALGORITHM gives what those pieces give; that the STREAMING form - the
  * one the extractor runs - gives the standard form's values bit for bit however
  * the scheduler chops the stream; and the same rule on a wholly silent signal
@@ -30,6 +31,7 @@
  * exit 0 = every check passed.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -231,7 +233,8 @@ static int melOf(const vector<Real>& signal, vector<float>& mel) {
 // (no signal at all), which does not vote. `votes` gets one tempo per voting
 // patch, in order; `silent` counts the rest.
 static void piecesVote(const vector<Real>& signal, tempocnn::Net& net,
-                       vector<int>& votes, int& silent) {
+                       vector<int>& votes, int& silent, vector<double>& sum) {
+  sum.assign((size_t)tempocnn::kClasses, 0.0);
   vector<float> mel;
   const int frames = melOf(signal, mel);
   const int patches = tempocnn::patchCount(frames);
@@ -244,7 +247,14 @@ static void piecesVote(const vector<Real>& signal, tempocnn::Net& net,
     if (spread == 0.0f) { silent++; continue; }
     net.predict(&patch[0], &probs[0]);
     votes.push_back(argmax(&probs[0], tempocnn::kClasses) + tempocnn::kBpmOffset);
+    for (int c = 0; c < tempocnn::kClasses; c++) sum[(size_t)c] += (double)probs[(size_t)c];
   }
+}
+
+// The strongest class of a summed distribution, the lowest of equals: the production
+// rule since output-x64.10, worked out here rather than through tempocnn::strongest.
+static int argmaxOf(const vector<double>& sum) {
+  return (int)(std::max_element(sum.begin(), sum.end()) - sum.begin());
 }
 
 // What the standard form says about `signal`: global tempo, agreement, the
@@ -304,7 +314,8 @@ static void silenceCases(const string& model, tempocnn::Net& net, const vector<R
     const Case& c = cases[ci];
     vector<int> votes;
     int silent = 0;
-    piecesVote(c.signal, net, votes, silent);
+    vector<double> sum;
+    piecesVote(c.signal, net, votes, silent, sum);
     const int patches = silent + (int)votes.size();
     printf("%s: %d patches, %d silent, %d voting\n", c.name, patches, silent, (int)votes.size());
     // the case is only worth anything if it really is the shape it claims
@@ -312,7 +323,8 @@ static void silenceCases(const string& model, tempocnn::Net& net, const vector<R
           string(c.name) + ": the case has the silent and voting patches it is meant to have");
 
     double share = 0.0;
-    const int voted = votes.empty() ? 0 : tempocnn::majority(votes, share);
+    const int voted = votes.empty() ? 0 : argmaxOf(sum) + tempocnn::kBpmOffset;
+    if (!votes.empty()) share = (double)std::count(votes.begin(), votes.end(), voted) / (double)votes.size();
 
     Real tempo = 0, agreement = 0;
     vector<Real> local;
@@ -322,9 +334,9 @@ static void silenceCases(const string& model, tempocnn::Net& net, const vector<R
     bool same = local.size() == votes.size();
     for (size_t i = 0; i < votes.size() && same; i++) if ((int)local[i] != votes[i]) same = false;
     check(same, string(c.name) + ": the algorithm votes with exactly the patches that carry signal, in order");
-    check((int)tempo == voted, string(c.name) + ": the algorithm's tempo is the vote over patches with signal");
+    check((int)tempo == voted, string(c.name) + ": the algorithm's tempo is the strongest class of the summed distributions of the patches with signal");
     if (!votes.empty())
-      check(fabs((double)agreement - share) < 1e-6, string(c.name) + ": the agreement is that vote's share");
+      check(fabs((double)agreement - share) < 1e-6, string(c.name) + ": the agreement is the share of patches whose own best class it is");
 
     for (int pi = 0; pi < 3; pi++) {
       const int producer = pi == 0 ? 4096 : (pi == 1 ? 997 : 1);
@@ -482,9 +494,16 @@ int main(int argc, char* argv[]) {
 
   // ---- the vote, over the patches with signal only
   double share = 0.0;
-  const int voted = local.empty() ? 0 : tempocnn::majority(local, share);
-  printf("vote: %d bpm, %.4f of %d voting patches\n", voted, share, (int)local.size());
-  if (wantBpm >= 0) check(voted == wantBpm, "the vote is the reference's global tempo");
+  // Essentia's TempoCNN counts each patch's best class; that count still has to be
+  // the reference's, as a check on the patches. The tempo reported since
+  // output-x64.10 is the strongest class of the REFERENCE's distributions added up.
+  double majorityShare = 0.0;
+  const int counted = local.empty() ? 0 : tempocnn::majority(local, majorityShare);
+  const int voted = local.empty() ? 0 : argmaxOf(refSum) + tempocnn::kBpmOffset;
+  if (!local.empty()) share = (double)std::count(local.begin(), local.end(), voted) / (double)local.size();
+  printf("majority: %d bpm, %.4f; strongest summed class: %d bpm, %.4f; %d voting patches\n",
+         counted, majorityShare, voted, share, (int)local.size());
+  if (wantBpm >= 0) check(counted == wantBpm, "the majority over these patches is the reference's global tempo");
 
   // ---- the algorithm, which must give exactly what those pieces gave
   Real tempo = 0, agreement = 0;
@@ -499,9 +518,8 @@ int main(int argc, char* argv[]) {
   bool sameLocal = algoLocal.size() == local.size();
   for (size_t p = 0; p < local.size() && sameLocal; p++) if ((int)algoLocal[p] != local[p]) sameLocal = false;
   check(sameLocal, "the algorithm's per-patch tempos are the ones computed here");
-  check((int)tempo == voted, "the algorithm's global tempo is the vote");
-  if (!local.empty()) check(fabs((double)agreement - share) < 1e-6, "the algorithm's agreement is the vote's share");
-  if (wantBpm >= 0) check((int)tempo == wantBpm, "the algorithm's global tempo is the reference's");
+  check((int)tempo == voted, "the algorithm's global tempo is the strongest class of the reference's summed distributions");
+  if (!local.empty()) check(fabs((double)agreement - share) < 1e-6, "the algorithm's agreement is the share of patches whose own best class it is");
 
   // ---- the octave relatives, against the REFERENCE's distributions. Worked out
   // here class by class from the definition (a class belongs to a tempo's window
