@@ -1089,7 +1089,7 @@ namespace Truedat.Store
             return rootIds.Select(x => into.TryGetValue(x.Id, out var f) ? (f.Outer, f.OuterId) : x).Distinct().ToList();
         }
 
-        static (string Path, long Id)? RootFor(List<(string Path, long Id)> roots, string path)
+        internal static (string Path, long Id)? RootFor(List<(string Path, long Id)> roots, string path)
         {
             var p = path.Replace('/', '\\');
             (string Path, long Id)? best = null;

@@ -305,6 +305,43 @@ namespace Truedat.Store
         internal static bool HoldsSameFacts(string path, TrackEntry catalogEntry, TrackEntry storeEntry, bool nonPrimaryCopy)
             => ExportCommand.Classify(path, catalogEntry, storeEntry, nonPrimaryCopy, out _) != ExportCommand.Agreement.Different;
 
+        /// <summary>What a one-file run that publishes nothing needs of the library: that file's own entry, found by the store's index
+        /// (operator 2026-12-12: "do we need to load the full library to open it"). Null = load the library as any scan does: no store
+        /// file, a catalog that does not name this store's state or is ahead of it, a file outside every library folder (the whole path
+        /// list decides where its folder is), or a store that will not open, which the full load words. The comparison of catalog and
+        /// store is left to the next run that publishes.</summary>
+        internal static LoadResult? LoadOne(string storePath, string catalogPath, string key, ConcurrentDictionary<string, TrackEntry> target)
+        {
+            if (!File.Exists(storePath) || !CatalogOrigin.TryRead(catalogPath, out var origin)) return null;
+            if (origin.RootRole != null && origin.RootRole != "primary") return null;
+            try
+            {
+                using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                var res = new LoadResult { Case = "one-file", Generation = os.Dal.Generation(), PartOfLibrary = true };
+                if (origin.Generation > res.Generation) return null;
+                var roots = os.Dal.LibraryRoots();
+                if (origin.RootPath != null && !roots.Any(x => CanonicalPath.Root(x.Path).Equals(CanonicalPath.Root(origin.RootPath), StringComparison.OrdinalIgnoreCase)
+                                                               || CanonicalPath.Contains(x.Path, origin.RootPath))) return null;
+                if (!(ImportCommand.RootFor(roots.Select(x => (x.Path, x.Id)).ToList(), key) is (string Path, long Id) root)) return null;
+                CanonicalPath.Split(root.Path, key, out _, out var canonical);
+                res.RootPath = root.Path;
+                res.RescanPending = !string.IsNullOrEmpty(os.Dal.MetaGet(RescanPendingKey));
+                if (os.Dal.ReadEntryAt(root.Id, canonical) is (string DisplayPath, TrackEntry Entry) found) { target[found.DisplayPath] = found.Entry; res.Loaded = 1; }
+                res.Note = res.Loaded == 1 ? "found in the store" : "not in the store yet";
+                return res;
+            }
+            catch (StoreException) { return null; }
+            catch (SqliteException) { return null; }
+        }
+
+        /// <summary>The one-file run's other question: does the library hold this audio at another path.</summary>
+        internal static void LoadSameAudio(string storePath, IEnumerable<string?> hashes, ConcurrentDictionary<string, TrackEntry> target)
+        {
+            using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            foreach (var h in hashes)
+                if (!string.IsNullOrEmpty(h)) foreach (var (path, entry) in os.Dal.ReadEntriesByAudio(h!)) target[path] = entry;
+        }
+
         static LoadResult Fill(LoadResult res, Dictionary<string, TrackEntry> entries, ConcurrentDictionary<string, TrackEntry> target)
         {
             foreach (var kv in entries) target[kv.Key] = kv.Value;

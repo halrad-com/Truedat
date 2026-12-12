@@ -5067,10 +5067,14 @@ namespace Truedat
                 CleanupOrphanedFilesToStdErr();
                 // Pre-load moods for cache check (only meaningful when --moods is set).
                 ConcurrentDictionary<string, TrackEntry>? afMoodsTracks = null;
+                bool afOneTrack = false;   // afMoodsTracks holds this file's track alone, not the library
                 if (_storePath != null && !string.IsNullOrEmpty(analyzeFileMoods))
                 {
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
-                    var afLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
+                    // A run that publishes nothing needs this file's track only; one that publishes writes every track, so it loads them.
+                    var afLoad = deferPublish ? global::Truedat.Store.StoreScan.LoadOne(_storePath, analyzeFileMoods!, afKey, afMoodsTracks) : null;
+                    afOneTrack = afLoad != null;
+                    afLoad ??= global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
                     NoteRescanPending(afLoad.RescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary);
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
@@ -5196,15 +5200,20 @@ namespace Truedat
                     }
 
                     // Tier 4: cross-SHA
-                    if (trackEntry == null && afMoodShaIndex != null)
+                    if (trackEntry == null && (afOneTrack || afMoodShaIndex != null))
                     {
                         var afStagedPath = EnsureStagedSrc();
                         var afXHashes = EnsureBodyHashes();
                         var localSha = afXHashes.sha;
                         (TrackEntry Entry, string OldKey) xs = default;
-                        bool afXHit = !string.IsNullOrEmpty(localSha) && afMoodShaIndex.TryGetValue(localSha!, out xs);
+                        if (afOneTrack)
+                        {
+                            global::Truedat.Store.StoreScan.LoadSameAudio(_storePath!, new[] { localSha, afXHashes.leg }, afMoodsTracks);
+                            afMoodShaIndex = BuildHashIndex(afMoodsTracks, e => e.AudioStreamSha256);
+                        }
+                        bool afXHit = !string.IsNullOrEmpty(localSha) && afMoodShaIndex != null && afMoodShaIndex.TryGetValue(localSha!, out xs);
                         bool afXLegacyHit = !afXHit && !string.IsNullOrEmpty(afXHashes.leg)
-                            && afMoodShaIndex.TryGetValue(afXHashes.leg!, out xs);
+                            && afMoodShaIndex != null && afMoodShaIndex.TryGetValue(afXHashes.leg!, out xs);
                         if ((afXHit || afXLegacyHit)
                             && xs.Entry != null && HasCurrentEntry(xs.Entry))
                         {
@@ -5383,7 +5392,7 @@ namespace Truedat
                     if (afHasRecord) FlushRunLedger(afLedgerPath);
                     PruneErrorsCsv(WorkFolder.Read(afMoodsDir, "mbxmoods-errors.csv"));
                     if (_publish != null && !_publish.Ok) foreach (var line in OutputSummaryLines(afMoodsTracks.Count, _publish, analyzeFileMoods!)) Console.WriteLine(line);
-                    ReportCatalog(analyzeFileMoods!, afMoodsTracks.Values, statsDetailThreshold,
+                    if (!afOneTrack) ReportCatalog(analyzeFileMoods!, afMoodsTracks.Values, statsDetailThreshold,   // one track says nothing about the library
                         countsNote: afDeferred ? "counts are the STORE's — the file on disk is as it was (--defer-publish)" : _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
                 }
 

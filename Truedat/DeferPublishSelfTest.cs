@@ -68,10 +68,21 @@ namespace Truedat
                 Check(tags == "0 cached" && Files() == before && Ask("SELECT count(*) FROM track_copy WHERE tags_read_utc IS NOT NULL;") == "1",
                     $"a tag read of a file already analyzed: in the store, no analysis, files untouched ({tags})");
 
+                // Only this file's track is looked up, so a full library costs a one-file run nothing: the catalog's tracks are not read at all.
+                Check(err.Contains("found in the store"), "the tag read looked up its own track only");
+                string twin = Path.Combine(music, "twin.wav"); File.Copy(a, twin);
+                var copy = One(twin, "--defer-publish");
+                Check(copy.StartsWith("0 ") && err.Contains("Done (cached") && err.Contains("not in the store yet") && Ask("SELECT count(*) FROM track_copy;") == "3" && Ask("SELECT count(*) FROM track_content;") == "2",
+                    $"a copy of audio the store already has takes its analysis, found by its hash ({copy})");
+                string elsewhere = Path.Combine(root, "elsewhere"); Directory.CreateDirectory(elsewhere); string far = Path.Combine(elsewhere, "far.wav"); Tone(far, 220);
+                var outside = One(far, "--defer-publish");
+                Check(outside == "0 analyzed" && !err.Contains("in the store yet") && Files() == before && Ask("SELECT count(*) FROM track_copy;") == "4",
+                    $"a file outside the library's folders loads the library as before, which is what decides its folder ({outside})");
+
                 var next = One(a, "");
                 using (var doc = JsonDocument.Parse(File.ReadAllText(moods)))
-                    Check(next == "0 cached" && Files() != before && doc.RootElement.GetProperty("tracks").EnumerateObject().Count() == 2,
-                        $"the next run without it is not refused and publishes both ({next})");
+                    Check(next == "0 cached" && Files() != before && doc.RootElement.GetProperty("tracks").EnumerateObject().Count() == 4,
+                        $"the next run without it is not refused and publishes all four ({next})");
 
                 // the safeguard: a catalog that names no store state would refuse the next scan, so the run publishes it
                 using (var doc = JsonDocument.Parse(File.ReadAllText(moods)))

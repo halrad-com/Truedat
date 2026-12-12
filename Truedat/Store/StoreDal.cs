@@ -738,18 +738,40 @@ namespace Truedat.Store
         /// running other statements.</summary>
         internal IEnumerable<(string DisplayPath, TrackEntry Entry)> ReadEntries(long rootId)
         {
-            using var st = Db.Prepare(
-                "SELECT l.display_path, l.last_modified_utc, " + TrackEntryMapper.SelectList +
-                " FROM track_copy p JOIN track_location l ON l.id = p.location_id JOIN track_content c ON c.entity_id = l.entity_id WHERE l.root_id = ? AND l.state = 'present' ORDER BY l.id;");
+            using var st = Db.Prepare(EntrySelect + "l.root_id = ? AND l.state = 'present' ORDER BY l.id;");
             st.Bind(1, rootId);
-            while (st.Step())
-            {
-                var display = st.GetString(0)!;
-                var lm = st.GetString(1);
-                var lastModified = lm == null ? default
-                    : DateTime.ParseExact(lm, "o", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
-                yield return (display, WithPath(TrackEntryMapper.FromRow(st, 2, lastModified), display));
-            }
+            while (st.Step()) yield return EntryRow(st);
+        }
+
+        static readonly string EntrySelect = "SELECT l.display_path, l.last_modified_utc, " + TrackEntryMapper.SelectList +
+            " FROM track_copy p JOIN track_location l ON l.id = p.location_id JOIN track_content c ON c.entity_id = l.entity_id WHERE ";
+
+        static (string DisplayPath, TrackEntry Entry) EntryRow(SqliteStmt st)
+        {
+            var display = st.GetString(0)!;
+            var lm = st.GetString(1);
+            var lastModified = lm == null ? default
+                : DateTime.ParseExact(lm, "o", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
+            return (display, WithPath(TrackEntryMapper.FromRow(st, 2, lastModified), display));
+        }
+
+        /// <summary>The entry of one path, by the index on (root, path). Null when the store has none there.</summary>
+        internal (string DisplayPath, TrackEntry Entry)? ReadEntryAt(long rootId, string canonicalPath)
+        {
+            using var st = Db.Prepare(EntrySelect + "l.root_id = ? AND l.canonical_path = ? AND l.state = 'present';");
+            st.Bind(1, rootId); st.Bind(2, canonicalPath);
+            return st.Step() ? EntryRow(st) : ((string, TrackEntry)?)null;
+        }
+
+        /// <summary>The library's entries whose audio has this hash, by the index on it.</summary>
+        internal List<(string DisplayPath, TrackEntry Entry)> ReadEntriesByAudio(string sha)
+        {
+            var list = new List<(string, TrackEntry)>();
+            using var st = Db.Prepare(EntrySelect + "c.content_key = ? AND c.content_key_kind <> 'entity' AND l.state = 'present' " +
+                "AND l.root_id IN (SELECT id FROM library_root WHERE role = 'primary') ORDER BY l.id;");
+            st.Bind(1, sha.ToLowerInvariant());
+            while (st.Step()) list.Add(EntryRow(st));
+            return list;
         }
 
         /// <summary>A store-read entry carries its path the way a catalog-parsed one does: the catalog parser sets FilePath from the
