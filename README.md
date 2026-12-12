@@ -398,7 +398,9 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 
 **Antivirus.** A scan creates and deletes many short-lived files, and real-time protection scans each one. Staged copies, downmixes and Essentia's temporary output all follow `--stage-dir`, so point it somewhere an exclusion covers. The per-drive `.truedat-tmp` hardlinks cannot be moved (a hardlink must sit on the volume of the file it points at), but they are links, not copies. Excluding the truedat, Essentia and ffmpeg processes covers everything in one step. None of this is required.
 
-**Run one truedat at a time.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. If you need two runs at once, give each its own `--stage-dir`. To use several machines, use `--chunk M/N` and `--merge-moods`.
+**One scan of a library at a time.** A second scan of a library that is already being scanned (`--clear`, `--reset`, `--folder`, and `--file-list` or `--analyze-file` with `--moods` included) stops at once with exit code 5, names the process already running, and changes nothing. Scans of different libraries can run together. Only scans are stopped: do not run a command that rewrites the catalog, such as `--fixup`, during a scan.
+
+**Temporary files.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. If you need two runs at once, give each its own `--stage-dir`. To use several machines on one library, use `--chunk M/N`, one part on each machine, and `--merge-moods`.
 
 **Optional tools**, beside `truedat.exe` or on PATH:
 

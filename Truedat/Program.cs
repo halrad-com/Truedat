@@ -2986,6 +2986,7 @@ namespace Truedat
                 // sees — persistence succeeded at the flush, but source loss, analysis failures and Ctrl+C are decided after
                 // it (keeper review of 9706c5b, P1). No-op when no scan with a store ran.
                 global::Truedat.Store.StoreResult.FinishScan(Environment.ExitCode);
+                _scanLock?.Dispose();   // after the record: the next scan may start from here
                 // Idempotent — a mode that never asserted (read-only) or already released
                 // just no-ops here. Guarantees a finished run sitting at the pause prompt
                 // never pins the machine awake overnight.
@@ -4937,6 +4938,7 @@ namespace Truedat
             {
                 using var afConsole = new JsonConsoleScope(jsonOutput);
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
+                if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeScanLock(analyzeFileMoods!)) return;   // first: a refused scan changes nothing
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
@@ -5605,6 +5607,7 @@ namespace Truedat
             {
                 using var flConsole = new JsonConsoleScope(jsonOutput);
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
+                if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeScanLock(analyzeFileMoods!)) return;   // first: a refused scan changes nothing
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
@@ -6574,6 +6577,14 @@ namespace Truedat
             bool xmlExplicit = !string.IsNullOrEmpty(xmlPath);
             // Under --reset the record begins after the reset (EnsureDefaultStore / EdgesPreflight below): the previous run's
             // store-result.json is one of the files being archived, and a reset that is refused must leave it as it was.
+            // One scan of a library at a time. Before the run record (it sits where the running scan's does and would replace it), before a
+            // --clear / --reset, and before any file is moved: a refused scan changes nothing. No library found is the refusal below.
+            if (libraryScan)
+            {
+                var lockXml = ResolveITunesXml(xmlPath);
+                if (File.Exists(lockXml) && ITunesParser.NotALibraryReason(lockXml) == null
+                    && !TakeScanLock(LibraryCatalogPath(lockXml, chunkTotal, out _))) return;
+            }
             if (libraryScan && !StartOverRequested) global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
             // T18e (Q4): shards on different machines would each publish the catalog from their own store, and combining stores is the
             // portable merge (T10), not built — refuse rather than publish one shard's share as the whole library.
@@ -6634,16 +6645,7 @@ namespace Truedat
             }
 
             var outputDir = Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".";
-            var moodsPath = Path.Combine(outputDir, "mbxmoods.json");
-            // --chunk: each shard writes to its own hostname-suffixed moods + errors
-            // file so two machines pointing at the same library directory don't
-            // stomp each other. Plugin discovery picks the union back up by glob.
-            string? chunkHostSuffix = null;
-            if (chunkTotal > 0)
-            {
-                chunkHostSuffix = SanitizeForFilename(Environment.MachineName);
-                moodsPath = InsertFilenameSuffix(moodsPath, chunkHostSuffix);
-            }
+            var moodsPath = LibraryCatalogPath(xmlPath, chunkTotal, out string? chunkHostSuffix);
             // The work folder: settled, and the working files already beside the catalog moved into it, before the reset collects
             // them and before the errors list is read. Said in the tool-check block below, where the --audit log sees it.
             // Not before a --clear / --reset (review #9): a refused one must move nothing, so the reset settles the folder itself once it
@@ -14751,6 +14753,33 @@ namespace Truedat
             return Path.Combine(Environment.CurrentDirectory, MoodsFileName);
         }
 
+        /// <summary>The lock this run holds on its library (<see cref="ScanLock"/>), until the process ends.</summary>
+        static ScanLock? _scanLock;
+
+        /// <summary>Takes this library's scan lock. False = another scan of it is running: said, exit code set, nothing written. A lock
+        /// that cannot be made is a note and the scan goes on.</summary>
+        static bool TakeScanLock(string catalogPath)
+        {
+            _scanLock = ScanLock.TryTake(catalogPath, _scanStartedUtc, out var outcome, out var holder, out var why);
+            if (outcome == ScanLock.Outcome.Busy)
+            {
+                Console.Error.WriteLine(ScanLock.BusyMessage(catalogPath, holder));
+                Environment.ExitCode = ScanLock.AlreadyRunningExit;
+                return false;
+            }
+            if (outcome == ScanLock.Outcome.Unavailable) LogNote($"no scan lock beside the catalog ({why}): a second scan of this library would not be refused");
+            return true;
+        }
+
+        /// <summary>The catalog a library scan writes: beside the library. Under --chunk each shard writes a file named for its machine,
+        /// so two machines pointing at one library folder do not overwrite each other; the plugin picks the union up by name.</summary>
+        static string LibraryCatalogPath(string xmlPath, int chunkTotal, out string? hostSuffix)
+        {
+            var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".", "mbxmoods.json");
+            hostSuffix = chunkTotal > 0 ? SanitizeForFilename(Environment.MachineName) : null;
+            return hostSuffix == null ? path : InsertFilenameSuffix(path, hostSuffix);
+        }
+
         static string ResolveITunesXml(string? explicitArg)
         {
             const string XmlName = "iTunes Music Library.xml";
@@ -16312,6 +16341,9 @@ namespace Truedat
         internal static SideFile ClassifySideFile(string name, string catalogName, string sidecarName, string? companionName, string? storeName)
         {
             if (string.IsNullOrEmpty(name)) return SideFile.None;
+            // A running scan's lock, not data: counted, it would go into every archive, and a --clear / --reset would meet the lock
+            // its own scan holds and refuse itself.
+            if (name.EndsWith(ScanLock.Suffix, StringComparison.OrdinalIgnoreCase)) return SideFile.None;
             bool Is(string? other) => !string.IsNullOrEmpty(other) && string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
             // "<parent>.<something>" — a child of a file we already name, which is how every
             // one of truedat's uncounted artifacts is named.
@@ -19020,6 +19052,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
+            ScanLockSelfTest.Run(Assert);                            // one scan of a library at a time
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit
