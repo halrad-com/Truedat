@@ -2,7 +2,7 @@
 
 All notable changes to Truedat. Format loosely follows [Keep a Changelog](https://keepachangelog.com);
 Truedat ships as stage tags on `main` — `DV` (design validation), `EV` (engineering
-validation), `PV` (public validation), `RC` (release candidate). There is no final
+validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
