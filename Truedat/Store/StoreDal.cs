@@ -763,6 +763,16 @@ namespace Truedat.Store
             return st.Step() ? EntryRow(st) : ((string, TrackEntry)?)null;
         }
 
+        /// <summary>The paths the store has retired at or after a time (a retirement stamps last_seen_utc).</summary>
+        internal List<string> PathsRetiredSince(string utc)
+        {
+            var list = new List<string>();
+            using var st = Db.Prepare("SELECT display_path FROM track_location WHERE state = 'retired' AND last_seen_utc >= ?;");
+            st.Bind(1, utc);
+            while (st.Step()) if (st.GetString(0) is string p) list.Add(p);
+            return list;
+        }
+
         /// <summary>The library's entries whose audio has this hash, by the index on it.</summary>
         internal List<(string DisplayPath, TrackEntry Entry)> ReadEntriesByAudio(string sha)
         {

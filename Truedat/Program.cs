@@ -5067,7 +5067,7 @@ namespace Truedat
                 CleanupOrphanedFilesToStdErr();
                 // Pre-load moods for cache check (only meaningful when --moods is set).
                 ConcurrentDictionary<string, TrackEntry>? afMoodsTracks = null;
-                bool afOneTrack = false;   // afMoodsTracks holds this file's track alone, not the library
+                bool afOneTrack = false, afRescanPending = false;   // afMoodsTracks holds this file's track alone, not the library
                 if (_storePath != null && !string.IsNullOrEmpty(analyzeFileMoods))
                 {
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
@@ -5076,7 +5076,8 @@ namespace Truedat
                     afOneTrack = afLoad != null;
                     afLoad ??= global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
-                    NoteRescanPending(afLoad.RescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary);
+                    afRescanPending = afLoad.RescanPending;
+                    NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary);
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -5209,6 +5210,8 @@ namespace Truedat
                         if (afOneTrack)
                         {
                             global::Truedat.Store.StoreScan.LoadSameAudio(_storePath!, new[] { localSha, afXHashes.leg }, afMoodsTracks);
+                            // Tracks met only now: one from before a store's upgrade must be seen as such before it is reused.
+                            if (!_refreshChroma) NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: false);
                             afMoodShaIndex = BuildHashIndex(afMoodsTracks, e => e.AudioStreamSha256);
                         }
                         bool afXHit = !string.IsNullOrEmpty(localSha) && afMoodShaIndex != null && afMoodShaIndex.TryGetValue(localSha!, out xs);

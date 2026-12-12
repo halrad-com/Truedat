@@ -33,6 +33,9 @@ namespace Truedat.Store
         /// on open, cleared when a whole scan of the library has run to its end since. While it is set every scan analyzes again
         /// the tracks analyzed before the upgrade (operator 2026-12-09: "detect DV1 and upgrade it to DV2 and force a rescan").</summary>
         internal const string RescanPendingKey = "rescan.pending";
+        /// <summary>store_meta key, "generation@time": the catalog a --defer-publish run left behind without comparing it with the store, and when.
+        /// While the catalog beside the store is still that one, the next full load makes the comparison.</summary>
+        internal const string DeferredFromKey = "defer.from";
         /// <summary>A whole scan of the library has run to its end: the mark is removed. Never throws - the mark staying only
         /// means the next scan looks again, and finds every track current.</summary>
         internal static void ClearRescanPending(string storePath)
@@ -160,11 +163,14 @@ namespace Truedat.Store
 
             using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
             var storeEntries = new Dictionary<string, TrackEntry>(PathComparer.Instance);
+            long? deferredFrom = null; var retiredSince = new HashSet<string>(PathComparer.Instance);
             var mergedCopies = new HashSet<string>(PathComparer.Instance);
             using (var snapshot = os.Db.BeginRead())
             {
                 res.Generation = os.Dal.Generation();
                 res.RescanPending = !string.IsNullOrEmpty(os.Dal.MetaGet(RescanPendingKey));
+                var deferral = (os.Dal.MetaGet(DeferredFromKey) ?? "").Split('@');
+                if (deferral.Length == 2 && long.TryParse(deferral[0], out var from)) { deferredFrom = from; retiredSince.UnionWith(os.Dal.PathsRetiredSince(deferral[1])); }
                 var roots = os.Dal.ListRoots();
                 // The scan works on the LIBRARY — every entry, wherever its file is (StoreDal.LibraryRoots). Loading only the root a
                 // catalog names made every track under the library's other roots look new: re-analysed on every scan, and left out of
@@ -225,6 +231,12 @@ namespace Truedat.Store
                 }
                 if (origin.Generation < res.Generation)
                 {
+                    // A --defer-publish run moved the store on from this catalog without comparing the two (LoadOne). A path in the
+                    // catalog alone was so before that run, and publishing would drop it, unless the store has retired it since (a moved file).
+                    if (deferredFrom == origin.Generation && onlyCatalog.Where(p => !retiredSince.Contains(p)).ToList() is { Count: > 0 } unknown)
+                        return Refuse(res, "deferred-disagree", Disagreement(
+                            $"the catalog and the store disagreed at generation {origin.Generation}, before a --defer-publish run",
+                            catalogPath, storePath, unknown, new List<string>(), null, writeLedger));
                     res.Case = "store-ahead";
                     res.Note = $"the store is ahead of the files (store generation {res.Generation}, files {origin.Generation}): the store wins and the scan republishes" +
                                (onlyCatalog.Count + onlyStore.Count > 0 ? $" ({onlyCatalog.Count:N0} paths only in the old catalog, {onlyStore.Count:N0} only in the store)" : "");
@@ -309,7 +321,7 @@ namespace Truedat.Store
         /// (operator 2026-12-12: "do we need to load the full library to open it"). Null = load the library as any scan does: no store
         /// file, a catalog that does not name this store's state or is ahead of it, a file outside every library folder (the whole path
         /// list decides where its folder is), or a store that will not open, which the full load words. The comparison of catalog and
-        /// store is left to the next run that publishes.</summary>
+        /// store is left to the next run that publishes (<see cref="DeferredFromKey"/>).</summary>
         internal static LoadResult? LoadOne(string storePath, string catalogPath, string key, ConcurrentDictionary<string, TrackEntry> target)
         {
             if (!File.Exists(storePath) || !CatalogOrigin.TryRead(catalogPath, out var origin)) return null;
@@ -324,6 +336,11 @@ namespace Truedat.Store
                                                                || CanonicalPath.Contains(x.Path, origin.RootPath))) return null;
                 if (!(ImportCommand.RootFor(roots.Select(x => (x.Path, x.Id)).ToList(), key) is (string Path, long Id) root)) return null;
                 CanonicalPath.Split(root.Path, key, out _, out var canonical);
+                // At one generation the next run would compare the two file lists. This run moves the store on, so it leaves word that the
+                // comparison is still owed for that catalog; a later publication gives the catalog another generation and settles it.
+                string owed = origin.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) + "@";
+                if (origin.Generation == res.Generation && !(os.Dal.MetaGet(DeferredFromKey) ?? "").StartsWith(owed, StringComparison.Ordinal))
+                    os.Dal.MetaSet(DeferredFromKey, owed + DateTime.UtcNow.ToString("o"));
                 res.RootPath = root.Path;
                 res.RescanPending = !string.IsNullOrEmpty(os.Dal.MetaGet(RescanPendingKey));
                 if (os.Dal.ReadEntryAt(root.Id, canonical) is (string DisplayPath, TrackEntry Entry) found) { target[found.DisplayPath] = found.Entry; res.Loaded = 1; }
