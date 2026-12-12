@@ -88,7 +88,7 @@ namespace Truedat.Store
             int changed = 0;
             using (var os = OpenStore.Open(storePath, false, VersionInfo.Display, now))
             {
-                var ids = LocalCopies.Ids(os.Db, Environment.MachineName);   // this computer's copy, never another machine's at the same path
+                var ids = LibraryCopies.Ids(os.Db);   // the library's copy at the path, never a mirror
                 using (var tx = os.Db.BeginTransaction())
                 {
                     foreach (var kv in byPath)

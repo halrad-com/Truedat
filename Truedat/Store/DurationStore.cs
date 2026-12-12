@@ -39,7 +39,7 @@ namespace Truedat.Store
             int written = 0, removed = 0;
             using (var os = OpenStore.Open(storePath, false, VersionInfo.Display, now))
             {
-                var ids = LocalCopies.Ids(os.Db, Environment.MachineName);   // this computer's copy, never another machine's at the same path
+                var ids = LibraryCopies.Ids(os.Db);   // the library's copy at the path, never a mirror
                 var held = new Dictionary<long, long>();
                 using (var st = os.Db.Prepare("SELECT location_id, ms FROM track_duration WHERE source = '" + Library + "';"))
                     while (st.Step()) held[st.GetInt64(0)] = st.GetInt64(1);

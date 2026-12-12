@@ -22,6 +22,7 @@ namespace Truedat
             TestAnalysisView(assert);
             TestReadFailure(assert);
             TestBackfillScope(assert);
+            TestAdoptedPrimary(assert);
             TestBadLength(assert);
             TestCachedFolderCli(assert);
         }
@@ -395,6 +396,64 @@ namespace Truedat
             stderrText = stderr.GetAwaiter().GetResult();
             stdoutText = stdout.GetAwaiter().GetResult();
             return stdoutText + stderrText;
+        }
+
+        /// <summary>R1: a library moved to this computer can still hold its primary folder under the old machine, with this
+        /// computer's mirror at the same path. The path's library copy is that primary, whichever machine recorded it: the SMFM,
+        /// tag and library-length writers reach it, and the mirror stays as it was.</summary>
+        static void TestAdoptedPrimary(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var store = Path.Combine(dir, "truedat.db"); var now = DateTime.UtcNow.ToString("o");
+                const string song = @"X:\music\song.flac";
+                var primaryPayload = Payload(); var mirrorPayload = Payload(tail: new byte[] { 4, 4 }); var fresh = Payload(tail: new byte[] { 6 });
+                var e = Entry(true, primaryPayload);
+                using (StoreLog.Quiet())
+                    ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [song] = e }, @"X:\music", "primary", true, "essentia", "x", "fixture", null, null);
+                long primary, mirror;
+                using (StoreLog.Quiet())
+                using (var os = OpenStore.Open(store, false, "selftest", now))
+                using (var tx = os.Db.BeginTransaction())
+                {
+                    const string old = "f0f0f0f0-0000-0000-0000-000000000002";
+                    os.Dal.InsertMachine(old, "selftest-old", now);
+                    os.Db.Exec($"UPDATE library_root SET machine_id = '{old}';");   // the library's primary stays the old machine's
+                    primary = long.Parse(os.Db.ExecScalar("SELECT id FROM track_location;") ?? "0");
+                    long mirrorRoot = os.Dal.EnsureRoot(os.Machine.Id, @"X:\music", "mirror", now);   // this computer holds the path as a mirror
+                    CanonicalPath.Split(@"X:\music", song, out var rel, out var canon);
+                    var entity = EntityResolver.Resolve(os.Dal, e.AudioStreamSha256, FacetKinds.ShaFrames, mirrorRoot, canon, "fixture", now);
+                    mirror = os.Dal.UpsertLocation(entity.EntityId, mirrorRoot, rel, canon, song, now, now);
+                    os.Dal.UpsertCopy(mirror, null, TrackEntryMapper.ToRow(e), now);
+                    SmfmStore.Write(os.Dal, mirror, mirrorPayload, "flac", now);
+                    tx.Complete();
+                }
+                var smfm = new Dictionary<string, (byte[]? Payload, string? Carrier)>(PathComparer.Instance) { [song] = (fresh, "flac") };
+                int replaced = SmfmStore.WriteByPath(store, smfm);
+                byte[]? P(long loc) { using var os = OpenStore.Open(store, false, "selftest", now); return SmfmStore.Held(os.Dal, loc, out _); }
+                assert(replaced == 1 && P(primary)?.SequenceEqual(fresh) == true && P(mirror)?.SequenceEqual(mirrorPayload) == true,
+                    "adopted primary: an SMFM backfill reaches the library's primary held under the old machine, and the mirror keeps its blocks");
+                smfm[song] = (null, null);
+                int removed = SmfmStore.WriteByPath(store, smfm);
+                assert(removed == 1 && P(primary) == null && P(mirror)?.SequenceEqual(mirrorPayload) == true,
+                    "adopted primary: a read that found none removes the primary's blocks, and the mirror keeps its own");
+
+                var read = new TagFacts.TagRead();
+                read.Facts.Add(new TagFacts.Fact { Name = "isrc", Value = "USABC1234567", Source = "fixture" });
+                int tagged = TagFactStore.WriteByPath(store, new Dictionary<string, TagFacts.TagRead>(PathComparer.Instance) { [song] = read });
+                var lengths = DurationStore.WriteLibrary(store, new Dictionary<string, int>(PathComparer.Instance) { [song] = 183000 });
+                using (var os = OpenStore.Open(store, false, "selftest", now))
+                {
+                    string? Q(string sql) => os.Db.ExecScalar(sql);
+                    assert(tagged == 1 && Q($"SELECT count(*) FROM tag_fact WHERE location_id = {primary};") == "1" && Q($"SELECT count(*) FROM tag_fact WHERE location_id = {mirror};") == "0",
+                        "adopted primary: a tag backfill reaches the primary, not the mirror");
+                    assert(lengths.Written == 1 && Q($"SELECT ms FROM track_duration WHERE location_id = {primary} AND source = 'library';") == "183000" && Q($"SELECT count(*) FROM track_duration WHERE location_id = {mirror};") == "0",
+                        "adopted primary: the library's length lands on the primary, not the mirror");
+                }
+            }
+            catch (Exception ex) { assert(false, "adopted primary: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
     }
 }
