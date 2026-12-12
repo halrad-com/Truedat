@@ -148,7 +148,7 @@ The store is a SQLite file, `truedat.db`, beside the catalog. It holds everythin
 
 **Off by default.** A scan makes or uses a store when you ask: `--store`, `--store-dir`, or `truedat --config store true`. A store that already exists at the default location is used without asking. When a library already has a catalog, the store is filled from it first (no audio is read), so it never holds only the tracks one run analyzed. `--no-store` / `--no-edges` turn it off for one run. Only a scan makes a store; read and maintenance commands never do, nor does a `--chunk` shard or a per-file mode without `--moods`. If SQLite is not available or the first fill fails, the scan runs without a store and says why.
 
-**With a store in use, the store is the authority.** A scan records every change into it and writes `mbxmoods.json`, the `.mbxs` sidecar and `mbxedges.v1.json` from it together, at its five-minute saves and at the end. The catalog-changing commands (`--fixup`, `--remap`, `--verify --backfill`, `--migrate`, `--strip-smfm`, `--prune-entry`, `--prune-excluded`, `--merge-moods`, `--restore`) do the same. A store and a catalog that disagree stop the run and name the command that settles it. MBXHub reads the store when one sits beside the catalog, and the files when there is none.
+**With a store in use, the store is the authority.** A scan records every change into it and writes `mbxmoods.json`, the `.mbxs` sidecar and `mbxedges.v1.json` from it together, at its five-minute saves and at the end. The catalog-changing commands (`--fixup`, `--remap`, `--verify --backfill`, `--migrate`, `--strip-smfm`, `--prune-entry`, `--prune-excluded`, `--merge-moods`, `--restore`) do the same. A store and a catalog that disagree stop the run and name the command that settles it. Whether MBXHub reads the store or the files is a setting, `truedat.readStore`, under Truedat in MBXHub's settings.
 
 **Where it lives.** Beside the catalog, found the same way the catalog is. When the catalog folder is a network share, the default is a local per-library path under `%LOCALAPPDATA%\truedat\`; `--store-dir <dir>` (also a config key) moves that elsewhere, and `--store <file.db>` names a store anywhere. A store on a network path is opened with exclusive locking and is not recommended. `--paths` shows which store a run would use.
 
@@ -254,6 +254,8 @@ Scanning
   --no-stage              Read network and non-ASCII sources directly instead of staging a local copy
   --stage-dir <path>      Where staged copies, downmixes and Essentia's temporary output go
                           (default %TEMP%\.truedat-stage)
+  --progress <path>       Write what the scan is doing to <path>, as JSON, for a caller with no console
+  --control <path>        Read pause, continue or stop from <path> (see Started by another program)
   --no-quick-cache        Always take the full audio-hash check for a file whose date changed
   --no-bitusage           Do not measure bitUsage
   --no-hf-analysis        Do not measure hfEnergyRatio / hfSpectralStructure
@@ -396,12 +398,59 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 
 **Antivirus.** A scan creates and deletes many short-lived files, and real-time protection scans each one. Staged copies, downmixes and Essentia's temporary output all follow `--stage-dir`, so point it somewhere an exclusion covers. The per-drive `.truedat-tmp` hardlinks cannot be moved (a hardlink must sit on the volume of the file it points at), but they are links, not copies. Excluding the truedat, Essentia and ffmpeg processes covers everything in one step. None of this is required.
 
-**Run one truedat at a time.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. If you need two runs at once, give each its own `--stage-dir`. To use several machines, use `--chunk M/N` and `--merge-moods`.
+**One writer of a library at a time.** While a scan is running, a second scan of the same library stops at once with exit code 5, says what is already running, and changes nothing. So does every command that changes the catalog, the store or the review list, such as `--fixup`, `--clear`, `--restore`, `--store-vacuum` or `--review-ignore`. It works the other way round too: a scan stops while one of those is running. Two catalogs that share a store count as one library. Commands that only read still run, and so do scans of other libraries.
+
+**Temporary files.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. If you need two runs at once, give each its own `--stage-dir`. To use several machines on one library, use `--chunk M/N`, one part on each machine, and `--merge-moods`.
 
 **Optional tools**, beside `truedat.exe` or on PATH:
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
 - `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — only with `--chromaprint` (config key `chromaprint`, off by default) and a store: truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store; `--verify --backfill` computes it for files analyzed earlier. truedat sends it nowhere.
+
+### Started by another program (`--progress`, `--control`)
+
+A scan started by something that cannot see its console — a service, a launcher, MBXHub — can be watched and put off through two files the caller names itself.
+
+```cmd
+truedat.exe "iTunes Music Library.xml" --progress C:\caller\scan.json --control C:\caller\scan.control
+```
+
+`--progress <path>` is rewritten every few seconds, and left in a final state when truedat exits:
+
+```json
+{
+  "truedat": "1.0.0.0-v0.5.5.5-DV4",
+  "pid": 24180,
+  "state": "running",
+  "phase": "analyzing",
+  "done": 412,
+  "total": 1580,
+  "analyzed": 120,
+  "cached": 290,
+  "failed": 2,
+  "etaSeconds": 2100,
+  "startedUtc": "2026-12-12T19:30:00.0000000Z",
+  "updatedUtc": "2026-12-12T19:41:03.0000000Z"
+}
+```
+
+- `state` is `running`, `pausing`, `paused` or `stopping` while it runs, and `finished`, `stopped` or `failed` once it has exited.
+- `phase` is which part of the work is running: `preparing`, `analyzing`, `saving`, `publishing`.
+- `etaSeconds` is null while the scan has no honest estimate yet — never a guessed zero.
+- `updatedUtc` keeps moving while the scan is paused, so a reader can tell a paused scan from one that has died.
+- Each line is written to a temporary name and renamed, so a reader never sees half of it.
+
+`--control <path>`: write one word into that file and the scan acts on it within a second or two.
+
+- `pause` — no new track starts; the tracks already running finish and are saved. `state` goes `pausing`, then `paused`.
+- `continue` — the scan goes on.
+- `stop` — the same drain as `pause`, then the scan saves, publishes and exits. `state` ends at `stopped`.
+
+The file is removed once it has been read, so the caller can write a word and leave at once. A word left in the file by an earlier run is ignored, so a `stop` nobody cleared up cannot end the next scan.
+
+**A stop loses no finished work and parks no track.** What was analyzed is saved and published, and the next scan takes those tracks from the cache and carries on. Nothing is cancelled mid-analysis, so no track is recorded as a failure waiting for `--retry-errors`.
+
+Both are paths belonging to one run, and neither is a config key. An older truedat refuses an option it does not know, so a caller that might meet one should run `truedat --help all` once and look for the flag.
 
 ### Power & sleep
 
