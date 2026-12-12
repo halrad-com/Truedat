@@ -15,6 +15,12 @@ there are kept once in `mbxmoods.json.retired.<time>.zip` beside the catalog and
 and `--store-export` / `--edges-export` still write files when asked. `--publish` turns publishing back
 on for one run. Use it only with a hub that reads the store; a hub that reads the files sees nothing.
 
+**One file, without publishing.** `--analyze-file <file> --moods <catalog> --store --defer-publish` saves that
+file's analysis (and its tags, with `--tag-capture`) to the store and leaves the catalog, sidecar and edges file
+as they are. The store is then ahead of them, and the next run without the flag publishes them. A catalog that
+was never published from the store is published anyway, and the run says so: the next run would otherwise compare
+the two value by value and refuse.
+
 ## Where it lives
 
 - Beside a local catalog: `<library>\truedat.db`. When the catalog folder is a network share the store

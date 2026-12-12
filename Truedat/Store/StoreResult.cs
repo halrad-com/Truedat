@@ -343,6 +343,15 @@ namespace Truedat.Store
             if (!ok) _scan.Messages.Add(new StoreResultMessage { Id = "publish-failed", Text = "the files were not published from the store: " + (error?.Message ?? "the export did not publish") + "; the store is ahead of the files; " + StoreScan.ScanPublishes, Action = "truedat" });
         }
 
+        /// <summary>--defer-publish: the store was written and the files were left as they were on purpose. Not a failed publication.</summary>
+        internal static void NoteScanDeferred()
+        {
+            if (_scan == null) return;
+            _scan.Export = new StoreResultExport { Performed = false };
+            _scan.Messages.RemoveAll(m => m.Id == "publish-failed" || m.Id == "publication-off" || m.Id == "publication-deferred");
+            _scan.Messages.Add(new StoreResultMessage { Id = "publication-deferred", Text = "publication deferred (--defer-publish): the store was written and the published files were not touched; " + StoreScan.ScanPublishes });
+        }
+
         /// <summary>The final write, from the process boundary — EXACTLY ONCE: the pending record is cleared on the way out,
         /// so Main's finally after its crash catch is a no-op and cannot overwrite the CLR exit code with 0 (keeper recovery
         /// packet, item 4). Precedence: a store write failure is a failed verb whatever the exit code (the catalog is complete;

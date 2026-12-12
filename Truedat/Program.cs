@@ -1074,6 +1074,8 @@ namespace Truedat
             Console.WriteLine("  --no-publish        Store only: write no catalog, sidecar or edges file beside it (files already there");
             Console.WriteLine("                      are kept once in mbxmoods.json.retired.<time>.zip and removed). Config key `publish`;");
             Console.WriteLine("                      --publish turns it back on for one run. Needs a hub that reads the store.");
+            Console.WriteLine("  --defer-publish     With --analyze-file --moods and a store: save that file to the store and leave the");
+            Console.WriteLine("                      catalog, sidecar and edges file as they are; the next run without it publishes them.");
             Console.WriteLine("  --store-dir <dir>   Relocate the per-library default (<dir>\\<library-id>\\truedat.db); also a config key.");
             Console.WriteLine("  --store-import      Load the catalog (and its error, skip and verify lists) into the store, idempotently.");
             Console.WriteLine("  --library-root <p>  Root for --store-import (else inferred per volume); --root-role primary|mirror|endpoint.");
@@ -1216,6 +1218,8 @@ namespace Truedat
             "split-mb",
             // store-only (config key `publish`, default true): --no-publish writes the store only; --publish beats config `publish false`
             "publish", "no-publish",
+            // one --analyze-file run saves to the store and leaves the published files for the next run; never a config key
+            "defer-publish",
             // --clear and --reset archive the library's truedat files, remove them and scan from nothing (--clear keeps the
             // operator's own files, --reset takes them too); --imeanit confirms either when nobody is at the console. None is a config key.
             "clear", "reset", "imeanit",
@@ -3076,6 +3080,7 @@ namespace Truedat
             bool noStore = false, noEdges = false; // --no-store / --no-edges: one-run overrides of the config keys `store` / `edges`
             bool chromaprintAsked = false, noChromaprint = false;   // --chromaprint / config chromaprint: keep the Chromaprint fingerprint in the store (off by default)
             bool tagCaptureAsked = false, noTagCapture = false;     // --tag-capture / config tag-capture: keep what the files' tags declare in the store (off by default)
+            bool deferPublish = false;                       // --defer-publish: this one-file run leaves the published files alone
             bool noPublish = false, publishTyped = false;   // --no-publish / --publish: the config key `publish`
             bool smfmOn = false;                  // --smfm: read Sony SMFM tags (off by default since 2026-10-14; see ResolveNoSmfm)
             bool pathsMode = false;   // --paths: read-only report of every path this run would use
@@ -3408,6 +3413,7 @@ namespace Truedat
                 else if (canonical == "no-store") noStore = true;
                 else if (canonical == "no-publish") noPublish = true;
                 else if (canonical == "publish") publishTyped = true;
+                else if (canonical == "defer-publish") deferPublish = true;
                 else if (canonical == "no-quick-cache") _quickCache = false;
                 else if (canonical == "no-dir-batch") DirStatCache.Disabled = true;
                 else if (canonical == "file-md5") _fileMd5Enabled = true;
@@ -3526,6 +3532,12 @@ namespace Truedat
             _noStoreTyped = noStore;
             _noEdgesTyped = noEdges;
             global::Truedat.Store.StoreScan.PublishOff = global::Truedat.Store.StoreScan.ResolvePublishOff(noPublish, publishTyped, ConfigSaysOff("publish"));
+            if (deferPublish && (!analyzeFileMode || string.IsNullOrEmpty(analyzeFileMoods)))
+            {
+                Console.Error.WriteLine("Error: --defer-publish goes with --analyze-file <file> --moods <catalog>: it saves that one file to the store and leaves the published files for the next run.");
+                Environment.ExitCode = 2;
+                return;
+            }
             _storeDirOpt = storeDir;
             // Working files live beside the catalog. A writing run's first use of a library moves back what the EV6.2 build put in a
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
@@ -4909,6 +4921,14 @@ namespace Truedat
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
+                if (deferPublish && _storePath == null)
+                {
+                    const string afNoStore = "--defer-publish needs a store, and none is in force for this run: add --store. Nothing was analyzed.";
+                    Console.Error.WriteLine("Error: " + afNoStore);
+                    global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, afNoStore);
+                    Environment.ExitCode = 2;
+                    return;
+                }
                 // No path at all is a usage error and stays exit 1 — there is nothing to
                 // ledger and nothing the caller could have meant.
                 if (string.IsNullOrEmpty(analyzeFilePath))
@@ -5335,15 +5355,22 @@ namespace Truedat
                 {
                     afMoodsTracks ??= new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                     afMoodsTracks[afKey] = trackEntry;
+                    bool afDeferred = false;
                     if (_storePath != null)
                     {
                         // T18: store-authoritative — a cache hit is recorded as copy facts, a fresh analysis as a measurement; commit, then publish.
                         if (afHitTag == "analyzed") RecordPerFileScanEntry(afKey, trackEntry, afStagedSrc?.Path); else RecordPerFileCacheHit(afKey, trackEntry);
-                        var afFinal = RunAuthoritativeFinal(null, analyzeFileMoods!, afMoodsTracks.Keys);
+                        // --defer-publish: only over a catalog that names the store state it came from. The next run compares any other
+                        // catalog with the store value by value and refuses on a difference, so that one is published now.
+                        bool afDefer = deferPublish && global::Truedat.Store.CatalogOrigin.TryRead(analyzeFileMoods!, out _);
+                        if (deferPublish && !afDefer) Console.Error.WriteLine("  --defer-publish not applied: the catalog was never published from this store, so it is published now.");
+                        var afFinal = RunAuthoritativeFinal(null, analyzeFileMoods!, afMoodsTracks.Keys, deferPublish: afDefer);
                         ExitOnFinalWriteFailure(afFinal);
+                        afDeferred = afDefer && FinalWriteFailure(afFinal) == null;
                     }
                     else SaveResults(analyzeFileMoods!, afMoodsTracks);
-                    Console.Error.WriteLine($"Saved to: {analyzeFileMoods}");
+                    Console.Error.WriteLine(afDeferred ? $"Saved to: {_storePath}\nPublication deferred: the catalog, sidecar and edges file are as they were; {ScanPublishesNote}."
+                                                       : $"Saved to: {analyzeFileMoods}");
                     // --analyze-file never consults the ledger, but its success still makes a
                     // review record for this file stale — clear it beside the catalog it wrote.
                     var afMoodsDir = Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods!)) ?? ".";
@@ -5357,7 +5384,7 @@ namespace Truedat
                     PruneErrorsCsv(WorkFolder.Read(afMoodsDir, "mbxmoods-errors.csv"));
                     if (_publish != null && !_publish.Ok) foreach (var line in OutputSummaryLines(afMoodsTracks.Count, _publish, analyzeFileMoods!)) Console.WriteLine(line);
                     ReportCatalog(analyzeFileMoods!, afMoodsTracks.Values, statsDetailThreshold,
-                        countsNote: _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
+                        countsNote: afDeferred ? "counts are the STORE's — the file on disk is as it was (--defer-publish)" : _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
                 }
 
                 foreach (var line in ThisCommand()) Console.Error.WriteLine(line);
@@ -13799,7 +13826,9 @@ namespace Truedat
         /// attempted again), then ONE publication of the triple derived from the store. <c>Catalog</c> reports the publication.</summary>
         /// <param name="compactAfter">Whole-library passes only (the library scan, --folder). A VACUUM rewrites the whole store, so a
         /// per-file run (--file-list, the autoscan path; --analyze-file) leaves it to the next library scan.</param>
-        internal static FinalWrites RunAuthoritativeFinal(CheckpointOutcome? failure, string catalogPath, IEnumerable<string> keys, bool compactAfter = false)
+        /// <param name="deferPublish">--analyze-file --defer-publish: the store is written and the published files are not touched. The
+        /// store is then ahead of them, as after a scan stopped before its publication, and the next run publishes.</param>
+        internal static FinalWrites RunAuthoritativeFinal(CheckpointOutcome? failure, string catalogPath, IEnumerable<string> keys, bool compactAfter = false, bool deferPublish = false)
         {
             var w = new FinalWrites();
             if (!FinalStageAllowed(failure, "store")) w.Store = FinalWrite.Skipped;
@@ -13809,7 +13838,8 @@ namespace Truedat
                 w.Store = r == null ? FinalWrite.NotAttempted : r.Ok ? FinalWrite.Written : FinalWrite.Failed;
                 if (r != null && !r.Ok) { w.StoreError = CheckpointCause.Describe(r.ErrorException) + (r.ErrorException == null ? " (" + r.Error + ")" : ""); w.StoreLost = r.LostEntries; }
             }
-            if (w.Store == FinalWrite.Written || w.Store == FinalWrite.Skipped)
+            if (deferPublish && w.Store != FinalWrite.Failed) global::Truedat.Store.StoreResult.NoteScanDeferred();
+            else if (w.Store == FinalWrite.Written || w.Store == FinalWrite.Skipped)
                 w.Catalog = PublishFromStore(catalogPath, checkpoint: false) ? FinalWrite.Written : FinalWrite.Failed;
             else w.Catalog = FinalWrite.Skipped;
             if (compactAfter && w.Catalog == FinalWrite.Written && _storePath != null) CompactStoreAfterScan(_storePath);
@@ -18784,6 +18814,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
+            DeferPublishSelfTest.Run(Assert);                        // --analyze-file --defer-publish, through the command line
             KnownAnswerSelfTest.Run(Assert);                         // loudness and spectral values: EBU signals, tones, noise, silence, through the command line
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
