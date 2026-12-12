@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1028,6 +1028,10 @@ namespace Truedat
             Console.WriteLine("                      A review prompt only — it never excludes anything by itself.");
             Console.WriteLine("  --no-stage          Disable UNC source staging; workers read source directly");
             Console.WriteLine("  --stage-dir <path>  Override staging dir (default %TEMP%\\.truedat-stage)");
+            Console.WriteLine("  --progress <path>   Write what the scan is doing to <path> every few seconds, as JSON, for");
+            Console.WriteLine("                      something that cannot see this console. Left in a final state at exit.");
+            Console.WriteLine("  --control <path>    Read pause, continue or stop from <path>: write one of those words into it");
+            Console.WriteLine("                      and the scan does it, finishing and saving the tracks already started.");
             Console.WriteLine("  --lyrics-files <list>  Extensions of a lyrics file beside a track, read with the store (default lrc;");
             Console.WriteLine("                      e.g. lrc,txt). Also a config key.");
             Console.WriteLine("  --no-quick-cache    Disable the tags-only quick cache tier (head-64k check);");
@@ -1225,6 +1229,9 @@ namespace Truedat
             "clear", "reset", "imeanit",
             // which files beside a track are read as its lyrics (config key `lyrics-files`, default lrc)
             "lyrics-files",
+            // a scan started by something that cannot see its console: where it reports what it is doing, and where it reads
+            // pause / continue / stop. Paths, never config keys — each belongs to one run, written by whoever started it.
+            "progress", "control",
         };
 
         /// <summary>Flags that consume the next token as a value. Used to turn a
@@ -2797,6 +2804,15 @@ namespace Truedat
         /// a library scanned before the marker's current number that is every track, a full pass.</summary>
         internal static bool _refreshChroma;
 
+        /// <summary><c>--progress &lt;path&gt;</c> / <c>--control &lt;path&gt;</c>: where a scan reports what it is doing, and where it
+        /// reads pause / continue / stop, for something that started it and cannot see its console (the hub starts truedat in a
+        /// window of its own). Both are one run's own paths, written by whoever started it, so neither is a config key.</summary>
+        static string? _progressPath, _controlPath;
+
+        /// <summary>The reporter this run started, if any: reachable from the crash path so that whatever ends the process
+        /// leaves the progress file in a final state rather than at its last heartbeat.</summary>
+        internal static ScanProgress? _progressActive;
+
         /// <summary>The cache tiers' question, per entry: the feature canary, plus (under --refresh) edges, plus (under --refresh-authenticity)
         /// a stored authenticity measurement from an older method.</summary>
         static bool HasCurrentEntry(TrackEntry? e)
@@ -2939,6 +2955,8 @@ namespace Truedat
                 // "completed" or the provisional "interrupted".
                 bool storeError = ex is global::Truedat.Store.SqliteException || ex is global::Truedat.Store.StoreException;
                 int code = storeError ? 1 : unchecked((int)0xE0434352);
+                // Whatever ends the run, a caller watching --progress is left with a final state rather than the last heartbeat.
+                try { _progressActive?.Final(ScanProgress.State.Failed, "stopped by an error"); } catch { }
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed,
                     (storeError ? "the store could not be used: " : "truedat stopped on an unexpected error: ") + ex.Message);
                 global::Truedat.Store.StoreResult.FinishScan(code);
@@ -3462,6 +3480,8 @@ namespace Truedat
                 else if (canonical == "refresh-chroma") _refreshChroma = true;
                 else if (canonical == "refresh-authenticity") _refreshAuthenticity = true;   // plan row R: opt-in remeasure of an older bitUsage method
                 else if (canonical == "stage-dir" && i + 1 < args.Length) { _stageOpts.StageDir = args[++i]; }
+                else if (canonical == "progress" && i + 1 < args.Length) { _progressPath = args[++i]; }
+                else if (canonical == "control" && i + 1 < args.Length) { _controlPath = args[++i]; }
                 else if (canonical == "lyrics-files" && i + 1 < args.Length)
                 {
                     if (!TagMining.TrySetLyricsFiles(args[++i], out var lyricsError))
@@ -5867,12 +5887,70 @@ namespace Truedat
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
                     ScanStop.Arm(code => ScanStop.SaveNow(flPeriodicSave, flCheckpoint, code, SealStoppedScan), handleCtrlC: true);
 
+                // --progress / --control, the same contract as a library scan. A list run has no cancellation token: stopping it
+                // is simply not starting another file, so the loop ends once the files already started have finished and saved.
+                var flPauseEvent = new ManualResetEventSlim(true);
+                int flStopRequested = 0;
+                string flPhase = "analyzing";
+                var flReportState = ScanProgress.State.Running;
+                ScanProgress? flProgress = null;
+                ScanControl? flControl = null;
+                bool flPaused = false, flStopped = false;
+                if (_progressPath != null || _controlPath != null)
+                {
+                    int flTotal = filePaths.Count;
+                    Func<ScanProgress.Snapshot> flRead = () =>
+                    {
+                        int flDone = Volatile.Read(ref flProcessed) + Volatile.Read(ref flFailed) + Volatile.Read(ref flDsdSkipped);
+                        double? flEta = null;
+                        if (flDone > 0 && flDone < flTotal)
+                        {
+                            var e = ComputeEtaSecs(flSw.Elapsed, flDone, flTotal);
+                            if (e >= 0) flEta = e;
+                        }
+                        return new ScanProgress.Snapshot
+                        {
+                            Phase = flPhase, State = flReportState, Done = flDone, Total = flTotal,
+                            Analyzed = Volatile.Read(ref flAnalyzed),
+                            Cached = Volatile.Read(ref flProcessed) - Volatile.Read(ref flAnalyzed),
+                            Failed = Volatile.Read(ref flFailed),
+                            EtaSeconds = flEta,
+                        };
+                    };
+                    if (_progressPath != null) _progressActive = flProgress = ScanProgress.Start(_progressPath, _scanStartedUtc, flRead);
+                    if (_controlPath != null)
+                    {
+                        var flHooks = new ScanGate.Hooks
+                        {
+                            Park = () => { flPauseEvent.Reset(); Console.Error.WriteLine("-- Pausing (asked for): the files already started will finish --"); },
+                            Resume = () => flPauseEvent.Set(),
+                            Cancel = () =>
+                            {
+                                Console.Error.WriteLine("Stopping (asked for) - saving what has completed...");
+                                Volatile.Write(ref flStopRequested, 1);
+                            },
+                            InFlight = () => Volatile.Read(ref _inFlight),
+                            Report = st =>
+                            {
+                                flReportState = st;
+                                if (st == ScanProgress.State.Paused) Console.Error.WriteLine("-- Paused (write continue or stop to the control file) --");
+                                else if (st == ScanProgress.State.Running) Console.Error.WriteLine("-- Resuming --");
+                                flProgress?.Nudge();
+                            },
+                            Wait = () => Thread.Sleep(200),
+                        };
+                        flControl = ScanControl.Start(_controlPath, cmd => ScanGate.Apply(cmd, flHooks, ref flPaused, ref flStopped));
+                    }
+                }
+
                 // Two-lane triage (see MoodsMode for the rationale): the per-file body below
                 // is IDENTICAL to the single loop it replaces. Split dispatch only, so cheap
                 // cache hits catch up fast while the slow analyses spread evenly across threads.
                 Action<string> processFile = filePath =>
                 {
                     string? flClaimedSha = null;   // review #17: set when this file claimed its audio; published in the finally
+                    flPauseEvent.Wait();                                       // --control pause: no new file starts
+                    if (Volatile.Read(ref flStopRequested) != 0) return;       // --control stop: and none after it either
                     if (Volatile.Read(ref flSourceLost) != 0) return;
                     // T18 (TDA 120 / keeper 132): no new file starts once checkpoints have failed persistently.
                     if (flPeriodicSave.PersistentFailure != null) { Interlocked.Increment(ref flNotStartedAfterCheckpointFailure); return; }
@@ -5945,6 +6023,7 @@ namespace Truedat
                     SourceHandle? flStagedSrc = null;
                     try
                     {
+                        Interlocked.Increment(ref _inFlight);   // past the gate: a pause or a stop waits for this file
                         var fullPath = Path.GetFullPath(filePath);
                         var hasMoods = !string.IsNullOrEmpty(analyzeFileMoods);
 
@@ -6286,6 +6365,7 @@ namespace Truedat
                     }
                     finally
                     {
+                        Interlocked.Decrement(ref _inFlight);   // paired with the increment at the top of the try
                         // Review #17: what this file's analysis made, for a copy of its audio met later or waiting now.
                         if (flClaimedSha != null)
                         {
@@ -6413,6 +6493,23 @@ namespace Truedat
                     ReportCatalog(analyzeFileMoods!, flMoodsTracks.Values, statsDetailThreshold,
                         countsNote: _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
                 }
+                // --progress / --control: the run is over, whichever way it ends below.
+                flControl?.Dispose();
+                if (Volatile.Read(ref flStopRequested) != 0)
+                {
+                    Console.Error.WriteLine("Stopped on request - what had finished was saved.");
+                    global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, "stopped on request — progress up to that point was saved");
+                }
+                if (flProgress != null)
+                {
+                    var flEnding = Volatile.Read(ref flStopRequested) != 0 ? ScanProgress.State.Stopped
+                                 : Volatile.Read(ref flSourceLost) != 0 || flFailed > 0 ? ScanProgress.State.Failed
+                                 : ScanProgress.State.Finished;
+                    flProgress.Final(flEnding, flEnding.ToString().ToLowerInvariant());
+                    flProgress.Dispose();
+                    _progressActive = null;
+                }
+
                 // Exit 3 (not 1) when the source went away: the caller — the autoscan plugin —
                 // must be able to tell "some files failed analysis" from "the share dropped, so
                 // this run means nothing and the paths should be re-queued".
@@ -6999,10 +7096,15 @@ namespace Truedat
 
             var startTime = DateTime.Now;
             var sw = Stopwatch.StartNew();
+            // --progress: what this scan is doing, in words, for a caller that cannot see the console. Declared here so the
+            // checkpoint and the final writes can say which of them is running.
+            string scanPhase = "preparing";
+            var reportState = ScanProgress.State.Running;
+            ScanProgress? progress = null;
             var periodicSave = new PeriodicSave(sw, SavePeriodSecs);   // the existing rescan rule (configured period; the bound is measured)
             int notStartedAfterCheckpointFailure = 0;   // tracks not started once checkpoints failed persistently (TDA 120 / keeper 132)
             // ONE checkpoint for the periodic save and for a stop (ScanStop): the same writes, so a stop saves exactly what a checkpoint would.
-            Func<CheckpointOutcome> checkpoint = () =>
+            Func<CheckpointOutcome> saveNow = () =>
             {
                 var saveSw = Stopwatch.StartNew();
                 if (_storePath != null)
@@ -7022,6 +7124,15 @@ namespace Truedat
                 Console.WriteLine($"  [Saved {allTracks.Count} tracks in {saveSw.Elapsed.TotalSeconds:F1}s · {FormatTimeSpan(sw.Elapsed)} elapsed]");
                 PrintAnalysisTimings();
                 return CheckpointOutcome.Durable;
+            };
+            // The same checkpoint, saying so while it runs: a save of a large catalog takes seconds, and a caller watching
+            // only `done` would read those seconds as a stall.
+            Func<CheckpointOutcome> checkpoint = () =>
+            {
+                var wasPhase = scanPhase;
+                scanPhase = "saving"; progress?.Nudge();
+                try { return saveNow(); }
+                finally { scanPhase = wasPhase; progress?.Nudge(); }
             };
 
             var cts = new CancellationTokenSource();
@@ -7134,6 +7245,63 @@ namespace Truedat
             };
             // Console closed / logoff / shutdown, and the stop paths above: save the completed analyses now (operator 2026-10-23).
             ScanStop.Arm(code => ScanStop.SaveNow(periodicSave, checkpoint, code, SealStoppedScan), handleCtrlC: false);
+
+            // --progress / --control: the same three things the console gives a person — what it is doing, how far along it is,
+            // and a way to put it off — for something that started the scan and can see neither the console nor the keyboard.
+            // The stop is the Ctrl+C-then-E path exactly: park the feed, let the in-flight analyses finish and save, then end.
+            int controlStopRequested = 0;
+            bool controlPaused = false, controlStopped = false;
+            ScanControl? control = null;
+            if (_progressPath != null || _controlPath != null)
+            {
+                Func<ScanProgress.Snapshot> readProgress = () =>
+                {
+                    int done = Volatile.Read(ref processed);
+                    double? eta = null;
+                    if (done > 0 && done < total)
+                    {
+                        var e = ComputeEtaSecs(sw.Elapsed, done, total);
+                        if (e >= 0) eta = e;
+                    }
+                    return new ScanProgress.Snapshot
+                    {
+                        Phase = scanPhase,
+                        State = reportState,
+                        Done = done,
+                        Total = total,
+                        Analyzed = Volatile.Read(ref analyzed),
+                        Cached = Volatile.Read(ref cachedCount),
+                        Failed = Volatile.Read(ref failed),
+                        EtaSeconds = eta,
+                    };
+                };
+                if (_progressPath != null) _progressActive = progress = ScanProgress.Start(_progressPath, _scanStartedUtc, readProgress);
+                if (_controlPath != null)
+                {
+                    var hooks = new ScanGate.Hooks
+                    {
+                        Park = () => { pauseEvent.Reset(); Console.WriteLine("-- Pausing (asked for): the tracks already started will finish --"); },
+                        Resume = () => pauseEvent.Set(),
+                        Cancel = () =>
+                        {
+                            Console.WriteLine("Stopping (asked for) - saving what has completed...");
+                            Volatile.Write(ref controlStopRequested, 1);
+                            Interlocked.Exchange(ref cancelRequested, 1);   // a Ctrl+C after this is the force-exit, as after E
+                            cts.Cancel();
+                        },
+                        InFlight = () => Volatile.Read(ref _inFlight),
+                        Report = st =>
+                        {
+                            reportState = st;
+                            if (st == ScanProgress.State.Paused) Console.WriteLine("-- Paused (write continue or stop to the control file) --");
+                            else if (st == ScanProgress.State.Running) Console.WriteLine("-- Resuming --");
+                            progress?.Nudge();
+                        },
+                        Wait = () => Thread.Sleep(200),
+                    };
+                    control = ScanControl.Start(_controlPath, cmd => ScanGate.Apply(cmd, hooks, ref controlPaused, ref controlStopped));
+                }
+            }
 
             WarnLowDiskSpace(outputDir);
             Console.WriteLine($"Started:     {startTime:yyyy-MM-dd HH:mm:ss}");
@@ -7896,6 +8064,7 @@ namespace Truedat
                 if (msLikelyCached.Count + msLikelyWork.Count != tracks.Count)
                     throw new InvalidOperationException("two-lane split dropped or duplicated tracks");
                 var msOptions = new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = cts.Token };
+                scanPhase = "analyzing";
                 // Fast lane: default (chunked) partitioner -> high throughput on cheap
                 // cache hits -> the % races up to the already-scanned count quickly.
                 Parallel.ForEach(msLikelyCached, msOptions, processTrack);
@@ -7943,6 +8112,7 @@ namespace Truedat
             sw.Stop();   // the SCAN clock, and the divisor for every rate below — it stops with the analysis
             var wasCancelled = Volatile.Read(ref cancelRequested) != 0;
 
+            scanPhase = "publishing";
             var finalSaveSw = Stopwatch.StartNew();
             var checkpointFailure = periodicSave.PersistentFailure;
             // Keeper 132: a persistently failed operation is not tried again at the end — only the half that did NOT fail is written.
@@ -7984,7 +8154,12 @@ namespace Truedat
             KeepAwakeRelease();   // scan phase (incl. final save) is over; nothing left to hold awake for
 
             Console.WriteLine();
-            if (wasCancelled)
+            if (Volatile.Read(ref controlStopRequested) != 0)
+            {
+                Console.WriteLine("=== Stopped on request - progress saved ===");
+                global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, "stopped on request — progress up to that point was saved");
+            }
+            else if (wasCancelled)
             {
                 Console.WriteLine("=== Interrupted (Ctrl+C) - progress saved ===");
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, "interrupted (Ctrl+C) — progress up to that point was saved");
@@ -8261,6 +8436,19 @@ namespace Truedat
             // catalog is a superset of what is on disk, holding entries for files that are
             // gone. Reconciling that is --fixup's job, and this runs it automatically when
             // the operator has asked for it.
+            // --progress: the state a caller finds after truedat has exited. Written before the post-scan fixup, which is its own
+            // run's work: the scan itself is over here.
+            control?.Dispose();
+            if (progress != null)
+            {
+                var ending = Volatile.Read(ref controlStopRequested) != 0 || wasCancelled ? ScanProgress.State.Stopped
+                           : Volatile.Read(ref scanSourceLost) != 0 || failed > 0 || Environment.ExitCode != 0 ? ScanProgress.State.Failed
+                           : ScanProgress.State.Finished;
+                progress.Final(ending, ending.ToString().ToLowerInvariant());
+                progress.Dispose();
+                _progressActive = null;
+            }
+
             if (_fixupAfterScan)
                 RunPostScanFixup(xmlPath, moodsPath, chunkTotal);
         }
@@ -16050,6 +16238,7 @@ namespace Truedat
             ["synth-moods"] = "a path",           ["synth-output"] = "a path",
             ["transcode"] = "a path",             ["transcode-out"] = "a path",
             ["inspect"] = "a path",
+            ["progress"] = "a path",              ["control"] = "a path",
         };
 
         /// <summary>Flag-shaped, by the same test the parse loop applies.</summary>
@@ -18830,6 +19019,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             KnownAnswerSelfTest.Run(Assert);                         // loudness and spectral values: EBU signals, tones, noise, silence, through the command line
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
+            ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit

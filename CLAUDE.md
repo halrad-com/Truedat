@@ -112,6 +112,19 @@ local tidy-up:
   Every record also carries top-level `workFolder` (2026-11-21, additive, no version change), written by every record
   from the moment the run settles its library and **absent** (not empty, not null) before that. Since the relocation
   was removed it is always the catalog folder; it stays so a reader of the field keeps working.
+- **A caller with no console drives a scan through two files it names: `--progress <path>` and `--control <path>`**
+  (2026-12-12, at restfulbee's ask for the Workbench; the operator: "yes build the progress and control files").
+  The progress document's field names and its state words (`running`, `pausing`, `paused`, `stopping`, `finished`,
+  `stopped`, `failed`) are a contract, as is the control file's vocabulary (`pause`, `continue`, `stop`); `etaSeconds`
+  is null when the scan has no honest estimate, never a guessed zero, and `updatedUtc` keeps moving while paused so a
+  reader can tell a paused scan from a dead one. Each line is written to a temp name and renamed, and the file is left
+  in a final state on every exit path, the crash path included (`Program._progressActive`). The control file is read
+  once and removed — the caller may write a word and leave at once — and a word already in it when the scan starts is
+  the baseline, never acted on, so a stale `stop` cannot end the next scan. **Pause and stop DRAIN, they never cancel**
+  (`ScanGate.Apply`): new tracks stop starting, the in-flight analyses finish and save, and only then does the scan end.
+  A cancel mid-analysis is what records those tracks as failed "Cancelled", which later scans then skip until
+  `--retry-errors` — which is also why the headless Ctrl+C path is NOT the stop to offer a launcher. Both are one run's
+  paths and neither may become a config key. They are wired into the LIBRARY scan only so far.
 - **Every file truedat writes for a library lives beside that library's catalog** (2026-11-22, operator: "if you have
   multiple libraries the files dont make sense in 1 location"). 0.5.5.4-EV6.2 moved the working files (ledgers,
   summaries, logs, backups, snapshots, clear/reset archives, list reports) to a folder by the exe; that is removed —
