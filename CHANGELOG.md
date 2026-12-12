@@ -24,6 +24,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ### Fixed
 
+- Silence detection: the silent parts of a track are found and left out of its averages, in the whole track and in the start and end measurements (`--edges`). That now covers the chroma's entropy and crest, which silence at a track's ends could pull by a tenth, and its valence with them. With edges on, the store keeps how long the silence and the fade are at each end.
 - The spectral averages are over the sound only. Silence at a track's ends used to pull them, most on the centroid and the rolloff.
 - The average momentary and short-term loudness leave out silence.
 - The loudness counts low bass in full; it read up to a quarter of a dB low on bass-heavy music.
