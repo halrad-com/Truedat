@@ -15,6 +15,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - View `analysis`: each track's tempo, its agreement, half and double tempo with their strengths, bpm, key, mode, loudness and danceability, as plain numbers.
 - `--inspect <file> --json` writes everything a file carries as one JSON document.
 - Scans print the size of the store's run history. `keep-runs` (setting, or `--keep-runs N`) limits how many runs per track are kept; by default all are kept.
+- `--defer-publish`: with `--analyze-file`, `--moods` and a store, saves that one file to the store without rewriting the catalog files. It looks up only that file, so it takes about a second however large the library is, plus the analysis if the file is new. The next run without it updates the catalog files.
 
 ### Changed
 
