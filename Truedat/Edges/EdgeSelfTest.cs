@@ -58,15 +58,15 @@ namespace Truedat.Edges
         /// (plan B6 [c1]: registering .6 alone would have skipped default edges and refused --edges).</summary>
         static void TestExtractorBuild(Action<bool, string> assert)
         {
-            foreach (var build in new[] { "output-x64.5", "output-x64.6", "output-x64.7", "output-x64.8", "output-x64.9" })
+            foreach (var build in new[] { "output-x64.5", "output-x64.6", "output-x64.7", "output-x64.8", "output-x64.9", "output-x64.10" })
             {
                 var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", build, "essentia_streaming_extractor_music.exe"));
                 if (exe == null) { Console.WriteLine($"  SKIP  essentia-build/{build} exe not found from the test binary"); continue; }
                 var id = Program.ExtractorBuildId(exe);
                 assert(id == build, $"the committed {build} exe resolves to its build name (got {id})");
             }
-            assert(string.Equals(Program.LatestExtractorMd5, "632eac7021678bc8bab4096a42890e73", StringComparison.OrdinalIgnoreCase),
-                $"the latest known extractor is .9 (dbc03a6; got {Program.LatestExtractorMd5})");
+            assert(string.Equals(Program.LatestExtractorMd5, "d74641d3e7ebe23821603c1e44e2959f", StringComparison.OrdinalIgnoreCase),
+                $"the latest known extractor is .10 ( got {Program.LatestExtractorMd5})");
             assert(!EdgeProducer.SupportsFrames("output-x64.4") && EdgeProducer.SupportsFrames("output-x64.5") && EdgeProducer.SupportsFrames("output-x64.6")
                    && EdgeProducer.SupportsFrames("output-x64.7") && EdgeProducer.SupportsFrames("output-x64.8") && EdgeProducer.SupportsFrames("output-x64.9")
                    && !EdgeProducer.SupportsFrames(null),
@@ -82,7 +82,7 @@ namespace Truedat.Edges
                    && EdgeProducer.ProfileTextFor(true, true, 0) == EdgeProducer.ProfileText() + EdgeProducer.ScanProfileKeys + "x7.spoolMaxBytes: 0\n"
                    && EdgeProducer.ProfileTextFor(false, true, null) == EdgeProducer.ScanProfileKeys,
                 "profile text carries x7.spoolMaxBytes only when a cap is given (a .7-capable exe), after the scan keys");
-            foreach (var (build, capable) in new[] { ("output-x64.5", false), ("output-x64.6", false), ("output-x64.7", true), ("output-x64.8", true), ("output-x64.9", true) })
+            foreach (var (build, capable) in new[] { ("output-x64.5", false), ("output-x64.6", false), ("output-x64.7", true), ("output-x64.8", true), ("output-x64.9", true), ("output-x64.10", true) })
             {
                 var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", build, "essentia_streaming_extractor_music.exe"));
                 if (exe == null) { Console.WriteLine($"  SKIP  spool capability of {build}: exe not found from the test binary"); continue; }
@@ -110,7 +110,7 @@ namespace Truedat.Edges
                 "profile text: scan keys alone, frames + scan keys, frames alone; x6.md5 stays ON (the frames prefix needs md5_encoded)");
             // The CURRENT extractor (.9) with exactly what truedat writes for it: the scan keys + the RAM spool cap (here 256 MiB, so the
             // clip spools), parsed against the full 2-arg output of the same exe.
-            var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "output-x64.9", "essentia_streaming_extractor_music.exe"));
+            var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "output-x64.10", "essentia_streaming_extractor_music.exe"));
             // Committed fixture (350 KB of tests/edges/fixtures), not the 6.6 GB build spike it was cut
             // from: the spike is archived off-box, and a test that only ran where the spike happened to
             // survive is a test that silently stopped running everywhere else.

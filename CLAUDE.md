@@ -25,14 +25,18 @@ Four I/O surfaces must stay in sync: `AnalyzeWithEssentiaCore` (extract), `Write
 
 **`chromaFold` is THE marker for how a build turns the extractor's output into saved values — the only one, and a contract
 with the hub** (2026-11-21; made the general marker 2026-11-29). The name is from its first use. Every analyzed track carries
-`Program.ChromaFoldCurrent` (4 today: 2 = the corrected chroma grouping, 3 = beat energy and the energy fields kept at their
+`Program.ChromaFoldCurrent` (6 today: 2 = the corrected chroma grouping, 3 = beat energy and the energy fields kept at their
 full places, 4 = `.asf` audio, AIFF and WavPack named `wma` / `aiff` / `wavpack` instead of `other` — an older entry is relabeled
 from its recorded `codecRaw` when the catalog is read, so marker 4 needs no new analysis; 5 = `tempo` / `tempoAgreement`
 (and, from the 2026-12-09 binary of the same build id, `tempoHalf` / `tempoDouble` with their strengths: no new marker, so a
 track analyzed by an earlier .9 binary lacks them; `--refresh-chroma` analyzes such a track again too, when the installed binary writes them: it has a tempo and neither relative, which a binary that writes them never produces (`Program.BehindThisBuild`)),
 TempoCNN's tempo beside `bpm`, from extractor output-x64.9 — the first marker that depends on the extractor, so it is read from
-the output's own build id (`ChromaFoldForBuild`: .9 on gives 5, older gives 4) and `--refresh-chroma` re-analyzes only below
-what the installed extractor can produce (`_chromaFoldReachable`), never looping on an older one). **Raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
+the output's own build id (`ChromaFoldForBuild`: .10 on gives 6, .9 gives 5, older gives 4) and `--refresh-chroma` re-analyzes only below
+what the installed extractor can produce (`_chromaFoldReachable`), never looping on an older one; 6 = extractor output-x64.10: the spectral averages and the momentary /
+short-term loudness averages leave out silence, low bass counts in full in the loudness, and `tempo` is the peak of TempoCNN's
+summed output. The rescan a store's upgrade forces stops at 5 (`_refreshMarkerCap`), so a raised marker never starts it over).
+`KnownAnswerSelfTest` holds loudness and the spectral values to answers known beforehand (EBU signals, tones, noise, silence)
+through the real command line: extend it with any field whose computation changes. **Raise it whenever a change makes a newly analyzed track's saved values differ from what an earlier build
 would have saved for the same audio** — a fold, a count of decimal places, which key a field is read from — **and never add
 a second marker beside it.** A track without the current number was analyzed before such a change; `--refresh-chroma`
 (opt-in, also a config key) re-analyzes those. A marker per fix was the mistake this replaces: the chroma fix got its own

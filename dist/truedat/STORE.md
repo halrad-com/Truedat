@@ -53,10 +53,15 @@ One row of file facts per copy, one audio description per media:
 | `track_content` | media | every Essentia descriptor, bitUsage, the HF signals, the content key — once however many copies |
 | `track_copy` | copy | tags as found in the copy, `fingerprint.v1`, `fileMd5`, SMFM, `analysisDuration` |
 | `track_duration` | (copy, source) | a file's lengths with where each came from (below); the view `duration` lists them with the container's |
-| `tag_fact` | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below) |
+| `tag_fact` (view) | (copy, fact, order found) | what the copy's own tags declare, under one name per fact (below); held in `tag_fact_c` |
 | `tag_fact_name` | fact name | what is declared about each name: its type, whether a file can hold several, track or album |
-| `tag_found` | (copy, order found) | what was found in the copy's comments and lyrics, never the text (below) |
-| `tag_item` | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below) |
+| `tag_found` (view) | (copy, order found) | what was found in the copy's comments and lyrics, never the text (below); held in `tag_found_c` |
+| `tag_item` (view) | (copy, order found) | the inventory of the copy's tags: every item on disk, without its value (below); held in `tag_item_c` |
+| `tag_str` | string | every name, source, block, item key, detail, kind, encoding, mime type, picture type and origin of the tag capture, once each (schema v8) |
+| `tag_copy` | copy | when the copy's tag facts were written (schema v8; the v7 `updated_utc` of each fact) |
+| `analysis` (view) | (present copy) | the copy's media's analysis as plain numbers, no scale to apply: `tempo` with `tempoAgreement`, `tempoHalf` / `tempoDouble` with their strengths, the beat tracker's `bpm`, `key`, `mode`, `loudness`, `danceability`, `chromaFold` and `notMeasured`; NULL = not computed (schema v8) |
+| `smfm` (view) | (copy, block order) | the copy's SMFM payload, every block in file order with its tag, the 12 bytes after the tag, its size and its data: kept when SMFM is read (`--smfm` / config `smfm`) and a store is in force, so the blocks the catalog does not decode can be studied without reading the files again; joined back in order they give the payload byte for byte; held in `smfm_copy` / `smfm_block` (schema v8) |
+| `tag_fact_c`, `tag_item_c`, `tag_found_c` | as the views | the tag capture's rows, each string as its `tag_str` id, a picture hash that is 64 lower-case hex characters as its 32 bytes (schema v8) |
 | `run` | attempt | producer + version, entity, content hash, location, outcome, duration, failed components, reason, source |
 | `producer` | producer | key, current version, kind |
 | `edge` | (content key, producer version, head / tail) | the typed edge row (below): scalars + the edge's HPCP; the opt-in arrays when captured. One version per track: when a fold at the current producer version lands, the track's rows at every other version (`edge`, `segment`, whole-track `value`) are pruned, and every scan sweeps the store for residue an earlier version bump left — the `run` rows are the history. Every library scan and `--folder` scan ends with a routine compaction (a plain VACUUM in WAL mode, safe with the hub attached), so the file shrinks on its own; per-file runs (`--file-list`, `--analyze-file`) leave it to the next one; `--store-vacuum` is for changing the page size |
@@ -66,8 +71,16 @@ One row of file facts per copy, one audio description per media:
 | `work_item` | (entity, producer) | review records imported from the scan ledgers (review state, attempts) |
 | `conflict`, `check_result` | event | drift between runs, sha collisions, split disagreements; checks |
 
-Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v7.sql`); an older store migrates
+Schema changes are forward-only scripts (`Truedat/Store/Schema/v1.sql` … `v8.sql`); an older store migrates
 forward on first open by a newer build (backup first), and an older build refuses a newer store.
+
+**Schema v8 (2026-12-11): the tag capture holds each repeating string once.** The rows are the same as v7's; names, sources
+and the rest are numbers into `tag_str`, so the capture takes a little over half the bytes. `tag_fact`, `tag_item` and
+`tag_found` are views with v7's names and columns over `tag_fact_c`, `tag_item_c` and `tag_found_c`, and `tag_fact_typed` and
+`tag_presence` keep their names and columns, so SQL written against v7 still runs; a reader that wants speed reads the `_c`
+tables and joins `tag_str` once for the strings it needs. A v7 store is converted on its first open by this build: backup
+first, every row copied, and the capture read back through the v7 names must match the original exactly or nothing is
+changed. A string no row uses any more is removed at the end of a library or `--folder` scan, before the compaction.
 
 **A file's lengths, each with its source (schema v7, 2026-12-05).** A file has more than one length, and they can differ.
 The store keeps each one beside where it came from:
@@ -85,7 +98,9 @@ kept as read; the store does not compare them or pick one. Neither the library's
 `mbxmoods.json`, so a scan with no store keeps neither, and a file analyzed before v7 has no decoded row until it is analyzed
 again. A store at v6 gains the table when it is opened, after a backup (`truedat.db.bak.v6.<time>`).
 
-**The Chromaprint fingerprint (no schema change, 2026-12-05).** When `fpcalc.exe` sits beside truedat, every file a scan
+**The Chromaprint fingerprint (no schema change, 2026-12-05; asked for since 2026-12-10).** Off by default: `--chromaprint`
+(config key `chromaprint`) turns it on, and `--no-chromaprint` turns it off for one run. Turning it off stops new
+fingerprints; the ones a store holds stay. When it is on and `fpcalc.exe` sits beside truedat, every file a scan
 analyzes is also given to `fpcalc -json -length 120` (the first 120 seconds, the call MusicBrainz Picard makes), and the
 result is kept in `value` under the audio's content key, producer `fpcalc`:
 
@@ -97,17 +112,22 @@ result is kept in `value` under the audio's content key, producer `fpcalc`:
 `producer_version` is the tool's version and the length asked for (`1.6.2;len120`). There is one fingerprint per audio: a
 write at one tool version removes the rows of any other. `--verify --backfill` (the `fingerprint` tier, part of the default)
 computes it for present files whose audio has none, under one run row with source `backfill`. It is what truedat computed,
-not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: no fpcalc, analyzed
+not what a file's tags say, and it is not in `mbxmoods.json`. A file with no row was not fingerprinted: fingerprints off, no fpcalc, analyzed
 before this, or fpcalc gave nothing.
+
+**The tag capture is asked for (2026-12-10).** `tag_fact`, `tag_item` and `tag_found` below are filled only when
+`--tag-capture` (config key `tag-capture`, off by default) is set; `--no-tag-capture` turns it off for one run. Without it
+a scan reads no tags for the store and these tables stay as they are: empty in a new store, unchanged in one that already
+holds rows (those rows then describe the tags as they were at `tags_read_utc`).
 
 **What a file's own tags declare (schema v7, 2026-12-05).** `tag_fact` holds, per copy, the facts read from the file's tags
 (`location_id`, `name`, `seq`, `value`, `source`, `mapped`, `updated_utc`). Every tag item with a reading is a fact. `source` is
 the block and item the value came from (`ID3v2.3 TXXX:Acoustid Fingerprint`); a fact a file states twice has two rows, in the
 order found. The values are what the file says and nothing checks them.
 
-`tag_fact` is indexed by `(name, value)`, so "which copies carry this id" and a join from another database on an id
-(a MusicBrainz recording id, an ISRC, a barcode) look up only the matching rows. The compare is exact: `name = 'isrc'` uses
-the index, `name = 'ISRC' COLLATE NOCASE` reads every fact.
+`tag_fact_c` is indexed by `(name_id, value)`, so "which copies carry this id" and a join from another database on an id
+(a MusicBrainz recording id, an ISRC, a barcode) look up only the matching rows, through the view as well: `name = 'isrc'`
+finds the name in `tag_str`, then the index. The compare is exact: `name = 'ISRC' COLLATE NOCASE` reads every fact.
 
 - **Named facts (`mapped` = 1).** An item a known spelling names is kept under one name whatever the container: `title`,
   `artist`, `album`, `language`, `isrc`, `barcode`, `catalognumber`, `encodersettings`, `musicbrainz_recordingid`,
@@ -306,6 +326,18 @@ makes the migration refuse and roll back, naming the column, rather than round i
 a restore's `truedat.db.bak.<ts>.db` — is written beside the store. `--keep-backups` rotation counts them
 there, and in the folder 0.5.5.4-EV6.2 used until the next scan moves them back.
 
+**Run history (`--keep-runs`).** Every analysis, edge fold and cache-hit write is a row in `run`, and each full scan
+pass adds one per track for each producer, so the history grows with every pass. At the end of a library or `--folder`
+scan the summary prints its size: `[run history: <runs>, <MB> (<bytes> a run); this scan added <n> (about <MB>)]`.
+The bytes come from SQLite's page accounting (`dbstat`); a Windows build of SQLite without it gets the counts and is
+told the bytes were not measured. `--store-info` prints the same, and how many runs a stored row still names, and
+`store-info.json` carries them under `runHistory`. `--keep-runs N` (config key `keep-runs`, default 0 = keep all) keeps,
+per copy and producer, the newest N runs and removes the older ones before the store is compacted, so the same scan gives
+the space back. It never removes a failed run (a failure is what stops a re-attempt), a run with no copy (an imported
+ledger), or a run any stored row names — the description, a copy, edge rows, values, a length, a conflict or the
+tags-read stamp. The removal is one transaction, checked before it commits: if any stored row would be left naming a
+run that is gone, nothing is removed.
+
 ## Verbs
 
 | Verb | Does |
@@ -438,8 +470,9 @@ SELECT kind, count(*) FROM conflict WHERE state = 'open' GROUP BY kind;
 ```
 
 A large reference database (MusicBrainz, Discogs) is best kept in its own file and attached read-only rather than copied in:
-the store stays the size of the library. Join on exact ids, which both sides index, and run `ANALYZE` on the reference file
-once after loading it (truedat keeps the store's own statistics current as it closes):
+the store stays the size of the library. Join on exact ids, which both sides index. Whatever loads the reference file should
+run `ANALYZE` on it once, before it is attached: both files are open read-only below, and `ANALYZE` is a write (truedat keeps
+the store's own statistics current as it closes):
 
 ```sql
 ATTACH 'musicbrainz.db' AS mb;   -- under sqlite3 -readonly, both files open read-only

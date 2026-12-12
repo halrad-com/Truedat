@@ -89,7 +89,7 @@ Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or
 
 - `identity` — fast (TagLib and cheap file reads): `audioStreamSha256`, `fingerprint.v1` and its sub-fields, the MP3 LAME tag block, `fileMd5` with `--file-md5`.
 - `features` — slow (about 30 s of ffmpeg decode per applicable track): `bitUsage` on lossless 24-bit files, `hfEnergyRatio` + `hfSpectralStructure` above 44.1 kHz. Skipped without ffmpeg.
-- `fingerprint` — the Chromaprint fingerprint, for files the store has none for. Needs a store and `fpcalc.exe`; kept in the store, not the catalog.
+- `fingerprint` — the Chromaprint fingerprint, for files the store has none for. Needs a store and `fpcalc.exe`; kept in the store, not the catalog. Asking for this level computes them whether or not `--chromaprint` is set.
 
 FLAC entries hashed by builds before mid-2026 are recognized and upgraded in place under `--backfill`. A FLAC whose tags were rewritten before that upgrade is re-keyed during a normal scan, or by `--verify --backfill --accept-flac-tag-drift`.
 
@@ -259,6 +259,8 @@ Scanning
   --no-hf-analysis        Do not measure hfEnergyRatio / hfSpectralStructure
   --smfm / --no-smfm      Read Sony SMFM tags (off by default; config key smfm). --no-smfm wins, and is
                           refused beside --refresh-smfm. Blocks already in the catalog are kept either way.
+                          With a store, the whole SMFM payload is kept there too, block by block (view smfm);
+                          --verify --backfill fills it for files analyzed earlier.
   --file-md5              Keep the whole-file fileMd5 field (off by default; --migrate strips stored values)
   --allow-sleep           Let the machine sleep during a run (see Power & sleep)
   --pause                 Hold the console open at exit, for double-click launches
@@ -280,6 +282,7 @@ Checking and repairing a catalog
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
   --keep-backups N        Backups and scan summaries to keep (default 2; 0 = all)
+  --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --snapshot [path]       Bundle the catalog (and the store) into a restorable zip
   --restore <archive>     Restore from a snapshot, backup, .gz or plain catalog
   --clear / --reset       Start over (see Starting over); --imeanit confirms without the typed word
@@ -307,7 +310,8 @@ Reports (read-only)
   --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
   --inspect <file>        Everything one file says about itself: header facts, every tag block and item with
                           its encoding, pictures, a FLAC's audio MD5, the identity a scan records, and the
-                          catalog entry when one is found. --inspect-full prints long values whole.
+                          catalog entry when one is found. --inspect-full prints long values whole;
+                          --json writes the same report as one JSON document, every value whole.
   --check-filenames       File names that break Essentia tools
 
 Exclusions
@@ -319,6 +323,7 @@ Exclusions
 
 Store
   --store [db] / --no-store, --store-dir <dir>, --edges / --no-edges, --edge-arrays / --no-edge-arrays,
+  --chromaprint / --no-chromaprint, --tag-capture / --no-tag-capture,
   --edge-arrays-drop [--dry-run], --edges-export [path], --store-import, --library-root <path>,
   --root-role primary|mirror|endpoint, --machine-adopt, --store-export <out.json>, --export-root <path>,
   --store-roundtrip <catalog>, --store-info, --store-vacuum [--page-size N], --store-summary,
@@ -396,7 +401,7 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 **Optional tools**, beside `truedat.exe` or on PATH:
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
-- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — with a store, truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store; `--verify --backfill` computes it for files analyzed earlier. truedat sends it nowhere.
+- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — only with `--chromaprint` (config key `chromaprint`, off by default) and a store: truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store; `--verify --backfill` computes it for files analyzed earlier. truedat sends it nowhere.
 
 ### Power & sleep
 
@@ -574,7 +579,7 @@ Truedat runs these tools as subprocesses, from beside `truedat.exe` or from PATH
 | [Essentia](https://essentia.upf.edu/) `essentia_streaming_extractor_music.exe` | Analysis (the default mode)                                                                 | AGPL-3.0 | [Essentia](https://github.com/MTG/essentia) / [this project's build](essentia-build/)                             |
 | [FFmpeg](https://ffmpeg.org/) `ffmpeg.exe`                                     | Multi-channel downmix, decode retry, the bitUsage and HF signals, hi-res conversion, `--transcode` | GPL-3.0+ | [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
 | [FFmpeg](https://ffmpeg.org/) `ffprobe.exe`                                    | Matching the source's rate and depth in `--transcode`                                       | GPL-3.0+ | [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
-| [Chromaprint](https://acoustid.org/chromaprint) `fpcalc.exe`                   | The Chromaprint fingerprint a scan with a store keeps                                       | LGPL-2.1 | [acoustid.org](https://acoustid.org/chromaprint) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
+| [Chromaprint](https://acoustid.org/chromaprint) `fpcalc.exe`                   | The Chromaprint fingerprint a scan keeps in the store when `--chromaprint` asks             | LGPL-2.1 | [acoustid.org](https://acoustid.org/chromaprint) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
 
 All are optional: truedat runs without them and the matching features are unavailable. The identity fields are computed in managed code with no subprocess.
 
@@ -582,7 +587,7 @@ Two data files ship beside the exe, each with a copy built in: `mbxmoods-schema.
 
 ### Essentia Builds
 
-The extractor is a 64-bit build from source; see [`essentia-build/`](essentia-build/) for the scripts and notes. The 64-bit build handles files that exceed the 2 GB address space of a 32-bit one. The current build is `output-x64.9`; `truedat --version` names the one it found.
+The extractor is a 64-bit build from source; see [`essentia-build/`](essentia-build/) for the scripts and notes. The 64-bit build handles files that exceed the 2 GB address space of a 32-bit one. The current build is `output-x64.10`; `truedat --version` names the one it found.
 
 ### Building from Source
 

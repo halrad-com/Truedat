@@ -96,7 +96,7 @@ namespace Truedat
 
         static void TestMarker(Action<bool, string> assert)
         {
-            assert(Program.ChromaFoldCurrent == 5, $"marker: this build's value rules are number 5 (5 = TempoCNN's tempo beside bpm, from extractor .9) ({Program.ChromaFoldCurrent})");
+            assert(Program.ChromaFoldCurrent == 6, $"marker: this build's value rules are number 6 (6 = averages over the sound only, from extractor .10) ({Program.ChromaFoldCurrent})");
             bool saved = Program._refreshChroma;
             try
             {

@@ -49,7 +49,7 @@ namespace Truedat
             var parsed = Program.ParseEssentiaOutput("{}");
             assert(parsed != null && parsed.ChromaFold == Program.ChromaFoldBeforeTempo,
                 $"chroma-marker: every analysis carries the marker, even one with no chroma at all ({parsed?.ChromaFold?.ToString() ?? "none"})");
-            var fromCurrent = Program.ParseEssentiaOutput("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.9\"}}}");
+            var fromCurrent = Program.ParseEssentiaOutput("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.10\"}}}");
             assert(fromCurrent != null && fromCurrent.ChromaFold == Program.ChromaFoldCurrent,
                 $"chroma-marker: and an analysis by the current extractor carries the current one ({fromCurrent?.ChromaFold?.ToString() ?? "none"})");
 

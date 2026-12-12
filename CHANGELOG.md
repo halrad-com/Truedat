@@ -19,9 +19,14 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Changed
 
 - The Chromaprint fingerprint (`--chromaprint`, needs `fpcalc.exe` and a store) and the tag capture (`--tag-capture`) are kept only when asked for. The fingerprint is a match key against AcoustID and MusicBrainz.
+- New extractor, `output-x64.10`, with the four value fixes below. Tracks already analyzed keep their values until `truedat --refresh-chroma` analyzes them again.
 
 ### Fixed
 
+- The spectral averages are over the sound only. Silence at a track's ends used to pull them, most on the centroid and the rolloff.
+- The average momentary and short-term loudness leave out silence.
+- The loudness counts low bass in full; it read up to a quarter of a dB low on bass-heavy music.
+- `tempo` falls back on a false 155 about a third less often, and no track tested moved away from the beat tracker's tempo.
 - A scan no longer waits at its start on an offline network drive.
 - `--store true` is refused instead of making a file named "true".
 - `--preview` is written beside the catalog `--moods` names.

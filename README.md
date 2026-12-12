@@ -587,7 +587,7 @@ Two data files ship beside the exe, each with a copy built in: `mbxmoods-schema.
 
 ### Essentia Builds
 
-The extractor is a 64-bit build from source; see [`essentia-build/`](essentia-build/) for the scripts and notes. The 64-bit build handles files that exceed the 2 GB address space of a 32-bit one. The current build is `output-x64.9`; `truedat --version` names the one it found.
+The extractor is a 64-bit build from source; see [`essentia-build/`](essentia-build/) for the scripts and notes. The 64-bit build handles files that exceed the 2 GB address space of a 32-bit one. The current build is `output-x64.10`; `truedat --version` names the one it found.
 
 ### Building from Source
 

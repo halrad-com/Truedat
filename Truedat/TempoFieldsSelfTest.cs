@@ -116,11 +116,11 @@ namespace Truedat
         // extractor never loops over the same tracks.
         static void Marker(Action<bool, string> assert)
         {
-            assert(Program.ChromaFoldCurrent == 5 && Program.ChromaFoldBeforeTempo == 4,
-                $"tempo-marker: 5 is TempoCNN's marker, 4 the one before it ({Program.ChromaFoldCurrent}, {Program.ChromaFoldBeforeTempo})");
+            assert(Program.ChromaFoldTempo == 5 && Program.ChromaFoldBeforeTempo == 4,
+                $"tempo-marker: 5 is TempoCNN's marker, 4 the one before it ({Program.ChromaFoldTempo}, {Program.ChromaFoldBeforeTempo})");
             int? Stamp(string json) => Program.ParseEssentiaOutput(json)?.ChromaFold;
             assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.9\"}}}") == 5, "tempo-marker: output from .9 carries 5");
-            assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.10\"}}}") == 5, "tempo-marker: and from .10 (a number, not a string compare)");
+            assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.10\"}}}") == 6, "tempo-marker: output from .10 carries 6 (a number, not a string compare)");
             assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.8\"}}}") == 4, "tempo-marker: output from .8 carries 4, so a later refresh can fill tempo");
             assert(Stamp("{}") == 4, "tempo-marker: output naming no build carries 4");
 
@@ -157,6 +157,19 @@ namespace Truedat
                     "tempo-marker: with .9 installed, --refresh-chroma re-analyzes a track at 4 and leaves one at 5");
                 Program._chromaFoldReachable = 4;
                 assert(Program.HasCurrentFeatures(four), "tempo-marker: with an older extractor it leaves a track at 4 alone, so it cannot loop");
+                // .10 installed: --refresh-chroma takes a track at 5 to 6; the rescan a store's upgrade asked for stops at 5
+                bool savedForced = Program._rescanForced; int savedCap = Program._refreshMarkerCap;
+                Program._chromaFoldReachable = 6; Program._refreshMarkerCap = int.MaxValue;   // no store upgrade's rescan is on
+                var done = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5, Tempo = 120, TempoHalf = 60 };
+                assert(!Program.HasCurrentFeatures(done), "sound-marker: with .10 installed, --refresh-chroma analyzes a track at 5 again");
+                try
+                {
+                    Program._refreshChroma = false; Program._refreshMarkerCap = int.MaxValue;
+                    Program.NoteRescanPending(true, new[] { new TrackEntry { Features = four }, new TrackEntry { Features = done } }, System.IO.TextWriter.Null, null, false);
+                    assert(Program._rescanForced && Program._refreshChroma && !Program.HasCurrentFeatures(four) && Program.HasCurrentFeatures(done),
+                        "sound-marker: a store upgrade's rescan takes the track at 4 and leaves the one at 5, so the new marker never starts that rescan over");
+                }
+                finally { Program._rescanForced = savedForced; Program._refreshMarkerCap = savedCap; }
             }
             finally { Program._refreshChroma = savedRefresh; Program._chromaFoldReachable = savedReach; Program._relativesReachable = savedRel; }
         }
