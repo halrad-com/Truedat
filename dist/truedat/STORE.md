@@ -15,6 +15,14 @@ there are kept once in `mbxmoods.json.retired.<time>.zip` beside the catalog and
 and `--store-export` / `--edges-export` still write files when asked. `--publish` turns publishing back
 on for one run. Use it only with a hub that reads the store; a hub that reads the files sees nothing.
 
+**One file, without publishing.** `--analyze-file <file> --moods <catalog> --store --defer-publish` saves that
+file's analysis (and its tags, with `--tag-capture`) to the store and leaves the catalog, sidecar and edges file
+as they are. It looks up that one track by the store's index and does not load the library, so its time does
+not grow with the library's size. The store is then ahead of the files, and the next run without the flag
+publishes them. A catalog that
+was never published from the store is published anyway, and the run says so: the next run would otherwise compare
+the two value by value and refuse.
+
 ## Where it lives
 
 - Beside a local catalog: `<library>\truedat.db`. When the catalog folder is a network share the store
@@ -360,7 +368,8 @@ and last 30 s folded from a binary frames file the `output-x64.5` extractor writ
 output (`--frames-bin`, a curated descriptor list; the file is deleted after the fold). Per edge: the
 EBU momentary and short-term loudness series at 10 per second (int16 centi-dB), the beats inside the
 window, tempo from their intervals, a key vote per edge and per 10 s sub-window (the extractor's own
-Key algorithm over the window's chroma), MFCC and spectral means and spreads, fade and silence, and
+Key algorithm over the window's chroma), MFCC and spectral means and spreads (the averages of a window are over
+the frames that have sound in them), fade and silence, and
 from a short ffmpeg PCM pass the RMS crest and the transition into silence. The fold computes all of
 it; the store keeps the typed default row (scalars + HPCP; measured about 1.6 KB per track in a vacuumed
 store) and, only with `--edge-arrays`, the arrays as well (`edge-row/1`, documented in

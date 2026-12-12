@@ -185,7 +185,7 @@ Edges can only be folded while the extractor reads the audio, so a cache hit fol
 
 **`mbxedges.v1.json`** carries the edges for a reader that does not open the store: per track, keyed by `audioStreamSha256`, the head and tail rows. It is written from the store after a scan that added edge rows, and by `--edges-export [path]`.
 
-Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--machine-adopt` (the library lives on this computer now; a scan does the same by itself), `--export-root <path>` (when a store has several roots), `--store-summary` / `--store-summary-min` (a short block about a library's keys, edges and feature ranges that is safe to paste in public), `--no-publish` (store only; needs a reader that opens the store).
+Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--machine-adopt` (the library lives on this computer now; a scan does the same by itself), `--export-root <path>` (when a store has several roots), `--store-summary` / `--store-summary-min` (a short block about a library's keys, edges and feature ranges that is safe to paste in public), `--no-publish` (store only; needs a reader that opens the store), `--defer-publish` (one `--analyze-file` run saves to the store and leaves the published files for the next run).
 
 #### Looking through the store (`--browse`)
 
