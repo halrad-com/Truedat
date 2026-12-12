@@ -20,7 +20,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Changed
 
 - The Chromaprint fingerprint (`--chromaprint`, needs `fpcalc.exe` and a store) and the tag capture (`--tag-capture`) are kept only when asked for. The fingerprint is a match key against AcoustID and MusicBrainz.
-- New extractor, `output-x64.10`, with the four value fixes below. Tracks already analyzed keep their values until `truedat --refresh-chroma` analyzes them again.
+- New extractor, `output-x64.10`, the program that listens to each track. It measures the sound and not the silence around it, counts low bass in full, and picks `tempo` from everything it heard instead of a majority vote. Keys, chords, beats and `bpm` are unchanged, and it runs as fast as the one before. The value fixes are listed under Fixed. Tracks already analyzed keep their values until `truedat --refresh-chroma` analyzes them again.
 
 ### Fixed
 
