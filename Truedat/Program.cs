@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -918,8 +918,8 @@ namespace Truedat
             Console.WriteLine("                      use it to read a catalog, then --compact to put it back.");
             Console.WriteLine("  --keep-backups N    Keep the newest N backups of the catalog (after --fixup / --remap /");
             Console.WriteLine("                      --merge-moods / --migrate) and of the store (before a schema update,");
-            Console.WriteLine("                      --purge, --remap, a repair or a restore), and the same number of saved");
-            Console.WriteLine("                      scan summaries (rotation, never truncation; 0 = keep all, default 1).");
+            Console.WriteLine("                      --purge, --remap, a repair or a restore). Rotation, never truncation;");
+            Console.WriteLine("                      0 = keep all, default 1. Saved scan summaries are all kept.");
             Console.WriteLine("                      Also how many saved scan summaries are kept (see the config key");
             Console.WriteLine("                      scan-summary); one you rename is never rotated out.");
             Console.WriteLine("  --keep-runs N       With a store: keep the newest N runs per track and producer in its run");
@@ -8512,22 +8512,8 @@ namespace Truedat
             {
                 Console.SetOut(summaryPrevOut); summaryTee.Dispose();
                 Console.WriteLine($"Summary:    {summaryFile}");
-                // Rotation happens AFTER the file is closed, so this run's summary is one of the kept ones and the
-                // rotation note is not inside the file it describes. Same shape as the catalog backups' Rotated: line.
-                try
-                {
-                    // Rotation reads both folders: the quota is the library's, wherever each summary sits.
-                    var rotateCatDir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
-                    var byName = WorkFolder.Files(rotateCatDir, "mbxmoods-scan-*.txt").ToDictionary(p => Path.GetFileName(p)!, p => p, StringComparer.OrdinalIgnoreCase);
-                    var stale = ScanSummariesToPrune(byName.Keys, _keepBackups);
-                    int removed = 0;
-                    foreach (var name in stale)
-                    {
-                        try { File.Delete(byName[name]); removed++; } catch { }   // a file held open is next run's problem, not this run's failure
-                    }
-                    if (removed > 0) Console.WriteLine($"Rotated:    removed {removed} old scan summary(s), keeping the newest {_keepBackups} (--keep-backups).");
-                }
-                catch { }
+                // Every summary is kept: a few KB each, and the record of a scan that happened (operator 2026-12-13: "i like those
+                // as a marker. like a tag. cheap"). They rode --keep-backups until then, which at its default left exactly one.
             }
             tee?.Dispose();
 
@@ -14094,38 +14080,6 @@ namespace Truedat
                 lines.Add(line);
             }
             return lines;
-        }
-
-        /// <summary>Which saved scan summaries to delete so only the newest <paramref name="keep"/> remain, oldest first. Nothing
-        /// pruned them, so every scan ever run left one behind (operator 2026-11-06: "its never cleaned up, each one is unique...
-        /// it could be tied to the number of backups kept"), and <c>scan-summary</c> only says whether to write one. So retention
-        /// rides the knob that already means "how many of these do I keep": <see cref="_keepBackups"/>, 0 = keep all, same as the
-        /// catalog backups. Age comes from the NAME (day, then the day's number — 9 before 10, which a lexical sort gets wrong),
-        /// never from the file's mtime, which a copy or a sync reorders. A name that is not exactly
-        /// <c>mbxmoods-scan-&lt;yyyy-MM-dd&gt;-&lt;n&gt;.txt</c> is not a candidate and does not fill the quota, so a summary the
-        /// operator renamed to keep ("...-1-GOOD.txt") survives every rotation.</summary>
-        internal static List<string> ScanSummariesToPrune(IEnumerable<string> existingNames, int keep)
-        {
-            var pruned = new List<string>();
-            if (keep <= 0) return pruned;
-            const string prefix = "mbxmoods-scan-";
-            var found = new List<KeyValuePair<Tuple<DateTime, int>, string>>();
-            foreach (var name in existingNames)
-            {
-                if (name == null) continue;
-                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)) continue;
-                var middle = name.Substring(prefix.Length, name.Length - prefix.Length - 4);
-                var dash = middle.LastIndexOf('-');
-                if (dash <= 0 || dash == middle.Length - 1) continue;
-                if (!DateTime.TryParseExact(middle.Substring(0, dash), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.None, out var day)) continue;
-                if (!int.TryParse(middle.Substring(dash + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)) continue;
-                found.Add(new KeyValuePair<Tuple<DateTime, int>, string>(Tuple.Create(day, n), name));
-            }
-            if (found.Count <= keep) return pruned;
-            found.Sort((a, b) => a.Key.Item1 != b.Key.Item1 ? a.Key.Item1.CompareTo(b.Key.Item1) : a.Key.Item2.CompareTo(b.Key.Item2));
-            for (int i = 0; i < found.Count - keep; i++) pruned.Add(found[i].Value);
-            return pruned;
         }
 
         /// <summary>The end-of-scan "Workers:" line — the count every run, with where it came from. It rode the "+ config:" line only
@@ -26959,20 +26913,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"scan summary file: the next number after the day's highest; other days, other reports and malformed names ignored ({ScanSummaryFileName(new[] { "mbxmoods-scan-2026-10-23-1.txt", "mbxmoods-scan-2026-10-23-3.txt", "mbxmoods-scan-2026-10-22-7.txt", "mbxmoods-errors.csv", "mbxmoods-scan-2026-10-23-x.txt" }, day)})");
                 Assert(ScanSummaryFileName(new[] { "MBXMOODS-SCAN-2026-10-23-2.TXT" }, day) == "mbxmoods-scan-2026-10-23-3.txt",
                     $"scan summary file: existing names match case-insensitively ({ScanSummaryFileName(new[] { "MBXMOODS-SCAN-2026-10-23-2.TXT" }, day)})");
-                // Nothing pruned them, so every scan ever run left a file behind (operator 2026-11-06: "its never cleaned up, each one
-                // is unique... it could be tied to the number of backups kept"). Same knob as the catalog backups: --keep-backups.
-                var manySummaries = new[] {
-                    "mbxmoods-scan-2026-10-23-9.txt", "mbxmoods-scan-2026-10-23-10.txt", "mbxmoods-scan-2026-10-22-1.txt",
-                    "mbxmoods-scan-2026-10-24-1.txt", "mbxmoods-errors.csv", "mbxmoods-scan-2026-10-23-x.txt",
-                    "mbxmoods-scan-2026-10-26-1-GOOD.txt", "mbxmoods-scan-notaday-1.txt" };
-                Assert(string.Join(",", ScanSummariesToPrune(manySummaries, 2)) == "mbxmoods-scan-2026-10-22-1.txt,mbxmoods-scan-2026-10-23-9.txt",
-                    $"scan summary rotation: the oldest go first, by day then by the day's number — 9 before 10, not lexically ({string.Join(",", ScanSummariesToPrune(manySummaries, 2))})");
-                Assert(ScanSummariesToPrune(manySummaries, 4).Count == 0,
-                    $"scan summary rotation: four kept, four present, nothing to remove ({ScanSummariesToPrune(manySummaries, 4).Count})");
-                Assert(ScanSummariesToPrune(manySummaries, 0).Count == 0,
-                    $"scan summary rotation: 0 keeps everything, same as --keep-backups ({ScanSummariesToPrune(manySummaries, 0).Count})");
-                Assert(ScanSummariesToPrune(manySummaries, 1).Count == 3,
-                    $"scan summary rotation: a renamed or malformed name is never a candidate and never fills the quota ({string.Join(",", ScanSummariesToPrune(manySummaries, 1))})");
                 // Per-rate split (operator 2026-11-06: "add the per-rate split to the summary"): what resample-once saves on hi-res
                 // could not be read off a summary, because extractor time was one average over every rate.
                 Assert(RateBucket(44100, false) == "44.1 kHz" && RateBucket(48000, true) == "48 kHz, resampled" && RateBucket(96000, true) == "88.2/96 kHz, resampled"
@@ -27032,8 +26972,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     && split[3] == "    rate unknown                    3   n/a (no decoded length)",
                     $"rate split: header, rows by rate, CPU per audio-minute, resample cost only where it ran ({splitText})");
                 Assert(split.All(l => l.Length <= 78), $"rate split: fits a 78-column report ({split.Max(l => l.Length)})");
-                Assert(string.Join(",", ScanSummariesToPrune(new[] { "MBXMOODS-SCAN-2026-10-23-1.TXT", "mbxmoods-scan-2026-10-23-2.txt" }, 1)) == "MBXMOODS-SCAN-2026-10-23-1.TXT",
-                    $"scan summary rotation: an upper-case name is a candidate, and comes back spelled as it sits on disk ({string.Join(",", ScanSummariesToPrune(new[] { "MBXMOODS-SCAN-2026-10-23-1.TXT", "mbxmoods-scan-2026-10-23-2.txt" }, 1))})");
                 // ...and the worker count, every run: it rode the "+ config:" line only when set, so a default run showed none ("i thought we did").
                 Assert(WorkersSummaryLine(20, new[] { "truedat.exe", "--refresh" }, new string[0]) == "Workers:    20 (default: cores-2)",
                     $"workers: the default count says it is the default ({WorkersSummaryLine(20, new[] { "truedat.exe", "--refresh" }, new string[0])})");

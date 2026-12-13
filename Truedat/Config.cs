@@ -86,7 +86,7 @@ namespace Truedat
             // Operator 2026-12-11: "i need size per run metrics. and probably cap number of runs as a setting". Every full pass adds a run per
             // track per producer and nothing removed them. 0 = keep all, the default, so nothing is removed until a number is set.
             new Setting { Key = "keep-runs",       Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "0", Help = "scan runs kept per track in the store (0 = all)" },
-            new Setting { Key = "keep-backups",    Kind = Kind.Int,  Min = 0, Max = 10000,   Default = "1", Help = "backups of the catalog and the store, and scan summaries, kept (0 = all)" },
+            new Setting { Key = "keep-backups",    Kind = Kind.Int,  Min = 0, Max = 10000,   Default = "1", Help = "backups of the catalog and of the store kept (0 = all)" },
             new Setting { Key = "long-track-mins", Kind = Kind.Int,  Min = 1, Max = 10000,   Default = "30", Help = "minutes that count as a long track" },
             new Setting { Key = "max-duration",    Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "48000", Help = "skip tracks longer than this (s)" },
             new Setting { Key = "stage-dir",       Kind = Kind.Text, Default = "%TEMP%\\.truedat-stage", Help = "where staged copies go" },
@@ -115,9 +115,9 @@ namespace Truedat
             new Setting { Key = "fixup-after-scan",Kind = Kind.Bool, Default = "false", Help = "run --fixup after a full scan" },
             // Operator 2026-10-23: the end-of-scan summary is what gets saved and compared; saving it by hand was a copy, a notepad
             // and a file name every run. Beside the catalog as mbxmoods-scan-<start date>-<n>.txt (Program.ScanSummaryFileName).
-            // How many are kept is keep-backups, not a key of its own (operator 2026-11-06: "it could be tied to the number of
-            // backups kept" ... "it already has a setting scan-summary") — this one stays the on/off (Program.ScanSummariesToPrune).
-            new Setting { Key = "scan-summary",    Kind = Kind.Bool, Default = "true", Help = "save the scan summary to a file (keep-backups = how many are kept)" },
+            // Every one is kept: a few KB, and the record that a scan happened (operator 2026-12-13: "i like those as a marker.
+            // like a tag. cheap"). They were rotated by keep-backups until then, which at its default left exactly one.
+            new Setting { Key = "scan-summary",    Kind = Kind.Bool, Default = "true", Help = "save the scan summary to a file beside the catalog (every one is kept)" },
             // Operator 2026-10-25: "there should be a size split setting" ... "lets use the current split 1.9". The catalog (scan writer and store
             // publication alike) rolls into numbered parts past this size. Max stays under the load ceiling (Program.CatalogLoadMaxBytes).
             // Operator 2026-10-25: a store-only install. With a store in force, false writes the store only — no catalog, sidecar or
