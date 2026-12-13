@@ -179,7 +179,7 @@ truedat.exe --stats --store
 truedat.exe --duplicates --store
 ```
 
-**Edges (`--edges`).** With a store, a scan folds the first and last 30 seconds of each track it analyzes into the store: loudness, beats and tempo, a key vote, texture, fades and silence, and (with ffmpeg) the RMS crest and the transition into silence. Edges come on with a store unless `--no-edges` or config `edges false`. They need extractor build `output-x64.5` or later; a typed `--edges` on an older one stops the run, otherwise edges are skipped with a note. Nothing is written to `mbxmoods.json`. By default the store keeps the edge's scalars and chroma; `--edge-arrays` (config `edge-arrays`) also keeps the series, beats and vectors, and what was captured stays until `--edge-arrays-drop [--dry-run]`. In `--analyze-file` and `--file-list`, edges need `--moods`.
+**Edges (`--edges`).** With a store, a scan folds the first and last 30 seconds of each track it analyzes into the store: loudness, beats and tempo, a key vote, texture, fades and silence, and (with ffmpeg) the RMS crest and the transition into silence. Edges come on with a store unless `--no-edges` or config `edges false`. They need extractor build `output-x64.5` or later; a typed `--edges` on an older one stops the run, otherwise edges are skipped with a note. Nothing is written to `mbxmoods.json`. By default the store keeps the edge's scalars and chroma; `--edge-arrays` (config `edge-arrays`) also keeps the series, beats and vectors, and what was captured stays until `--purge edge-arrays [--dry-run]`. In `--analyze-file` and `--file-list`, edges need `--moods`.
 
 Edges can only be folded while the extractor reads the audio, so a cache hit folds nothing. **`--refresh`** closes the gap: tracks the store lists without edges are analyzed again by the normal scan. `--budget 90s|30m|2h|1h30m` makes a library scan finish the tracks in hand, save and exit after that long; run the same command again to continue.
 
@@ -326,7 +326,7 @@ Exclusions
 Store
   --store [db] / --no-store, --store-dir <dir>, --edges / --no-edges, --edge-arrays / --no-edge-arrays,
   --chromaprint / --no-chromaprint, --tag-capture / --no-tag-capture,
-  --edge-arrays-drop [--dry-run], --edges-export [path], --store-import, --library-root <path>,
+  --purge <capture> [--dry-run], --edges-export [path], --store-import, --library-root <path>,
   --root-role primary|mirror|endpoint, --machine-adopt, --store-export <out.json>, --export-root <path>,
   --store-roundtrip <catalog>, --store-info, --store-vacuum [--page-size N], --store-summary,
   --browse, --tag-matrix <csv>, --lyrics-files <list>

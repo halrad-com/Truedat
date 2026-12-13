@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,6 +13,10 @@ namespace Truedat.Store
         public List<(string Path, string Role)> Roots = new List<(string, string)>();
         public Dictionary<string, long> Counts = new Dictionary<string, long>(StringComparer.Ordinal);
         public long FileBytes, WalBytes, PageCount, PageSize, FreePages;
+        // The database's own size, pages × page size. The rows are read from THAT, while FileBytes is the main file on
+        // disk, which a committed-but-uncheckpointed WAL leaves behind — so the feature breakdown is measured against
+        // this, never against the file length (review 2026-12-13, P2: the parts could otherwise exceed the whole).
+        public long LogicalBytes;
         public long Tracks;                       // descriptions: track_content rows, one per media (a mirror does not add any)
         public long FeatureRows;                  // copies: track_copy rows, one per location (a mirror does add these)
         public long SplitConflicts;               // content-disagree-at-split conflicts recorded by the v1→v2 migration
@@ -21,6 +25,9 @@ namespace Truedat.Store
         public long ArtifactCount, ArtifactBytes;  // S2 C-A: aggregate artifacts (compressed extractor output) and their bytes on disk
         public Dictionary<string, long> ConflictsByKind = new Dictionary<string, long>(StringComparer.Ordinal);   // open conflicts per kind (review #6)
         public double BytesPerTrack;              // FileBytes / Tracks
+        // What the bytes are being spent on, by feature, biggest first (StoreSize): the answer to "why is that file so
+        // big", with the switch or verb beside each line that has one (operator 2026-12-13).
+        public List<StoreSize.Part> Features = new List<StoreSize.Part>();
         public double? MedianRtf;                 // analysisDuration / (durationMs/1000), median over rows with both
         public int RtfSamples;
         public Dictionary<string, long> FailedComponents = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -48,8 +55,9 @@ namespace Truedat.Store
     /// <summary>--store-info: the measurements S1 owes, all derived from the store by query — bytes per
     /// track (spec §3 rule 6, decision 3), real-time factor from the imported
     /// analysisDuration, failure rate by component, coverage by capture wave, content shared by several
-    /// locations (the per-location vs per-hash decision), key moves. dbstat is absent on Win10, so
-    /// per-table bytes are not reported; totals are.</summary>
+    /// locations (the per-location vs per-hash decision), key moves, and what the bytes are spent on by
+    /// feature (<see cref="StoreSize"/>: the rows' own payload, since dbstat's compile option is absent on
+    /// some Windows builds of winsqlite3).</summary>
     internal static class StoreInfoCommand
     {
         internal const string ResultFileName = "store-info.json";
@@ -73,11 +81,12 @@ namespace Truedat.Store
             try
             {
                 StoreLog.SetVerbose(audit);
-                var i = Collect(storePath, catalogPath);
+                var i = Collect(storePath, catalogPath, features: true);
                 Console.WriteLine($"Store: {i.Path}");
                 Console.WriteLine($"  schema v{i.SchemaVersion}, sqlite {i.SqliteVersion}, machine {i.MachineId} (created on {i.CreatedByHost})");
                 Console.WriteLine($"  roots: {string.Join(", ", i.Roots.Select(r => $"{r.Path} ({r.Role})"))}");
                 Console.WriteLine($"  size: {i.FileBytes:N0} bytes = {i.PageCount:N0} pages × {i.PageSize} ({i.FreePages:N0} free)" + (i.WalBytes > 0 ? $" + wal {i.WalBytes:N0}" : ""));
+                PrintFeatures(i);
                 Console.WriteLine($"  descriptions: {i.Tracks:N0} (one per media), copies: {i.FeatureRows:N0} (one per location)  →  {i.BytesPerTrack:N0} bytes/track (file size ÷ descriptions)");
                 Console.WriteLine("  rows: " + string.Join(", ", Tables.Select(t => $"{t} {i.Counts[t]:N0}")));
                 Console.WriteLine($"  run history: {i.History.Runs:N0} runs, {i.History.InUse:N0} named by a stored row; "
@@ -119,9 +128,29 @@ namespace Truedat.Store
         /// <summary><paramref name="catalogPath"/> is the catalog the store was resolved against. Without it the files are looked for beside
         /// the database — wrong for --store-dir, an explicit --store and a network library's local store, where the state read "absent"
         /// and the next command exported a second catalog into the database's folder (codex review 2026-10-20 #8).</summary>
-        internal static StoreInfo Collect(string? storePath, string? catalogPath = null)
+        /// <summary>Why the file is that big: each feature's own rows, biggest first, with the switch or verb that stops or
+        /// removes it. Index b-trees and the slack in part-filled pages are not row payload, so they are one closing line and
+        /// the block adds up to the file. A feature with nothing stored is not printed.</summary>
+        static void PrintFeatures(StoreInfo i)
         {
-            var i = CollectOpen(storePath, catalogPath);
+            long total = i.LogicalBytes > 0 ? i.LogicalBytes : i.FileBytes;
+            if (i.Features.Count == 0 || total <= 0) return;
+            long named = i.Features.Sum(p => p.Bytes);
+            long rest = Math.Max(0, total - named);
+            int w = Math.Max(22, i.Features.Max(p => p.Feature.Length));
+            // A feature with a few thousand bytes is still worth a line (it says the store is not hiding anything there),
+            // but "0.0 MB" reads as a bug rather than as small.
+            string Mb(long b) => b > 0 && b < 50000 ? "< 0.1 MB" : (b / 1000000.0).ToString("N1") + " MB";
+            string Pct(long b) => Math.Round(100.0 * b / total).ToString("N0") + "%";
+            Console.WriteLine("  size by feature (each feature's own rows; indexes and page slack are the last line):");
+            foreach (var p in i.Features)
+                Console.WriteLine($"    {p.Feature.PadRight(w)} {Mb(p.Bytes),11} {Pct(p.Bytes),4}" + (p.Remedy == null ? "" : "   " + p.Remedy));
+            Console.WriteLine($"    {"indexes and page slack".PadRight(w)} {Mb(rest),11} {Pct(rest),4}");
+        }
+
+        internal static StoreInfo Collect(string? storePath, string? catalogPath = null, bool features = false)
+        {
+            var i = CollectOpen(storePath, catalogPath, features);
             // Rescan-2 R5: a scan is the remedy only when it would RUN. A catalog with no origin is accepted by the T18i precondition when
             // it agrees with the store and REFUSED when it does not — so store-info asks the precondition itself (the store is closed
             // again by now: one connection at a time, the network stores are opened exclusively) and names the reconciliation instead of
@@ -145,7 +174,7 @@ namespace Truedat.Store
             return i;
         }
 
-        static StoreInfo CollectOpen(string? storePath, string? catalogPath)
+        static StoreInfo CollectOpen(string? storePath, string? catalogPath, bool features)
         {
             var i = new StoreInfo();
             using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
@@ -163,11 +192,15 @@ namespace Truedat.Store
             i.PageCount = long.Parse(db.ExecScalar("PRAGMA page_count;") ?? "0");
             i.PageSize = long.Parse(db.ExecScalar("PRAGMA page_size;") ?? "0");
             i.FreePages = long.Parse(db.ExecScalar("PRAGMA freelist_count;") ?? "0");
+            i.LogicalBytes = i.PageCount * i.PageSize;
             // v2: FeatureRows = copies (one per location); Tracks = descriptions (one per media). A mirror adds
             // copies, never descriptions — the operator's 1 : many : 1 made visible.
             i.FeatureRows = i.Counts["track_copy"];
             i.Tracks = i.Counts["track_content"];
             i.BytesPerTrack = i.Tracks > 0 ? (double)i.FileBytes / i.Tracks : 0;
+            // Scanning every table's payload costs a read of the whole file, so only a caller that shows the breakdown
+            // asks for it: the scan summary's store block does not (review 2026-12-13).
+            if (features) i.Features = StoreSize.ByFeature(db);
 
             var rtfs = new List<double>();
             using (var st = db.Prepare("SELECT analysisDuration, fingerprint_v1_durationMs FROM track_copy WHERE analysisDuration IS NOT NULL AND fingerprint_v1_durationMs > 0;"))
@@ -280,6 +313,9 @@ namespace Truedat.Store
         static JsonObject ToJson(StoreInfo i)
         {
             var counts = new JsonObject(); foreach (var kv in i.Counts) counts[kv.Key] = kv.Value;
+            var features = new JsonArray();
+            foreach (var f in i.Features)
+                features.Add(new JsonObject { ["feature"] = f.Feature, ["rows"] = f.Rows, ["bytes"] = f.Bytes, ["remedy"] = f.Remedy });
             var failed = new JsonObject(); foreach (var kv in i.FailedComponents) failed[kv.Key] = kv.Value;
             var cov = new JsonObject(); foreach (var kv in i.Coverage) cov[kv.Key] = kv.Value;
             return new JsonObject
@@ -290,7 +326,7 @@ namespace Truedat.Store
                 ["fileBytes"] = i.FileBytes, ["walBytes"] = i.WalBytes, ["pageCount"] = i.PageCount, ["pageSize"] = i.PageSize, ["freePages"] = i.FreePages,
                 ["tracks"] = i.Tracks, ["featureRows"] = i.FeatureRows, ["bytesPerTrack"] = Math.Round(i.BytesPerTrack, 1),
                 ["medianRtf"] = i.MedianRtf.HasValue ? Math.Round(i.MedianRtf.Value, 2) : (double?)null, ["rtfSamples"] = i.RtfSamples,
-                ["counts"] = counts, ["failedComponents"] = failed, ["coverage"] = cov,
+                ["counts"] = counts, ["failedComponents"] = failed, ["coverage"] = cov, ["sizeByFeature"] = features,
                 ["contentKeysShared"] = i.ContentKeysShared, ["locationsOnSharedKeys"] = i.LocationsOnSharedKeys, ["splitConflicts"] = i.SplitConflicts,
                 ["artifactCount"] = i.ArtifactCount, ["artifactBytes"] = i.ArtifactBytes,
                 ["runHistory"] = new JsonObject

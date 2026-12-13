@@ -1064,8 +1064,12 @@ namespace Truedat
             Console.WriteLine("  --tag-capture       With a store: also keep what each file's tags declare and the list of its tag items.");
             Console.WriteLine("                      Off by default. Config key: tag-capture; --no-tag-capture overrides it for one run.");
             Console.WriteLine("                      What a store already holds stays.");
-            Console.WriteLine("  --edge-arrays-drop [--dry-run]");
-            Console.WriteLine("                      With --store: remove captured edge arrays (the scalar rows stay); --dry-run names them.");
+            Console.WriteLine("  --purge <capture> [--dry-run]");
+            Console.WriteLine("                      With --store: remove what a capture already wrote. One of: " + string.Join(", ", global::Truedat.Store.PurgeCommand.Captures) + ".");
+            Console.WriteLine("                      Turning a capture off stops it writing and removes nothing; this is the removal. Copies");
+            Console.WriteLine("                      the store beside itself first, then compacts. --dry-run names what it would remove.");
+            Console.WriteLine("                      --store-info says what each capture is costing. --edge-arrays-drop is the older name of");
+            Console.WriteLine("                      --purge edge-arrays.");
             Console.WriteLine();
             Console.WriteLine($"Store (preview, schema {(global::Truedat.Store.StoreSchema.CurrentVersion)}) — a SQLite store beside the catalog; mbxmoods.json stays what the hub reads. See STORE.md.");
             Console.WriteLine("  --store [db]        Use the store: bare = the default location (beside a local catalog, else a local");
@@ -1213,6 +1217,8 @@ namespace Truedat
             "edges", "budget", "edges-export", "no-store", "no-edges",
             // store-v3 T05: the opt-in edge-array capture (config key `edge-arrays`, default off) and its explicit discard verb.
             "edge-arrays", "edge-arrays-drop", "no-edge-arrays",
+            // the one way a capture's stored rows leave the store (PurgeCommand); --edge-arrays-drop is its published alias
+            "purge",
             // what a store keeps beyond the analysis, each off by default (config keys `chromaprint`, `tag-capture`); the --no- flags are one-run overrides
             "chromaprint", "no-chromaprint", "tag-capture", "no-tag-capture",
             // the saved end-of-scan summary (config key `scan-summary`, default true; the parser accepts the injected flag, the scan reads the value)
@@ -3125,6 +3131,7 @@ namespace Truedat
             bool edgesExportMode = false;         // --edges-export [path]: mbxedges.v1.json from the store (default: beside the catalog)
             bool edgeArrays = false;              // T05 --edge-arrays / config edge-arrays: keep the edge arrays (opt-in capture); default = the scalar row
             bool edgeArraysDropMode = false;      // T05 --edge-arrays-drop [--dry-run]: the explicit discard of captured arrays
+            string? purgeCapture = null;          // --purge <capture> [--dry-run]: the explicit discard of any opt-in capture
             bool noEdgeArrays = false;            // TDA F5: the one-run override of config edge-arrays = true (sticky tracks still keep theirs)
             string? edgesExportPath = null;
             bool noStore = false, noEdges = false; // --no-store / --no-edges: one-run overrides of the config keys `store` / `edges`
@@ -3460,6 +3467,7 @@ namespace Truedat
                 else if (canonical == "tag-capture") tagCaptureAsked = true;
                 else if (canonical == "no-tag-capture") noTagCapture = true;
                 else if (canonical == "edge-arrays-drop") edgeArraysDropMode = true;
+                else if (canonical == "purge" && i + 1 < args.Length) purgeCapture = args[++i];
                 else if (canonical == "no-store") noStore = true;
                 else if (canonical == "no-publish") noPublish = true;
                 else if (canonical == "publish") publishTyped = true;
@@ -4346,11 +4354,12 @@ namespace Truedat
                 Environment.ExitCode = RunEdgesExport(_storePath, edgesExportPath ?? _edgesCompanionPath, _edgeSettings);
                 return;
             }
-            if (edgeArraysDropMode)
+            if (edgeArraysDropMode) purgeCapture = "edge-arrays";   // the published name for one capture's discard
+            if (purgeCapture != null)
             {
-                if (!dryRun && !TakeLibrary("--edge-arrays-drop", _storeCatalogPath, _storePath)) return;
+                if (!dryRun && !TakeLibrary("--purge", _storeCatalogPath, _storePath)) return;
                 SettleWorkForStoreVerb(_storeCatalogPath, _storePath);   // item B: its record carries workFolder
-                Environment.ExitCode = RunEdgeArraysDrop(_storePath, dryRun);
+                Environment.ExitCode = RunPurge(_storePath, purgeCapture, dryRun, edgeArraysDropMode ? "edge-arrays-drop" : "purge");
                 return;
             }
 
@@ -13110,34 +13119,62 @@ namespace Truedat
         /// FILE was stamped with, not a later read (keeper review of 9706c5b, P2 edge). Null in production.</summary>
         internal static Action? AfterEdgesCompanionWritten;
 
-        /// <summary>--edge-arrays-drop [--dry-run] (store-v3 T05): the ONE way captured edge arrays leave the store — capture is sticky per track,
-        /// so no default, flag or scan ever removes them. Names what it removes; --dry-run changes nothing. Keeps every edge row and its scalars.
-        /// Writes the verb's store-result.json like every store verb.</summary>
-        internal static int RunEdgeArraysDrop(string? storePath, bool dryRun)
+        /// <summary>--purge &lt;capture&gt; [--dry-run]: the ONE way a capture's stored rows leave the store. Capture is sticky —
+        /// turning a feature off stops the writing and removes nothing — so this verb exists for the store that already holds what an
+        /// earlier build captured (operator 2026-12-13). It names what it removes; --dry-run changes nothing; a real purge copies the
+        /// store beside itself first, as a migration does, and compacts afterwards so the space comes back. The capture's own
+        /// bookkeeping goes with it (PurgeCommand). --edge-arrays-drop is the published name of one capture's discard and keeps its
+        /// own verb in the record. Writes the verb's store-result.json like every store verb.</summary>
+        internal static int RunPurge(string? storePath, string capture, bool dryRun, string verb = "purge")
         {
-            var result = global::Truedat.Store.StoreResult.Begin("edge-arrays-drop");
+            var result = global::Truedat.Store.StoreResult.Begin(verb);
+            if (!global::Truedat.Store.PurgeCommand.Known(capture))
+            {
+                string msg = $"--purge: \"{capture}\" is not a capture. One of: {string.Join(", ", global::Truedat.Store.PurgeCommand.Captures)}.";
+                Console.Error.WriteLine("Error: " + msg);
+                global::Truedat.Store.StoreResult.Write(storePath, result, 2, global::Truedat.Store.StoreResult.OutcomeFailed, msg);
+                return 2;
+            }
             if (storePath == null)
             {
-                Console.Error.WriteLine("Error: --edge-arrays-drop works on the store; add --store.");
-                global::Truedat.Store.StoreResult.Write(null, result, 1, global::Truedat.Store.StoreResult.OutcomeFailed, "--edge-arrays-drop works on the store; add --store.");
+                string msg = $"--purge {capture} works on the store; add --store.";
+                Console.Error.WriteLine("Error: " + msg);
+                global::Truedat.Store.StoreResult.Write(null, result, 1, global::Truedat.Store.StoreResult.OutcomeFailed, msg);
                 return 1;
             }
             try
             {
-                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
-                global::Truedat.Edges.EdgeStore.DropArraysResult r;
-                using (var tx = os.Db.BeginTransaction())
+                global::Truedat.Store.PurgeCommand.Result r;
+                string? backup = null;
+                long before = 0, after = 0;
+                using (var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 {
-                    r = global::Truedat.Edges.EdgeStore.DropArrays(os.Dal, dryRun);
-                    if (!dryRun && r.Rows > 0) os.Dal.AdvanceGeneration();   // T07: a real discard changed what the companion shows; a dry run or an empty drop did not
-                    tx.Complete();
+                    before = new FileInfo(os.Path).Length;
+                    // Counted first, whatever the run is: a store with nothing of this capture is not worth a backup copy of itself.
+                    using (var tx = os.Db.BeginTransaction()) { r = global::Truedat.Store.PurgeCommand.Purge(os.Dal, capture, true); tx.Complete(); }
+                    if (!dryRun && r.Rows > 0)
+                    {
+                        RefuseWithoutRoomToCopy(os.Db, before);
+                        backup = global::Truedat.Store.SchemaMigrator.BackupBeside(os.Db, "purge-" + capture);   // outside any transaction: VACUUM INTO
+                        using (var tx = os.Db.BeginTransaction()) { r = global::Truedat.Store.PurgeCommand.Purge(os.Dal, capture, false); tx.Complete(); }
+                    }
+                    result.Store = new global::Truedat.Store.StoreResultStore { Path = os.Path, SchemaVersion = global::Truedat.Store.SchemaMigrator.ReadVersion(os.Db), Generation = os.Dal.Generation(), TruedatVersion = VersionInfo.Display };
+                }
+                if (!dryRun && r.Rows > 0)
+                {
+                    ReclaimTagStrings(storePath);                       // the tag strings nothing names any more; its own transaction
+                    global::Truedat.Store.VacuumCommand.Compact(storePath);
+                    after = new FileInfo(storePath).Length;
                 }
                 Console.WriteLine(dryRun
-                    ? $"--edge-arrays-drop --dry-run: would remove the captured arrays from {r.Rows:N0} edge rows on {r.Tracks:N0} tracks ({r.Bytes:N0} bytes); nothing changed. Their scalar rows stay."
-                    : $"--edge-arrays-drop: removed the captured arrays from {r.Rows:N0} edge rows on {r.Tracks:N0} tracks ({r.Bytes:N0} bytes of arrays; the file shrinks only after --store-vacuum). Their scalar rows stay; a later scan with --edge-arrays captures them again.");
-                result.Store = new global::Truedat.Store.StoreResultStore { Path = os.Path, SchemaVersion = global::Truedat.Store.SchemaMigrator.ReadVersion(os.Db), Generation = os.Dal.Generation(), TruedatVersion = VersionInfo.Display };
-                result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["tracks"] = r.Tracks, ["bytes"] = r.Bytes, ["dryRun"] = dryRun ? 1 : 0 };
-                global::Truedat.Store.StoreResult.Write(os.Path, result, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
+                    ? $"--purge {capture} --dry-run: would remove {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows; nothing changed."
+                    : r.Rows == 0
+                        ? $"--purge {capture}: this store holds none; nothing changed."
+                        : $"--purge {capture}: removed {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows. The store is {after / 1048576.0:N0} MB, was {before / 1048576.0:N0} MB. A copy of it before the purge is at {backup}.");
+                if (!dryRun && r.Rows > 0 && (capture == "edges" || capture == "edge-arrays"))
+                    Console.WriteLine("  The edges file is published from the store, so the next scan writes it without them.");
+                result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["bytes"] = r.Bytes, ["dryRun"] = dryRun ? 1 : 0, ["bytesBefore"] = before, ["bytesAfter"] = after };
+                global::Truedat.Store.StoreResult.Write(storePath, result, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
                 return 0;
             }
             catch (global::Truedat.Store.StoreException ex)
@@ -13147,6 +13184,24 @@ namespace Truedat
                 global::Truedat.Store.StoreResult.Write(storePath, result, ex.ExitCode, global::Truedat.Store.StoreResult.OutcomeFailed, ex.Message);
                 return ex.ExitCode;
             }
+        }
+
+        /// <summary>A purge copies the store beside itself first and then deletes through the write-ahead log, so it needs about
+        /// twice the store's size free — the same arithmetic a migration uses. Refuses with the numbers rather than failing half
+        /// way through the copy.</summary>
+        static void RefuseWithoutRoomToCopy(global::Truedat.Store.SqliteDb db, long storeBytes)
+        {
+            try
+            {
+                var root = Path.GetPathRoot(Path.GetFullPath(db.Path));
+                if (string.IsNullOrEmpty(root)) return;
+                long free = new DriveInfo(root!).AvailableFreeSpace;
+                long required = global::Truedat.Store.SchemaMigrator.SpaceNeededForMigration(storeBytes);
+                if (free < required)
+                    throw new global::Truedat.Store.StoreException($"Purging {db.Path} writes a copy of the store first and then deletes through its write-ahead log ({required / 1048576:N0} MB needed, about the store's size twice), but only {free / 1048576:N0} MB are free on {root}. Nothing was changed.");
+            }
+            catch (global::Truedat.Store.StoreException) { throw; }
+            catch (Exception ex) { global::Truedat.Store.StoreLog.Debug($"free-space check skipped: {ex.Message}"); }
         }
 
         /// <summary>--edges-export: the companion alone, from the store, plus the verb's store-result.json (store-v3 T11) —
@@ -16340,7 +16395,7 @@ namespace Truedat
             ["exclusions"] = "a path",            ["export-root"] = "a path",
             ["file-list"] = "a path",             ["folder"] = "a path",
             ["keep-backups"] = "a number",        ["level"] = "a level",
-            ["keep-runs"] = "a number",
+            ["keep-runs"] = "a number",         ["purge"] = "a capture",
             ["library-root"] = "a path",          ["long-track-mins"] = "a number",
             ["max-duration"] = "a number",        ["merge-output"] = "a path",
             ["review-ignore"] = "a path",         ["review-unignore"] = "a path",
@@ -19134,6 +19189,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             CaptureOptInSelfTest.Run(Assert);                        // the fingerprint and the tag capture are kept only when asked for
             RunHistorySelfTest.Run(Assert);                          // the run history is measured, and keep-runs caps it
             TagCompactSelfTest.Run(Assert);
+            StoreSizeSelfTest.Run(Assert);
+            PurgeSelfTest.Run(Assert);
             SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma

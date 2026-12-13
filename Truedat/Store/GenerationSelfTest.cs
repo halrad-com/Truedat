@@ -294,13 +294,13 @@ namespace Truedat.Store
                 }
                 long g0 = Gen(store);
 
-                Program.RunEdgeArraysDrop(store, dryRun: true);
+                Program.RunPurge(store, "edge-arrays", dryRun: true, verb: "edge-arrays-drop");
                 assert(Gen(store) == g0, $"--edge-arrays-drop --dry-run changes nothing: no advance (stays {g0}; got {Gen(store)})");
 
-                Program.RunEdgeArraysDrop(store, dryRun: false);
+                Program.RunPurge(store, "edge-arrays", dryRun: false, verb: "edge-arrays-drop");
                 assert(Gen(store) == g0 + 1, $"--edge-arrays-drop clearing captured arrays is a visible mutation: one advance ({g0} -> {g0 + 1}; got {Gen(store)})");
 
-                Program.RunEdgeArraysDrop(store, dryRun: false);
+                Program.RunPurge(store, "edge-arrays", dryRun: false, verb: "edge-arrays-drop");
                 assert(Gen(store) == g0 + 1, $"a second drop with nothing left to clear is no mutation: no advance (stays {g0 + 1}; got {Gen(store)})");
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
