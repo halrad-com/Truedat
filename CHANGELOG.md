@@ -10,12 +10,17 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ### Added
 
-- `truedat --store-info` says what each feature in the store is costing, biggest first: the fingerprints, the tag capture, the edges, the analysis itself. It is there to answer why the file is the size it is, and to let you decide how much you care about each part.
-- `--purge <capture>` removes what a capture already wrote: `chromaprint`, `tags`, `edges`, `edge-arrays` or `smfm`. Turning a capture off stops it writing and leaves what is already there; this is what removes it. The store is copied beside itself first and compacted afterwards, so the space comes back. `--dry-run` says what it would remove and changes nothing. `--edge-arrays-drop` is the older name of `--purge edge-arrays`.
+- `truedat --store-info` shows about how much space each feature takes in the store, biggest first: fingerprints, tags, edges, run history and the analysis itself.
+- `--purge <capture>` removes what a capture already stored: `chromaprint`, `tags`, `edges`, `edge-arrays` or `smfm`. Turning a capture off only stops new data; this removes the old. It keeps a copy of the store first, then shrinks the file. Getting purged data back means reading the audio files again. `--dry-run` shows what would go and changes nothing.
 
 ### Changed
 
 - FFmpeg 9.1, the stable release, in place of the October snapshot.
+- `--edge-arrays-drop` is now another name for `--purge edge-arrays`, so it also keeps a copy of the store first and shrinks the file afterwards.
+
+### Fixed
+
+- `--edge-arrays-drop --dry-run` no longer updates a store from an earlier release. It says the store has to be updated first, and stops.
 
 ## [0.5.5.5-DV5] — 2026-12-12
 
