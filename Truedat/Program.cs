@@ -13774,6 +13774,7 @@ namespace Truedat
         {
             long removedRuns = PruneRunHistory(storePath);
             ReclaimTagStrings(storePath);
+            PackFingerprints(storePath);
             try
             {
                 var c = global::Truedat.Store.VacuumCommand.Compact(storePath);
@@ -13813,6 +13814,19 @@ namespace Truedat
                 if (n > 0) LogNote($"  [tag strings: {n:N0} no longer used, removed]");
             }
             catch (Exception ex) { LogNote($"  NOTE: unused tag strings not removed ({ex.Message}); the next scan retries"); }
+        }
+
+        /// <summary>Fingerprints an earlier build kept as text become the data they encode, once per store, before the compaction that gives
+        /// the space back. Not actionable, so the --audit log only; a failure is a note there and the next scan tries again.</summary>
+        static void PackFingerprints(string storePath)
+        {
+            try
+            {
+                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                long n = global::Truedat.Store.ChromaprintStore.PackStored(os.Dal);
+                if (n > 0) LogNote($"  [fingerprints: {n:N0} now kept as data instead of text]");
+            }
+            catch (Exception ex) { LogNote($"  NOTE: fingerprints not repacked ({ex.Message}); the next scan retries"); }
         }
 
         /// <summary>Operator 2026-12-11: "i need size per run metrics". Measured after compaction, so the bytes are the history's real

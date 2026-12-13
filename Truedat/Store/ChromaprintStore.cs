@@ -1,22 +1,70 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace Truedat.Store
 {
     /// <summary>Where a computed Chromaprint fingerprint is kept: the store's open <c>value</c> table, under the audio's content key,
     /// producer <c>fpcalc</c>. No schema of its own. One fingerprint per audio: a write at one tool version removes the rows of any
-    /// other. Not in the catalog.</summary>
+    /// other. Not in the catalog.
+    /// <para>One row (2026-12-13): <c>vec</c> is the data fpcalc's text encodes (base64url, a third larger than what it says),
+    /// <c>num</c> the file's length in seconds, <c>dtype</c> 'chromaprint'. Text that would not come back exactly is kept as text in
+    /// <c>txt</c>. Builds before this one wrote the text, and the length in a row of its own; <see cref="PackStored"/> turns those into
+    /// this, and a reader takes either (<see cref="Text"/>). No table, column or view changed, so the schema number did not.</para></summary>
     internal static class ChromaprintStore
     {
         internal const string ProducerKey = "fpcalc";
-        internal const string FingerprintField = "chromaprint.fingerprint", DurationField = "chromaprint.durationSec";
+        internal const string FingerprintField = "chromaprint.fingerprint", DurationField = "chromaprint.durationSec";   // the second: written by earlier builds only
+        internal const string DType = "chromaprint";
+        const string PackedKey = "chromaprint.packed";
+
+        /// <summary>The data the fingerprint's text encodes; null when encoding it again would not give the same text.</summary>
+        internal static byte[]? Pack(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return null;
+            try
+            {
+                var b = Convert.FromBase64String(text!.Replace('-', '+').Replace('_', '/').PadRight((text.Length + 3) / 4 * 4, '='));
+                return string.Equals(Encode(b), text, StringComparison.Ordinal) ? b : null;
+            }
+            catch (FormatException) { return null; }
+        }
+
+        /// <summary>The fingerprint as fpcalc prints it and an AcoustID lookup sends it, from either way it is kept.</summary>
+        internal static string? Text(string? txt, byte[]? vec) => txt ?? (vec == null ? null : Encode(vec));
+
+        static string Encode(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        /// <summary>Once per store, in one transaction: the rows earlier builds wrote become one row each. Returns how many fingerprints
+        /// changed. Nothing is lost: text that does not pack stays, and gets its length beside it.</summary>
+        internal static long PackStored(StoreDal dal)
+        {
+            if (dal.MetaGet(PackedKey) != null) return 0;
+            var rows = new List<(string Hash, string Version)>();
+            using (var st = dal.Db.Prepare($"SELECT content_hash, producer_version FROM value WHERE producer_key = '{ProducerKey}' AND segment_id = 0 AND field = '{FingerprintField}' AND (txt IS NOT NULL OR num IS NULL);"))
+                while (st.Step()) rows.Add((st.GetString(0)!, st.GetString(1)!));
+            const string one = " WHERE content_hash = ? AND segment_id = 0 AND field = ? AND producer_key = ? AND producer_version = ?;";
+            using var tx = dal.Db.BeginTransaction();
+            foreach (var (hash, version) in rows)
+            {
+                var held = dal.ReadValues(hash, 0, ProducerKey, version);
+                if (!held.TryGetValue(FingerprintField, out var fp)) continue;
+                double? sec = fp.Num ?? (held.TryGetValue(DurationField, out var d) ? d.Num : null);
+                var packed = Pack(fp.Txt);
+                dal.ExecBound("UPDATE value SET num = ?, unit = 's', txt = ?, vec = ?, dtype = ?" + one,
+                    sec, packed != null ? null : fp.Txt, packed ?? fp.Vec, packed != null || fp.Vec != null ? DType : null, hash, FingerprintField, ProducerKey, version);
+                dal.ExecBound("DELETE FROM value" + one, hash, DurationField, ProducerKey, version);
+            }
+            dal.MetaSet(PackedKey, "1");
+            tx.Complete();
+            return rows.Count;
+        }
 
         internal static void Write(StoreDal dal, string contentKey, string contentKeyKind, long? runId, Fpcalc.Result r)
         {
             dal.EnsureProducer(ProducerKey, r.ProducerVersion, "analysis", needsAudio: true);
-            dal.ExecBound("DELETE FROM value WHERE content_hash = ? AND producer_key = ? AND producer_version <> ?;", contentKey, ProducerKey, r.ProducerVersion);
-            dal.UpsertValue(contentKey, contentKeyKind, 0, FingerprintField, ProducerKey, r.ProducerVersion, runId, null, r.Fingerprint, null, null, null);
-            dal.UpsertValue(contentKey, contentKeyKind, 0, DurationField, ProducerKey, r.ProducerVersion, runId, r.DurationSec, null, null, null, "s");
+            dal.ExecBound("DELETE FROM value WHERE content_hash = ? AND producer_key = ? AND (producer_version <> ? OR field = ?);", contentKey, ProducerKey, r.ProducerVersion, DurationField);
+            var packed = Pack(r.Fingerprint);
+            dal.UpsertValue(contentKey, contentKeyKind, 0, FingerprintField, ProducerKey, r.ProducerVersion, runId, r.DurationSec, packed == null ? r.Fingerprint : null, packed, null, "s", packed == null ? null : DType);
         }
 
         /// <summary>Paths of present files whose audio has no fingerprint in the store.</summary>

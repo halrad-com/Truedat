@@ -199,7 +199,10 @@ and `content_sha256`, so the same cover on every track has the same hash.
 
 ### Chromaprint
 
-Kept in `value` under producer `fpcalc`, one per audio: `chromaprint.fingerprint` (`txt`) and `chromaprint.durationSec` (`num`).
+Kept in `value` under producer `fpcalc`, one row per audio, field `chromaprint.fingerprint`: the fingerprint is `vec`, the file's
+length in seconds is `num`. An AcoustID lookup wants text: URL-safe base64 of `vec`, without `=` at the end. Stores written before
+0.5.5.5-EV1 hold that text in `txt` and the length in a second row, `chromaprint.durationSec`, until the next library scan. If `txt`
+is not NULL, use it as it is.
 It covers the first 120 seconds (`fpcalc -length 120`, the call MusicBrainz Picard makes). `producer_version` gives the tool's
 version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off.
 

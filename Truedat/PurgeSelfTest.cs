@@ -105,15 +105,15 @@ namespace Truedat
                     genBefore = os.Dal.Generation();
                     r = dryRun ? PurgeCommand.Count(os.Db, "chromaprint") : PurgeCommand.Purge(os.Dal, "chromaprint");
                 }
-                assert(before == 2, $"purge chromaprint ({what}): the fixture stored a fingerprint and its duration");
-                // 2 value rows (the fingerprint and its duration) + the run that wrote them: the dry run and the purge
+                assert(before == 1, $"purge chromaprint ({what}): the fixture stored a fingerprint");
+                // The fingerprint's row + the run that wrote it: the dry run and the purge
                 // itself must name the same thing, or the dry run is not a preview of anything.
-                assert(r.Bytes > 3000 && r.Rows == 3, $"purge chromaprint ({what}): names the rows and their bytes, the run included ({r.Rows} rows, {r.Bytes} bytes)");
+                assert(r.Bytes > 2250 && r.Rows == 2, $"purge chromaprint ({what}): names the rows and their bytes, the run included ({r.Rows} rows, {r.Bytes} bytes)");
                 long after = Count(store, "SELECT count(*) FROM value WHERE producer_key = 'fpcalc';");
                 long runs = Count(store, "SELECT count(*) FROM run WHERE producer_key = 'fpcalc';");
                 long prod = Count(store, "SELECT count(*) FROM producer WHERE key = 'fpcalc';");
                 if (dryRun)
-                    assert(after == 2 && runs == 1 && prod == 1, $"purge chromaprint (--dry-run): changes nothing (rows {after}, runs {runs}, producer {prod})");
+                    assert(after == 1 && runs == 1 && prod == 1, $"purge chromaprint (--dry-run): changes nothing (rows {after}, runs {runs}, producer {prod})");
                 else
                     assert(after == 0 && runs == 0 && prod == 0, $"purge chromaprint: the rows, its run and its producer row go together (rows {after}, runs {runs}, producer {prod})");
                 assert(Count(store, "SELECT count(*) FROM track_content;") == moodBefore && Count(store, "SELECT count(*) FROM tag_fact_c;") > 0,
@@ -145,7 +145,7 @@ namespace Truedat
                 assert(Count(store, "SELECT count(*) FROM track_copy WHERE tags_read_utc IS NOT NULL;") == 0,
                     "purge tags: no copy still says its tags were read, so the capture reads them again when it is turned back on");
                 assert(r.Rows > 0 && r.Bytes > 0, $"purge tags: names what it removed ({r.Rows} rows, {r.Bytes} bytes)");
-                assert(Count(store, "SELECT count(*) FROM track_content;") == 2 && Count(store, "SELECT count(*) FROM value WHERE producer_key = 'fpcalc';") == 2,
+                assert(Count(store, "SELECT count(*) FROM track_content;") == 2 && Count(store, "SELECT count(*) FROM value WHERE producer_key = 'fpcalc';") == 1,
                     "purge tags: the analysis and the fingerprint are untouched");
             }
             catch (Exception ex) { assert(false, "purge tags: " + ex.GetType().Name + ": " + ex.Message); }
@@ -223,7 +223,7 @@ namespace Truedat
                 long left = Count(store, "SELECT (SELECT count(*) FROM edge) + (SELECT count(*) FROM segment WHERE set_key LIKE 'edges@%') + (SELECT count(*) FROM value WHERE producer_key = 'edges')"
                                        + " + (SELECT count(*) FROM run WHERE producer_key = 'edges') + (SELECT count(*) FROM producer WHERE key = 'edges');");
                 assert(edges == 2 && exit == 0 && left == 0, $"purge edges: the rows, the segments, the values, the runs and the producer all go (had {edges} edges, exit {exit}, {left} rows left)");
-                assert(Count(store, "SELECT count(*) FROM value WHERE producer_key = 'fpcalc';") == 2 && Count(store, "SELECT count(*) FROM track_content;") == 2,
+                assert(Count(store, "SELECT count(*) FROM value WHERE producer_key = 'fpcalc';") == 1 && Count(store, "SELECT count(*) FROM track_content;") == 2,
                     "purge edges: the fingerprint and the analysis are untouched");
                 assert(Count(store, "SELECT value FROM store_meta WHERE key = 'generation';") == gen + 1, "purge edges: the published files change, so the generation moves once");
             }

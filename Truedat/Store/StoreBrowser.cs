@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -404,9 +404,15 @@ namespace Truedat.Store
         }
 
         List<string?[]> ComputedFingerprint(long id)
-            => Rows("SELECT v.txt, v.producer_version, (SELECT d.num FROM value d WHERE d.content_hash = v.content_hash AND d.producer_key = v.producer_key AND d.producer_version = v.producer_version AND d.field = 'chromaprint.durationSec') " +
-                    "FROM track_location l JOIN track_content c ON c.entity_id = l.entity_id JOIN value v ON v.content_hash = c.content_key " +
-                    $"WHERE l.id = ? AND v.producer_key = '{ChromaprintStore.ProducerKey}' AND v.field = 'chromaprint.fingerprint';", 3, id);
+        {
+            var r = new List<string?[]>();
+            using var st = _db.Prepare("SELECT v.txt, v.vec, v.producer_version, coalesce(v.num, (SELECT d.num FROM value d WHERE d.content_hash = v.content_hash AND d.producer_key = v.producer_key AND d.producer_version = v.producer_version AND d.field = 'chromaprint.durationSec')) " +
+                "FROM track_location l JOIN track_content c ON c.entity_id = l.entity_id JOIN value v ON v.content_hash = c.content_key " +
+                $"WHERE l.id = ? AND v.producer_key = '{ChromaprintStore.ProducerKey}' AND v.field = 'chromaprint.fingerprint';");
+            st.Bind(1, id);
+            while (st.Step()) r.Add(new[] { ChromaprintStore.Text(st.GetString(0), st.GetBlob(1)), st.GetString(2), st.GetString(3) });
+            return r;
+        }
 
         void Fingerprint()
         {

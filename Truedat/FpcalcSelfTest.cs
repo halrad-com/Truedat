@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -16,7 +16,7 @@ namespace Truedat
             try
             {
                 Directory.CreateDirectory(root);
-                using (StoreLog.Quiet()) Stored(assert, root);
+                using (StoreLog.Quiet()) { Stored(assert, root); Packed(assert, root); }
             }
             catch (Exception ex) { assert(false, "chromaprint: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
@@ -56,9 +56,49 @@ namespace Truedat
         {
             var parts = new List<string>();
             using (var db = SqliteDb.Open(store, create: false))
-            using (var st = db.Prepare("SELECT substr(content_hash, 1, 1), field, coalesce(txt, CAST(num AS TEXT)), producer_version FROM value WHERE producer_key = 'fpcalc' ORDER BY content_hash, field;"))
-                while (st.Step()) parts.Add(st.GetString(0) + ":" + st.GetString(1) + "=" + st.GetString(2) + "@" + st.GetString(3));
+            using (var st = db.Prepare("SELECT substr(content_hash, 1, 1), field, txt, producer_version, vec, CAST(num AS TEXT) FROM value WHERE producer_key = 'fpcalc' ORDER BY content_hash, field;"))
+                while (st.Step()) parts.Add(st.GetString(0) + ":" + st.GetString(1) + "=" + ChromaprintStore.Text(st.GetString(2), st.GetBlob(4)) + "/" + st.GetString(5) + "@" + st.GetString(3));
             return string.Join(" ", parts);
+        }
+
+        /// <summary>The fingerprint is kept as the data fpcalc's text encodes, with its length in the same row, and comes back as the same
+        /// text. One an earlier build kept as text is turned into that by the next scan; one that would not come back exactly stays text.</summary>
+        static void Packed(Action<bool, string> assert, string root)
+        {
+            var raw = new byte[600]; new Random(7).NextBytes(raw); raw[0] = 1;
+            string real = Convert.ToBase64String(raw).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            assert(ChromaprintStore.Pack(real)?.SequenceEqual(raw) == true && ChromaprintStore.Text(null, raw) == real, "chromaprint: the text packs to the data it encodes and comes back the same");
+            foreach (var odd in new[] { "AQAAfirst", "AQAAsecond", "AQ==", "AQ AA", "", null })
+                assert(ChromaprintStore.Pack(odd) == null, $"chromaprint: text that would not come back exactly is not packed ({odd ?? "null"})");
+
+            var dir = Path.Combine(root, "packed"); Directory.CreateDirectory(dir);
+            string store = Path.Combine(dir, "truedat.db"), a = Path.Combine(dir, "a.flac"), b = Path.Combine(dir, "b.flac"), c = Path.Combine(dir, "c.flac");
+            Scan(store, dir, a, Entry('a', Fp(real, 200.5)));
+            Scan(store, dir, b, Entry('b', null)); Scan(store, dir, c, Entry('c', null));
+            string One(string sql) { using var db = SqliteDb.OpenReadOnly(store); return db.ExecScalar(sql) ?? ""; }
+            string shape = One("SELECT group_concat(field || ':' || coalesce(length(txt), '-') || ':' || coalesce(length(vec), '-') || ':' || coalesce(num, '-') || coalesce(unit, '-') || ':' || coalesce(dtype, '-'), ' ') FROM value WHERE producer_key = 'fpcalc';");
+            assert(shape == "chromaprint.fingerprint:-:600:200.5s:chromaprint", $"chromaprint: one row holds the data and the length ({shape})");
+
+            using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+            using (var tx = os.Db.BeginTransaction())   // as the builds before this one wrote them
+            {
+                foreach (var (key, text, sec) in new[] { ('b', real, 61.0), ('c', "AQAAfirst", 5.0) })
+                {
+                    string hash = new string(key, 64);
+                    os.Dal.UpsertValue(hash, "content_hash:audio-stream-sha256", 0, ChromaprintStore.FingerprintField, "fpcalc", "1.6.0;len120", null, null, text, null, null, null);
+                    os.Dal.UpsertValue(hash, "content_hash:audio-stream-sha256", 0, "chromaprint.durationSec", "fpcalc", "1.6.0;len120", null, sec, null, null, null, "s");
+                }
+                tx.Complete();
+            }
+            long changed;
+            using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) changed = ChromaprintStore.PackStored(os.Dal);
+            string after = One("SELECT group_concat(x, ' ') FROM (SELECT substr(content_hash, 1, 1) || ':' || coalesce(txt, '-') || ':' || coalesce(length(vec), '-') || ':' || coalesce(num, '-') AS x FROM value WHERE producer_key = 'fpcalc' ORDER BY content_hash, field);");
+            assert(changed == 2 && after == "a:-:600:200.5 b:-:600:61.0 c:AQAAfirst:-:5.0", $"chromaprint: the rows an earlier build wrote become one row each; what would not come back exactly stays text ({changed}; {after})");
+            using (var db = SqliteDb.OpenReadOnly(store))
+            using (var st = db.Prepare("SELECT txt, vec FROM value WHERE producer_key = 'fpcalc' AND substr(content_hash, 1, 1) = 'b' AND field = 'chromaprint.fingerprint';"))
+                assert(st.Step() && st.GetString(0) == null && ChromaprintStore.Text(st.GetString(0), st.GetBlob(1)) == real, "chromaprint: a converted fingerprint reads back as the text fpcalc gave");
+            using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) changed = ChromaprintStore.PackStored(os.Dal);
+            assert(changed == 0, $"chromaprint: a converted store is not gone through again ({changed})");
         }
 
         static void Stored(Action<bool, string> assert, string root)
@@ -71,7 +111,7 @@ namespace Truedat
             Scan(store, music, a, Entry('a', Fp("AQAAfirst", 200.5)));
             Scan(store, music, b, Entry('b', null));
             string rows = Rows(store);
-            assert(rows == "a:chromaprint.durationSec=200.5@1.6.0;len120 a:chromaprint.fingerprint=AQAAfirst@1.6.0;len120",
+            assert(rows == "a:chromaprint.fingerprint=AQAAfirst/200.5@1.6.0;len120",
                 $"chromaprint: an analyzed file's fingerprint and the length fpcalc reported are kept under its audio, by tool version; a file with none has no row ({rows})");
             string producer;
             using (var db = SqliteDb.Open(store, create: false)) producer = db.ExecScalar("SELECT kind || ':' || version FROM producer WHERE key = 'fpcalc';") ?? "";
@@ -87,7 +127,7 @@ namespace Truedat
             // A newer tool: one fingerprint per audio, the older tool's rows go.
             Scan(store, music, a, Entry('a', Fp("AQAAsecond", 200.5, "1.7.0")));
             string newer = Rows(store);
-            assert(newer == "a:chromaprint.durationSec=200.5@1.7.0;len120 a:chromaprint.fingerprint=AQAAsecond@1.7.0;len120",
+            assert(newer == "a:chromaprint.fingerprint=AQAAsecond/200.5@1.7.0;len120",
                 $"chromaprint: a fingerprint from another tool version replaces the earlier one ({newer})");
 
             // The backfill: by path, outside an analysis.
@@ -96,12 +136,12 @@ namespace Truedat
                 [b] = Fp("AQAAbackfill", 61, "1.7.0"), [Path.Combine(music, "not-stored.flac")] = Fp("AQAAnowhere", 1, "1.7.0"),
             }, "backfill");
             string after = Rows(store);
-            assert(wrote == 1 && after.Contains("b:chromaprint.fingerprint=AQAAbackfill@1.7.0;len120") && !after.Contains("AQAAnowhere"),
+            assert(wrote == 1 && after.Contains("b:chromaprint.fingerprint=AQAAbackfill/61.0@1.7.0;len120") && !after.Contains("AQAAnowhere"),
                 $"chromaprint: a backfilled fingerprint is written for a file the store holds and for no other ({wrote} written; {after})");
             assert(ChromaprintStore.Lacking(store).Count == 0, "chromaprint: and then no file lacks one");
             string run;
             using (var db = SqliteDb.Open(store, create: false))
-                run = db.ExecScalar("SELECT r.producer_key || ':' || r.outcome || ':' || r.source FROM value v JOIN run r ON r.id = v.run_id WHERE v.txt = 'AQAAbackfill';") ?? "";
+                run = db.ExecScalar("SELECT r.producer_key || ':' || r.outcome || ':' || r.source FROM value v JOIN run r ON r.id = v.run_id WHERE v.producer_key = 'fpcalc' AND substr(v.content_hash, 1, 1) = 'b';") ?? "";
             assert(run == "fpcalc:ok:backfill", $"chromaprint: the backfill's rows name its own run ({run})");
 
             // Neither the schema nor the catalog changes for it.

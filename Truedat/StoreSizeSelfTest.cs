@@ -107,9 +107,9 @@ namespace Truedat
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 using (var tx = os.Db.BeginTransaction())
                 {
-                    // a fingerprint on one audio, 3 KB of text, the way fpcalc's is kept
+                    // a fingerprint on one audio: 4,004 characters, kept as the 3,003 bytes they encode
                     ChromaprintStore.Write(os.Dal, new string('a', 64), "content_hash:audio-stream-sha256", null,
-                        new Fpcalc.Result { Fingerprint = new string('Q', 3000), DurationSec = 271.4, ProducerVersion = "1.6.0;len120" });
+                        new Fpcalc.Result { Fingerprint = new string('Q', 4004), DurationSec = 271.4, ProducerVersion = "1.6.0;len120" });
                     // tags on one copy
                     long loc = long.Parse(os.Db.ExecScalar("SELECT id FROM track_location ORDER BY id LIMIT 1;") ?? "0");
                     TagFactStore.Write(os.Dal, loc, new List<TagFacts.Fact>
