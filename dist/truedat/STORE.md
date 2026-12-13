@@ -150,6 +150,22 @@ of these rows are in `mbxmoods.json`.
 To fill them for files already analyzed: `--verify --backfill` with the option on, or `--refresh-smfm` for SMFM. Edge arrays
 come only from an analysis.
 
+### What each one costs, and removing it
+
+`truedat --store-info` lists what every feature in the store is costing, biggest first, with the switch or verb beside each
+line that has one — the answer to why the file is the size it is. The figures are estimates from each feature's rows; the
+closing line is everything they do not name, mostly indexes.
+
+`--purge <capture> [--dry-run]` removes what a capture already wrote: `chromaprint`, `tags`, `edges`, `edge-arrays`, `smfm`.
+The capture's own bookkeeping goes with it — its runs and its producer row — and for the tag capture the read stamps are
+cleared too, so turning the capture back on reads the tags again. A real purge copies the store beside itself first
+(`truedat.db.bak.purge-<capture>.<stamp>`) and compacts afterwards, so it needs about twice the store's size free and gives
+the space back. `--dry-run` reads the store, says what it would remove
+and changes nothing; a store from an earlier schema has to be updated before it can be counted, and it says so. Copies that lose
+tags or SMFM blocks get a new `change_seq`. The analysis, the per-file bookkeeping and the run
+history are not captures and no spelling of the verb reaches them; the run history is capped with `--keep-runs` instead.
+Purging the edges removes what the hub serves, and only a full re-analysis puts them back.
+
 ### Tags
 
 A copy's set is replaced whole each time its tags are read. `track_copy.tags_read_utc` says when: NULL means not read, so a
@@ -206,7 +222,7 @@ An edge is the first or last 30 seconds of a track, for choosing and timing tran
 
 Averages leave out silence. `--edge-arrays` also keeps the loudness series, beats, 10-second parts, and the MFCC and spectral
 vectors, in `arrays` (format `edge-row/1`, in `Truedat/Edges/EdgeStore.cs`). A track that has arrays keeps getting them;
-`--edge-arrays-drop [--dry-run]` removes them.
+`--purge edge-arrays [--dry-run]` removes them.
 
 - **Making them.** Edges can only be made while the extractor reads the audio, so a track served from the catalog gets none.
   `truedat --refresh` analyzes again the tracks without current edges. `--budget 2h` stops a library scan cleanly after that
@@ -257,7 +273,7 @@ runs. Don't write to the store with another tool.
 | `--store-roundtrip <catalog>` | checks the store holds the catalog, entry by entry; exit 1 on a difference, `--audit` shows where |
 | `--store-export <out.json>` | writes a catalog somewhere else; `--export-root <root>` when there are several. Not needed day to day: every scan publishes. Adds `key-moves.json` when a track's hash was replaced |
 | `--edges-export [path]` | writes `mbxedges.v1.json` |
-| `--store-vacuum`, `--edge-arrays-drop` | see above |
+| `--store-vacuum`, `--purge` | see above |
 
 ## Backup, restore, merge, move
 
