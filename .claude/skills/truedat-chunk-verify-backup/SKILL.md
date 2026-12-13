@@ -88,7 +88,7 @@ so **zero new dependencies** (only a framework `<Reference Include="System.IO.Co
   nothing seeks into. Do not compress the live file here.
 - **Backups (automatic).** The four mutating modes (`--fixup`, `--remap`, `--merge-moods`,
   `--migrate`) call `BackupCatalogCompressed` instead of `File.Copy`: it writes
-  `mbxmoods.json.bak.<ts>.zip` and rotates to keep the newest `--keep-backups N` (default 2 since
+  `mbxmoods.json.bak.<ts>.zip` and rotates to keep the newest `--keep-backups N` (default 1 since
   2026-11-06, **rotation never truncation** — `0` keeps all; same ruling as `mbxmoods-skipped.csv`).
   Fail-safe (operator 2026-11-06, "never overwritten with a corrupted file ... a zero or 2k file"): `WriteZipBackup` refuses
   a JSON entry that is not a whole document (`BackupRefusedException`, the verb stops before rewriting), reads the zip back

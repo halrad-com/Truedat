@@ -86,7 +86,7 @@ namespace Truedat
             // Operator 2026-12-11: "i need size per run metrics. and probably cap number of runs as a setting". Every full pass adds a run per
             // track per producer and nothing removed them. 0 = keep all, the default, so nothing is removed until a number is set.
             new Setting { Key = "keep-runs",       Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "0", Help = "scan runs kept per track in the store (0 = all)" },
-            new Setting { Key = "keep-backups",    Kind = Kind.Int,  Min = 0, Max = 10000,   Default = "2", Help = "catalog backups and scan summaries kept (0 = all)" },
+            new Setting { Key = "keep-backups",    Kind = Kind.Int,  Min = 0, Max = 10000,   Default = "1", Help = "backups of the catalog and the store, and scan summaries, kept (0 = all)" },
             new Setting { Key = "long-track-mins", Kind = Kind.Int,  Min = 1, Max = 10000,   Default = "30", Help = "minutes that count as a long track" },
             new Setting { Key = "max-duration",    Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "48000", Help = "skip tracks longer than this (s)" },
             new Setting { Key = "stage-dir",       Kind = Kind.Text, Default = "%TEMP%\\.truedat-stage", Help = "where staged copies go" },

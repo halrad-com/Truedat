@@ -141,6 +141,8 @@ namespace Truedat.Store
             string backup = global::Truedat.WorkFolder.BackupPath(db.Path, $"{name}.bak.{label}.{stamp}");
             for (int n = 2; File.Exists(backup); n++) backup = global::Truedat.WorkFolder.BackupPath(db.Path, $"{name}.bak.{label}.{stamp}-{n}");   // two in one second (self-tests) never collide
             db.Exec($"VACUUM INTO '{backup.Replace("'", "''")}';");
+            // A copy is made to undo one change, and nothing removed one afterwards: the newest keep-backups are kept, this one included.
+            StoreTransfer.RotateBackupsAndSay(db.Path, global::Truedat.Program._keepBackups, protect: backup);
             return backup;
         }
 

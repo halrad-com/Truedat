@@ -916,10 +916,10 @@ namespace Truedat
             Console.WriteLine("                      <out> the catalog is rewritten in place (backup archived first); give");
             Console.WriteLine("                      <out> and the source is left untouched. Same lossless round-trip —");
             Console.WriteLine("                      use it to read a catalog, then --compact to put it back.");
-            Console.WriteLine("  --keep-backups N    Keep the newest N timestamped catalog backups after --fixup / --remap /");
-            Console.WriteLine("                      --merge-moods / --migrate (rotation, never truncation; 0 = keep all,");
-            Console.WriteLine("                      default 2). Backups are compressed .zip; the scan summary's");
-            Console.WriteLine("                      Backups line shows how much smaller than a plain copy.");
+            Console.WriteLine("  --keep-backups N    Keep the newest N backups of the catalog (after --fixup / --remap /");
+            Console.WriteLine("                      --merge-moods / --migrate) and of the store (before a schema update,");
+            Console.WriteLine("                      --purge, --remap, a repair or a restore), and the same number of saved");
+            Console.WriteLine("                      scan summaries (rotation, never truncation; 0 = keep all, default 1).");
             Console.WriteLine("                      Also how many saved scan summaries are kept (see the config key");
             Console.WriteLine("                      scan-summary); one you rename is never rotated out.");
             Console.WriteLine("  --keep-runs N       With a store: keep the newest N runs per track and producer in its run");
@@ -1777,10 +1777,10 @@ namespace Truedat
         internal static bool _fileMd5Enabled = false;
         internal static bool _storeMachineAdopt = false;   // --machine-adopt: every path that writes a store reads this — the import AND the store-backed verbs (review 2026-10-24 #3: --fixup --remap had adoption hard-coded on)
 
-        // --keep-backups N: how many timestamped catalog backups to keep after a
-        // mutating mode (--fixup / --remap / --merge-moods / --migrate) writes one.
-        // Rotation, never truncation — 0 keeps everything. Default 2 (operator 2026-11-06).
-        internal static int _keepBackups = 2;
+        // --keep-backups N: how many timestamped backups to keep of the catalog (after --fixup / --remap / --merge-moods / --migrate)
+        // and of the store (before a schema update, a --purge, a --remap, a repair, a restore), and how many saved scan summaries.
+        // Rotation, never truncation — 0 keeps everything. Default 1 (operator 2026-12-13: "stop keeping everything by default").
+        internal static int _keepBackups = 1;
 
         /// <summary>--keep-runs N / config keep-runs: how many runs per copy and producer the store keeps (0 = all, the default). Applied
         /// at the end of a library or folder scan, before the store is compacted (<see cref="CompactStoreAfterScan"/>).</summary>
@@ -13870,6 +13870,10 @@ namespace Truedat
                     Console.WriteLine($"  [store compacted: {c.BytesBefore:N0} -> {c.BytesAfter:N0} bytes ({100.0 * (c.BytesAfter - c.BytesBefore) / Math.Max(1, c.BytesBefore):+0.0;-0.0;0.0}%) in {c.Seconds:F1} s]");
             }
             catch (Exception ex) { LogNote($"  NOTE: store not compacted ({ex.Message}); the next scan retries"); }
+            // ...and the store copies earlier runs left beside it rotate here too, so a library already holding a pile of them does not
+            // wait for its next schema upgrade or purge to give the space back.
+            try { global::Truedat.Store.StoreTransfer.RotateBackupsAndSay(storePath, _keepBackups); }
+            catch (Exception ex) { LogNote($"  NOTE: older store copies not removed ({ex.Message}); the next scan retries"); }
             ReportRunHistory(storePath, removedRuns);
         }
 

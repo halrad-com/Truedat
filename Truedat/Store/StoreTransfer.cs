@@ -312,6 +312,18 @@ namespace Truedat.Store
         /// restore's <c>.bak.&lt;stamp&gt;.db</c> — and by NAME every <c>v…</c> sorts above every dated one, so a name sort deleted the
         /// undo snapshot a restore had just made (codex review 2026-10-20 #4). Newest is by write time; <paramref name="protect"/>
         /// is never deleted.</summary>
+        /// <summary>The rotation with the one line an operator sees, used wherever a store copy is made or a scan ends. Field report
+        /// 2026-12-13: four copies and 2.8 GB beside a library whose keep-backups is 2 — the setting was honoured by this rotation and
+        /// this rotation had exactly one caller, --restore, so every copy a schema upgrade, a --purge or a --remap made was kept for
+        /// good. The number means the number.</summary>
+        internal static int RotateBackupsAndSay(string storePath, int keepN, string? protect = null)
+        {
+            int removed = RotateStoreBackups(storePath, keepN, protect);
+            if (removed > 0)
+                StoreLog.Notice($"{removed} older store {(removed == 1 ? "copy" : "copies")} removed; the newest {keepN} {(keepN == 1 ? "is" : "are")} kept (--keep-backups)");
+            return removed;
+        }
+
         internal static int RotateStoreBackups(string storePath, int keepN, string? protect = null)
         {
             if (keepN <= 0) return 0;

@@ -158,6 +158,23 @@ namespace Truedat.Store
                     $"rotation: with --keep-backups 1 beside a migration backup, the undo snapshot this restore just made survives ({Path.GetFileName(third.BackupPath ?? "(none)")}: {(third.BackupPath != null && File.Exists(third.BackupPath) ? "present" : "DELETED")})");
                 assert(Directory.GetFiles(d.Root, Path.GetFileName(store) + ".bak.*").Length == 1, "rotation: exactly one backup is kept, the newest");
 
+                // Field report 2026-12-13: four store copies and gigabytes of them beside a library whose keep-backups is 2. Every copy a
+                // schema migration, a --purge or a --remap made was kept for good: RotateStoreBackups honoured the setting but had exactly
+                // one caller, --restore. The copy is made where the store is about to change, so the rotation belongs with the copy.
+                var keepWas = Program._keepBackups;
+                try
+                {
+                    Program._keepBackups = 2;
+                    var made = new List<string>();
+                    using (var os = OpenStore.Open(store, create: false, "selftest", DateTime.UtcNow.ToString("o")))
+                    using (StoreLog.Quiet())
+                        for (int i = 0; i < 4; i++) made.Add(SchemaMigrator.BackupBeside(os.Db, "v" + i));
+                    var left = Directory.GetFiles(d.Root, Path.GetFileName(store) + ".bak.*").Length;
+                    assert(left == 2 && File.Exists(made[3]),
+                        $"store backups: a migration/purge/remap copy rotates under --keep-backups, like the catalog's, and the one just made is kept ({left} left of 4 made)");
+                }
+                finally { Program._keepBackups = keepWas; }
+
                 // Execution review D2: --restore into a MISSING store floored the new generation on the replaced store only (there was none),
                 // so it republished the files at a generation LOWER than the catalog on disk — a consumer holding the higher one never
                 // looks again. The floor has to include what the published files already say.
