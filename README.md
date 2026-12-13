@@ -185,7 +185,7 @@ Edges can only be folded while the extractor reads the audio, so a cache hit fol
 
 **`mbxedges.v1.json`** carries the edges for a reader that does not open the store: per track, keyed by `audioStreamSha256`, the head and tail rows. It is written from the store after a scan that added edge rows, and by `--edges-export [path]`.
 
-Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--machine-adopt` (the library lives on this computer now; a scan does the same by itself), `--export-root <path>` (when a store has several roots), `--store-summary` / `--store-summary-min` (a short block about a library's keys, edges and feature ranges that is safe to paste in public), `--no-publish` (store only; needs a reader that opens the store), `--defer-publish` (one `--analyze-file` run saves to the store and leaves the published files for the next run).
+Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--adopt-store <store or its folder>` (another computer scanned the same music: take its store, with `--remap "<old>=<new>"` when the music is in another folder here), `--machine-adopt` (the library lives on this computer now; a scan does the same by itself), `--export-root <path>` (when a store has several roots), `--store-summary` / `--store-summary-min` (a short block about a library's keys, edges and feature ranges that is safe to paste in public), `--no-publish` (store only; needs a reader that opens the store), `--defer-publish` (one `--analyze-file` run saves to the store and leaves the published files for the next run).
 
 #### Looking through the store (`--browse`)
 
@@ -326,6 +326,7 @@ Exclusions
 Store
   --store [db] / --no-store, --store-dir <dir>, --edges / --no-edges, --edge-arrays / --no-edge-arrays,
   --chromaprint / --no-chromaprint, --tag-capture / --no-tag-capture,
+  --adopt-store <store or its folder> [--remap <old>=<new>] [--dry-run],
   --purge <capture> [--dry-run], --edges-export [path], --store-import, --library-root <path>,
   --root-role primary|mirror|endpoint, --machine-adopt, --store-export <out.json>, --export-root <path>,
   --store-roundtrip <catalog>, --store-info, --store-vacuum [--page-size N], --store-summary,
@@ -363,6 +364,9 @@ truedat.exe "iTunes Music Library.xml" --fixup
 
 REM Re-key a catalog from one root to another
 truedat.exe --fixup --remap "D:\Music\=\\nas\share\Music\" mbxmoods.json
+
+REM Take the finished store of another computer that scanned the same music
+truedat.exe --adopt-store "\\other\Library" --remap "E:\music=D:\music"
 
 REM One file
 truedat.exe --analyze-file "C:\Music\song.mp3" --json-output

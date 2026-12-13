@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -213,6 +213,7 @@ namespace Truedat
                         ("--prune-excluded", "--prune-excluded" + named),
                         ("--merge-moods", "--merge-moods --merge-source " + Q(catalog) + " --merge-source " + Q(Path.Combine(lib, "a.json")) + " --merge-output " + Q(catalog) + " --store " + Q(store)),
                         ("--restore", "--restore " + Q(Path.Combine(lib, "a.json")) + named),
+                        ("--adopt-store", "--adopt-store " + Q(elsewhere) + named),
                         ("--compact", "--compact" + named),
                         ("--prettify", "--prettify" + named),
                         ("--review-ignore", "--review-ignore " + Q(Path.Combine(music, "t0.wav")) + named),

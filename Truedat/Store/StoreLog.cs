@@ -38,6 +38,16 @@ namespace Truedat.Store
             return scope;
         }
 
+        /// <summary>Scope for work on a copy that is about to be installed or thrown away: what opening it did (a schema update, the
+        /// backup of it) is not news about the reader's store, and the notice named a backup file deleted a moment later. Under
+        /// <c>--audit</c> it suppresses nothing.</summary>
+        internal static IDisposable WorkingCopy()
+        {
+            var scope = new Restore(Threshold);
+            if (Threshold == StoreLogLevel.Notice) Threshold = StoreLogLevel.Error;
+            return scope;
+        }
+
         sealed class Restore : IDisposable
         {
             readonly StoreLogLevel _saved;

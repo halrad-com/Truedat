@@ -1064,6 +1064,11 @@ namespace Truedat
             Console.WriteLine("  --tag-capture       With a store: also keep what each file's tags declare and the list of its tag items.");
             Console.WriteLine("                      Off by default. Config key: tag-capture; --no-tag-capture overrides it for one run.");
             Console.WriteLine("                      What a store already holds stays.");
+            Console.WriteLine("  --adopt-store <store or its folder> [--remap <old>=<new>] [--dry-run]");
+            Console.WriteLine("                      Another computer scanned the same music: take its finished store instead of analyzing");
+            Console.WriteLine("                      again. --remap names its music folder and the one here (once per library folder), like");
+            Console.WriteLine("                      --adopt-store \\\\other\\Library --remap E:\\music=D:\\music. Its store is only read; the store it");
+            Console.WriteLine("                      replaces here is kept, and --restore brings it back. Refused when the files are not here.");
             Console.WriteLine("  --purge <capture> [--dry-run]");
             Console.WriteLine("                      With --store: remove what a capture already wrote. One of: " + string.Join(", ", global::Truedat.Store.PurgeCommand.Captures) + ".");
             Console.WriteLine("                      Turning a capture off stops it writing and removes nothing; this is the removal. Copies");
@@ -1219,6 +1224,8 @@ namespace Truedat
             "edge-arrays", "edge-arrays-drop", "no-edge-arrays",
             // the one way a capture's stored rows leave the store (PurgeCommand); --edge-arrays-drop is its published alias
             "purge",
+            // another computer's finished store becomes this library's (AdoptStore); never a config key
+            "adopt-store",
             // what a store keeps beyond the analysis, each off by default (config keys `chromaprint`, `tag-capture`); the --no- flags are one-run overrides
             "chromaprint", "no-chromaprint", "tag-capture", "no-tag-capture",
             // the saved end-of-scan summary (config key `scan-summary`, default true; the parser accepts the injected flag, the scan reads the value)
@@ -3106,6 +3113,7 @@ namespace Truedat
             var parallelism = Math.Max(1, Environment.ProcessorCount - 2);
             string? xmlPath = null;
             bool fixupMode = false;
+            var remapPairs = new List<string>();   // every --remap typed: --adopt-store moves each of that store's library folders
             string? remapPrefix = null;  // --remap "<old>=<new>" with --fixup: wholesale prefix swap, no XML lookup
             bool verifyMode = false;
             bool statsMode = false;   // --stats: read-only catalog summary over mbxmoods.json
@@ -3131,6 +3139,7 @@ namespace Truedat
             bool edgesExportMode = false;         // --edges-export [path]: mbxedges.v1.json from the store (default: beside the catalog)
             bool edgeArrays = false;              // T05 --edge-arrays / config edge-arrays: keep the edge arrays (opt-in capture); default = the scalar row
             bool edgeArraysDropMode = false;      // T05 --edge-arrays-drop [--dry-run]: the explicit discard of captured arrays
+            string? adoptStoreSource = null;      // --adopt-store <their store> [--remap old=new] [--dry-run]: take another computer's finished store
             string? purgeCapture = null;          // --purge <capture> [--dry-run]: the explicit discard of any opt-in capture
             bool noEdgeArrays = false;            // TDA F5: the one-run override of config edge-arrays = true (sticky tracks still keep theirs)
             string? edgesExportPath = null;
@@ -3302,7 +3311,7 @@ namespace Truedat
                 else if (canonical == "no-config") { }
                 else if (canonical == "fixup-after-scan") _fixupAfterScan = true;
                 else if (canonical == "fixup") fixupMode = true;
-                else if (canonical == "remap" && i + 1 < args.Length) remapPrefix = args[++i];
+                else if (canonical == "remap" && i + 1 < args.Length) remapPairs.Add(remapPrefix = args[++i]);
                 else if (canonical == "verify") verifyMode = true;
                 else if (canonical == "stats") statsMode = true;
                 else if (canonical == "store") storePath = ArgValueFollows(args, i, _argsFromConfig.Length) ? args[++i] : "";
@@ -3468,6 +3477,7 @@ namespace Truedat
                 else if (canonical == "no-tag-capture") noTagCapture = true;
                 else if (canonical == "edge-arrays-drop") edgeArraysDropMode = true;
                 else if (canonical == "purge" && i + 1 < args.Length) purgeCapture = args[++i];
+                else if (canonical == "adopt-store" && i + 1 < args.Length) adoptStoreSource = args[++i];
                 else if (canonical == "no-store") noStore = true;
                 else if (canonical == "no-publish") noPublish = true;
                 else if (canonical == "publish") publishTyped = true;
@@ -3620,6 +3630,25 @@ namespace Truedat
             if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = 1; return; }
             if (workBudgetText != null && (analyzeFilePath != null || fileListMode || folderPath != null))
                 Console.Error.WriteLine("  WARNING: --budget caps the library scan; it does nothing in --analyze-file / --file-list / --folder");
+            // --adopt-store is how a computer that has never run truedat gets its library, so there may be no catalog to find: the
+            // place is then the one beside the library XML, named or discovered. Never the current folder by default.
+            if (adoptStoreSource != null)
+            {
+                if (analyzeFileMoods == null && (xmlPath == null || xmlPath.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var found = xmlPath == null ? DiscoverAnchorCatalog() : null;
+                    if (found == null)
+                        try { var xml = ResolveITunesXml(xmlPath); if (File.Exists(xml)) found = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(xml)) ?? ".", MoodsFileName); } catch { }
+                    if (found == null)
+                    {
+                        Console.Error.WriteLine("Error: --adopt-store found no library here to give the store to. Name it: truedat \"<library>.xml\" --adopt-store ..., or --moods <path to mbxmoods.json>. Nothing was changed.");
+                        Environment.ExitCode = 2;
+                        return;
+                    }
+                    analyzeFileMoods = found;
+                }
+                if (storePath == null) storePath = "";   // this library's store, at its own place, whether or not there is one yet
+            }
             // --moods library: resolved here, before anything (the store first of all) is resolved against the catalog.
             if (string.Equals(analyzeFileMoods, "library", StringComparison.OrdinalIgnoreCase) && !File.Exists(analyzeFileMoods!))
             {
@@ -4352,6 +4381,17 @@ namespace Truedat
                 if (!TakeLibrary("--edges-export", _storeCatalogPath, _storePath)) return;
                 SettleWorkForStoreVerb(_storeCatalogPath, _storePath);   // item B: its record carries workFolder
                 Environment.ExitCode = RunEdgesExport(_storePath, edgesExportPath ?? _edgesCompanionPath, _edgeSettings);
+                return;
+            }
+            if (adoptStoreSource != null)
+            {
+                string adoptCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _)!;   // resolved above, with the store
+                if (!dryRun)
+                {
+                    if (!TakeLibrary("--adopt-store", adoptCatalog, _storePath)) return;
+                    SettleWorkForStoreVerb(adoptCatalog, _storePath);
+                }
+                Environment.ExitCode = RunAdoptStore(adoptStoreSource, remapPairs, _storePath!, adoptCatalog, dryRun);
                 return;
             }
             if (edgeArraysDropMode) purgeCapture = "edge-arrays";   // the published name for one capture's discard
@@ -12869,14 +12909,14 @@ namespace Truedat
         /// when the restored bytes are older), and the record names both so the hub and the operator can see what
         /// happened. An archive whose store is damaged or from a newer schema is refused before anything is replaced.
         /// </summary>
-        internal static int RunStoreRestore(string archivePath, string storePath, string destCatalog, Func<int>? finish = null)
+        internal static int RunStoreRestore(string archivePath, string storePath, string destCatalog, Func<int>? finish = null, global::Truedat.Store.AdoptStore? adopt = null)
         {
-            Console.WriteLine("=== Restore Mode (store) ===");
-            Console.WriteLine($"  Archive:     {archivePath}");
+            Console.WriteLine(adopt == null ? "=== Restore Mode (store) ===" : "=== Adopt Store ===");
+            Console.WriteLine($"  {(adopt == null ? "Archive:  " : "From:     ")}   {archivePath}");
             Console.WriteLine($"  Store:       {storePath}");
             Console.WriteLine($"  Publishes:   {destCatalog}");
 
-            var rec = global::Truedat.Store.StoreResult.Begin("restore");
+            var rec = global::Truedat.Store.StoreResult.Begin(adopt == null ? "restore" : "adopt-store");
             rec.Store = new global::Truedat.Store.StoreResultStore { Path = Path.GetFullPath(storePath), TruedatVersion = VersionInfo.Display };
             int Fail(string sentence, int exit)
             {
@@ -12896,9 +12936,10 @@ namespace Truedat
             if (File.Exists(destCompanion) && global::Truedat.Store.CatalogOrigin.TryReadHead(destCompanion, global::Truedat.Store.CatalogOrigin.CompanionContractV1, out var destComp))
                 filesGeneration = Math.Max(filesGeneration, destComp.Generation);
             global::Truedat.Store.StoreTransfer.RestoreResult restored;
-            try { restored = global::Truedat.Store.StoreTransfer.RestoreStore(archivePath, storePath, _keepBackups, filesGeneration); }
-            catch (global::Truedat.Store.StoreException ex) { return Fail("Error: restore refused: " + ex.Message, 1); }
-            catch (Exception ex) { return Fail($"Error: restore failed: {ex.Message}", 1); }
+            try { restored = global::Truedat.Store.StoreTransfer.RestoreStore(archivePath, storePath, _keepBackups, filesGeneration, adopt); }
+            catch (global::Truedat.Store.StoreException ex) { return Fail(adopt == null ? "Error: restore refused: " + ex.Message : AdoptRefused(ex.Message), 1); }
+            catch (Exception ex) { return Fail($"Error: {(adopt == null ? "restore" : "--adopt-store")} failed: {ex.Message}", 1); }
+            if (adopt != null) PrintAdopted(adopt);
 
             if (restored.BackupPath != null) Console.WriteLine($"Backup: {restored.BackupPath}");
             // The INSTALLED store's schema: an archive from an earlier release is brought up to date before it is installed.
@@ -12936,6 +12977,52 @@ namespace Truedat
             if (finished != 0)
                 return Fail("Error: the store was restored and the files published from it, but the archive's rule files could not all be put back (see above).", finished);
             global::Truedat.Store.StoreResult.Write(storePath, rec, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
+            return 0;
+        }
+
+        static string AdoptRefused(string why)
+            => "Error: --adopt-store: " + why.TrimEnd('.') + "." + (why.Contains("othing was replaced") || why.Contains("left as it was") ? "" : " Nothing was changed.");
+
+        static void PrintAdopted(global::Truedat.Store.AdoptStore a)
+        {
+            foreach (var (from, to) in a.Folders) Console.WriteLine(from == to ? $"  Folder:      {to}" : $"  Folder:      {from} -> {to}");
+            Console.WriteLine($"  Files:       {a.Files:N0} from {a.FromHost}; {a.Found:N0} of {a.Sampled:N0} checked are on this computer");
+        }
+
+        /// <summary>--adopt-store &lt;their store&gt; [--remap old=new ...] [--dry-run]: another computer that scanned the same music has
+        /// a finished store; it becomes this library's, with its folders moved to where the music is here, and the catalog, sidecar and
+        /// companion are published from it (operator 2026-12-13). The same steps --restore takes, so the store it replaces is kept the
+        /// same way. Their store is only read.</summary>
+        internal static int RunAdoptStore(string source, IEnumerable<string> remaps, string storePath, string catalog, bool dryRun)
+        {
+            global::Truedat.Store.AdoptStore adopt;
+            try
+            {
+                adopt = new global::Truedat.Store.AdoptStore(source, remaps, () =>
+                {
+                    // A catalog the store being replaced did not write holds analysis nothing else does: kept, as an import keeps it.
+                    if (CatalogArchive.CatalogFiles(catalog).Count > 0 && (!File.Exists(storePath) || !global::Truedat.Store.CatalogOrigin.TryRead(catalog, out _)))
+                        Console.WriteLine($"Catalog kept:  {(global::Truedat.Store.ImportCommand.PinCatalog(catalog))}");
+                });
+                var notReady = adopt.NotReady(storePath);
+                if (notReady != null) throw new global::Truedat.Store.StoreException(notReady);
+                // The copy, and the one kept of the store it replaces; opening an older one also writes a backup and a log of the copy.
+                long need = new FileInfo(adopt.Source).Length * 3 + (File.Exists(storePath) ? new FileInfo(storePath).Length : 0), free = long.MaxValue;
+                try { free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(storePath))!).AvailableFreeSpace; } catch (Exception) { }   // a share has no DriveInfo
+                if (free < need) throw new global::Truedat.Store.StoreException($"{need / 1048576:N0} MB is needed beside {storePath} and {free / 1048576:N0} MB is free");
+            }
+            catch (Exception ex) when (ex is global::Truedat.Store.StoreException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine(AdoptRefused(ex.Message));
+                return 1;
+            }
+            if (!dryRun) return RunStoreRestore(adopt.Source, storePath, catalog, adopt: adopt);
+
+            try { global::Truedat.Store.StoreTransfer.RestoreStore(adopt.Source, storePath, _keepBackups, 0, adopt, dryRun: true); }
+            catch (Exception ex) { Console.Error.WriteLine(AdoptRefused(ex.Message)); return 1; }
+            Console.WriteLine($"--adopt-store --dry-run: {adopt.Source} would become {storePath}");
+            PrintAdopted(adopt);
+            Console.WriteLine("Nothing was changed.");
             return 0;
         }
 
@@ -16437,6 +16524,7 @@ namespace Truedat
             ["file-list"] = "a path",             ["folder"] = "a path",
             ["keep-backups"] = "a number",        ["level"] = "a level",
             ["keep-runs"] = "a number",         ["purge"] = "a capture",
+            ["adopt-store"] = "a store, or the folder it is in",
             ["library-root"] = "a path",          ["long-track-mins"] = "a number",
             ["max-duration"] = "a number",        ["merge-output"] = "a path",
             ["review-ignore"] = "a path",         ["review-unignore"] = "a path",
@@ -19232,6 +19320,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TagCompactSelfTest.Run(Assert);
             StoreSizeSelfTest.Run(Assert);
             PurgeSelfTest.Run(Assert);
+            AdoptStoreSelfTest.Run(Assert);
             SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma

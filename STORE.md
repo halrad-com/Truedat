@@ -250,9 +250,9 @@ on open, and the scans after that analyze its older tracks again until none is l
 | `truedat.db.bak.v<N>.<time>` | a schema update from version N |
 | `truedat.db.bak.remap.<time>` | `--fixup --remap` |
 | `truedat.db.bak.roots.<time>` | merging duplicate library folders |
-| `truedat.db.bak.<time>.db` | a restore |
+| `truedat.db.bak.<time>.db` | a restore, or `--adopt-store` |
 
-They are full copies. `--keep-backups` trims them only when a restore runs, so once the store works for you, delete the old
+They are full copies. `--keep-backups` trims them only when a restore or `--adopt-store` runs, so once the store works for you, delete the old
 ones yourself.
 
 **Run history.** Every full scan adds to `run`, and the scan summary prints its size. `--keep-runs N` (config `keep-runs`,
@@ -291,6 +291,13 @@ runs. Don't write to the store with another tool.
 - **`--merge-moods`** takes catalogs and other stores as `--merge-source`. The later source wins a path, but only with what it
   carries: a missing or null field never clears a stored value. From another store come descriptions and file facts, not its
   edges, conflicts or run history. `--chunk` shards run without a store, so they merge as catalogs.
+- **`--adopt-store <store or its folder>`** takes the finished store of another computer that scanned the same music, so this one
+  need not analyze it again. `--remap "E:\music=D:\music"` names their library folder and the one here, once per library folder;
+  every file moves with it, the ones never analyzed included. Their store is only read, and must not be in use by a truedat or
+  hold changes in `truedat.db-wal`. It is copied and checked first: it has to open, and at least half of 200 files spread over the
+  library have to be on this computer, or nothing changes. Then it replaces this library's store the way a restore does, with the
+  old one kept, and the catalog files are published from it. A library with no catalog yet can be named by its XML. `--dry-run`
+  does all the checks and stops there. The review list and exclusion rules here stay as they are.
 - **Moving to another computer.** Copy the library and scan. The first scan there makes the store that computer's and says so once.
   If the music is at a different path, first run
   `truedat --fixup --remap "<old>\=<new>\" mbxmoods.json --machine-adopt`. Folders registered as `mirror` or `endpoint` stay with

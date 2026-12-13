@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -108,7 +108,8 @@ namespace Truedat.Store
         /// <summary>What a candidate store file has to be: it opens, it passes SQLite's own integrity check, and its
         /// schema is one this build reads. Throws <see cref="StoreException"/> naming the defect otherwise — a restore
         /// refuses a damaged or future store BEFORE the live one is replaced.</summary>
-        internal static StoreCopy Validate(string candidate)
+        /// <param name="inArchive">How a refusal says where the store came from; empty for --adopt-store, whose source is no archive.</param>
+        internal static StoreCopy Validate(string candidate, string inArchive = " in the archive")
         {
             int schema; long generation; int entries;
             try
@@ -116,12 +117,12 @@ namespace Truedat.Store
                 using var db = SqliteDb.Open(candidate, create: false);
                 var check = db.ExecScalar("PRAGMA quick_check;");
                 if (!string.Equals(check, "ok", StringComparison.OrdinalIgnoreCase))
-                    throw new StoreException($"the store in the archive fails SQLite's integrity check ({check ?? "no answer"}); nothing was replaced.");
+                    throw new StoreException($"the store{inArchive} fails SQLite's integrity check ({check ?? "no answer"}); nothing was replaced.");
                 schema = SchemaMigrator.ReadVersion(db);
                 if (schema <= 0)
-                    throw new StoreException("the file in the archive is a database but not a truedat store (no schema version); nothing was replaced.");
+                    throw new StoreException($"the file{inArchive} is a database but not a truedat store (no schema version); nothing was replaced.");
                 if (schema > StoreSchema.CurrentVersion)
-                    throw new StoreException($"the store in the archive is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}; "
+                    throw new StoreException($"the store{inArchive} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}; "
                         + "nothing was replaced. Restore it with the truedat that wrote it, or upgrade truedat.");
                 generation = ReadGeneration(db);
                 entries = (int)(ToLong(db.ExecScalar("SELECT COUNT(*) FROM track_location WHERE state <> 'retired';")) ?? 0);
@@ -129,7 +130,7 @@ namespace Truedat.Store
             catch (StoreException) { throw; }
             catch (Exception ex)
             {
-                throw new StoreException($"the file in the archive is not a readable store ({ex.Message}); nothing was replaced.");
+                throw new StoreException($"the file{inArchive} is not a readable store ({ex.Message}); nothing was replaced.");
             }
             return new StoreCopy(candidate, new FileInfo(candidate).Length, Sha256File(candidate), schema, generation, entries);
         }
@@ -157,8 +158,12 @@ namespace Truedat.Store
         /// <param name="filesGeneration">The generation the PUBLISHED files beside the destination already carry (the catalog's origin, the
         /// companion's), or 0. The restored store's generation must exceed this too: with the destination store MISSING there is no
         /// replaced store to floor on, and the files still say what a consumer last saw (execution review 2026-10-21, D2).</param>
-        internal static RestoreResult RestoreStore(string archivePath, string storePath, int keepBackups, long filesGeneration = 0)
+        /// <param name="adopt">--adopt-store: the source is another computer's live store, copied by its own rules, and its folders are
+        /// moved in the staged copy before anything here is replaced.</param>
+        /// <param name="dryRun">Stage, validate and prepare, then remove the staged copy: nothing is replaced.</param>
+        internal static RestoreResult RestoreStore(string archivePath, string storePath, int keepBackups, long filesGeneration = 0, AdoptStore? adopt = null, bool dryRun = false)
         {
+            string inArchive = adopt == null ? " in the archive" : "";
             var store = Path.GetFullPath(storePath);
             var dir = Path.GetDirectoryName(store);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir!);
@@ -184,25 +189,27 @@ namespace Truedat.Store
             // labs 2026-10-24 finding 5: a torn zip, a missing entry or a full volume is the ARCHIVE failing to be read, and said so;
             // folded into the open's catch it read "the store in the archive cannot be opened by this build" and sent the operator to
             // schema versions.
-            try { ExtractStoreTo(archivePath, staged); }
+            try { if (adopt != null) adopt.CopyTo(staged); else ExtractStoreTo(archivePath, staged); }
             catch (StoreException) { DeleteStaged(staged); throw; }
             catch (Exception ex)
             {
                 DeleteStaged(staged);
-                throw new StoreException($"the archive could not be read ({ex.Message}): {archivePath}; nothing was replaced.");
+                throw new StoreException($"{(adopt == null ? "the archive" : "the store")} could not be read ({ex.Message}): {archivePath}; nothing was replaced.");
             }
             try
             {
-                candidate = Validate(staged);   // the archive's store as it was written: its schema, its generation
+                candidate = Validate(staged, inArchive);   // the archive's store as it was written: its schema, its generation
                 // codex 2026-10-23 F2: everything this build does when it opens a store — the schema migration, the root fold, the
                 // flatness conversion, the verdict derivation — runs on the STAGED copy, so a candidate the validator accepts but this
                 // build cannot open is refused while the working store is still in place. It used to be installed first and opened
                 // second, and the refusal left an unopenable store where the working one had been. The generation is set here too,
                 // so the restored store is never opened again after the swap.
+                using (StoreLog.WorkingCopy())
                 using (var os = OpenStore.Open(staged, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 using (var tx = os.Db.BeginTransaction())
                 {
                     installedSchema = SchemaMigrator.ReadVersion(os.Db);
+                    adopt?.Prepare(os, dryRun);
                     generation = os.Dal.AdvanceGeneration();
                     CopyChange.NewEpoch(os.Dal);   // S7-3: the restored numbers can repeat ones a reader saw for another state
                     if (generation <= floor)
@@ -219,8 +226,10 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 DeleteStaged(staged);
-                throw new StoreException($"the store in the archive cannot be opened by this build ({ex.Message}); nothing was replaced.");
+                throw new StoreException($"the store{inArchive} cannot be opened by this build ({ex.Message}); nothing was replaced.");
             }
+
+            if (dryRun) { DeleteStaged(staged); return new RestoreResult(candidate, null, generation, installedSchema); }
 
             // The store being replaced becomes a snapshot of its own, so this is reversible by the same command.
             string? backup = null;

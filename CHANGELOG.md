@@ -12,9 +12,11 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - `truedat --store-info` shows about how much space each feature takes in the store, biggest first: fingerprints, tags, edges, run history and the analysis itself.
 - `--purge <capture>` removes what a capture already stored: `chromaprint`, `tags`, `edges`, `edge-arrays` or `smfm`. Turning a capture off only stops new data; this removes the old. It keeps a copy of the store first, then shrinks the file. Getting purged data back means reading the audio files again. `--dry-run` shows what would go and changes nothing.
+- `--adopt-store <their store>` takes the finished store from another computer that scanned the same music, so this one does not have to analyze it again. `--remap "E:\music=D:\music"` names the music folder there and here. It checks that the files are on this computer before changing anything, keeps the store it replaces, and only reads the other computer's. `--dry-run` shows what it would do.
 
 ### Changed
 
+- Chromaprint fingerprints take about a quarter less space in the store. The next library scan converts the ones already there; no audio is read.
 - FFmpeg 9.1, the stable release, in place of the October snapshot.
 - `--edge-arrays-drop` is now another name for `--purge edge-arrays`, so it also keeps a copy of the store first and shrinks the file afterwards.
 
