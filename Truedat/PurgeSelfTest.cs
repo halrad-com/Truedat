@@ -20,6 +20,11 @@ namespace Truedat
             TestChromaprint(assert, dryRun: false);
             TestTags(assert);
             TestNothingStored(assert);
+            TestSmfm(assert);
+            TestEdges(assert);
+            TestTagsReachReaders(assert);
+            TestDryRunWritesNothing(assert, schema: 7);
+            TestDryRunWritesNothing(assert, schema: 0);
         }
 
         static string NewDir() { var d = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "purge-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
@@ -98,9 +103,7 @@ namespace Truedat
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 {
                     genBefore = os.Dal.Generation();
-                    using var tx = os.Db.BeginTransaction();
-                    r = PurgeCommand.Purge(os.Dal, "chromaprint", dryRun);
-                    tx.Complete();
+                    r = dryRun ? PurgeCommand.Count(os.Db, "chromaprint") : PurgeCommand.Purge(os.Dal, "chromaprint");
                 }
                 assert(before == 2, $"purge chromaprint ({what}): the fixture stored a fingerprint and its duration");
                 // 2 value rows (the fingerprint and its duration) + the run that wrote them: the dry run and the purge
@@ -132,7 +135,7 @@ namespace Truedat
                 Seed(store);
                 PurgeCommand.Result r;
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
-                using (var tx = os.Db.BeginTransaction()) { r = PurgeCommand.Purge(os.Dal, "tags", false); tx.Complete(); }
+                    r = PurgeCommand.Purge(os.Dal, "tags");
                 Program.ReclaimTagStrings(store);   // what the verb does after its transaction: the reclaim owns its own
 
                 long facts = Count(store, "SELECT count(*) FROM tag_fact_c;"), copies = Count(store, "SELECT count(*) FROM tag_copy;");
@@ -158,10 +161,123 @@ namespace Truedat
                 Seed(store);
                 PurgeCommand.Result r;
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
-                using (var tx = os.Db.BeginTransaction()) { r = PurgeCommand.Purge(os.Dal, "smfm", false); tx.Complete(); }
+                    r = PurgeCommand.Purge(os.Dal, "smfm");
                 assert(r.Rows == 0 && r.Bytes == 0, $"purge smfm: a capture with nothing stored removes nothing and says so ({r.Rows} rows)");
             }
             catch (Exception ex) { assert(false, "purge smfm: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        static string Sha(string file) { using var h = System.Security.Cryptography.SHA256.Create(); using var f = File.OpenRead(file); return BitConverter.ToString(h.ComputeHash(f)).Replace("-", ""); }
+
+        /// <summary>A capture whose tables point at each other: the blocks name their copy, so the rows must go whatever order the map
+        /// lists them in, and a reader of the copy's change number must see it move (review 2026-12-13).</summary>
+        static void TestSmfm(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Store(dir);
+            try
+            {
+                Seed(store);
+                long with, without, seen;
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                {
+                    var locs = Locations(os); with = locs[0]; without = locs[1];
+                    using var tx = os.Db.BeginTransaction();
+                    SmfmStore.Write(os.Dal, with, SmfmCaptureSelfTest.Payload(), "flac", "t");
+                    tx.Complete();
+                }
+                seen = Count(store, "SELECT coalesce(max(change_seq), 0) FROM track_copy;");
+                long blocks = Count(store, "SELECT count(*) FROM smfm_block;");
+                int exit = Program.RunPurge(store, "smfm", dryRun: false);
+                assert(blocks > 0 && exit == 0 && Count(store, "SELECT count(*) FROM smfm_block;") == 0 && Count(store, "SELECT count(*) FROM smfm_copy;") == 0,
+                    $"purge smfm: a store that holds blocks gives them up, blocks and copies both (had {blocks} blocks, exit {exit})");
+                assert(Count(store, "SELECT count(*) FROM track_content;") == 2, "purge smfm: the analysis is untouched");
+                assert(Count(store, $"SELECT count(*) FROM track_copy WHERE change_seq > {seen} AND location_id = {with};") == 1
+                       && Count(store, $"SELECT count(*) FROM track_copy WHERE change_seq > {seen} AND location_id = {without};") == 0,
+                    "purge smfm: a reader asking what changed is told of the copy that lost its blocks, and of no other");
+            }
+            catch (Exception ex) { assert(false, "purge smfm (stored): " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        static void TestEdges(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Store(dir);
+            try
+            {
+                Seed(store);
+                var fold = global::Truedat.Edges.EdgeSelfTest.SyntheticFold(dir, 240, true);
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                using (var tx = os.Db.BeginTransaction())
+                {
+                    os.Dal.EnsureProducer("edges", fold.ProducerVersion, "analysis", needsAudio: true);
+                    long run = os.Dal.InsertRun("edges", fold.ProducerVersion, null, null, null, null, DateTime.UtcNow.ToString("o"), null,
+                        Environment.MachineName, VersionInfo.Display, "ok", null, null, null, "fixture");
+                    global::Truedat.Edges.EdgeStore.Write(os.Dal, new string('a', 64), "content_hash:audio-stream-sha256", run, fold, true);
+                    tx.Complete();
+                }
+                long edges = Count(store, "SELECT count(*) FROM edge;"), gen = Count(store, "SELECT value FROM store_meta WHERE key = 'generation';");
+                int exit = Program.RunPurge(store, "edges", dryRun: false);
+                long left = Count(store, "SELECT (SELECT count(*) FROM edge) + (SELECT count(*) FROM segment WHERE set_key LIKE 'edges@%') + (SELECT count(*) FROM value WHERE producer_key = 'edges')"
+                                       + " + (SELECT count(*) FROM run WHERE producer_key = 'edges') + (SELECT count(*) FROM producer WHERE key = 'edges');");
+                assert(edges == 2 && exit == 0 && left == 0, $"purge edges: the rows, the segments, the values, the runs and the producer all go (had {edges} edges, exit {exit}, {left} rows left)");
+                assert(Count(store, "SELECT count(*) FROM value WHERE producer_key = 'fpcalc';") == 2 && Count(store, "SELECT count(*) FROM track_content;") == 2,
+                    "purge edges: the fingerprint and the analysis are untouched");
+                assert(Count(store, "SELECT value FROM store_meta WHERE key = 'generation';") == gen + 1, "purge edges: the published files change, so the generation moves once");
+            }
+            catch (Exception ex) { assert(false, "purge edges: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>"Known" became "not known" (CopyChange.TagsOutdated states the rule): a reader that keeps the highest change number it
+        /// has seen would otherwise hold the purged tags for good.</summary>
+        static void TestTagsReachReaders(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            var store = Store(dir);
+            try
+            {
+                Seed(store);
+                long without;
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                using (var tx = os.Db.BeginTransaction())
+                {
+                    without = Locations(os)[1];   // this copy's tags were never read: nothing of it is purged
+                    os.Db.Exec($"DELETE FROM tag_fact_c WHERE location_id = {without}; DELETE FROM tag_copy WHERE location_id = {without}; UPDATE track_copy SET tags_read_utc = NULL WHERE location_id = {without};");
+                    tx.Complete();
+                }
+                long seen = Count(store, "SELECT coalesce(max(change_seq), 0) FROM track_copy;");
+                int exit = Program.RunPurge(store, "tags", dryRun: false);
+                long told = Count(store, $"SELECT count(*) FROM track_copy WHERE change_seq > {seen};"), wrong = Count(store, $"SELECT count(*) FROM track_copy WHERE change_seq > {seen} AND location_id = {without};");
+                assert(exit == 0 && told == 1 && wrong == 0, $"purge tags: a reader asking what changed is told of the copy that lost its tags, and of no other (exit {exit}, told {told}, wrongly {wrong})");
+                long counter = Count(store, "SELECT value FROM store_meta WHERE key = 'change_seq';"), top = Count(store, "SELECT max(change_seq) FROM track_copy;");
+                assert(counter == top, $"purge tags: the store's own counter names the number it gave ({counter}, {top})");
+            }
+            catch (Exception ex) { assert(false, "purge tags (readers): " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>A preview leaves the file as it was, byte for byte. An older store is not updated to be previewed: the run says so
+        /// and stops (review 2026-12-13: the preview opened the store as a writer, which migrated it). Schema 0 = this build's own.</summary>
+        static void TestDryRunWritesNothing(Action<bool, string> assert, int schema)
+        {
+            var dir = NewDir();
+            var store = Store(dir);
+            string what = schema == 0 ? "current store" : $"schema {schema} store";
+            try
+            {
+                if (schema == 0) Seed(store);
+                else using (var db = SqliteDb.Open(store, true)) SchemaMigrator.Apply(db, VersionInfo.Display, targetVersion: schema);
+                string before = Sha(store);
+                int exit = Program.RunPurge(store, "tags", dryRun: true);
+                bool same = Sha(store) == before;
+                int copies = Directory.GetFiles(dir, "*.bak.*").Length;
+                assert(same && copies == 0, $"purge --dry-run ({what}): the file is the same, byte for byte, and nothing is copied (same {same}, copies {copies})");
+                assert(schema == 0 ? exit == 0 : exit != 0, $"purge --dry-run ({what}): " + (schema == 0 ? "previews" : "says it cannot preview without updating the store") + $" (exit {exit})");
+            }
+            catch (Exception ex) { assert(false, $"purge --dry-run ({what}): " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
     }

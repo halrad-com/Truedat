@@ -36,65 +36,86 @@ namespace Truedat.Store
             capture == "chromaprint" ? ChromaprintStore.ProducerKey :
             capture == "edges" ? global::Truedat.Edges.EdgeStore.ProducerKey : null;
 
-        /// <summary>Rows this verb never deletes itself: the tag strings go when nothing names them any more, which is the
-        /// shipped reclaim (<see cref="TagStrings.Reclaim"/>, its own transaction) rather than a blind delete of a table
-        /// other rows could point into.</summary>
-        static bool LeftToTheReclaim(string table) => string.Equals(table, "tag_str", StringComparison.Ordinal);
+        /// <summary>What the capture owns: the map's tables, and the runs of its producer. The tag strings are counted and left: they
+        /// go with <see cref="TagStrings.Reclaim"/>, which removes only what no row names, in a transaction of its own.</summary>
+        static IEnumerable<(string Table, string? Where)> Owned(string capture)
+        {
+            foreach (var m in StoreSize.Map.Where(m => string.Equals(m.Purge, capture, StringComparison.Ordinal))) yield return (m.Table, m.Where);
+            if (ProducerOf(capture) is string producer) yield return ("run", $"producer_key = '{producer}'");
+        }
 
-        /// <summary>The caller owns the transaction. <paramref name="dryRun"/> counts and changes nothing. For the tag
-        /// capture the caller runs <see cref="TagStrings.Reclaim"/> after the transaction commits — it toggles foreign-key
-        /// enforcement and opens its own, so it cannot run inside this one.</summary>
-        internal static Result Purge(StoreDal dal, string capture, bool dryRun)
+        /// <summary>The copies a reader must hear about, as a query of location ids; null for a capture the writers do not number
+        /// either (the edges and the fingerprint belong to the audio, and writing them gives no copy a new number).</summary>
+        static string? CopiesChanged(string capture) =>
+            capture == "smfm" ? "SELECT location_id FROM smfm_copy" :
+            capture == "tags" ? "SELECT location_id FROM track_copy WHERE tags_read_utc IS NOT NULL OR tags_read_run_id IS NOT NULL UNION SELECT location_id FROM tag_copy"
+                + " UNION SELECT location_id FROM tag_fact_c UNION SELECT location_id FROM tag_item_c UNION SELECT location_id FROM tag_found_c" : null;
+
+        /// <summary>What a purge would remove. Reads only, so it answers on a read-only connection; the purge reports this same count,
+        /// which is what makes a dry run a preview of it.</summary>
+        internal static Result Count(SqliteDb db, string capture)
         {
             var r = new Result { Capture = capture };
-            var db = dal.Db;
-
-            // The opt-in edge arrays are a column, not a table, and have had their own discard since schema 4.
             if (string.Equals(capture, "edge-arrays", StringComparison.Ordinal))
             {
-                var d = global::Truedat.Edges.EdgeStore.DropArrays(dal, dryRun);
-                r.Rows = d.Rows; r.Bytes = d.Bytes;
-                if (!dryRun && d.Rows > 0) { dal.AdvanceGeneration(); r.Generation = true; }
+                r.Rows = long.Parse(db.ExecScalar("SELECT count(*) FROM edge WHERE arrays IS NOT NULL;") ?? "0");
+                r.Bytes = long.Parse(db.ExecScalar("SELECT coalesce(sum(length(arrays)), 0) FROM edge;") ?? "0");
                 return r;
             }
-
-            foreach (var m in StoreSize.Map.Where(m => string.Equals(m.Purge, capture, StringComparison.Ordinal)))
-            {
-                r.Bytes += StoreSize.PayloadBytes(db, m.Table, m.Where, out long rows);
-                r.Rows += rows;
-                if (!dryRun && !LeftToTheReclaim(m.Table) && rows > 0)
-                    db.Exec($"DELETE FROM \"{m.Table}\"" + (m.Where == null ? "" : " WHERE " + m.Where) + ";");
-            }
-            // Chained (operator 2026-12-13: "probably just remove it all"): the bookkeeping that exists only because of the
-            // capture goes with it — its runs, the failed ones included, and its producer row. COUNTED on both paths, so a
-            // dry run reports exactly what the purge will remove. Foreign keys are on, so a run another row still names
-            // stops the whole transaction rather than leaving a dangling reference.
-            string? producer = ProducerOf(capture);
-            if (producer != null)
-            {
-                string where = "producer_key = '" + producer.Replace("'", "''") + "'";
-                r.Bytes += StoreSize.PayloadBytes(db, "run", where, out long runRows);
-                r.Rows += runRows;
-                if (!dryRun)
-                {
-                    dal.ExecBound("DELETE FROM run WHERE producer_key = ?;", producer);
-                    dal.ExecBound("DELETE FROM producer WHERE key = ?;", producer);
-                }
-            }
-            if (dryRun) return r;
-
-            // A copy that still says when its tags were read would never have them read again, so the capture would come
-            // back on and capture nothing.
-            if (string.Equals(capture, "tags", StringComparison.Ordinal))
-            {
-                db.Exec("UPDATE track_copy SET tags_read_utc = NULL, tags_read_run_id = NULL WHERE tags_read_utc IS NOT NULL OR tags_read_run_id IS NOT NULL;");
-                TagStrings.MarkReclaimPending(dal);
-            }
-
-            // Only the edges are published: the catalog's companion changes, so a consumer must see a new generation. The
-            // fingerprint, the tags and the SMFM blocks reach no file, so moving it would make the hub reload for nothing.
-            if (string.Equals(capture, "edges", StringComparison.Ordinal) && r.Rows > 0) { dal.AdvanceGeneration(); r.Generation = true; }
+            foreach (var (table, where) in Owned(capture)) { r.Bytes += StoreSize.PayloadBytes(db, table, where, out long rows); r.Rows += rows; }
             return r;
+        }
+
+        /// <summary>Removes the capture, in one transaction of its own. Foreign keys are off for the deletes: nothing that names a run
+        /// has an index on it, so with them on each removed run would read every row of every table that can name one
+        /// (<see cref="RunHistory.Prune"/> has the same shape). The whole store is checked before and after instead, inside the
+        /// transaction, and a row left naming something that is gone undoes all of it. For the tag capture the caller runs
+        /// <see cref="TagStrings.Reclaim"/> afterwards.</summary>
+        internal static Result Purge(StoreDal dal, string capture)
+        {
+            var db = dal.Db;
+            db.Exec("PRAGMA foreign_keys=OFF;");
+            try
+            {
+                using var tx = db.BeginTransaction();
+                var r = Count(db, capture);
+                if (r.Rows == 0) return r;
+                long before = Dangling(db);
+
+                // Before the rows go: they are what says which copies had any. "Known" becoming "not known" is a change
+                // (CopyChange.TagsOutdated), and a reader that is not told keeps what was purged.
+                if (CopiesChanged(capture) is string copies) CopyChange.ChangedCopies(dal, copies);
+
+                if (string.Equals(capture, "edge-arrays", StringComparison.Ordinal)) global::Truedat.Edges.EdgeStore.DropArrays(dal, false);
+                foreach (var (table, where) in Owned(capture))
+                    if (!string.Equals(table, "tag_str", StringComparison.Ordinal))
+                        db.Exec($"DELETE FROM \"{table}\"" + (where == null ? "" : " WHERE " + where) + ";");
+                if (ProducerOf(capture) is string producer) db.Exec($"DELETE FROM producer WHERE key = '{producer}';");
+                if (string.Equals(capture, "tags", StringComparison.Ordinal))
+                {
+                    // A copy that still says when its tags were read would never have them read again.
+                    db.Exec("UPDATE track_copy SET tags_read_utc = NULL, tags_read_run_id = NULL WHERE tags_read_utc IS NOT NULL OR tags_read_run_id IS NOT NULL;");
+                    TagStrings.MarkReclaimPending(dal);
+                }
+
+                long after = Dangling(db);
+                if (after > before) throw new StoreException($"purging {capture} would leave {after - before} stored row(s) naming something that is gone; nothing was removed.");
+
+                // Only the edges are published, so only they move the generation: the other captures reach no file, and moving it
+                // would make the hub reload for nothing.
+                if (capture == "edges" || capture == "edge-arrays") { dal.AdvanceGeneration(); r.Generation = true; }
+                tx.Complete();
+                return r;
+            }
+            finally { db.Exec("PRAGMA foreign_keys=ON;"); }
+        }
+
+        static long Dangling(SqliteDb db)
+        {
+            long n = 0;
+            using var st = db.Prepare("PRAGMA foreign_key_check;");
+            while (st.Step()) n++;
+            return n;
         }
     }
 }

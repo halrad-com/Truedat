@@ -10,12 +10,11 @@ namespace Truedat.Store
     /// what it already wrote (operator 2026-12-13: "a way to answer the question, why is that file so big" ... "when its
     /// broken down into features its a way you can decide how much you care").
     ///
-    /// Measured as the rows' own payload: every column summed at the width SQLite stores it in — an integer at 1/2/3/4/6/8
-    /// bytes by magnitude, a REAL at 8, text and blobs by length, plus the record header. Index b-trees and the slack in
-    /// part-filled pages are not row payload and are reported as one remainder, so the parts and the remainder add up to
-    /// the file. dbstat would give both exactly, but its compile option is absent on some Windows builds of winsqlite3
-    /// (measured 2026-10-11), and one method that answers the same way everywhere beats a figure that changes shape per
-    /// machine.
+    /// An ESTIMATE of the rows' own payload: every column summed at about the width SQLite stores it in (an integer by its
+    /// magnitude, a REAL at 8, text and blobs by encoded length) plus the record header. It goes by declared type, so a rowid
+    /// alias or a whole-number REAL is counted a few bytes high. Index b-trees and page slack are not row payload; the report
+    /// shows them, with the estimate's error, as one remainder. dbstat would be exact, but its compile option is absent on some
+    /// Windows builds of winsqlite3 (measured 2026-10-11), and it cannot split a table two features share.
     /// </summary>
     internal static class StoreSize
     {
@@ -106,9 +105,8 @@ namespace Truedat.Store
         /// <paramref name="where"/> narrows it. 0 when the table is not in this store's schema.
         /// <para>Text is measured as ENCODED BYTES (<c>length(CAST(c AS BLOB))</c>), not characters: SQLite's
         /// <c>length()</c> on text counts characters, so a library of non-ASCII titles and paths undercounts its own
-        /// storage by however much UTF-8 adds (review 2026-12-13, P2). The header is measured too — the serial type of a
-        /// long text or blob takes two or three bytes, not one — so what the features do not account for really is index
-        /// b-trees and page slack, which is what the report calls it.</para></summary>
+        /// storage by however much UTF-8 adds (review 2026-12-13, P2). The header is counted too: the serial type of a long
+        /// text or blob takes two or three bytes, not one.</para></summary>
         internal static long PayloadBytes(SqliteDb db, string table, string? where, out long rows)
         {
             rows = 0;

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace Truedat.Store
 {
@@ -52,6 +52,18 @@ namespace Truedat.Store
             long n = Next(dal);
             dal.ExecBound("UPDATE track_copy SET change_seq = ? WHERE location_id IN (SELECT id FROM track_location WHERE root_id = ?);", n, rootId);
             StoreLog.Trace($"change {n}: every copy under root {rootId}");
+        }
+
+        /// <summary>Inside the caller's transaction: every copy <paramref name="copies"/> selects (a query of location ids) changed
+        /// together, so they share one number. No number is used up when it selects none. Returns how many copies changed.</summary>
+        internal static long ChangedCopies(StoreDal dal, string copies)
+        {
+            if (dal.Db.ExecScalar($"SELECT EXISTS (SELECT 1 FROM track_copy WHERE location_id IN ({copies}));") != "1") return 0;
+            long n = Next(dal);
+            dal.Db.Exec($"UPDATE track_copy SET change_seq = {n} WHERE location_id IN ({copies});");
+            long changed = dal.Db.Changes;
+            StoreLog.Trace($"change {n}: {changed} copies together");
+            return changed;
         }
 
         /// <summary>Inside the caller's transaction: the copy's tags were read now, by <paramref name="runId"/> (null = a backfill).

@@ -125,12 +125,9 @@ namespace Truedat.Store
             catch (Exception ex) { Console.Error.WriteLine("Error: store-info failed: " + ex.Message); return 1; }
         }
 
-        /// <summary><paramref name="catalogPath"/> is the catalog the store was resolved against. Without it the files are looked for beside
-        /// the database — wrong for --store-dir, an explicit --store and a network library's local store, where the state read "absent"
-        /// and the next command exported a second catalog into the database's folder (codex review 2026-10-20 #8).</summary>
         /// <summary>Why the file is that big: each feature's own rows, biggest first, with the switch or verb that stops or
-        /// removes it. Index b-trees and the slack in part-filled pages are not row payload, so they are one closing line and
-        /// the block adds up to the file. A feature with nothing stored is not printed.</summary>
+        /// removes it. The features are estimates (<see cref="StoreSize"/>); the closing line is whatever they do not name, mostly
+        /// indexes, so the block adds up to the database. A feature with nothing stored is not printed.</summary>
         static void PrintFeatures(StoreInfo i)
         {
             long total = i.LogicalBytes > 0 ? i.LogicalBytes : i.FileBytes;
@@ -142,12 +139,15 @@ namespace Truedat.Store
             // but "0.0 MB" reads as a bug rather than as small.
             string Mb(long b) => b > 0 && b < 50000 ? "< 0.1 MB" : (b / 1000000.0).ToString("N1") + " MB";
             string Pct(long b) => Math.Round(100.0 * b / total).ToString("N0") + "%";
-            Console.WriteLine("  size by feature (each feature's own rows; indexes and page slack are the last line):");
+            Console.WriteLine("  size by feature (estimated from each feature's rows):");
             foreach (var p in i.Features)
                 Console.WriteLine($"    {p.Feature.PadRight(w)} {Mb(p.Bytes),11} {Pct(p.Bytes),4}" + (p.Remedy == null ? "" : "   " + p.Remedy));
-            Console.WriteLine($"    {"indexes and page slack".PadRight(w)} {Mb(rest),11} {Pct(rest),4}");
+            Console.WriteLine($"    {"indexes and the rest".PadRight(w)} {Mb(rest),11} {Pct(rest),4}");
         }
 
+        /// <summary><paramref name="catalogPath"/> is the catalog the store was resolved against. Without it the files are looked for beside
+        /// the database — wrong for --store-dir, an explicit --store and a network library's local store, where the state read "absent"
+        /// and the next command exported a second catalog into the database's folder (codex review 2026-10-20 #8).</summary>
         internal static StoreInfo Collect(string? storePath, string? catalogPath = null, bool features = false)
         {
             var i = CollectOpen(storePath, catalogPath, features);
@@ -189,6 +189,10 @@ namespace Truedat.Store
             i.FileBytes = new FileInfo(os.Path).Length;
             var wal = os.Path + "-wal";
             i.WalBytes = File.Exists(wal) ? new FileInfo(wal).Length : 0;
+            // One snapshot for the size and what it is made of: a scan committing between them would make the parts and the whole
+            // belong to two states of the store (review 2026-12-13).
+            using (var read = db.BeginRead())
+            {
             i.PageCount = long.Parse(db.ExecScalar("PRAGMA page_count;") ?? "0");
             i.PageSize = long.Parse(db.ExecScalar("PRAGMA page_size;") ?? "0");
             i.FreePages = long.Parse(db.ExecScalar("PRAGMA freelist_count;") ?? "0");
@@ -201,6 +205,8 @@ namespace Truedat.Store
             // Scanning every table's payload costs a read of the whole file, so only a caller that shows the breakdown
             // asks for it: the scan summary's store block does not (review 2026-12-13).
             if (features) i.Features = StoreSize.ByFeature(db);
+            read.Complete();
+            }
 
             var rtfs = new List<double>();
             using (var st = db.Prepare("SELECT analysisDuration, fingerprint_v1_durationMs FROM track_copy WHERE analysisDuration IS NOT NULL AND fingerprint_v1_durationMs > 0;"))

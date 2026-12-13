@@ -153,14 +153,16 @@ come only from an analysis.
 ### What each one costs, and removing it
 
 `truedat --store-info` lists what every feature in the store is costing, biggest first, with the switch or verb beside each
-line that has one — the answer to why the file is the size it is. The figures are the rows' own bytes; index b-trees and the
-slack in part-filled pages are the closing line, so the block adds up to the database.
+line that has one — the answer to why the file is the size it is. The figures are estimates from each feature's rows; the
+closing line is everything they do not name, mostly indexes.
 
 `--purge <capture> [--dry-run]` removes what a capture already wrote: `chromaprint`, `tags`, `edges`, `edge-arrays`, `smfm`.
 The capture's own bookkeeping goes with it — its runs and its producer row — and for the tag capture the read stamps are
 cleared too, so turning the capture back on reads the tags again. A real purge copies the store beside itself first
 (`truedat.db.bak.purge-<capture>.<stamp>`) and compacts afterwards, so it needs about twice the store's size free and gives
-the space back. `--dry-run` says what it would remove and changes nothing. The analysis, the per-file bookkeeping and the run
+the space back. `--dry-run` reads the store, says what it would remove
+and changes nothing; a store from an earlier schema has to be updated before it can be counted, and it says so. Copies that lose
+tags or SMFM blocks get a new `change_seq`. The analysis, the per-file bookkeeping and the run
 history are not captures and no spelling of the verb reaches them; the run history is capped with `--keep-runs` instead.
 Purging the edges removes what the hub serves, and only a full re-analysis puts them back.
 

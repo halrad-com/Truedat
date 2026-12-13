@@ -4357,8 +4357,11 @@ namespace Truedat
             if (edgeArraysDropMode) purgeCapture = "edge-arrays";   // the published name for one capture's discard
             if (purgeCapture != null)
             {
-                if (!dryRun && !TakeLibrary("--purge", _storeCatalogPath, _storePath)) return;
-                SettleWorkForStoreVerb(_storeCatalogPath, _storePath);   // item B: its record carries workFolder
+                if (!dryRun)
+                {
+                    if (!TakeLibrary("--purge", _storeCatalogPath, _storePath)) return;
+                    SettleWorkForStoreVerb(_storeCatalogPath, _storePath);   // item B: its record carries workFolder (a preview moves no files)
+                }
                 Environment.ExitCode = RunPurge(_storePath, purgeCapture, dryRun, edgeArraysDropMode ? "edge-arrays-drop" : "purge");
                 return;
             }
@@ -13144,36 +13147,35 @@ namespace Truedat
             }
             try
             {
+                if (dryRun) return PreviewPurge(storePath, capture, result);
                 global::Truedat.Store.PurgeCommand.Result r;
                 string? backup = null;
-                long before = 0, after = 0;
+                long before, after = 0;
                 using (var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 {
                     before = new FileInfo(os.Path).Length;
-                    // Counted first, whatever the run is: a store with nothing of this capture is not worth a backup copy of itself.
-                    using (var tx = os.Db.BeginTransaction()) { r = global::Truedat.Store.PurgeCommand.Purge(os.Dal, capture, true); tx.Complete(); }
-                    if (!dryRun && r.Rows > 0)
+                    // Counted first: a store with nothing of this capture is not worth a copy of itself.
+                    r = global::Truedat.Store.PurgeCommand.Count(os.Db, capture);
+                    if (r.Rows > 0)
                     {
                         RefuseWithoutRoomToCopy(os.Db, before);
                         backup = global::Truedat.Store.SchemaMigrator.BackupBeside(os.Db, "purge-" + capture);   // outside any transaction: VACUUM INTO
-                        using (var tx = os.Db.BeginTransaction()) { r = global::Truedat.Store.PurgeCommand.Purge(os.Dal, capture, false); tx.Complete(); }
+                        r = global::Truedat.Store.PurgeCommand.Purge(os.Dal, capture);
                     }
                     result.Store = new global::Truedat.Store.StoreResultStore { Path = os.Path, SchemaVersion = global::Truedat.Store.SchemaMigrator.ReadVersion(os.Db), Generation = os.Dal.Generation(), TruedatVersion = VersionInfo.Display };
                 }
-                if (!dryRun && r.Rows > 0)
+                if (r.Rows > 0)
                 {
                     ReclaimTagStrings(storePath);                       // the tag strings nothing names any more; its own transaction
                     global::Truedat.Store.VacuumCommand.Compact(storePath);
                     after = new FileInfo(storePath).Length;
                 }
-                Console.WriteLine(dryRun
-                    ? $"--purge {capture} --dry-run: would remove {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows; nothing changed."
-                    : r.Rows == 0
-                        ? $"--purge {capture}: this store holds none; nothing changed."
-                        : $"--purge {capture}: removed {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows. The store is {after / 1048576.0:N0} MB, was {before / 1048576.0:N0} MB. A copy of it before the purge is at {backup}.");
-                if (!dryRun && r.Rows > 0 && (capture == "edges" || capture == "edge-arrays"))
+                Console.WriteLine(r.Rows == 0
+                    ? $"--purge {capture}: this store holds none; nothing changed."
+                    : $"--purge {capture}: removed {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows. The store is {after / 1048576.0:N0} MB, was {before / 1048576.0:N0} MB. A copy of it before the purge is at {backup}.");
+                if (r.Rows > 0 && capture == "edges")
                     Console.WriteLine("  The edges file is published from the store, so the next scan writes it without them.");
-                result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["bytes"] = r.Bytes, ["dryRun"] = dryRun ? 1 : 0, ["bytesBefore"] = before, ["bytesAfter"] = after };
+                result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["bytes"] = r.Bytes, ["dryRun"] = 0, ["bytesBefore"] = before, ["bytesAfter"] = after };
                 global::Truedat.Store.StoreResult.Write(storePath, result, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
                 return 0;
             }
@@ -13184,6 +13186,31 @@ namespace Truedat
                 global::Truedat.Store.StoreResult.Write(storePath, result, ex.ExitCode, global::Truedat.Store.StoreResult.OutcomeFailed, ex.Message);
                 return ex.ExitCode;
             }
+        }
+
+        /// <summary>The dry run: the store is opened read-only and counted in one snapshot, so it is neither updated nor repaired to be
+        /// looked at, and a scan writing to it is not disturbed. A store of another schema keeps its captures in other tables, so it
+        /// cannot be counted without being updated first; that is said instead of done.</summary>
+        static int PreviewPurge(string storePath, string capture, global::Truedat.Store.StoreResultFile result)
+        {
+            string full = Path.GetFullPath(storePath);
+            if (!File.Exists(full)) throw new global::Truedat.Store.StoreException($"Store not found: {full}.");
+            global::Truedat.Store.PurgeCommand.Result r;
+            using (var db = global::Truedat.Store.SqliteDb.OpenReadOnly(full))
+            using (var read = db.BeginRead())
+            {
+                int schema = global::Truedat.Store.SchemaMigrator.ReadVersion(db), ours = global::Truedat.Store.StoreSchema.CurrentVersion;
+                if (schema != ours)
+                    throw new global::Truedat.Store.StoreException($"{full} is schema {schema} and this build uses {ours}, so what a purge would remove cannot be counted without "
+                        + (schema < ours ? "updating the store. Nothing was changed. A scan or the purge itself updates it, keeping a copy." : "a newer truedat. Nothing was changed."));
+                r = global::Truedat.Store.PurgeCommand.Count(db, capture);
+                result.Store = new global::Truedat.Store.StoreResultStore { Path = full, SchemaVersion = schema, Generation = long.Parse(db.ExecScalar("SELECT value FROM store_meta WHERE key = 'generation';") ?? "0"), TruedatVersion = VersionInfo.Display };
+                read.Complete();
+            }
+            Console.WriteLine($"--purge {capture} --dry-run: would remove {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows; nothing changed.");
+            result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["bytes"] = r.Bytes, ["dryRun"] = 1 };
+            global::Truedat.Store.StoreResult.Write(storePath, result, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
+            return 0;
         }
 
         /// <summary>A purge copies the store beside itself first and then deletes through the write-ahead log, so it needs about
