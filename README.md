@@ -29,14 +29,14 @@ Optional. Enables multi-channel downmixing, the `Unsupported codec` decode retry
 
 | File | SHA-256 |
 |------|---------|
-| `ffmpeg.exe` | `59c8a17f012f148bdce12b93f8cba2d37f281a3e0e856d505608ca5eaa4520ed` |
-| `ffprobe.exe` | `2fac541ccf404a600c62c9f7be14600dd98ae5679defb31f5ed2fe71e3a388a8` |
-| `ffplay.exe` | `21f5d5880eddfc5dab0f0dedb1d21a0c3ce1dba62ae8776d227739a3521d25f6` |
+| `ffmpeg.exe` | `3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf` |
+| `ffprobe.exe` | `ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed` |
+| `ffplay.exe` | `35fa7c57b0c9e7fe64991f70dff52c5a273fce47d0fc329e7820362108590700` |
 
-- **Version**: `2026-10-08-git-ec420ba161-full_build-www.gyan.dev`
-- **Compiler**: gcc 16.2.0 (Rev4, MSYS2)
+- **Version**: `9.1-full_build-www.gyan.dev` (stable release)
+- **Compiler**: gcc 16.2.0 (Rev6, MSYS2)
 - **License**: GPL-3.0+ (`--enable-gpl --enable-version3`)
-- **Download**: [GyanD release 2026-10-08-git-ec420ba161](https://github.com/GyanD/codexffmpeg/releases/tag/2026-10-08-git-ec420ba161) — "git master full" build (`ffmpeg-2026-10-08-git-ec420ba161-full_build.7z`)
+- **Download**: [GyanD release 9.1](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) — "release full" build (`ffmpeg-9.1-full_build.7z`); the full build, not essentials: hi-res files are converted with its libsoxr
 - **Note**: Truedat uses `ffmpeg.exe` (downmix / retry / authenticity / `--transcode`) and `ffprobe.exe` (`--transcode` source-property matching). `ffplay.exe` ships with the FFmpeg distribution and is unused.
 
 ## Chromaprint
