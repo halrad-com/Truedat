@@ -4,7 +4,7 @@ namespace Truedat.Store
 {
     internal enum StoreLogLevel { Trace = 0, Debug = 1, Info = 2, Warn = 3, Notice = 4, Error = 5 }
 
-    /// <summary>Levelled logging for the v2 store, to stderr (truedat's stdout is a data channel in
+    /// <summary>Leveled logging for the store, to stderr (truedat's stdout is a data channel in
     /// <c>--json-output</c> mode).
     ///
     /// <b>What reaches the console by default is an error, or a notice: a one-time event the reader would otherwise not

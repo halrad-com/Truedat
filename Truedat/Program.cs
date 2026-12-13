@@ -1067,7 +1067,7 @@ namespace Truedat
             Console.WriteLine("  --edge-arrays-drop [--dry-run]");
             Console.WriteLine("                      With --store: remove captured edge arrays (the scalar rows stay); --dry-run names them.");
             Console.WriteLine();
-            Console.WriteLine("Store (preview, v2) — a SQLite store beside the catalog; mbxmoods.json stays what the hub reads. See STORE.md.");
+            Console.WriteLine($"Store (preview, schema {(global::Truedat.Store.StoreSchema.CurrentVersion)}) — a SQLite store beside the catalog; mbxmoods.json stays what the hub reads. See STORE.md.");
             Console.WriteLine("  --store [db]        Use the store: bare = the default location (beside a local catalog, else a local");
             Console.WriteLine("                      per-library path); a path names it. With a store in force the store is the authority:");
             Console.WriteLine("                      scans and catalog verbs write it and publish the catalog, sidecar and edges from it.");
@@ -1204,7 +1204,7 @@ namespace Truedat
             "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs",
             "compact", "prettify", "paths", "json",
             "config", "no-config", "fixup-after-scan",
-            // v2 store (S1): the store path is explicit, never guessed (a default beside a mirror
+            // The store: its path is explicit, never guessed (a default beside a mirror
             // catalog would put SQLite on SMB).
             "store", "store-import", "library-root", "root-role", "machine-adopt",
             "store-export", "export-root", "store-roundtrip", "store-info", "browse", "tag-matrix", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
@@ -1571,7 +1571,7 @@ namespace Truedat
         static readonly Lazy<string?> _ffprobePath = new Lazy<string?>(FindFfprobe);
 
         static bool _audit;
-        // v2 store (S1, C7): --store / --export-root as seen by verbs that run deep in the scan path
+        // The store: --store / --export-root as seen by verbs that run deep in the scan path
         // (RunDuplicates(outputDir)) and cannot see Main's locals. Null = the JSON-backed path, unchanged.
         internal static string? _storePath;
         static string? _storeExportRoot;
@@ -3103,7 +3103,7 @@ namespace Truedat
             string? remapPrefix = null;  // --remap "<old>=<new>" with --fixup: wholesale prefix swap, no XML lookup
             bool verifyMode = false;
             bool statsMode = false;   // --stats: read-only catalog summary over mbxmoods.json
-            // v2 store (S1). --store <db> names the store explicitly; --store-import loads the catalog
+            // The store. --store <db> names the store explicitly; --store-import loads the catalog
             // resolved like --stats (positional / --moods / discovery) plus its ledgers into it.
             string? storePath = null;             // --store [path]: null = not asked; "" = asked, use the default location (S2 C0)
             string? storeDir = null;              // --store-dir <dir>: relocates the per-library default (<dir>\<library-id>\truedat.db)
@@ -17173,7 +17173,7 @@ namespace Truedat
         /// is modified; the console + CSV just give the info to decide. Entries with no
         /// audioStreamSha256 can't join the exact tier; entries missing mfcc/bpm/key/
         /// duration can't join the probable tier — both are counted-but-skipped.</summary>
-        /// <summary>v2 store: the duplicates reporter, reachable from Truedat/Store. Additive shim; the
+        /// <summary>For the store: the duplicates reporter, reachable from Truedat/Store. Additive shim; the
         /// reporter is unchanged.</summary>
         internal static int RunDuplicatesForStore(string moodsPath, IDictionary<string, TrackEntry> tracks) => RunDuplicates(moodsPath, tracks);
 
@@ -19095,7 +19095,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             WorkFolder.BeginOnFirstUse = null;
             WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from the EV6.2 folder
 
-            // v2 store (Truedat/Store/*): its own file, same Assert, so the single exe stays self-contained.
+            // The store (Truedat/Store/*): its own file, same Assert, so the single exe stays self-contained.
             global::Truedat.Store.StoreSelfTest.Run(Assert);
             global::Truedat.Edges.EdgeSelfTest.Run(Assert);
             global::Truedat.Store.PublicationSelfTest.Run(Assert);   // T07/T08 slice (architect-2, a98ded7)
@@ -27660,7 +27660,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return true;
         }
 
-        /// <summary>v2 store: the ledger CSV parser, reachable from Truedat/Store. Additive shim; the
+        /// <summary>For the store: the ledger CSV parser, reachable from Truedat/Store. Additive shim; the
         /// parser is unchanged.</summary>
         internal static string[] ParseCsvLineForStore(string line) => ParseCsvLine(line);
 
@@ -29103,7 +29103,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// Stream allTracks to disk using Utf8JsonWriter — writes UTF-8 directly to FileStream.
         /// No intermediate strings, no StreamWriter. Memory usage is O(1) per track.
         /// </summary>
-        /// <summary>v2 store: the catalog writer, reachable from Truedat/Store. Additive shim; SaveResults
+        /// <summary>For the store: the catalog writer, reachable from Truedat/Store. Additive shim; SaveResults
         /// is unchanged, so an export from the store is the same bytes, parts and sidecar as a scan's save.</summary>
         internal static void SaveResultsForStore(string moodsPath, ConcurrentDictionary<string, TrackEntry> allTracks) => SaveResults(moodsPath, allTracks);
 
@@ -29874,7 +29874,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             else jw.WriteNumber(name, v);
         }
 
-        /// <summary>v2 store (Truedat/Store): the catalog writer, reachable from outside Program. An
+        /// <summary>For the store (Truedat/Store): the catalog writer, reachable from outside Program. An
         /// additive shim only — the writer itself is unchanged; the store's schema drift test and the
         /// export call this so the JSON they produce is the writer's, byte for byte.</summary>
         internal static void WriteTrackEntryForStore(Utf8JsonWriter jw, string path, TrackEntry entry) => WriteTrackEntry(jw, path, entry);
@@ -30181,7 +30181,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             jw.WriteEndObject();
         }
 
-        /// <summary>v2 store: the catalog reader, reachable from Truedat/Store. Additive shim; the reader
+        /// <summary>For the store: the catalog reader, reachable from Truedat/Store. Additive shim; the reader
         /// is unchanged, so the store imports exactly what every other mode loads.</summary>
         /// <summary>The catalog read the store import uses: as <see cref="LoadExistingMoods"/>, plus each entry's
         /// <see cref="TrackEntry.CopyObserved"/> mask, so a copy fact the catalog does not carry is never written as its default.</summary>
