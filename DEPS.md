@@ -10,14 +10,14 @@ Enables multi-channel audio downmixing, the `Unsupported codec` decode retry (e.
 
 | File | Size | SHA-256 |
 |------|------|---------|
-| `ffmpeg.exe` | 209 MB | `59c8a17f012f148bdce12b93f8cba2d37f281a3e0e856d505608ca5eaa4520ed` |
-| `ffprobe.exe` | 208 MB | `2fac541ccf404a600c62c9f7be14600dd98ae5679defb31f5ed2fe71e3a388a8` |
-| `ffplay.exe` | 210 MB | `21f5d5880eddfc5dab0f0dedb1d21a0c3ce1dba62ae8776d227739a3521d25f6` |
+| `ffmpeg.exe` | 220 MB | `3ab4a9c404504ebff6662d6a48661db952f88ee7fb7d5949a711cad7a763b2cf` |
+| `ffprobe.exe` | 220 MB | `ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed` |
+| `ffplay.exe` | 222 MB | `35fa7c57b0c9e7fe64991f70dff52c5a273fce47d0fc329e7820362108590700` |
 
-- **Version**: `2026-10-08-git-ec420ba161-full_build-www.gyan.dev`
-- **Compiler**: gcc 16.2.0 (Rev4, MSYS2)
+- **Version**: `9.1-full_build-www.gyan.dev` (stable release)
+- **Compiler**: gcc 16.2.0 (Rev6, MSYS2)
 - **License**: GPL-3.0+ (`--enable-gpl --enable-version3`)
-- **Download**: https://www.gyan.dev/ffmpeg/builds/ — "git master full" build (`ffmpeg-<date>-git-<hash>-full_build.7z`)
+- **Download**: https://www.gyan.dev/ffmpeg/builds/ — "release full" build (`ffmpeg-9.1-full_build.7z`); the full build, not essentials: hi-res files are converted with its libsoxr
 - **Branch**: [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps)
 - **Note**: Only `ffmpeg.exe` and `ffprobe.exe` are used by truedat. `ffplay.exe` ships with the FFmpeg distribution but is not needed.
 
