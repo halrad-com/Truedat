@@ -12,6 +12,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - `--progress <path>` writes what a scan is doing to a file every few seconds: done, total, time left and state. It is for a program that starts a scan and cannot see its window, such as MBXHub.
 - `--control <path>` lets that program pause, continue or stop the scan. A stop finishes and saves the tracks already started, and the next scan carries on from there.
+- Each scan records how many tracks a refresh would improve, for MBXHub to show.
 
 ### Changed
 
@@ -24,6 +25,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - With the tag capture on, deleting a lyrics file (`.lrc`) removes what the store kept from it at the next scan.
 - With the tag capture on, a library that moved from another computer no longer has every file's tags read again on each scan.
 - `--analyze-file --refresh` with edges looks up only its own file in the store, not every track.
+- When a list scan has failures, its result file points to `truedat --list-review`, where they are recorded.
 
 ## [0.5.5.5-DV4] — 2026-12-11
 

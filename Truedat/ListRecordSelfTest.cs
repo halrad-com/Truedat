@@ -24,6 +24,7 @@ namespace Truedat
             Console.WriteLine("Run record: written with no store, and a list scan accounts for every listed path");
             TestRoundTrip(assert);
             TestLifecycle(assert);
+            TestAnalysis(assert);
             TestCli(assert);
         }
 
@@ -146,6 +147,47 @@ namespace Truedat
             finally { StoreResult.ResetScanForTest(); try { Directory.Delete(dir, true); } catch { } }
         }
 
+        /// <summary>The <c>analysis</c> block: how much of the library a rescan would improve. Unknown is null, never 0.</summary>
+        static void TestAnalysis(Action<bool, string> assert)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "listrec-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var catalog = Path.Combine(dir, Program.MoodsFileName); var record = Path.Combine(dir, StoreResultFile.FileName);
+            (bool Has, bool Nulls, long? Tracks, long? Behind) Block()
+            {
+                var raw = Raw(record);
+                if (!raw.TryGetProperty("analysis", out var a) || a.ValueKind != JsonValueKind.Object) return (false, false, null, null);
+                return (true, IsNull(a, "tracks") && IsNull(a, "behindThisBuild"), Num(a, "tracks"), Num(a, "behindThisBuild"));
+            }
+            StoreResult.ResetScanForTest();
+            try
+            {
+                StoreResult.BeginScanWithoutStore(catalog, null, "2026-12-12T00:00:00.0000000Z");
+                var pending = Block();
+                assert(pending.Has && pending.Nulls, "analysis block: while the scan runs both counts are null, never 0");
+                StoreResult.NoteAnalysis(1000, 250);
+                StoreResult.FinishScan(0);
+                var done = Block();
+                assert(done.Tracks == 1000 && done.Behind == 250, $"analysis block: the finished record carries both counts ({done.Tracks}, {done.Behind})");
+                assert(StoreResult.TryRead(record, out var back) && back.AnalysisTracks == 1000 && back.AnalysisBehind == 250, "analysis block: and it reads back");
+                StoreResult.BeginScanWithoutStore(catalog, null, "2026-12-12T00:00:01.0000000Z");
+                StoreResult.FinishScan(2);
+                assert(Block().Nulls, "analysis block: a scan that never got to count says it does not know, and keeps nothing of the scan before");
+                var other = StoreResult.Begin("fixup"); other.Store = new StoreResultStore { Path = Path.Combine(dir, "truedat.db"), TruedatVersion = "t" };
+                StoreResult.Write(Path.Combine(dir, "truedat.db"), other, 0, StoreResult.OutcomeCompleted);
+                assert(!Block().Has, "analysis block: another verb's record has none");
+
+                TrackEntry Made(int? marker, bool relatives = true) => new TrackEntry { Features = new TrackFeatures { DynamicRange = 1, LoudnessMomentary = 1, ChromaFold = marker, Tempo = 120, TempoHalf = relatives ? 60 : (double?)null } };
+                var lib = new[] { Made(Program.ChromaFoldCurrent), Made(5), Made(3), Made(null), Made(Program.ChromaFoldCurrent, relatives: false), new TrackEntry() };
+                var now = Program.AnalysisCounts(lib, Program.ChromaFoldCurrent, true);
+                assert(now.Tracks == 5 && now.Behind == 4, $"analysis block: a track behind is one --refresh-chroma would analyze again; an entry with no analysis is not a track here ({now.Tracks}, {now.Behind})");
+                var old = Program.AnalysisCounts(lib, 5, false);
+                assert(old.Behind == 2, $"analysis block: with an older extractor beside truedat only what that one can improve is counted ({old.Behind})");
+            }
+            catch (Exception ex) { assert(false, "analysis block: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { StoreResult.ResetScanForTest(); try { Directory.Delete(dir, true); } catch { } }
+        }
+
         /// <summary>Through the command line: real list files, a real catalog, and a path that is not ASCII.</summary>
         static void TestCli(Action<bool, string> assert)
         {
@@ -194,6 +236,7 @@ namespace Truedat
                 if (have)
                 {
                     var l = r.List;
+                    Check(Program.ListFailedReason(3) == "3 file(s) failed analysis — see truedat --list-review", $"list-record: failures of a list scan are in the review list, which is what the record names ({Program.ListFailedReason(3)})");
                     Check(r.ExitCode == 0 && r.Outcome == StoreResult.OutcomeCompleted, $"list-record-cli: and it is finished: completed, exit 0 ({r.Outcome}, {r.ExitCode})");
                     Check(l != null && l.Path == listFile && l.Listed == listed, $"list-record-cli: it names the list and counts each listed path once ({l?.Listed} of {listed})");
                     Check(l != null && l.NotFound == 2 && l.Skipped == 1 && l.Failed == 0 && l.Excluded == 0 && l.NotExamined == 0 && l.Analyzed == (haveTrack ? 1 : 0) && l.Current == 0,
@@ -206,11 +249,19 @@ namespace Truedat
                     var keys = File.Exists(catalog) ? CatalogKeys(catalog) : new List<string>();
                     Check(keys.Count == 1 && keys[0] == real, $"list-record-cli: the listed path outside ASCII is analyzed and recorded under that exact path ({keys.Count} entr{(keys.Count == 1 ? "y" : "ies")})");
 
+                    Check(Num(Raw(record).GetProperty("analysis"), "tracks") == 1 && Num(Raw(record).GetProperty("analysis"), "behindThisBuild") == 0,
+                        "list-record-cli: the record says one track, analyzed by this build: " + Raw(record).GetProperty("analysis").GetRawText());
+                    // The same track as an older extractor would have left it: the next scan leaves it alone and says so.
+                    File.WriteAllText(catalog, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(catalog), "\"chromaFold\":\\s*\\d+", "\"chromaFold\":5"));
+
                     // ---- again: the same list is now current
                     RunChild(exe, root, "--no-config --no-store --file-list " + Q(listFile) + " --moods " + Q(catalog) + " -p 1", out int exit2);
                     bool have2 = StoreResult.TryRead(record, out var r2);
                     Check(exit2 == 0 && have2 && r2.List != null && r2.List.Analyzed == 0 && r2.List.Current == 1 && r2.List.NotFound == 2 && r2.List.Skipped == 1,
                         $"list-record-cli: a second run finds the analyzed file current (analyzed {r2.List?.Analyzed}, current {r2.List?.Current})");
+
+                    Check(Num(Raw(record).GetProperty("analysis"), "tracks") == 1 && Num(Raw(record).GetProperty("analysis"), "behindThisBuild") == 1,
+                        "list-record-cli: a track an older extractor analyzed is current for a plain scan, and counted: " + Raw(record).GetProperty("analysis").GetRawText());
 
                     // ---- one file through --analyze-file: the plain scan verb, still a record
                     RunChild(exe, root, "--no-config --no-store --analyze-file " + Q(real) + " --moods " + Q(catalog), out int exit3);

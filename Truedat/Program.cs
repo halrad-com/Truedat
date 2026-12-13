@@ -2601,6 +2601,34 @@ namespace Truedat
         internal static bool BehindThisBuild(TrackFeatures f, int marker, bool relatives)
             => !(f.ChromaFold >= marker) || (relatives && f.Tempo.HasValue && !f.TempoHalf.HasValue && !f.TempoDouble.HasValue);
 
+        /// <summary>For the run record's <c>analysis</c> block: the analyzed tracks, and those --refresh-chroma would analyze again with
+        /// an extractor that gives <paramref name="marker"/> and <paramref name="relatives"/>.</summary>
+        internal static (long Tracks, long Behind) AnalysisCounts(IEnumerable<TrackEntry> library, int marker, bool relatives)
+        {
+            long tracks = 0, behind = 0;
+            foreach (var e in library)
+            {
+                if (!(e?.Features is TrackFeatures f) || !f.DynamicRange.HasValue || !f.LoudnessMomentary.HasValue) continue;
+                tracks++;
+                if (BehindThisBuild(f, marker, relatives)) behind++;
+            }
+            return (tracks, behind);
+        }
+
+        /// <summary>Set by each scan mode's load: the entries in memory are one mirror's part of the library, so they say nothing of the whole.</summary>
+        static bool _loadedPartOnly;
+
+        /// <summary>The scan is over and holds the library: the counts go into its run record.</summary>
+        static void NoteLibraryAnalysis(IEnumerable<TrackEntry> library)
+        {
+            if (_loadedPartOnly) return;
+            var (tracks, behind) = AnalysisCounts(library, _chromaFoldReachable, _relativesReachable);
+            global::Truedat.Store.StoreResult.NoteAnalysis(tracks, behind);
+        }
+
+        /// <summary>A list scan's failures are recorded in the review list; only a library scan writes mbxmoods-errors.csv.</summary>
+        internal static string ListFailedReason(int failed) => $"{failed} file(s) failed analysis — see truedat --list-review";
+
         /// <summary>Content the store lists as lacking edge rows at the current producer version (loaded before a --refresh scan when a
         /// store and edges are in force; null otherwise). <see cref="HasCurrentEntry"/> treats those entries as stale.</summary>
         internal static HashSet<string>? _edgesStale;
@@ -5118,7 +5146,7 @@ namespace Truedat
                     afLoad ??= global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
                     afRescanPending = afLoad.RescanPending;
-                    NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary);
+                    NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary); _loadedPartOnly = afLoad.PartOfLibrary;
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -5436,6 +5464,7 @@ namespace Truedat
                     if (afHasRecord) FlushRunLedger(afLedgerPath);
                     PruneErrorsCsv(WorkFolder.Read(afMoodsDir, "mbxmoods-errors.csv"));
                     if (_publish != null && !_publish.Ok) foreach (var line in OutputSummaryLines(afMoodsTracks.Count, _publish, analyzeFileMoods!)) Console.WriteLine(line);
+                    if (!afOneTrack) NoteLibraryAnalysis(afMoodsTracks.Values);
                     if (!afOneTrack) ReportCatalog(analyzeFileMoods!, afMoodsTracks.Values, statsDetailThreshold,   // one track says nothing about the library
                         countsNote: afDeferred ? "counts are the STORE's — the file on disk is as it was (--defer-publish)" : _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
                 }
@@ -5863,7 +5892,7 @@ namespace Truedat
                 {
                     var flLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, flMoodsTracks, writeLedger: true);   // T18i
                     if (flLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, flLoad.Refusal!, 2); return; }
-                    NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error, wholeLibrary: !flLoad.PartOfLibrary);
+                    NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error, wholeLibrary: !flLoad.PartOfLibrary); _loadedPartOnly = flLoad.PartOfLibrary;
                     if (flLoad.Note != null) Console.Error.WriteLine($"  store: {flLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
@@ -6516,6 +6545,7 @@ namespace Truedat
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
                 {
                     if (_publish != null && !_publish.Ok) foreach (var line in OutputSummaryLines(flMoodsTracks.Count, _publish, analyzeFileMoods!)) Console.WriteLine(line);
+                    NoteLibraryAnalysis(flMoodsTracks.Values);
                     ReportCatalog(analyzeFileMoods!, flMoodsTracks.Values, statsDetailThreshold,
                         countsNote: _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
                 }
@@ -6545,7 +6575,7 @@ namespace Truedat
                     Environment.ExitCode = 3;
                     return;
                 }
-                if (flFailed > 0) global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, $"{flFailed} file(s) failed analysis — see mbxmoods-errors.csv");
+                if (flFailed > 0) global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, ListFailedReason(flFailed));
                 Environment.ExitCode = flFailed > 0 ? 1 : 0;
                 ExitOnFinalWriteFailure(flFinal);
                 if (flCheckpointFailure != null) ReportPersistentCheckpointFailure(flCheckpointFailure, flPeriodicSave, Volatile.Read(ref flNotStartedAfterCheckpointFailure), flFinal,
@@ -7013,7 +7043,7 @@ namespace Truedat
                 }
                 existingCount = storeLoad.Loaded;
                 if (storeLoad.Note != null) Console.WriteLine($"  store: {storeLoad.Note}");
-                NoteRescanPending(storeLoad.RescanPending, allTracks.Values, Console.Out, wholeLibrary: !storeLoad.PartOfLibrary);
+                NoteRescanPending(storeLoad.RescanPending, allTracks.Values, Console.Out, wholeLibrary: !storeLoad.PartOfLibrary); _loadedPartOnly = storeLoad.PartOfLibrary;
             }
             else existingCount = LoadExistingMoods(moodsPath, allTracks);
             ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // keeper 083/084 N1, after the catalog load
@@ -8401,6 +8431,7 @@ namespace Truedat
             var workListKeys = new HashSet<string>(
                 tracks.Where(t => !string.IsNullOrEmpty(t.Location)).Select(t => t.Location!),
                 PathComparer.Instance);
+            NoteLibraryAnalysis(allTracks.Values);
             ReportCatalog(moodsPath, allTracks.Values, statsDetailThreshold, libraryKeys, workListKeys,
                 countsNote: _publish != null && !_publish.Ok ? "counts are the STORE's — the file on disk was not published (see Output above)" : null);
             Console.WriteLine();

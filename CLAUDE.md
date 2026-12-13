@@ -109,6 +109,10 @@ local tidy-up:
   `publication-deferred`: the files are behind on purpose and the next run publishes; over a catalog with no origin it
   publishes instead, since the next scan's value-by-value comparison would refuse.
   Not written: a run with no catalog target (nowhere a reader would look), and a `--chunk` shard with no store.
+  A scan's record also has `analysis` (2026-12-12, additive): `tracks`, the analyzed tracks of the whole library, and
+  `behindThisBuild`, those `--refresh-chroma` would analyze again with the extractor beside truedat (`Program.AnalysisCounts`,
+  the gate's own question). Both null when not known (while it runs, refused, one file's entry loaded, a mirror's part), never 0.
+  The hub shows it as a plain fact; a library behind works fine, so nothing here calls it stale or starts a rescan (operator).
   Every record also carries top-level `workFolder` (2026-11-21, additive, no version change), written by every record
   from the moment the run settles its library and **absent** (not empty, not null) before that. Since the relocation
   was removed it is always the catalog folder; it stays so a reader of the field keeps working.

@@ -51,6 +51,9 @@ namespace Truedat.Store
         public bool NoStore;
         /// <summary>A list scan's account of the paths it was given; null for every other verb.</summary>
         public StoreResultList? List;
+        /// <summary>Scans only: how many tracks the library holds, and how many of them --refresh-chroma would analyze again with the
+        /// extractor beside truedat. Null = not known, never 0 (restfulbee 054; operator 2026-12-12: the hub showed nothing).</summary>
+        public long? AnalysisTracks, AnalysisBehind;
         /// <summary>Where this run's working files are (<see cref="global::Truedat.WorkFolder"/>), read back by <see cref="StoreResult.TryRead"/>;
         /// null when the record carries none.</summary>
         public string? WorkFolder;
@@ -155,6 +158,9 @@ namespace Truedat.Store
             _listTally = new ListTally();
             if (_scanStoreFailure == null) Write(at, rec, null, OutcomeInterrupted, ProvisionalReason);
         }
+
+        /// <summary>The scan holds the whole library and is over: what the record says of its analyses. Nothing when no record is pending.</summary>
+        internal static void NoteAnalysis(long tracks, long behind) { if (_scan != null) { _scan.AnalysisTracks = tracks; _scan.AnalysisBehind = behind; } }
 
         /// <summary>The run is ending: the list block takes the counts as they stand.</summary>
         static void ApplyList(StoreResultFile rec) { if (rec.List != null) _listTally?.ApplyTo(rec.List); }
@@ -571,6 +577,14 @@ namespace Truedat.Store
                     WriteRef(w, "companion", r.Export.Companion);
                     w.WriteEndObject();
                     }
+                    // Hub contract (2026-12-12, additive): a scan's count of what a rescan would improve. Null = not known, never 0;
+                    // no block in another verb's record.
+                    if (r.Verb == "scan" || r.Verb == VerbScanList)
+                    {
+                        w.WriteStartObject("analysis");
+                        WriteCount(w, "tracks", r.AnalysisTracks); WriteCount(w, "behindThisBuild", r.AnalysisBehind);
+                        w.WriteEndObject();
+                    }
                     if (r.List != null)
                     {
                         var l = r.List;
@@ -670,6 +684,7 @@ namespace Truedat.Store
                         Generation = s.TryGetProperty("generation", out var g) && g.ValueKind == JsonValueKind.Number ? g.GetInt64() : (long?)null,
                     };
                 r.NoStore = root.TryGetProperty("store", out var ns) && ns.ValueKind == JsonValueKind.Null;
+                if (root.TryGetProperty("analysis", out var an) && an.ValueKind == JsonValueKind.Object) { r.AnalysisTracks = NL(an, "tracks"); r.AnalysisBehind = NL(an, "behindThisBuild"); }
                 if (root.TryGetProperty("list", out var li) && li.ValueKind == JsonValueKind.Object)
                 {
                     r.List = new StoreResultList
