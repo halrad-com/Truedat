@@ -252,7 +252,7 @@ on open, and the scans after that analyze its older tracks again until none is l
 | `truedat.db.bak.roots.<time>` | merging duplicate library folders |
 | `truedat.db.bak.<time>.db` | a restore, or `--adopt-store` |
 
-They are full copies. `--keep-backups` trims them only when a restore or `--adopt-store` runs, so once the store works for you, delete the old
+They are full copies, and `--keep-backups` (default 1) keeps the newest N: the copy just made rotates the older ones out, and every scan rotates what earlier runs left. Older
 ones yourself.
 
 **Run history.** Every full scan adds to `run`, and the scan summary prints its size. `--keep-runs N` (config `keep-runs`,
