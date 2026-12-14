@@ -328,6 +328,7 @@ namespace Truedat
   .chip .n{color:#888;font-size:12px}
   .chip.excl{background:#3a2020;border-color:#7a3030;color:#f2a0a0;text-decoration:line-through}
   .rules{display:flex;flex-direction:column;gap:4px;font-size:13px}
+  summary.sec-h{cursor:pointer;user-select:none}
   .rule{display:flex;gap:10px;align-items:center;color:#cfcfcf}
   .rule .rn{color:#9cf}
   .rule .stale{color:#e0a04a}
@@ -536,7 +537,13 @@ function renderBulk(){
   const inclBlock=incl.length?`<div class='sec-h'>Included genres — click to un-include</div><div class='chips'>${incl.map(g=>`<button class='chip incl' data-genre-i='${esc(g.name)}'>${esc(g.name)} <span class='n'>×${num(g.tracks)}</span> ✓</button>`).join('')}</div>`:'';
   const adderBlock=genres.length?`<div class='sec-h'>Genres</div><button class='sec' id='gpick'>＋ genre rules… <span class='n'>(${genres.length})</span></button>`:'';
   const rules=(D.rules||[]).map(r=>{const ro=parseRuleStr(r.rule,r.action);const rm=!desired.has(idOf(ro));return `<div class='rule${rm?' pending-rm':''}'><span class='rn'>${esc(r.rule)}</span> <span class='n'>${esc(r.action)}</span>${ruleNote(r)}<button class='sec' data-rmrule='${esc(r.rule)}' data-rmact='${esc(r.action)}'>${rm?'keep':'remove'}</button></div>`;}).join('');
-  document.getElementById('bulk').innerHTML=exclBlock+inclBlock+adderBlock+(rules?`<div class='sec-h'>Existing rules</div><div class='rules'>${rules}</div>`:'')+`<div class='sec-h'>Long-track filter (view only)</div><div class='slider'><input type='range' id='longr' min='0' max='${Math.max(7200,LONG*2)}' step='300' value='${LONG}'> ≥ <b id='longv'>${Math.round(LONG/60)}</b> min</div>`;
+  // The rules list folds away: on a granular library it is the longest thing on the page, and
+  // what the operator comes here to read is what the CURRENT rules would act on. Closed to begin
+  // with, and whatever he left it as survives the next render — every keep/remove click calls
+  // refresh(), which rebuilds this whole block.
+  const rd=document.querySelector('details.rulesd');
+  const rulesOpen=!!(rd&&rd.open);
+  document.getElementById('bulk').innerHTML=exclBlock+inclBlock+adderBlock+(rules?`<details class='rulesd'${rulesOpen?' open':''}><summary class='sec-h'>Existing rules <span class='n'>(${(D.rules||[]).length})</span></summary><div class='rules'>${rules}</div></details>`:'')+`<div class='sec-h'>Long-track filter (view only)</div><div class='slider'><input type='range' id='longr' min='0' max='${Math.max(7200,LONG*2)}' step='300' value='${LONG}'> ≥ <b id='longv'>${Math.round(LONG/60)}</b> min</div>`;
 }
 const RSN={'long':'long','over-limit':'over','speech-likely':'speech','excluded':'excl','speech-labelled':'mark'};
 // The two DURATION reason values, emitted by PreviewPlanner (see the two reasons.Add calls

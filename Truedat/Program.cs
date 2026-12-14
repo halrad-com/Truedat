@@ -23168,6 +23168,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(pageText.Contains("--apply-exclusions %USERPROFILE%"),
                         "previewhtml: the offline save banner models a full path");
 
+                    // Operator, 2026-12-14: the rules list must fold away, so the page can be read
+                    // for what the CURRENT rules would act on without scrolling past them. A
+                    // re-render — every keep/remove click calls refresh() — must not snap it shut.
+                    Assert(pageText.Contains("<details class='rulesd'"),
+                        "previewhtml: the existing-rules section is collapsible");
+                    Assert(pageText.Contains("<summary class='sec-h'>Existing rules"),
+                        "previewhtml: the rules heading is the summary that folds it");
+                    Assert(pageText.Contains("rulesOpen"),
+                        "previewhtml: a re-render keeps the fold as the operator left it");
+
                     Assert(root["limits"]!["maxDurationSecs"]!.GetValue<int>() == 12000, "previewjson: limits echo the ceiling");
                     Assert(root["limits"]!["maxDurationSource"]!.GetValue<string>() == "--max-duration", "previewjson: limits name where the ceiling came from");
                     Assert(root["limits"]!["longTrackSecs"]!.GetValue<int>() == 1800, "previewjson: limits carry the review threshold");
