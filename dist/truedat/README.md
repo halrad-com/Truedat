@@ -40,6 +40,7 @@ Replace the truedat folder with the new bundle (keep `truedat.config.json` if yo
 - **`tempo` / `tempoAgreement`** (new with extractor `output-x64.9`) are written for every track analyzed from now on. To add them to tracks analyzed earlier, run `truedat --refresh-chroma` — a full analysis pass, resumable.
 - **`tempoHalf` / `tempoDouble`** and their strengths are written beside `tempo` by the current extractor. A store made by an earlier preview of this version is updated when it is opened: the new fields are added to it, and the scans that follow analyze its tracks again to fill them, over as many scans as it takes (`--budget` limits one).
 - **Files that failed under an earlier build** — run `truedat --retry-errors` once.
+- **Tags this build reads better than the one before it** — a scan reads a file's tags only when the store has no reading for it, or the file has changed, so an ordinary scan does not read them again. Run this to re-read the tags without scanning the audio again: `truedat --verify --backfill --backfill-level identity --tag-capture`. It opens each file's tags and nothing else.
 - **Working files from 0.5.5.4-EV6.2**, which kept them in a folder by the exe, are moved back beside the catalog by the first run that writes. Nothing is written over; if both places hold a name, the older copy is kept as `<name>.moved-<time>`.
 - **The review list** from an earlier build (in MusicBee's `AppData\MBXHub\review`) is brought beside the catalog by the first run that writes it, and records that are not failures or decisions are dropped from it.
 
