@@ -59,7 +59,11 @@ namespace Truedat
                 Item("ID3v2.4", "TIT2", "", "a"), Item("ID3v1", "title", "", "b"), Item("Vorbis comment", "TITLE", "", "c"), Item("MP4", "©nam", "", "d"),
                 Item("ASF", "Title", "content description", "e"), Item("APE", "Title", "", "f"),
             }));
-            assert(titles == "title=a | title=b | title=c | title=d | title=e | title=f", $"tag-fact: one name for a fact whatever the container spells it ({titles})");
+            // The ID3v1 title ("b") is not among them: the old block cuts text at 30 letters, so where another block says the same
+            // thing its value is the inventory's, not a fact (2026-12-14).
+            assert(titles == "title=a | title=c | title=d | title=e | title=f", $"tag-fact: one name for a fact whatever the container spells it ({titles})");
+            string alone = Plain(TagFacts.FromItems(new[] { Item("ID3v1", "title", "", "b"), Item("ID3v1", "artist", "", "x") }));
+            assert(alone == "title=b | artist=x", $"tag-fact: where the old block is all a file has, its values are the facts ({alone})");
 
             string ids = Plain(TagFacts.FromItems(new[]
             {
@@ -92,6 +96,20 @@ namespace Truedat
 
             string empty = Plain(TagFacts.FromItems(new[] { Item("ID3v2.3", "TIT2", "", ""), Item("Vorbis comment", "MY_FIELD", "", "") }));
             assert(empty == "title= | ~MY_FIELD=", $"tag-fact: an item that is present and empty is a fact with an empty value ({empty})");
+
+            // A NUL-terminated value: measured on thousands of M4A files (restfulbee, 2026-12-14), where MusicBee writes the string
+            // with its terminator and the Apple data box's text carries it through. A terminator is not part of the value.
+            var nul = new[] {
+                Item("MP4", "\u00a9nam", "", "Title\0"),
+                Item("MP4", "\u00a9ART", "", "\0Artist\0"),
+                Item("MP4", "----:com.apple.iTunes:MY_FIELD", "", "v\0"),
+                Item("MP4", "\u00a9alb", "", "\0"),
+            };
+            string trimmed = Plain(TagFacts.FromItems(nul));
+            assert(trimmed == "title=Title | artist=Artist | ~----:com.apple.iTunes:MY_FIELD=v | album=",
+                $"tag-fact: a NUL terminator is not part of a fact's value, mapped or not ({trimmed.Replace("\0", "<NUL>")})");
+            assert(nul[0].Value == "Title\0" && nul[3].Value == "\0",
+                "tag-fact: the item itself is untouched, so --inspect still shows what the file holds");
 
             var several = new FileInspect.Item { Block = "ID3v2.4", Id = "TPE1", Kind = "text", Value = "A / B", Values = new[] { "A", "B" } };
             string many = Plain(TagFacts.FromItems(new[] { several, Item("Vorbis comment", "ARTIST", "", "C, D") }));

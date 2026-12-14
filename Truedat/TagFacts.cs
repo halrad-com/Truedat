@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Truedat
 {
@@ -233,29 +234,55 @@ namespace Truedat
         /// <summary>The facts among a file's tag items, in the order found. Every item with a reading is one, under the name a
         /// spelling gives it or, when none does, its own on-disk name. Not facts: comments and lyrics (free text), pictures, and
         /// bytes with no reading; the inventory lists those. A value is kept as written, an empty one included.</summary>
+        /// <summary>Whether an item can be a fact at all: free text, lyrics, pictures and bytes with no reading are the inventory's.</summary>
+        static bool CanBeFact(FileInspect.Item it)
+            => it.Value != null && it.Kind != "lyrics" && it.Kind != "picture" && !IsFreeText(it);
+
+        /// <summary>The name an item is a fact under, and whether a spelling gave it. In an ID3v2 block the detail is part of what
+        /// the item is (a user frame's description, an identifier's owner).</summary>
+        static (string Own, string? Name) NameOf(FileInspect.Item it)
+        {
+            string own = it.Block.StartsWith("ID3v2", StringComparison.Ordinal) && !string.IsNullOrEmpty(it.Detail) ? it.Id + ":" + it.Detail : it.Id;
+            foreach (var s in Spellings)
+            {
+                if (!string.Equals(it.Id, s.Id, StringComparison.OrdinalIgnoreCase)) continue;
+                if (s.Detail != null && !string.Equals(it.Detail, s.Detail, StringComparison.OrdinalIgnoreCase)) continue;
+                if (s.Detail == null && own != it.Id) continue;   // a frame told apart by its detail is never a plain frame's fact
+                return (own, s.Name);
+            }
+            return (own, null);
+        }
+
+        /// <summary>The old block: ID3v1 cuts text at 30 letters and has its own fixed list of genres.</summary>
+        internal static bool IsOldBlock(FileInspect.Item it) => string.Equals(it.Block, "ID3v1", StringComparison.Ordinal);
+
         internal static List<Fact> FromItems(IEnumerable<FileInspect.Item> items)
         {
-            var facts = new List<Fact>();
-            foreach (var it in items)
-            {
-                if (it.Value == null || it.Kind == "lyrics" || it.Kind == "picture") continue;
-                if (IsFreeText(it)) continue;
+            var all = items as IList<FileInspect.Item> ?? items.ToList();
+            // ID3v1 holds the same facts cut to 30 letters and its genre from a fixed list, so where any other block says the same
+            // thing the old value is the inventory's, not a fact (measured on a real library, restfulbee 2026-12-14: 49,160 files
+            // carry both and the old value differs on thousands - and a cut-off name reached a consumer as if it were a name).
+            // Where ID3v1 is all a file has, it stays a fact.
+            var saidElsewhere = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var it in all)
+                if (CanBeFact(it) && !IsOldBlock(it)) { var n = NameOf(it); saidElsewhere.Add(n.Name ?? n.Own); }
 
-                // In an ID3v2 block the detail is part of what the item is (a user frame's description, an identifier's owner).
-                string own = it.Block.StartsWith("ID3v2", StringComparison.Ordinal) && !string.IsNullOrEmpty(it.Detail) ? it.Id + ":" + it.Detail : it.Id;
-                string? name = null;
-                foreach (var s in Spellings)
-                {
-                    if (!string.Equals(it.Id, s.Id, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (s.Detail != null && !string.Equals(it.Detail, s.Detail, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (s.Detail == null && own != it.Id) continue;   // a frame told apart by its detail is never a plain frame's fact
-                    name = s.Name;
-                    break;
-                }
+            var facts = new List<Fact>();
+            foreach (var it in all)
+            {
+                if (!CanBeFact(it)) continue;
+                var named = NameOf(it);
+                string own = named.Own;                       // the on-disk spelling: what the fact's source names
+                string? name = named.Name;
+                if (IsOldBlock(it) && saidElsewhere.Contains(name ?? own)) continue;
                 var values = it.Values != null && it.Values.Length > 0 ? it.Values : new[] { it.Value };
                 foreach (var v in values)
                 {
-                    string value = v ?? "";
+                    // A tagger that writes a NUL-terminated string leaves the NUL in the value: measured on thousands of M4A files
+                    // (restfulbee, 2026-12-14), where an Apple data box's text carries it and the catalog's own fields, which come
+                    // from TagLib's typed getters, do not. It is a terminator, never part of the value a reader joins on. The raw
+                    // text is still what --inspect shows: there the byte is information about the file.
+                    string value = (v ?? "").Trim('\0');
                     if (name == null && value.Length > UnmappedValueLimit) continue;
                     facts.Add(new Fact { Name = name ?? own, Value = value, Source = it.Block + " " + own, Mapped = name != null });
                 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,6 +20,7 @@ namespace Truedat
             try
             {
                 Mp3EndToEnd(assert, dir);
+                Id3SlashAndOldBlock(assert, dir);
                 FlacEndToEnd(assert, dir);
                 Unreadable(assert, dir);
                 JsonCli(assert, dir);
@@ -125,6 +126,52 @@ namespace Truedat
 
         static FileInspect.Item? One(FileInspect.Report r, string block, string id, string? detail = null)
             => r.Items.FirstOrDefault(i => i.Block.StartsWith(block, StringComparison.Ordinal) && i.Id == id && (detail == null || i.Detail.Contains(detail)));
+
+        /// <summary>ID3v2.3 separates several values with "/", so the tag library splits a slash inside one name: AC/DC came back
+        /// as two artists and a genre written "Punk / Hardcore / Goth" as pieces that kept their spaces (restfulbee, 2026-12-14:
+        /// 176 artists and 26,815 genres on one library). And ID3v1, which cuts text at 30 letters, became facts beside the new
+        /// block's under the same names. A real file, written by the tag library itself.</summary>
+        static void Id3SlashAndOldBlock(Action<bool, string> assert, string dir)
+        {
+            string path = Path.Combine(dir, "slash.mp3");
+            File.WriteAllBytes(path, StubMp3());
+            const string longTitle = "A Very Long Title That Exceeds Thirty Characters";
+            using (var f = TagLib.File.Create(path))
+            {
+                f.RemoveTags(TagLib.TagTypes.AllTags);
+                var t = (TagLib.Id3v2.Tag)f.GetTag(TagLib.TagTypes.Id3v2, true);
+                t.Version = 3;
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TPE1", TagLib.StringType.Latin1, true).Text = new[] { "AC/DC" };
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TCON", TagLib.StringType.Latin1, true).Text = new[] { "Punk / Hardcore / Goth" };
+                TagLib.Id3v2.TextInformationFrame.Get(t, "TIT2", TagLib.StringType.Latin1, true).Text = new[] { longTitle };
+                var v1 = (TagLib.Id3v1.Tag)f.GetTag(TagLib.TagTypes.Id3v1, true);
+                v1.Title = longTitle;          // the old block cuts it at 30 letters
+                v1.Performers = new[] { "AC/DC" };
+                v1.Album = "Only Here";        // a fact no other block carries
+                f.Save();
+            }
+            var r = FileInspect.ReadTags(path);
+            assert(r != null, "inspect: the slash fixture was read");
+            if (r == null) return;
+
+            var artist = One(r, "ID3v2.3", "TPE1");
+            var genre = One(r, "ID3v2.3", "TCON");
+            assert(artist != null && artist.Value == "AC/DC" && artist.Values == null,
+                $"inspect: a 2.3 text frame is the one string the file holds, so a slash in a name survives ({artist?.Value}, values {(artist?.Values == null ? "none" : string.Join("|", artist.Values))})");
+            assert(genre != null && genre.Value == "Punk / Hardcore / Goth" && genre.Values == null,
+                $"inspect: and a genre written with slashes keeps its spaces, as one genre ({genre?.Value})");
+
+            var facts = TagFacts.FromItems(r.Items);
+            string Plain(string name) => string.Join("|", facts.Where(x => x.Name == name).Select(x => x.Value));
+            assert(Plain("artist") == "AC/DC", $"tag-fact: one artist, the name as written ({Plain("artist")})");
+            assert(Plain("genre") == "Punk / Hardcore / Goth", $"tag-fact: one genre ({Plain("genre")})");
+            assert(Plain("title") == longTitle,
+                $"tag-fact: the old block's cut-off title is not a fact beside the new block's ({Plain("title")})");
+            assert(Plain("album") == "Only Here",
+                $"tag-fact: a fact only the old block carries is still a fact ({Plain("album")})");
+            assert(r.Items.Any(i => i.Block == "ID3v1" && i.Id == "title"),
+                "tag-fact: the old block's value is still in the inventory, which lists every item");
+        }
 
         static void Mp3EndToEnd(Action<bool, string> assert, string dir)
         {
