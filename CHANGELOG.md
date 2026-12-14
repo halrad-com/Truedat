@@ -6,6 +6,20 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV1.1] — 2026-12-13
+
+### Added
+
+- `--log-max-mb N` caps the size of the store's log (default 200 MB, `0` = no cap). Over it, the oldest lines go at the end of a library or `--folder` scan, oldest first. The line a value you hold points at is never removed, and neither is a failure, so a record keeps its provenance and only older history goes. The scan says what went and how far back the log now reaches.
+
+### Changed
+
+- Every saved scan summary is kept. They used to be removed along with old backups.
+
+### Fixed
+
+- `--keep-backups` covers the copies of the store itself, taken before a schema update, a `--purge`, a `--remap` or a repair. Nothing removed them, so every copy ever made was still beside the library. The newest are kept and the rest go when a copy is made and at the end of a scan. The default is now 1, for the catalog's backups too.
+
 ## [0.5.5.5-EV1] — 2026-12-13
 
 ### Added
@@ -13,19 +27,16 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - `truedat --store-info` shows about how much space each feature takes in the store, biggest first: fingerprints, tags, edges, run history and the analysis itself.
 - `--purge <capture>` removes what a capture already stored: `chromaprint`, `tags`, `edges`, `edge-arrays` or `smfm`. Turning a capture off only stops new data; this removes the old. It keeps a copy of the store first, then shrinks the file. Getting purged data back means reading the audio files again. `--dry-run` shows what would go and changes nothing.
 - `--adopt-store <their store>` takes the finished store from another computer that scanned the same music, so this one does not have to analyze it again. `--remap "E:\music=D:\music"` names the music folder there and here. It checks that the files are on this computer before changing anything, keeps the store it replaces, and only reads the other computer's. `--dry-run` shows what it would do.
-- `--log-max-mb N` caps the size of the store's log (default 200 MB, `0` = no cap). Over it, the oldest lines go at the end of a library or `--folder` scan, oldest first. The line a value you hold points at is never removed, and neither is a failure, so a record keeps its provenance and only older history goes. The scan says what went and how far back the log now reaches.
 
 ### Changed
 
 - Chromaprint fingerprints take about a quarter less space in the store. The next library scan converts the ones already there; no audio is read.
 - FFmpeg 9.1, the stable release, in place of the October snapshot.
 - `--edge-arrays-drop` is now another name for `--purge edge-arrays`, so it also keeps a copy of the store first and shrinks the file afterwards.
-- Every saved scan summary is kept. They used to be removed along with old backups.
 
 ### Fixed
 
 - `--edge-arrays-drop --dry-run` no longer updates a store from an earlier release. It says the store has to be updated first, and stops.
-- `--keep-backups` covers the copies of the store itself, taken before a schema update, a `--purge`, a `--remap` or a repair. Nothing removed them, so every copy ever made was still beside the library. The newest are kept and the rest go when a copy is made and at the end of a scan. The default is now 1, for the catalog's backups too.
 
 ## [0.5.5.5-DV5] — 2026-12-12
 
