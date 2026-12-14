@@ -346,8 +346,9 @@ namespace Truedat
         /// <summary>Whether a frame's detail says WHICH field this is, so a plain spelling of the frame must not claim it. It does
         /// for a user-defined frame (TXXX, WXXX) and for an owner-keyed identifier (UFID), where the description is the field's name
         /// and two of them in one file are two different fields. It does not for POPM, whose detail is the person who rated the
-        /// track, not the thing being recorded: measured on a real library, 926 files carry a POPM with a user and read as nothing
-        /// (restfulbee, 2026-12-14). The source still carries the full spelling either way, POPM:MusicBee included.</summary>
+        /// track, not the thing being recorded: measured on a real library, where hundreds of files carry a POPM with a user that
+        /// read as nothing (restfulbee, 2026-12-14). The source still carries the full spelling either way, POPM:MusicBee
+        /// included.</summary>
         internal static bool DetailNamesTheField(string id)
             => string.Equals(id, "TXXX", StringComparison.OrdinalIgnoreCase)
             || string.Equals(id, "WXXX", StringComparison.OrdinalIgnoreCase)

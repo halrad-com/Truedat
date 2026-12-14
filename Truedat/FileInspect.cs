@@ -489,7 +489,7 @@ namespace Truedat
 
         /// <summary>A WAV's INFO list, read by the ids the file holds. The tag library offers a RIFF INFO tag only through its common
         /// fields, and those returned no artist and no album for files that plainly hold IART and IPRD (measured 2026-12-14 on a
-        /// file written here, and on 21 of 59 in a real library, restfulbee). So this walks the RIFF chunks and reports every id in
+        /// file written here, and on a real library's WAV files, restfulbee). So this walks the RIFF chunks and reports every id in
         /// the LIST/INFO chunk, as every other container is read: each id as written, mapped afterwards by its spelling.
         /// Fails closed - no items - on anything it does not understand, since a tag reader must never throw on a shaped file.</summary>
         static void ReadRiffInfo(Report r, string path)

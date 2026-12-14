@@ -175,7 +175,7 @@ namespace Truedat
         }
 
         /// <summary>A WAV's INFO list. The tag library offers RIFF INFO only through its common fields, and those returned no artist
-        /// and no album for files that hold IART and IPRD (restfulbee, 2026-12-14: 21 of 59 in a real library; reproduced here on a
+        /// and no album for files that hold IART and IPRD (restfulbee, 2026-12-14, on a real library; reproduced here on a
         /// file written byte by byte). The list is read by the ids the file holds instead.</summary>
         static void WavInfoList(Action<bool, string> assert, string dir)
         {
