@@ -12,6 +12,9 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - Tags are read under the names the published references give them. A name with a slash in it is one artist again, not two, and a genre keeps its spaces. An old ID3v1 block no longer puts its copy of a title, cut at thirty letters, beside the full one from a newer block. A value that ends in a terminator no longer keeps it.
 - A WAV's `INFO` list is read by the ids the file holds. The tag library offers that list only through its common fields, which returned no artist and no album for files that plainly hold `IART` and `IPRD`.
+- A rating is read whoever rated it. A `POPM` frame carries the name of the person who rated the track beside the rating, and that name was treated as though it named a different field, so the rating was not read at all: on one real library, 926 files. The fact takes the number as the frame wrote it, since players differ on the scale, and `--inspect` still shows the play count beside it.
+- A chunk of no payload no longer hides a WAV's tags. A file laid out as its format, an empty padding chunk, then its `INFO` list lost every field in that list.
+- A preview of an adoption leaves the store it reads alone. It shared one staging file with a real adoption of the same store, so the two could delete each other's copy, and reading the generation of the store it would replace changed that store's journal and left a journal file beside it.
 
 ### Added
 
