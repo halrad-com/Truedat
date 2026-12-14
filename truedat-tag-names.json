@@ -2399,6 +2399,11 @@
    "item": "©pub",
    "detail": null,
    "key": "label"
+  },
+  {
+   "item": "PUBLISHER",
+   "detail": null,
+   "key": "label"
   }
  ]
 }

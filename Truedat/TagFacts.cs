@@ -237,7 +237,9 @@ namespace Truedat
             // (xiph.org/vorbis/doc/v-comment.html, read 2026-12-14) - "Name of the organization producing the track (i.e. the record
             // label)". ©pub: Mp3tag's published mapping, which gives its PUBLISHER field as TPUB in ID3, this atom in MP4
             // and WM/Publisher in ASF; the first and last are already above.
-            ("ORGANIZATION", null, "label"), ("©pub", null, "label"),
+            // PUBLISHER: the same Mp3tag page, which says a Vorbis comment or APEv2 field is not mapped internally but shown under
+            // its actual name - so its PUBLISHER field is PUBLISHER in both. No container spells another fact that way.
+            ("ORGANIZATION", null, "label"), ("©pub", null, "label"), ("PUBLISHER", null, "label"),
         };
 
         static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes", "ICMT" };
