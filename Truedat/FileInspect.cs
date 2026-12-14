@@ -150,6 +150,7 @@ namespace Truedat
                         case TagLib.Flac.Metadata flac: ReadFlacPictures(r, flac); break;
                         case TagLib.Mpeg4.AppleTag apple: ReadApple(r, apple); break;
                         case TagLib.Asf.Tag asf: ReadAsf(r, asf); break;
+                        case TagLib.Riff.InfoTag _: ReadRiffInfo(r, f.Name); break;
                         default: ReadCommon(r, tag, type.ToString()); break;
                     }
                 }
@@ -482,6 +483,60 @@ namespace Truedat
                 }
             }
             foreach (var p in tag.Pictures ?? new TagLib.IPicture[0]) Picture(r, block, "WM/Picture", p);
+        }
+
+        /// <summary>A WAV's INFO list, read by the ids the file holds. The tag library offers a RIFF INFO tag only through its common
+        /// fields, and those returned no artist and no album for files that plainly hold IART and IPRD (measured 2026-12-14 on a
+        /// file written here, and on 21 of 59 in a real library, restfulbee). So this walks the RIFF chunks and reports every id in
+        /// the LIST/INFO chunk, as every other container is read: each id as written, mapped afterwards by its spelling.
+        /// Fails closed - no items - on anything it does not understand, since a tag reader must never throw on a shaped file.</summary>
+        static void ReadRiffInfo(Report r, string path)
+        {
+            const string block = "RiffInfo";
+            r.Blocks.Add(block);
+            const int MaxList = 1 << 20;       // a tag list, not a payload: a megabyte is already generous
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var head = new byte[12];
+            if (fs.Read(head, 0, 12) != 12) return;
+            if (Encoding.ASCII.GetString(head, 0, 4) != "RIFF" || Encoding.ASCII.GetString(head, 8, 4) != "WAVE") return;
+            var ch = new byte[8];
+            for (int guard = 0; guard < 256 && fs.Position + 8 <= fs.Length; guard++)
+            {
+                if (fs.Read(ch, 0, 8) != 8) return;
+                string id = Encoding.ASCII.GetString(ch, 0, 4);
+                long size = (uint)(ch[4] | (ch[5] << 8) | (ch[6] << 16) | (ch[7] << 24));
+                long next = fs.Position + size + (size & 1);          // chunks are padded to an even length
+                if (id == "LIST" && size >= 4 && size <= MaxList)
+                {
+                    var list = new byte[size];
+                    if (fs.Read(list, 0, (int)size) != size) return;
+                    if (Encoding.ASCII.GetString(list, 0, 4) == "INFO") ReadInfoList(r, block, list);
+                }
+                if (next <= fs.Position && id != "LIST") return;      // a zero-length or nonsense chunk: stop rather than loop
+                if (next > fs.Length) return;
+                fs.Position = next;
+            }
+        }
+
+        /// <summary>The sub-chunks of a LIST/INFO: a four-letter id, a length, the text. Text in a WAV is nominally Latin-1 and is
+        /// often UTF-8, so UTF-8 is tried first and Latin-1 is the fallback; a terminating NUL is part of what the file holds and
+        /// stays in the item (the fact's value is where it is trimmed).</summary>
+        static void ReadInfoList(Report r, string block, byte[] list)
+        {
+            for (int at = 4; at + 8 <= list.Length; )
+            {
+                string id = Encoding.ASCII.GetString(list, at, 4);
+                long size = (uint)(list[at + 4] | (list[at + 5] << 8) | (list[at + 6] << 16) | (list[at + 7] << 24));
+                at += 8;
+                if (size < 0 || at + size > list.Length) return;
+                var bytes = new byte[size];
+                Array.Copy(list, at, bytes, 0, (int)size);
+                string? value; string enc;
+                try { value = new UTF8Encoding(false, true).GetString(bytes); enc = "UTF-8"; }
+                catch (DecoderFallbackException) { value = Encoding.GetEncoding(28591).GetString(bytes); enc = "Latin-1"; }
+                Text(r, block, id, "", enc, size, value);
+                at += (int)(size + (size & 1));
+            }
         }
 
         static void ReadCommon(Report r, TagLib.Tag tag, string block)

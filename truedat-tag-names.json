@@ -2349,6 +2349,56 @@
    "item": "WM/Work",
    "detail": null,
    "key": "work"
+  },
+  {
+   "item": "INAM",
+   "detail": null,
+   "key": "title"
+  },
+  {
+   "item": "IART",
+   "detail": null,
+   "key": "artist"
+  },
+  {
+   "item": "IPRD",
+   "detail": null,
+   "key": "album"
+  },
+  {
+   "item": "ICRD",
+   "detail": null,
+   "key": "date"
+  },
+  {
+   "item": "IGNR",
+   "detail": null,
+   "key": "genre"
+  },
+  {
+   "item": "IPRT",
+   "detail": null,
+   "key": "tracknumber"
+  },
+  {
+   "item": "ICOP",
+   "detail": null,
+   "key": "copyright"
+  },
+  {
+   "item": "ISFT",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "ORGANIZATION",
+   "detail": null,
+   "key": "label"
+  },
+  {
+   "item": "©pub",
+   "detail": null,
+   "key": "label"
   }
  ]
 }

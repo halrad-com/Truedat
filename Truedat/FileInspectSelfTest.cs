@@ -21,6 +21,7 @@ namespace Truedat
             {
                 Mp3EndToEnd(assert, dir);
                 Id3SlashAndOldBlock(assert, dir);
+                WavInfoList(assert, dir);
                 FlacEndToEnd(assert, dir);
                 Unreadable(assert, dir);
                 JsonCli(assert, dir);
@@ -171,6 +172,71 @@ namespace Truedat
                 $"tag-fact: a fact only the old block carries is still a fact ({Plain("album")})");
             assert(r.Items.Any(i => i.Block == "ID3v1" && i.Id == "title"),
                 "tag-fact: the old block's value is still in the inventory, which lists every item");
+        }
+
+        /// <summary>A WAV's INFO list. The tag library offers RIFF INFO only through its common fields, and those returned no artist
+        /// and no album for files that hold IART and IPRD (restfulbee, 2026-12-14: 21 of 59 in a real library; reproduced here on a
+        /// file written byte by byte). The list is read by the ids the file holds instead.</summary>
+        static void WavInfoList(Action<bool, string> assert, string dir)
+        {
+            string path = Path.Combine(dir, "info.wav");
+            File.WriteAllBytes(path, Wav(new[] {
+                ("IART", "The Artist"), ("IPRD", "The Album"), ("INAM", "The Title"),
+                ("ICRD", "2026"), ("IGNR", "Rock"), ("ICMT", "a note"),
+            }));
+            var r = FileInspect.ReadTags(path);
+            assert(r != null && r.Items.Count >= 6, $"inspect: the WAV's INFO list was read ({r?.Items.Count ?? -1} items)");
+            if (r == null) return;
+            var ids = string.Join(",", r.Items.Where(i => i.Block == "RiffInfo").Select(i => i.Id));
+            assert(ids == "IART,IPRD,INAM,ICRD,IGNR,ICMT", $"inspect: every id the file holds, in the file's order ({ids})");
+            assert(One(r, "RiffInfo", "IART")?.Value == "The Artist\0",
+                "inspect: the value is what the file holds, terminator included");
+
+            var facts = TagFacts.FromItems(r.Items);
+            string Plain(string name) => string.Join("|", facts.Where(x => x.Name == name).Select(x => x.Value));
+            assert(Plain("artist") == "The Artist" && Plain("album") == "The Album" && Plain("title") == "The Title",
+                $"tag-fact: a WAV's artist, album and title are facts ({Plain("artist")} / {Plain("album")} / {Plain("title")})");
+            assert(Plain("date") == "2026" && Plain("genre") == "Rock", $"tag-fact: and its date and genre ({Plain("date")} / {Plain("genre")})");
+            assert(!facts.Any(f => f.Value.Contains("\0")), "tag-fact: no fact's value keeps a terminator");
+            assert(!facts.Any(f => f.Name == "ICMT" || f.Value == "a note"), "tag-fact: a comment is free text, mined rather than a fact");
+        }
+
+        /// <summary>A smallest WAV: PCM header, an INFO list of the given ids, an empty data chunk. Each value is written with the
+        /// terminating NUL a tagger writes.</summary>
+        static byte[] Wav((string Id, string Value)[] info)
+        {
+            var list = new List<byte>();
+            list.AddRange(Encoding.ASCII.GetBytes("INFO"));
+            foreach (var (id, value) in info)
+            {
+                var v = Encoding.UTF8.GetBytes(value + "\0");
+                list.AddRange(Encoding.ASCII.GetBytes(id));
+                list.AddRange(BitConverter.GetBytes(v.Length));
+                list.AddRange(v);
+                if ((v.Length & 1) != 0) list.Add(0);
+            }
+            var fmt = new List<byte>();
+            fmt.AddRange(Encoding.ASCII.GetBytes("fmt "));
+            fmt.AddRange(BitConverter.GetBytes(16));
+            fmt.AddRange(BitConverter.GetBytes((short)1));      // PCM
+            fmt.AddRange(BitConverter.GetBytes((short)1));      // mono
+            fmt.AddRange(BitConverter.GetBytes(44100));
+            fmt.AddRange(BitConverter.GetBytes(44100));
+            fmt.AddRange(BitConverter.GetBytes((short)1));
+            fmt.AddRange(BitConverter.GetBytes((short)8));
+            var body = new List<byte>();
+            body.AddRange(Encoding.ASCII.GetBytes("WAVE"));
+            body.AddRange(fmt);
+            body.AddRange(Encoding.ASCII.GetBytes("LIST"));
+            body.AddRange(BitConverter.GetBytes(list.Count));
+            body.AddRange(list);
+            body.AddRange(Encoding.ASCII.GetBytes("data"));
+            body.AddRange(BitConverter.GetBytes(0));
+            var all = new List<byte>();
+            all.AddRange(Encoding.ASCII.GetBytes("RIFF"));
+            all.AddRange(BitConverter.GetBytes(body.Count));
+            all.AddRange(body);
+            return all.ToArray();
         }
 
         static void Mp3EndToEnd(Action<bool, string> assert, string dir)

@@ -227,9 +227,20 @@ namespace Truedat
             ("WM/AuthorURL", null, "website"), ("WM/Work", null, "work"),
             // what ID3v1 and the common-field blocks call their fields
 
+            // A WAV's INFO list, by the ids the file holds. Sources: the RIFF specification's INFO list ids, and Mp3tag's published
+            // mapping (docs.mp3tag.de/mapping, read 2026-12-14), which gives these ids for the same fields. ICMT is a comment, so it
+            // is free text and mined rather than a fact.
+            ("INAM", null, "title"), ("IART", null, "artist"), ("IPRD", null, "album"), ("ICRD", null, "date"),
+            ("IGNR", null, "genre"), ("IPRT", null, "tracknumber"), ("ICOP", null, "copyright"), ("ISFT", null, "encodedby"),
+
+            // The label, where a container spells it differently. ORGANIZATION: the Vorbis comment specification
+            // (xiph.org/vorbis/doc/v-comment.html, read 2026-12-14) - "Name of the organization producing the track (i.e. the record
+            // label)". ©pub: Mp3tag's published mapping, which gives its PUBLISHER field as TPUB in ID3, this atom in MP4
+            // and WM/Publisher in ASF; the first and last are already above.
+            ("ORGANIZATION", null, "label"), ("©pub", null, "label"),
         };
 
-        static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes" };
+        static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes", "ICMT" };
 
         /// <summary>The facts among a file's tag items, in the order found. Every item with a reading is one, under the name a
         /// spelling gives it or, when none does, its own on-disk name. Not facts: comments and lyrics (free text), pictures, and
