@@ -168,8 +168,13 @@ namespace Truedat.Store
             var dir = Path.GetDirectoryName(store);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir!);
 
-            var staged = store + ".restore.tmp";
-            DeleteStaged(staged);
+            // One name per run, never a shared one: a --dry-run preview takes no writer lock, so a preview and a real restore of the
+            // same store overlapped on <store>.restore.tmp and each deleted the other's staging copy (MBXGO review 2026-12-13). The
+            // name carries this process and the moment it began, and nothing removes a staging copy it did not make. A copy left by
+            // a run that died is swept at the next scan, like every other working file.
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            var staged = store + ".restore." + System.Diagnostics.Process.GetCurrentProcess().Id.ToString(inv) + "-"
+                       + DateTime.UtcNow.Ticks.ToString(inv) + ".tmp";
             StoreCopy candidate;
             long generation; int installedSchema;
             // The restored store's generation must exceed the one it REPLACES, not just its own. A snapshot taken at
@@ -300,9 +305,12 @@ namespace Truedat.Store
             return found;
         }
 
+        /// <summary>The generation a store records, read without changing it. The read-write opener sets the write-ahead journal on
+        /// whatever it opens, so reading the floor this way turned a destination that keeps a rollback journal into a WAL store --
+        /// during a preview that is supposed to leave it alone (MBXGO review 2026-12-13).</summary>
         static long ReadGenerationOf(string storePath)
         {
-            using var db = SqliteDb.Open(storePath, create: false);
+            using var db = SqliteDb.OpenReadOnly(storePath);
             return ReadGeneration(db);
         }
 

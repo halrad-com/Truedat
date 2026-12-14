@@ -170,6 +170,18 @@ namespace Truedat
                 assert(heldExit == 1 && held.Contains("in use") && held.Contains("MBXHub"), $"a store here that another program has open: refused, saying what to close (exit {heldExit}; {Tail(held)})");
             }
             assert(Contents(lib) == mine, "and refused before anything was copied");
+
+            // A preview reads the generation of the store it would replace. Doing that through the writing opener set the
+            // write-ahead journal on it, so previewing a store that keeps a rollback journal changed it (MBXGO review 2026-12-13).
+            using (var db = SqliteDb.Open(store, create: false)) db.Exec("PRAGMA journal_mode=delete;");
+            string before = One(store, "PRAGMA journal_mode;"), kept = Contents(lib);
+            var preview = Truedat(lib, "--adopt-store " + Q(theirs) + " --remap " + Q(TheirMusic + "=" + music) + " --moods " + Q(catalog) + " --dry-run", out int previewExit);
+            string after = One(store, "PRAGMA journal_mode;");
+            assert(previewExit == 0 && after == before && !File.Exists(store + "-wal"),
+                $"a preview leaves the store's journal as it found it ({before} -> {after}; exit {previewExit}; {Tail(preview)})");
+            assert(Contents(lib) == kept && !Directory.GetFiles(lib).Any(f => f.Contains(".restore.")),
+                "and leaves the folder as it found it: no journal file of its own, no staging copy");
+
             var said = Truedat(lib, "--adopt-store " + Q(Path.Combine(theirs, "truedat.db")) + " --remap " + Q(TheirMusic + @"\=" + music + @"\\") + " --moods " + Q(catalog), out int exit);
             long generation = long.Parse(One(store, "SELECT value FROM store_meta WHERE key = 'generation';"));
             assert(exit == 0 && File.ReadAllText(catalog).Contains("theirs0") && generation > 41, $"the store here is replaced, and the generation goes on from it, never back ({generation}; exit {exit}; {Tail(said)})");
