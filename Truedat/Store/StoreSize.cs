@@ -38,7 +38,7 @@ namespace Truedat.Store
             ("tag capture",              "tag_str",     null, "--purge tags", "tags"),
             ("SMFM blocks",              "smfm_copy",   null, "--purge smfm", "smfm"),
             ("SMFM blocks",              "smfm_block",  null, "--purge smfm", "smfm"),
-            ("run history",              "run",         null, "--keep-runs N", null),
+            ("run history",              "run",         null, "log-max-mb N", null),
 
             // What a consumer reads. Removable (--purge edges), but the hub serves these and getting them back is a
             // full re-analysis, so the size line offers no remedy for them.

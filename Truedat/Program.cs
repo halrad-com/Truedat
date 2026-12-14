@@ -926,6 +926,11 @@ namespace Truedat
             Console.WriteLine("                      history (0 = keep all, the default). Applied at the end of a library or");
             Console.WriteLine("                      --folder scan. A failed run, and a run anything stored names, is kept.");
             Console.WriteLine("                      The scan prints the history's runs and size, and what the scan added.");
+            Console.WriteLine("  --log-max-mb N      With a store: the size its log may take, in MB (default 200, 0 = no cap).");
+            Console.WriteLine("                      Over it, the oldest lines go at the end of a library or --folder scan,");
+            Console.WriteLine("                      oldest first. Never the newest line of a file and tool - what you hold");
+            Console.WriteLine("                      now keeps its provenance - and never a failure. An evicted line's");
+            Console.WriteLine("                      pointers are cleared: those rows then record no run.");
             Console.WriteLine("  --split-mb N        Catalog part size in MB (16-1900, default 1900 = 1.9 GB): past it the catalog is");
             Console.WriteLine("                      written as mbxmoods.json.1, .2, ... instead of one file."); 
             Console.WriteLine();
@@ -1210,7 +1215,7 @@ namespace Truedat
             "long-track-mins", "exclusions", "no-exclusions", "exclude-playlist",
             "accept-flac-tag-drift", "force-clean", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma", "pause", "allow-sleep",
             "stage-dir", "max-duration", "enableshortfiles", "no-bitusage", "no-hf-analysis", "no-smfm", "smfm", "version", "v",
-            "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs",
+            "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs", "log-max-mb",
             "compact", "prettify", "paths", "json",
             "config", "no-config", "fixup-after-scan",
             // The store: its path is explicit, never guessed (a default beside a mirror
@@ -1258,7 +1263,7 @@ namespace Truedat
             "convert-dir", "compression-level",
             "output", "chunk", "apply-exclusions", "long-track-mins",
             "exclusions", "exclude-playlist", "stage-dir", "max-duration", "cpu-limit",
-            "restore", "keep-backups", "keep-runs", "prune-entry",
+            "restore", "keep-backups", "keep-runs", "log-max-mb", "prune-entry",
             // "store" is deliberately absent: its value is optional (bare --store = the default location, S2 C0).
             "library-root", "root-role", "store-export", "export-root", "store-roundtrip", "page-size", "store-dir",
             "budget",   // "edges-export" is deliberately absent: its value is optional (bare = beside the catalog).
@@ -1781,6 +1786,11 @@ namespace Truedat
         // and of the store (before a schema update, a --purge, a --remap, a repair, a restore), and how many saved scan summaries.
         // Rotation, never truncation — 0 keeps everything. Default 1 (operator 2026-12-13: "stop keeping everything by default").
         internal static int _keepBackups = 1;
+
+        /// <summary>--log-max-mb N / config log-max-mb: the size the store's log may take, in MB, 0 = no cap. Enforced at the end of a
+        /// library or folder scan, before the store is compacted, by evicting the oldest lines that may go
+        /// (<see cref="global::Truedat.Store.LogQuota"/>).</summary>
+        internal static int _logMaxMb = global::Truedat.Store.LogQuota.DefaultMaxMb;
 
         /// <summary>--keep-runs N / config keep-runs: how many runs per copy and producer the store keeps (0 = all, the default). Applied
         /// at the end of a library or folder scan, before the store is compacted (<see cref="CompactStoreAfterScan"/>).</summary>
@@ -3388,6 +3398,7 @@ namespace Truedat
                     prettifyOutPath = args[i];
                 else if (canonical == "keep-backups" && i + 1 < args.Length && int.TryParse(args[i + 1], out var kb) && kb >= 0) { _keepBackups = kb; i++; }
                 else if (canonical == "keep-runs" && i + 1 < args.Length && int.TryParse(args[i + 1], out var kr) && kr >= 0) { _keepRuns = kr; i++; }
+                else if (canonical == "log-max-mb" && i + 1 < args.Length && int.TryParse(args[i + 1], out var lm) && lm >= 0) { _logMaxMb = lm; i++; }
                 else if (canonical == "split-mb" && i + 1 < args.Length && int.TryParse(args[i + 1], out var smb) && smb >= SplitMbMin && smb <= SplitMbMax) { CatalogMaxBytes = smb * BytesPerMb; i++; }
                 else if (canonical == "analyze") analyzeMode = true;
                 else if (canonical == "audit") auditLog = true;
@@ -13846,6 +13857,7 @@ namespace Truedat
         internal static void CompactStoreAfterScan(string storePath)
         {
             long removedRuns = PruneRunHistory(storePath);
+            TrimLog(storePath);
             ReclaimTagStrings(storePath);
             PackFingerprints(storePath);
             try
@@ -13861,6 +13873,21 @@ namespace Truedat
             try { global::Truedat.Store.StoreTransfer.RotateBackupsAndSay(storePath, _keepBackups); }
             catch (Exception ex) { LogNote($"  NOTE: older store copies not removed ({ex.Message}); the next scan retries"); }
             ReportRunHistory(storePath, removedRuns);
+        }
+
+        /// <summary>log-max-mb: brings the log under its cap before the store is compacted, so the same scan gives the space back.
+        /// What it may evict is history only - never the newest line of a file and tool, never a failure - so a scan can enforce it
+        /// without a person deciding anything. A failure is a note, never a failed scan: everything is committed and published by now.</summary>
+        static void TrimLog(string storePath)
+        {
+            if (_logMaxMb <= 0) return;
+            try
+            {
+                using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                var line = global::Truedat.Store.LogQuota.Line(global::Truedat.Store.LogQuota.Enforce(os.Db, (long)_logMaxMb * 1048576L));
+                if (line != null) Console.WriteLine(line);
+            }
+            catch (Exception ex) { LogNote($"  NOTE: the log was not trimmed ({ex.Message}); the next scan retries"); }
         }
 
         /// <summary>keep-runs: removes the runs past the cap before the store is compacted, so the same scan gives the space back.
@@ -16481,7 +16508,7 @@ namespace Truedat
             ["exclusions"] = "a path",            ["export-root"] = "a path",
             ["file-list"] = "a path",             ["folder"] = "a path",
             ["keep-backups"] = "a number",        ["level"] = "a level",
-            ["keep-runs"] = "a number",         ["purge"] = "a capture",
+            ["keep-runs"] = "a number",         ["log-max-mb"] = "a number",   ["purge"] = "a capture",
             ["adopt-store"] = "a store, or the folder it is in",
             ["library-root"] = "a path",          ["long-track-mins"] = "a number",
             ["max-duration"] = "a number",        ["merge-output"] = "a path",

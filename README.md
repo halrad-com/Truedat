@@ -93,6 +93,20 @@ Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or
 
 FLAC entries hashed by builds before mid-2026 are recognized and upgraded in place under `--backfill`. A FLAC whose tags were rewritten before that upgrade is re-keyed during a normal scan, or by `--verify --backfill --accept-flac-tag-drift`.
 
+### The store's log (`--log-max-mb`)
+
+The store keeps a log: one line per file, per tool, per attempt - which tool, which build, when, how it went - and a
+stored value points at the line that wrote it, so the log is where a record's provenance comes from. It grows only when
+files are analysed again: one line per file per tool per pass, about 50 MB for a full rescan of 72,000 tracks.
+
+`--log-max-mb N` (config `log-max-mb`, default 200, `0` = no cap) caps it. Over the cap, the oldest lines are evicted at
+the end of a library or `--folder` scan, oldest first, until it is under. Two kinds of line are never evicted: the
+**newest line of a file and tool**, which is the one a value you hold today points at, and a **failed** line, which is
+what stops a re-attempt. So the cap governs history only - at worst it loses "this file was also analysed on these older
+dates", never "what wrote this value". An evicted line's pointers are set to nothing rather than moved to a surviving
+line, which would make the store claim a run wrote values it never touched, so the rows it was pointing at then record
+no run. The scan says what it evicted and how far back the history now reaches.
+
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
 The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
@@ -285,6 +299,7 @@ Checking and repairing a catalog
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
   --keep-backups N        Backups of the catalog and of the store to keep (default 1; 0 = all)
   --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
+  --log-max-mb N          With a store: MB its log may take (default 200, 0 = no cap)
   --snapshot [path]       Bundle the catalog (and the store) into a restorable zip
   --restore <archive>     Restore from a snapshot, backup, .gz or plain catalog
   --clear / --reset       Start over (see Starting over); --imeanit confirms without the typed word

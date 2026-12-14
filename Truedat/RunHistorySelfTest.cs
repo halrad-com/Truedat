@@ -96,6 +96,73 @@ namespace Truedat
             catch (Exception ex) { assert(false, "run history: " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }
 
+            // --- the size cap: evict oldest first, never the newest line of a file and tool, never a failure, and never
+            // re-point a value at a surviving line (operator 2026-12-13: "im less concerned with count as i am with size").
+            var qdir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "logquota-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(qdir);
+            var qstore = Path.Combine(qdir, "truedat.db");
+            try
+            {
+                ImportCommand.ExecuteEntries(qstore, new Dictionary<string, TrackEntry>(PathComparer.Instance)
+                {
+                    [@"D:\music\a.flac"] = Entry("a", 'a'),
+                    [@"D:\music\b.flac"] = Entry("b", 'b'),
+                }, @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+
+                using var qdb = SqliteDb.Open(qstore, false);
+                long qa = long.Parse(qdb.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%a.flac';") ?? "0");
+                long qb = long.Parse(qdb.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%b.flac';") ?? "0");
+                long QAdd(long? loc, string producer, string outcome, int n)
+                {
+                    qdb.Exec($"INSERT INTO run(producer_key, producer_version, location_id, started_utc, outcome) VALUES ('{producer}', 'x', "
+                             + (loc.HasValue ? loc.Value.ToString() : "NULL") + $", '2026-02-01T00:00:{n:00}.0000000Z', '{outcome}');");
+                    return qdb.LastInsertRowId;
+                }
+                long oldest = QAdd(qa, "essentia", "ok", 1);
+                long middle = QAdd(qa, "essentia", "ok", 2);
+                long failed = QAdd(qa, "essentia", "failed", 3);
+                long newestA = QAdd(qa, "essentia", "ok", 4);
+                long otherToolA = QAdd(qa, "import", "ok", 5);   // newest of another tool on the same file
+                long newestB = QAdd(qb, "essentia", "ok", 6);
+                long noCopy = QAdd(null, "essentia", "ok", 7);
+                // The oldest line is what a copy's tags-read stamp points at: evicting it must clear the stamp, not move it.
+                qdb.Exec($"UPDATE track_copy SET tags_read_run_id = {oldest} WHERE location_id = {qa};");
+
+                bool QHas(long id) => qdb.ExecScalar($"SELECT count(*) FROM run WHERE id = {id};") == "1";
+                long qBytes = StoreSize.PayloadBytes(qdb, "run", null, out long qRows);
+
+                var none = LogQuota.Enforce(qdb, 0);
+                assert(!none.Enforced && none.Removed == 0 && QHas(oldest), $"log quota: no cap removes nothing ({none.Removed})");
+
+                var under = LogQuota.Enforce(qdb, qBytes * 10);
+                assert(under.Enforced && under.Removed == 0 && under.BytesBefore == qBytes && under.Lines == qRows,
+                    $"log quota: under budget, the log is measured and nothing is evicted ({under.Removed} removed, {under.BytesBefore} of {qBytes} bytes)");
+
+                var trimmed = LogQuota.Enforce(qdb, qBytes / 2);
+                assert(trimmed.Removed > 0 && !QHas(oldest),
+                    $"log quota: over budget, the oldest evictable line goes first ({trimmed.Removed} removed, oldest still there: {QHas(oldest)})");
+                assert(QHas(newestA) && QHas(otherToolA) && QHas(newestB),
+                    "log quota: the newest line of each file and tool is never evicted");
+                assert(QHas(failed), "log quota: a failed line is never evicted");
+                assert(QHas(noCopy), "log quota: a line with no file is never evicted");
+                assert(qdb.ExecScalar($"SELECT count(*) FROM track_copy WHERE location_id = {qa} AND tags_read_run_id IS NULL;") == "1"
+                       && trimmed.PointersCleared >= 1,
+                    $"log quota: a row that named an evicted line records no run, rather than being re-pointed ({trimmed.PointersCleared} cleared)");
+                assert(trimmed.BytesAfter < trimmed.BytesBefore, $"log quota: the log is smaller afterwards ({trimmed.BytesAfter} of {trimmed.BytesBefore})");
+                assert(trimmed.ProvenanceSince == qdb.ExecScalar("SELECT min(started_utc) FROM run;"),
+                    $"log quota: it reports how far back the history now reaches ({trimmed.ProvenanceSince})");
+                using (var st = qdb.Prepare("PRAGMA foreign_key_check;"))
+                    assert(!st.Step(), "log quota: no stored row names an evicted line (foreign_key_check is empty)");
+                assert(qdb.ExecScalar("PRAGMA foreign_keys;") == "1", "log quota: foreign keys are on again");
+
+                var floored = LogQuota.Enforce(qdb, 1);
+                assert(floored.AtFloor && QHas(newestA) && QHas(failed) && QHas(noCopy),
+                    $"log quota: a budget under the floor keeps current provenance and failures, and says so ({floored.AtFloor}, removed {floored.Removed})");
+                assert(LogQuota.Enforce(qdb, 1).Removed == 0, "log quota: nothing left to evict, so a second run removes nothing");
+            }
+            catch (Exception ex) { assert(false, "log quota: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(qdir, true); } catch { } }
+
             var measured = new RunHistory { Runs = 430536, InUse = 143519, Bytes = 149143552 };
             var line = Program.RunHistoryLine(measured, 143513, 0, 0);
             assert(line == "  [run history: 430,536 runs, 142.2 MB (346 bytes a run); this scan added 143,513 (about 47.4 MB)]", "run history line: runs, bytes, bytes a run and what the scan added (" + line + ")");
