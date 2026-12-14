@@ -19,6 +19,14 @@
    "enabled": true
   },
   {
+   "key": "actor",
+   "preferred": "actor",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "album",
    "preferred": "album",
    "type": "text",
@@ -155,6 +163,14 @@
    "enabled": true
   },
   {
+   "key": "contact",
+   "preferred": "contact",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "copyright",
    "preferred": "copyright",
    "type": "text",
@@ -235,10 +251,34 @@
    "enabled": true
   },
   {
+   "key": "encodingtime",
+   "preferred": "encodingtime",
+   "type": "date",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "engineer",
    "preferred": "engineer",
    "type": "text",
    "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "fileowner",
+   "preferred": "fileowner",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "filetype",
+   "preferred": "filetype",
+   "type": "text",
+   "multi": false,
    "level": "track",
    "enabled": true
   },
@@ -267,6 +307,14 @@
    "enabled": true
   },
   {
+   "key": "involvedpeople",
+   "preferred": "involvedpeople",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "isrc",
    "preferred": "isrc",
    "type": "code",
@@ -280,6 +328,14 @@
    "type": "id",
    "multi": false,
    "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "itunesmediatype",
+   "preferred": "itunesmediatype",
+   "type": "text",
+   "multi": false,
+   "level": "track",
    "enabled": true
   },
   {
@@ -307,8 +363,24 @@
    "enabled": true
   },
   {
+   "key": "length",
+   "preferred": "length",
+   "type": "int",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "license",
    "preferred": "license",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "location",
+   "preferred": "location",
    "type": "text",
    "multi": false,
    "level": "track",
@@ -467,6 +539,14 @@
    "enabled": true
   },
   {
+   "key": "musiciancredits",
+   "preferred": "musiciancredits",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "musicip_fingerprint",
    "preferred": "musicip_fingerprint",
    "type": "id",
@@ -478,6 +558,30 @@
    "key": "musicip_puid",
    "preferred": "musicip_puid",
    "type": "id",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "narrator",
+   "preferred": "narrator",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "netradioowner",
+   "preferred": "netradioowner",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "netradiostation",
+   "preferred": "netradiostation",
+   "type": "text",
    "multi": false,
    "level": "track",
    "enabled": true
@@ -523,6 +627,30 @@
    "enabled": true
   },
   {
+   "key": "origlyricist",
+   "preferred": "origlyricist",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "performer",
+   "preferred": "performer",
+   "type": "text",
+   "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "podcast",
+   "preferred": "podcast",
+   "type": "int",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "podcastcategory",
    "preferred": "podcastcategory",
    "type": "text",
@@ -563,6 +691,14 @@
    "enabled": true
   },
   {
+   "key": "rating",
+   "preferred": "rating",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "releasecountry",
    "preferred": "releasecountry",
    "type": "code",
@@ -574,6 +710,14 @@
    "key": "releasestatus",
    "preferred": "releasestatus",
    "type": "text",
+   "multi": false,
+   "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "releasetime",
+   "preferred": "releasetime",
+   "type": "date",
    "multi": false,
    "level": "album",
    "enabled": true
@@ -691,6 +835,14 @@
    "enabled": true
   },
   {
+   "key": "taggingtime",
+   "preferred": "taggingtime",
+   "type": "date",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "title",
    "preferred": "title",
    "type": "text",
@@ -731,6 +883,14 @@
    "enabled": true
   },
   {
+   "key": "version",
+   "preferred": "version",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
    "key": "website",
    "preferred": "website",
    "type": "text",
@@ -751,6 +911,62 @@
    "preferred": "writer",
    "type": "text",
    "multi": true,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "www",
+   "preferred": "www",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "wwwaudiofile",
+   "preferred": "wwwaudiofile",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "wwwcommercialinfo",
+   "preferred": "wwwcommercialinfo",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "wwwcopyright",
+   "preferred": "wwwcopyright",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "wwwpayment",
+   "preferred": "wwwpayment",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "wwwpublisher",
+   "preferred": "wwwpublisher",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "wwwradiopage",
+   "preferred": "wwwradiopage",
+   "type": "text",
+   "multi": false,
    "level": "track",
    "enabled": true
   }
@@ -2412,6 +2628,231 @@
    "key": "encodedby"
   },
   {
+   "item": "TDEN",
+   "detail": null,
+   "key": "encodingtime"
+  },
+  {
+   "item": "WM/EncodingTime",
+   "detail": null,
+   "key": "encodingtime"
+  },
+  {
+   "item": "TOWN",
+   "detail": null,
+   "key": "fileowner"
+  },
+  {
+   "item": "TFLT",
+   "detail": null,
+   "key": "filetype"
+  },
+  {
+   "item": "IPLS",
+   "detail": null,
+   "key": "involvedpeople"
+  },
+  {
+   "item": "TIPL",
+   "detail": null,
+   "key": "involvedpeople"
+  },
+  {
+   "item": "INVOLVEDPEOPLE",
+   "detail": null,
+   "key": "involvedpeople"
+  },
+  {
+   "item": "stik",
+   "detail": null,
+   "key": "itunesmediatype"
+  },
+  {
+   "item": "TLEN",
+   "detail": null,
+   "key": "length"
+  },
+  {
+   "item": "TMCL",
+   "detail": null,
+   "key": "musiciancredits"
+  },
+  {
+   "item": "MUSICIANCREDITS",
+   "detail": null,
+   "key": "musiciancredits"
+  },
+  {
+   "item": "©nrt",
+   "detail": null,
+   "key": "narrator"
+  },
+  {
+   "item": "TRSO",
+   "detail": null,
+   "key": "netradioowner"
+  },
+  {
+   "item": "TRSN",
+   "detail": null,
+   "key": "netradiostation"
+  },
+  {
+   "item": "TOLY",
+   "detail": null,
+   "key": "origlyricist"
+  },
+  {
+   "item": "WM/OriginalLyricist",
+   "detail": null,
+   "key": "origlyricist"
+  },
+  {
+   "item": "PERFORMER",
+   "detail": null,
+   "key": "performer"
+  },
+  {
+   "item": "PCST",
+   "detail": null,
+   "key": "podcast"
+  },
+  {
+   "item": "pcst",
+   "detail": null,
+   "key": "podcast"
+  },
+  {
+   "item": "TCAT",
+   "detail": null,
+   "key": "podcastcategory"
+  },
+  {
+   "item": "catg",
+   "detail": null,
+   "key": "podcastcategory"
+  },
+  {
+   "item": "TGID",
+   "detail": null,
+   "key": "podcastid"
+  },
+  {
+   "item": "egid",
+   "detail": null,
+   "key": "podcastid"
+  },
+  {
+   "item": "TKWD",
+   "detail": null,
+   "key": "podcastkeywords"
+  },
+  {
+   "item": "keyw",
+   "detail": null,
+   "key": "podcastkeywords"
+  },
+  {
+   "item": "WFED",
+   "detail": null,
+   "key": "podcasturl"
+  },
+  {
+   "item": "purl",
+   "detail": null,
+   "key": "podcasturl"
+  },
+  {
+   "item": "POPM",
+   "detail": null,
+   "key": "rating"
+  },
+  {
+   "item": "WM/SharedUserRating",
+   "detail": null,
+   "key": "rating"
+  },
+  {
+   "item": "TDRL",
+   "detail": null,
+   "key": "releasetime"
+  },
+  {
+   "item": "TDTG",
+   "detail": null,
+   "key": "taggingtime"
+  },
+  {
+   "item": "VERSION",
+   "detail": null,
+   "key": "version"
+  },
+  {
+   "item": "LOCATION",
+   "detail": null,
+   "key": "location"
+  },
+  {
+   "item": "CONTACT",
+   "detail": null,
+   "key": "contact"
+  },
+  {
+   "item": "ACTOR",
+   "detail": null,
+   "key": "actor"
+  },
+  {
+   "item": "WXXX",
+   "detail": null,
+   "key": "www"
+  },
+  {
+   "item": "WOAF",
+   "detail": null,
+   "key": "wwwaudiofile"
+  },
+  {
+   "item": "WM/AudioFileURL",
+   "detail": null,
+   "key": "wwwaudiofile"
+  },
+  {
+   "item": "WCOM",
+   "detail": null,
+   "key": "wwwcommercialinfo"
+  },
+  {
+   "item": "WM/PromotionURL",
+   "detail": null,
+   "key": "wwwcommercialinfo"
+  },
+  {
+   "item": "WCOP",
+   "detail": null,
+   "key": "wwwcopyright"
+  },
+  {
+   "item": "CopyrightURL",
+   "detail": null,
+   "key": "wwwcopyright"
+  },
+  {
+   "item": "WPAY",
+   "detail": null,
+   "key": "wwwpayment"
+  },
+  {
+   "item": "WPUB",
+   "detail": null,
+   "key": "wwwpublisher"
+  },
+  {
+   "item": "WORS",
+   "detail": null,
+   "key": "wwwradiopage"
+  },
+  {
    "item": "IENC",
    "detail": null,
    "key": "encodedby"
@@ -2477,12 +2918,22 @@
    "key": "displayartist"
   },
   {
+   "item": "WM/DISPLAY ARTIST",
+   "detail": null,
+   "key": "displayartist"
+  },
+  {
    "item": "TXXX",
    "detail": "DISPLAY COMPOSER",
    "key": "displaycomposer"
   },
   {
    "item": "DISPLAY COMPOSER",
+   "detail": null,
+   "key": "displaycomposer"
+  },
+  {
+   "item": "WM/DISPLAY COMPOSER",
    "detail": null,
    "key": "displaycomposer"
   },

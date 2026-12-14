@@ -94,8 +94,10 @@ namespace Truedat
                 Item("Vorbis comment", "REPLAYGAIN_TRACK_GAIN", "", "-6.5 dB"), Item("ID3v2.3", "TRCK", "", "3/12"), Item("ID3v2.3", "TPOS", "", "1/2"), Item("Vorbis comment", "TOTALTRACKS", "", "12"),
                 Item("MP4", "trkn", "", "3/12"), Item("MP4", "tmpo", "", "120"), Item("MP4", "cpil", "", "1"), Item("MP4", "pgap", "", "1"), Item("ID3v2.3", "TIPL", "", "producer / Someone"),
             }));
-            assert(published == "grouping=g | remixer=r | originaldate=1969-09-26 | work=w | replaygain_track_gain=-6.5 dB | tracknumber=3/12 | discnumber=1/2 | totaltracks=12 | tracknumber=3/12 | bpm=120 | compilation=1 | gapless=1 | ~TIPL=producer / Someone",
-                $"tag-fact: the spellings are the published ones; a number with its total is the number's fact, an MP4 number atom has its name, and a people list keeps its own ({published})");
+            assert(published == "grouping=g | remixer=r | originaldate=1969-09-26 | work=w | replaygain_track_gain=-6.5 dB | tracknumber=3/12 | discnumber=1/2 | totaltracks=12 | tracknumber=3/12 | bpm=120 | compilation=1 | gapless=1 | involvedpeople=producer / Someone",
+                // A people list has had its own fact since 2026-12-14, under the name Mp3tag's mapping gives it. The roles stay in the
+                // value as the file wrote them, since a reader of that field expects "Role:Person; Role:Person".
+                $"tag-fact: the spellings are the published ones; a number with its total is the number's fact, an MP4 number atom has its name, and a people list is read under its own name ({published})");
 
             var raw = TagFacts.FromItems(new[]
             {

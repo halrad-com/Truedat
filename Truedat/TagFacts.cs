@@ -38,40 +38,54 @@ namespace Truedat
         /// describes the track or the album it is on. A statement for readers; a stored value is never changed to fit it.</summary>
         internal static readonly (string Name, string Type, bool Multi, string Level)[] Names =
         {
-            ("acoustid_fingerprint", "id", false, "track"), ("acoustid_id", "id", false, "track"), ("album", "text", false, "album"),
-            ("albumartist", "text", true, "album"), ("albumartists", "text", true, "album"), ("albumartistsort", "text", true, "album"),
-            ("albumsort", "text", false, "album"), ("arranger", "text", true, "track"), ("artist", "text", true, "track"),
-            ("artists", "text", true, "track"), ("artistsort", "text", true, "track"), ("asin", "id", false, "album"),
-            ("barcode", "code", false, "album"), ("bpm", "text", false, "track"), ("catalognumber", "code", true, "album"),
-            ("compilation", "int", false, "album"), ("composer", "text", true, "track"), ("composersort", "text", true, "track"),
-            ("conductor", "text", true, "track"), ("copyright", "text", false, "track"), ("date", "date", false, "album"),
-            ("director", "text", true, "track"), ("discnumber", "text", false, "track"), ("discsubtitle", "text", false, "album"),
+            ("acoustid_fingerprint", "id", false, "track"), ("acoustid_id", "id", false, "track"), ("actor", "text", true, "track"),
+            ("album", "text", false, "album"), ("albumartist", "text", true, "album"), ("albumartists", "text", true, "album"),
+            ("albumartistsort", "text", true, "album"), ("albumsort", "text", false, "album"), ("arranger", "text", true, "track"),
+            ("artist", "text", true, "track"), ("artists", "text", true, "track"), ("artistsort", "text", true, "track"),
+            ("asin", "id", false, "album"), ("barcode", "code", false, "album"), ("bpm", "text", false, "track"),
+            ("catalognumber", "code", true, "album"), ("compilation", "int", false, "album"), ("composer", "text", true, "track"),
+            ("composersort", "text", true, "track"), ("conductor", "text", true, "track"), ("contact", "text", true, "track"),
+            ("copyright", "text", false, "track"), ("date", "date", false, "album"), ("director", "text", true, "track"),
+            ("discnumber", "text", false, "track"), ("discsubtitle", "text", false, "album"),
             ("displayartist", "text", false, "track"), ("displaycomposer", "text", false, "track"),
             ("djmixer", "text", true, "track"), ("encodedby", "text", false, "track"), ("encodersettings", "text", false, "track"),
-            ("engineer", "text", true, "track"), ("gapless", "int", false, "track"), ("genre", "text", true, "track"), ("grouping", "text", false, "track"),
-            ("isrc", "code", true, "track"), ("itunes_cddb_1", "id", false, "album"), ("key", "text", false, "track"),
-            ("label", "text", true, "album"), ("language", "code", true, "track"), ("license", "text", false, "track"),
-            ("lyricist", "text", true, "track"), ("media", "text", false, "album"), ("mixer", "text", true, "track"), ("mood", "text", true, "track"),
-            ("movement", "text", false, "track"), ("movementnumber", "text", false, "track"), ("movementtotal", "int", false, "track"),
-            ("musicbrainz_albumartistid", "id", true, "album"), ("musicbrainz_albumid", "id", false, "album"),
-            ("musicbrainz_artistid", "id", true, "track"), ("musicbrainz_composerid", "id", true, "track"),
-            ("musicbrainz_discid", "id", false, "album"), ("musicbrainz_originalalbumid", "id", false, "album"),
-            ("musicbrainz_originalartistid", "id", true, "track"), ("musicbrainz_recordingid", "id", false, "track"),
-            ("musicbrainz_releasegroupid", "id", false, "album"), ("musicbrainz_trackid", "id", false, "track"),
-            ("musicbrainz_trmid", "id", false, "track"), ("musicbrainz_workid", "id", true, "track"), ("musicip_fingerprint", "id", false, "track"),
-            ("musicip_puid", "id", false, "track"), ("originalalbum", "text", false, "album"), ("originalartist", "text", true, "track"),
-            ("originaldate", "date", false, "album"), ("originalfilename", "text", false, "track"), ("originalyear", "date", false, "album"),
-            ("podcastcategory", "text", true, "track"), ("podcastid", "id", false, "track"), ("podcastkeywords", "text", true, "track"),
-            ("podcasturl", "text", false, "track"), ("producer", "text", true, "track"), ("releasecountry", "code", false, "album"),
-            ("releasestatus", "text", false, "album"), ("releasetype", "text", true, "album"), ("remixer", "text", true, "track"),
+            ("encodingtime", "date", false, "track"), ("engineer", "text", true, "track"), ("fileowner", "text", false, "track"),
+            ("filetype", "text", false, "track"), ("gapless", "int", false, "track"), ("genre", "text", true, "track"),
+            ("grouping", "text", false, "track"), ("involvedpeople", "text", true, "track"), ("isrc", "code", true, "track"),
+            ("itunes_cddb_1", "id", false, "album"), ("itunesmediatype", "text", false, "track"), ("key", "text", false, "track"),
+            ("label", "text", true, "album"), ("language", "code", true, "track"), ("length", "int", false, "track"),
+            ("license", "text", false, "track"), ("location", "text", false, "track"), ("lyricist", "text", true, "track"),
+            ("media", "text", false, "album"), ("mixer", "text", true, "track"), ("mood", "text", true, "track"),
+            ("movement", "text", false, "track"), ("movementnumber", "text", false, "track"),
+            ("movementtotal", "int", false, "track"), ("musicbrainz_albumartistid", "id", true, "album"),
+            ("musicbrainz_albumid", "id", false, "album"), ("musicbrainz_artistid", "id", true, "track"),
+            ("musicbrainz_composerid", "id", true, "track"), ("musicbrainz_discid", "id", false, "album"),
+            ("musicbrainz_originalalbumid", "id", false, "album"), ("musicbrainz_originalartistid", "id", true, "track"),
+            ("musicbrainz_recordingid", "id", false, "track"), ("musicbrainz_releasegroupid", "id", false, "album"),
+            ("musicbrainz_trackid", "id", false, "track"), ("musicbrainz_trmid", "id", false, "track"),
+            ("musicbrainz_workid", "id", true, "track"), ("musiciancredits", "text", true, "track"),
+            ("musicip_fingerprint", "id", false, "track"), ("musicip_puid", "id", false, "track"),
+            ("narrator", "text", true, "track"), ("netradioowner", "text", false, "track"),
+            ("netradiostation", "text", false, "track"), ("originalalbum", "text", false, "album"),
+            ("originalartist", "text", true, "track"), ("originaldate", "date", false, "album"),
+            ("originalfilename", "text", false, "track"), ("originalyear", "date", false, "album"),
+            ("origlyricist", "text", true, "track"), ("performer", "text", true, "track"), ("podcast", "int", false, "track"),
+            ("podcastcategory", "text", true, "track"), ("podcastid", "id", false, "track"),
+            ("podcastkeywords", "text", true, "track"), ("podcasturl", "text", false, "track"), ("producer", "text", true, "track"),
+            ("rating", "text", false, "track"), ("releasecountry", "code", false, "album"), ("releasestatus", "text", false, "album"),
+            ("releasetime", "date", false, "album"), ("releasetype", "text", true, "album"), ("remixer", "text", true, "track"),
             ("replaygain_album_gain", "text", false, "album"), ("replaygain_album_peak", "text", false, "album"),
             ("replaygain_album_range", "text", false, "album"), ("replaygain_reference_loudness", "text", false, "track"),
             ("replaygain_track_gain", "text", false, "track"), ("replaygain_track_peak", "text", false, "track"),
             ("replaygain_track_range", "text", false, "track"), ("script", "code", false, "album"), ("show", "text", false, "track"),
             ("showmovement", "int", false, "track"), ("showsort", "text", false, "track"), ("subtitle", "text", false, "track"),
-            ("title", "text", false, "track"), ("titlesort", "text", false, "track"), ("totaldiscs", "int", false, "album"),
-            ("totaltracks", "int", false, "album"), ("tracknumber", "text", false, "track"), ("website", "text", true, "track"),
-            ("work", "text", true, "track"), ("writer", "text", true, "track"),
+            ("taggingtime", "date", false, "track"), ("title", "text", false, "track"), ("titlesort", "text", false, "track"),
+            ("totaldiscs", "int", false, "album"), ("totaltracks", "int", false, "album"), ("tracknumber", "text", false, "track"),
+            ("version", "text", false, "track"), ("website", "text", true, "track"), ("work", "text", true, "track"),
+            ("writer", "text", true, "track"), ("www", "text", false, "track"), ("wwwaudiofile", "text", false, "track"),
+            ("wwwcommercialinfo", "text", false, "track"), ("wwwcopyright", "text", false, "track"),
+            ("wwwpayment", "text", false, "track"), ("wwwpublisher", "text", false, "track"),
+            ("wwwradiopage", "text", false, "track")
         };
 
         /// <param name="beside">Where the file really sits, when <paramref name="path"/> is a staged copy of it: a lyrics file is
@@ -239,6 +253,25 @@ namespace Truedat
             // The rest of ExifTool's published RIFF INFO table (exiftool.org/TagNames/RIFF.html, read 2026-12-14), where a name it
             // gives lands on a fact truedat already keeps. Left out on purpose: IWRI is "WrittenBy", which is the composer in one
             // file and the lyricist in the next, and IKEY, ISBJ and IRTD have no fact to go to. The film-making ids are not audio.
+            // The fields the references name that truedat had nowhere to put: from Mp3tag's mapping, ExifTool's RIFF, QuickTime and
+            // Vorbis tables, Xiph's own field list and MusicBee's forum mapping, all read 2026-12-14. A POPM frame carries
+            // "email|rating|counter" rather than a number, and an ASF rating is a number, so the rating fact keeps the text each
+            // writes. A description stays free text, mined and not kept, so TDES joins that list rather than becoming a fact.
+            ("TDEN", null, "encodingtime"), ("WM/EncodingTime", null, "encodingtime"), ("TOWN", null, "fileowner"),
+            ("TFLT", null, "filetype"), ("IPLS", null, "involvedpeople"), ("TIPL", null, "involvedpeople"),
+            ("INVOLVEDPEOPLE", null, "involvedpeople"), ("stik", null, "itunesmediatype"), ("TLEN", null, "length"),
+            ("TMCL", null, "musiciancredits"), ("MUSICIANCREDITS", null, "musiciancredits"), ("©nrt", null, "narrator"),
+            ("TRSO", null, "netradioowner"), ("TRSN", null, "netradiostation"), ("TOLY", null, "origlyricist"),
+            ("WM/OriginalLyricist", null, "origlyricist"), ("PERFORMER", null, "performer"), ("PCST", null, "podcast"),
+            ("pcst", null, "podcast"), ("TCAT", null, "podcastcategory"), ("catg", null, "podcastcategory"),
+            ("TGID", null, "podcastid"), ("egid", null, "podcastid"), ("TKWD", null, "podcastkeywords"),
+            ("keyw", null, "podcastkeywords"), ("WFED", null, "podcasturl"), ("purl", null, "podcasturl"), ("POPM", null, "rating"),
+            ("WM/SharedUserRating", null, "rating"), ("TDRL", null, "releasetime"), ("TDTG", null, "taggingtime"),
+            ("VERSION", null, "version"), ("LOCATION", null, "location"), ("CONTACT", null, "contact"), ("ACTOR", null, "actor"),
+            ("WXXX", null, "www"), ("WOAF", null, "wwwaudiofile"), ("WM/AudioFileURL", null, "wwwaudiofile"),
+            ("WCOM", null, "wwwcommercialinfo"), ("WM/PromotionURL", null, "wwwcommercialinfo"), ("WCOP", null, "wwwcopyright"),
+            ("CopyrightURL", null, "wwwcopyright"), ("WPAY", null, "wwwpayment"), ("WPUB", null, "wwwpublisher"),
+            ("WORS", null, "wwwradiopage"),
             ("IENC", null, "encodedby"), ("IENG", null, "engineer"), ("IMUS", null, "composer"), ("IPRO", null, "producer"),
             ("IMED", null, "media"),
             // Deliberately not mapped: a 2.3 TDAT frame is a day and month in DDMM, not a date, so putting it in the date fact would
@@ -257,10 +290,14 @@ namespace Truedat
             // refuses an automated read). The display fields are a presentation of several names, not a list: "The Artist and
             // Composer fields allow you to enter a special Display tag, which is shown in the Tag Editor and the corresponding fields
             // in your library, while preserving split tag values in the file" - so they are facts of their own and never artist or
-            // composer. The tables give ID3 and Vorbis spellings and leave WMA blank; in an ASF block MusicBee writes the field name
-            // itself, which the Vorbis row already spells, and a spelling is matched by id whatever the container.
+            // composer. The tables give the ID3 and Vorbis spellings and leave the WMA column blank; the two WM/ attributes below are
+            // not on any published page and are read on the operator's exception of 2026-12-14, on the evidence of the files
+            // themselves, where MusicBee shows the full list from WM/DISPLAY COMPOSER while the composer field holds fewer names.
+            // The exception is for these two fields alone.
             ("TXXX", "DISPLAY ARTIST", "displayartist"), ("DISPLAY ARTIST", null, "displayartist"),
+            ("WM/DISPLAY ARTIST", null, "displayartist"),
             ("TXXX", "DISPLAY COMPOSER", "displaycomposer"), ("DISPLAY COMPOSER", null, "displaycomposer"),
+            ("WM/DISPLAY COMPOSER", null, "displaycomposer"),
             // The same tables: grouping in a Vorbis comment, and the website a track came from.
             ("CONTENTGROUP", null, "grouping"), ("WOAS", null, "website"), ("WWWAUDIOSOURCE", null, "website"),
             ("WM/AudioSourceURL", null, "website"),
@@ -276,7 +313,7 @@ namespace Truedat
             ("MEDIATYPE", null, "media"), ("ORIGYEAR", null, "originaldate"), ("INITIALKEY", null, "key"),
         };
 
-        static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes", "ICMT", "WM/Comments" };
+        static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes", "ICMT", "WM/Comments", "TDES" };
 
         /// <summary>The facts among a file's tag items, in the order found. Every item with a reading is one, under the name a
         /// spelling gives it or, when none does, its own on-disk name. Not facts: comments and lyrics (free text), pictures, and
