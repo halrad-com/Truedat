@@ -28,6 +28,7 @@ namespace Truedat
             public string? Encoding;           // declared by the frame (ID3v2) or fixed by the format
             public long Bytes;
             public string? Value;              // null when the item is bytes with no defined reading
+            public string? FactValue;          // a composite frame (POPM) reads as a sentence; this is the one value a fact takes
             public string[]? Values;           // a text frame holding several strings: each one; Value joins them for display
             public string? Sha256;             // picture: the hash of its data
             public bool NonAscii;              // a Latin-1 or ID3v1 text field holding characters above 0x7F
@@ -273,7 +274,8 @@ namespace Truedat
                         break;
                     case TagLib.Id3v2.PopularimeterFrame popm:
                         r.Items.Add(new Item { Block = block, Id = id, Kind = "binary", Bytes = size, Detail = popm.User ?? "",
-                                               Value = "rating " + popm.Rating.ToString(Inv) + ", play count " + popm.PlayCount.ToString(Inv) });
+                                               Value = "rating " + popm.Rating.ToString(Inv) + ", play count " + popm.PlayCount.ToString(Inv),
+                                               FactValue = popm.Rating.ToString(Inv) });   // the number as written: the frame's own 0-255, never rescaled
                         break;
                     case TagLib.Id3v2.PlayCountFrame pcnt:
                         r.Items.Add(new Item { Block = block, Id = id, Kind = "binary", Bytes = size, Value = "play count " + pcnt.PlayCount.ToString(Inv) });
@@ -502,6 +504,7 @@ namespace Truedat
             var ch = new byte[8];
             for (int guard = 0; guard < 256 && fs.Position + 8 <= fs.Length; guard++)
             {
+                long began = fs.Position;                            // before the header: a chunk of no payload still moves us on by 8
                 if (fs.Read(ch, 0, 8) != 8) return;
                 string id = Encoding.ASCII.GetString(ch, 0, 4);
                 long size = (uint)(ch[4] | (ch[5] << 8) | (ch[6] << 16) | (ch[7] << 24));
@@ -512,7 +515,7 @@ namespace Truedat
                     if (fs.Read(list, 0, (int)size) != size) return;
                     if (Encoding.ASCII.GetString(list, 0, 4) == "INFO") ReadInfoList(r, block, list);
                 }
-                if (next <= fs.Position && id != "LIST") return;      // a zero-length or nonsense chunk: stop rather than loop
+                if (next <= began && id != "LIST") return;            // nonsense that would not move us on: stop rather than loop
                 if (next > fs.Length) return;
                 fs.Position = next;
             }

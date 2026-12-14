@@ -73,6 +73,31 @@ namespace Truedat
             assert(display == "artist=Justin Timberlake | displayartist=Justin Timberlake ft. Ciara | displaycomposer=Bacharach & David | displayartist=Shown",
                 $"tag-fact: a display field is its own fact, in a user frame, a Vorbis comment or an ASF attribute ({display})");
 
+            // A POPM frame's detail is the person who rated the track, so a plain POPM spelling still claims it; a user-defined
+            // frame's description is the field's own name, so a plain spelling must not. The rating fact takes the number alone,
+            // as the frame wrote it, while --inspect keeps the sentence.
+            var popm = new FileInspect.Item { Block = "ID3v2.3", Id = "POPM", Detail = "MusicBee", Kind = "binary",
+                                              Value = "rating 196, play count 3", FactValue = "196" };
+            var described = new FileInspect.Item { Block = "ID3v2.3", Id = "WXXX", Detail = "DISCOGS_URL", Kind = "text", Value = "http://d/1" };
+            var plainUrl = new FileInspect.Item { Block = "ID3v2.3", Id = "WXXX", Detail = "", Kind = "text", Value = "http://d/2" };
+            string rated = Plain(TagFacts.FromItems(new[] { popm, described, plainUrl }));
+            assert(rated == "rating=196 | ~WXXX:DISCOGS_URL=http://d/1 | www=http://d/2",
+                $"tag-fact: a rated track is read under rating whoever rated it, and a named URL keeps its name ({rated})");
+            var rater = TagFacts.FromItems(new[] { popm })[0];
+            assert(rater.Source == "ID3v2.3 POPM:MusicBee", $"tag-fact: and the source still says who rated it ({rater.Source})");
+
+            // One selector must not name two fields: the first spelling would win and the second would be unreachable, which is how
+            // WCOP came to be bound twice (2026-12-14). The shipped list repeats the table, so its equality test cannot see this.
+            var bySelector = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var twice = new List<string>();
+            foreach (var sp in TagFacts.Spellings)
+            {
+                string sel = sp.Id + (sp.Detail == null ? "" : ":" + sp.Detail);
+                if (bySelector.TryGetValue(sel, out var first)) { if (first != sp.Name) twice.Add($"{sel} -> {first} and {sp.Name}"); }
+                else bySelector[sel] = sp.Name;
+            }
+            assert(twice.Count == 0, $"tag-map: no spelling names two fields ({(twice.Count == 0 ? "none" : string.Join(", ", twice))})");
+
             string alone = Plain(TagFacts.FromItems(new[] { Item("ID3v1", "title", "", "b"), Item("ID3v1", "artist", "", "x") }));
             assert(alone == "title=b | artist=x", $"tag-fact: where the old block is all a file has, its values are the facts ({alone})");
 

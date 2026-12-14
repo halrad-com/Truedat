@@ -192,6 +192,16 @@ namespace Truedat
             assert(One(r, "RiffInfo", "IART")?.Value == "The Artist\0",
                 "inspect: the value is what the file holds, terminator included");
 
+            // A chunk of no payload before the list used to end the walk, so every INFO field after it was lost (2026-12-14). The
+            // header has already moved the file on by eight bytes, so an empty chunk can never be the loop the guard was there for.
+            string padded = Path.Combine(dir, "padded.wav");
+            File.WriteAllBytes(padded, Wav(new[] { ("INAM", "Padded"), ("IART", "Someone") }, emptyChunkFirst: true));
+            var pr = FileInspect.ReadTags(padded);
+            string after = string.Join(",", (pr?.Items ?? new List<FileInspect.Item>()).Where(x => x.Block == "RiffInfo").Select(x => x.Id));
+            assert(after == "INAM,IART", $"inspect: an empty chunk before the list does not hide what follows it ({after})");
+
+
+
             var facts = TagFacts.FromItems(r.Items);
             string Plain(string name) => string.Join("|", facts.Where(x => x.Name == name).Select(x => x.Value));
             assert(Plain("artist") == "The Artist" && Plain("album") == "The Album" && Plain("title") == "The Title",
@@ -203,7 +213,7 @@ namespace Truedat
 
         /// <summary>A smallest WAV: PCM header, an INFO list of the given ids, an empty data chunk. Each value is written with the
         /// terminating NUL a tagger writes.</summary>
-        static byte[] Wav((string Id, string Value)[] info)
+        static byte[] Wav((string Id, string Value)[] info, bool emptyChunkFirst = false)
         {
             var list = new List<byte>();
             list.AddRange(Encoding.ASCII.GetBytes("INFO"));
@@ -227,6 +237,7 @@ namespace Truedat
             var body = new List<byte>();
             body.AddRange(Encoding.ASCII.GetBytes("WAVE"));
             body.AddRange(fmt);
+            if (emptyChunkFirst) { body.AddRange(Encoding.ASCII.GetBytes("JUNK")); body.AddRange(BitConverter.GetBytes(0)); }
             body.AddRange(Encoding.ASCII.GetBytes("LIST"));
             body.AddRange(BitConverter.GetBytes(list.Count));
             body.AddRange(list);

@@ -272,7 +272,10 @@ namespace Truedat
             ("WM/SharedUserRating", null, "rating"), ("TDRL", null, "releasetime"), ("TDTG", null, "taggingtime"),
             ("VERSION", null, "version"), ("LOCATION", null, "location"), ("CONTACT", null, "contact"), ("ACTOR", null, "actor"),
             ("WXXX", null, "www"), ("WOAF", null, "wwwaudiofile"), ("WM/AudioFileURL", null, "wwwaudiofile"),
-            ("WCOM", null, "wwwcommercialinfo"), ("WM/PromotionURL", null, "wwwcommercialinfo"), ("WCOP", null, "wwwcopyright"),
+            ("WCOM", null, "wwwcommercialinfo"), ("WM/PromotionURL", null, "wwwcommercialinfo"),
+            // Not WCOP: Picard's mapping has long read that frame as the license and truedat reads it that way, so the ASF
+            // attribute is the only spelling of a copyright URL here. Mp3tag calls the same frame WWWCOPYRIGHT; where two
+            // published tables disagree on a name, the one already in the contract stays.
             ("CopyrightURL", null, "wwwcopyright"), ("WPAY", null, "wwwpayment"), ("WPUB", null, "wwwpublisher"),
             ("WORS", null, "wwwradiopage"),
             ("IENC", null, "encodedby"), ("IENG", null, "engineer"), ("IMUS", null, "composer"), ("IPRO", null, "producer"),
@@ -334,11 +337,21 @@ namespace Truedat
             {
                 if (!string.Equals(it.Id, s.Id, StringComparison.OrdinalIgnoreCase)) continue;
                 if (s.Detail != null && !string.Equals(it.Detail, s.Detail, StringComparison.OrdinalIgnoreCase)) continue;
-                if (s.Detail == null && own != it.Id) continue;   // a frame told apart by its detail is never a plain frame's fact
+                if (s.Detail == null && own != it.Id && DetailNamesTheField(it.Id)) continue;
                 return (own, s.Name);
             }
             return (own, null);
         }
+
+        /// <summary>Whether a frame's detail says WHICH field this is, so a plain spelling of the frame must not claim it. It does
+        /// for a user-defined frame (TXXX, WXXX) and for an owner-keyed identifier (UFID), where the description is the field's name
+        /// and two of them in one file are two different fields. It does not for POPM, whose detail is the person who rated the
+        /// track, not the thing being recorded: measured on a real library, 926 files carry a POPM with a user and read as nothing
+        /// (restfulbee, 2026-12-14). The source still carries the full spelling either way, POPM:MusicBee included.</summary>
+        internal static bool DetailNamesTheField(string id)
+            => string.Equals(id, "TXXX", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "WXXX", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "UFID", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>The old block: ID3v1 cuts text at 30 letters and has its own fixed list of genres.</summary>
         internal static bool IsOldBlock(FileInspect.Item it) => string.Equals(it.Block, "ID3v1", StringComparison.Ordinal);
@@ -362,7 +375,8 @@ namespace Truedat
                 string own = named.Own;                       // the on-disk spelling: what the fact's source names
                 string? name = named.Name;
                 if (IsOldBlock(it) && saidElsewhere.Contains(name ?? own)) continue;
-                var values = it.Values != null && it.Values.Length > 0 ? it.Values : new[] { it.Value };
+                var values = it.FactValue != null ? new[] { it.FactValue }
+                           : it.Values != null && it.Values.Length > 0 ? it.Values : new[] { it.Value };
                 foreach (var v in values)
                 {
                     // A tagger that writes a NUL-terminated string leaves the NUL in the value: measured on thousands of M4A files

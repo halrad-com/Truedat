@@ -2838,11 +2838,6 @@
    "key": "wwwcommercialinfo"
   },
   {
-   "item": "WCOP",
-   "detail": null,
-   "key": "wwwcopyright"
-  },
-  {
    "item": "CopyrightURL",
    "detail": null,
    "key": "wwwcopyright"

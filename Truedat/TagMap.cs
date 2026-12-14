@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -54,8 +54,9 @@ namespace Truedat
             => block.StartsWith("ID3v2", StringComparison.Ordinal) && !string.IsNullOrEmpty(detail) ? itemId + ":" + detail : itemId;
 
         /// <summary>The key a tag item is kept under, or null when no spelling names it. The rule, unchanged from the compiled table:
-        /// matched without regard to case; a spelling with a detail needs that detail; a spelling with none never matches an ID3v2
-        /// frame told apart by its detail; the first matching spelling wins.</summary>
+        /// matched without regard to case; a spelling with a detail needs that detail; a spelling with none never matches a frame
+        /// whose detail names the field, which is the same question <see cref="TagFacts.DetailNamesTheField"/> answers for the
+        /// compiled table, asked here through that one definition; the first matching spelling wins.</summary>
         internal string? KeyFor(string block, string itemId, string? detail)
         {
             string own = OwnName(block, itemId, detail);
@@ -63,7 +64,7 @@ namespace Truedat
             {
                 if (!string.Equals(itemId, s.Item, StringComparison.OrdinalIgnoreCase)) continue;
                 if (s.Detail != null && !string.Equals(detail ?? "", s.Detail, StringComparison.OrdinalIgnoreCase)) continue;
-                if (s.Detail == null && own != itemId) continue;
+                if (s.Detail == null && own != itemId && TagFacts.DetailNamesTheField(itemId)) continue;
                 return s.Key;
             }
             return null;
