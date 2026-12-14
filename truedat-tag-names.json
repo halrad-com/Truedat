@@ -2698,6 +2698,16 @@
    "key": "netradiostation"
   },
   {
+   "item": "WM/RadioStationName",
+   "detail": null,
+   "key": "netradiostation"
+  },
+  {
+   "item": "WM/RadioStationOwner",
+   "detail": null,
+   "key": "netradioowner"
+  },
+  {
    "item": "TOLY",
    "detail": null,
    "key": "origlyricist"

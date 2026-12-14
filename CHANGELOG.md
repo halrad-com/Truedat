@@ -6,6 +6,22 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV1.2] — 2026-12-14
+
+### Fixed
+
+- Tags are read under the names the published references give them. A name with a slash in it is one artist again, not two, and a genre keeps its spaces. An old ID3v1 block no longer puts its copy of a title, cut at thirty letters, beside the full one from a newer block. A value that ends in a terminator no longer keeps it.
+- A WAV's `INFO` list is read by the ids the file holds. The tag library offers that list only through its common fields, which returned no artist and no album for files that plainly hold `IART` and `IPRD`.
+
+### Added
+
+- Twenty-nine more fields and eighty-five more spellings, each with its published source named beside it: MusicBee's display artist and display composer, which stay their own fields because MusicBee shows one line where the artist field keeps the separate names; the people a recording involved; a track's length; the times a file records; the radio station and its owner; the narrator; the eight web addresses a file can carry; and the four names Xiph's own document gives that truedat did not read.
+- The list of every field truedat reads, and every spelling it is read under, ships beside the exe as `truedat-tag-names.json`. A self-test holds it equal to the build, so it can be read without running anything.
+
+### Migration
+
+- Run this to re-read the tags without scanning the audio again: `truedat --verify --backfill --backfill-level identity --tag-capture`. A scan reads a file's tags only when the store has no reading for it, or the file has changed, so an ordinary scan does not read them again.
+
 ## [0.5.5.5-EV1.1] — 2026-12-13
 
 ### Added

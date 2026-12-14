@@ -261,7 +261,10 @@ namespace Truedat
             ("TFLT", null, "filetype"), ("IPLS", null, "involvedpeople"), ("TIPL", null, "involvedpeople"),
             ("INVOLVEDPEOPLE", null, "involvedpeople"), ("stik", null, "itunesmediatype"), ("TLEN", null, "length"),
             ("TMCL", null, "musiciancredits"), ("MUSICIANCREDITS", null, "musiciancredits"), ("©nrt", null, "narrator"),
-            ("TRSO", null, "netradioowner"), ("TRSN", null, "netradiostation"), ("TOLY", null, "origlyricist"),
+            ("TRSO", null, "netradioowner"), ("TRSN", null, "netradiostation"),
+            // The ASF attributes for those two, from the Hydrogenaudio knowledgebase's mapping table, which pairs them with the
+            // ID3 frames above (wiki.hydrogenaud.io, Tag Mapping, read 2026-12-14).
+            ("WM/RadioStationName", null, "netradiostation"), ("WM/RadioStationOwner", null, "netradioowner"), ("TOLY", null, "origlyricist"),
             ("WM/OriginalLyricist", null, "origlyricist"), ("PERFORMER", null, "performer"), ("PCST", null, "podcast"),
             ("pcst", null, "podcast"), ("TCAT", null, "podcastcategory"), ("catg", null, "podcastcategory"),
             ("TGID", null, "podcastid"), ("egid", null, "podcastid"), ("TKWD", null, "podcastkeywords"),
