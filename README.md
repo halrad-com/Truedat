@@ -109,7 +109,7 @@ no run. The scan says what it evicted and how far back the history now reaches.
 
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
-The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
+The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
 
 `--snapshot [path]` bundles the catalog, a manifest (track count and SHA-256) and `mbxmoods-exclude.json` into `mbxmoods-snapshot-<ts>.zip`. `--restore <archive>` rebuilds `mbxmoods.json` from a snapshot, a compressed backup, a `.gz` or a plain catalog (detected automatically), and backs up what it replaces. An archive named by file name alone is looked for beside the catalog. A damaged catalog that a restore replaces is kept as `mbxmoods.json.damaged.<ts>.zip`.
 
@@ -300,6 +300,7 @@ Checking and repairing a catalog
   --keep-backups N        Backups of the catalog and of the store to keep (default 1; 0 = all)
   --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --log-max-mb N          With a store: MB its log may take (default 200, 0 = no cap)
+  --no-scan-summary       Do not save this scan's summary beside the catalog
   --snapshot [path]       Bundle the catalog (and the store) into a restorable zip
   --restore <archive>     Restore from a snapshot, backup, .gz or plain catalog
   --clear / --reset       Start over (see Starting over); --imeanit confirms without the typed word

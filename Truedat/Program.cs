@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -926,6 +926,8 @@ namespace Truedat
             Console.WriteLine("                      history (0 = keep all, the default). Applied at the end of a library or");
             Console.WriteLine("                      --folder scan. A failed run, and a run anything stored names, is kept.");
             Console.WriteLine("                      The scan prints the history's runs and size, and what the scan added.");
+            Console.WriteLine("  --no-scan-summary   Do not save this scan's summary beside the catalog (--scan-summary forces");
+            Console.WriteLine("                      it on over a config that turns it off). The config key is scan-summary.");
             Console.WriteLine("  --log-max-mb N      With a store: the size its log may take, in MB (default 200, 0 = no cap).");
             Console.WriteLine("                      Over it, the oldest lines go at the end of a library or --folder scan,");
             Console.WriteLine("                      oldest first. Never the newest line of a file and tool - what you hold");
@@ -1234,7 +1236,7 @@ namespace Truedat
             // what a store keeps beyond the analysis, each off by default (config keys `chromaprint`, `tag-capture`); the --no- flags are one-run overrides
             "chromaprint", "no-chromaprint", "tag-capture", "no-tag-capture",
             // the saved end-of-scan summary (config key `scan-summary`, default true; the parser accepts the injected flag, the scan reads the value)
-            "scan-summary",
+            "scan-summary", "no-scan-summary",
             // the catalog part size (config key `split-mb`, default 1900)
             "split-mb",
             // store-only (config key `publish`, default true): --no-publish writes the store only; --publish beats config `publish false`
@@ -1781,6 +1783,15 @@ namespace Truedat
         // --file-md5 restores full maintenance for external-interop use.
         internal static bool _fileMd5Enabled = false;
         internal static bool _storeMachineAdopt = false;   // --machine-adopt: every path that writes a store reads this — the import AND the store-backed verbs (review 2026-10-24 #3: --fixup --remap had adoption hard-coded on)
+
+        /// <summary>--scan-summary / --no-scan-summary: whether THIS run saves its end-of-scan summary beside the catalog. Null = not
+        /// typed, so the config key <c>scan-summary</c> decides. Neither spelling is a config key itself - the shape --store /
+        /// --no-store has. Until 2026-12-13 only the config could turn it off, while a typed --scan-summary was accepted and ignored,
+        /// which reads like a switch and is not one.</summary>
+        internal static bool? _scanSummaryTyped;
+
+        /// <summary>Whether this run writes a scan summary: what was typed, else what the config says, else yes.</summary>
+        internal static bool ScanSummaryWanted() => _scanSummaryTyped ?? !ConfigSaysOff("scan-summary");
 
         // --keep-backups N: how many timestamped backups to keep of the catalog (after --fixup / --remap / --merge-moods / --migrate)
         // and of the store (before a schema update, a --purge, a --remap, a repair, a restore), and how many saved scan summaries.
@@ -3480,7 +3491,8 @@ namespace Truedat
                 else if (canonical == "edges") _stageOpts.Edges = true;
                 else if (canonical == "no-edges") noEdges = true;
                 else if (canonical == "edge-arrays") edgeArrays = true;
-                else if (canonical == "scan-summary") { }   // the config injects it when true; the scan reads ConfigSaysOff("scan-summary") itself
+                else if (canonical == "scan-summary") { _scanSummaryTyped = true; }        // the config injects this one when it says true
+                else if (canonical == "no-scan-summary") { _scanSummaryTyped = false; }
                 else if (canonical == "no-edge-arrays") noEdgeArrays = true;
                 else if (canonical == "chromaprint") chromaprintAsked = true;
                 else if (canonical == "no-chromaprint") noChromaprint = true;
@@ -8255,7 +8267,7 @@ namespace Truedat
             // Started HERE, above the outcome banners, not below them: below, a stopped or source-lost run's saved summary began at
             // "Command:" and read as a completed scan.
             TeeWriter? summaryTee = null; string? summaryFile = null; var summaryPrevOut = Console.Out;
-            if (!ConfigSaysOff("scan-summary"))
+            if (ScanSummaryWanted())
             {
                 try
                 {
@@ -26940,6 +26952,27 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"scan summary file: the next number after the day's highest; other days, other reports and malformed names ignored ({ScanSummaryFileName(new[] { "mbxmoods-scan-2026-10-23-1.txt", "mbxmoods-scan-2026-10-23-3.txt", "mbxmoods-scan-2026-10-22-7.txt", "mbxmoods-errors.csv", "mbxmoods-scan-2026-10-23-x.txt" }, day)})");
                 Assert(ScanSummaryFileName(new[] { "MBXMOODS-SCAN-2026-10-23-2.TXT" }, day) == "mbxmoods-scan-2026-10-23-3.txt",
                     $"scan summary file: existing names match case-insensitively ({ScanSummaryFileName(new[] { "MBXMOODS-SCAN-2026-10-23-2.TXT" }, day)})");
+                // Whether a summary is written at all. Until 2026-12-13 only the config could say no, while a typed --scan-summary
+                // was accepted and did nothing - a switch that is not one.
+                var ssWas = _scanSummaryTyped; var ssConfig = _configValues.TryGetValue("scan-summary", out var ssV) ? ssV : null;
+                try
+                {
+                    _configValues.Remove("scan-summary"); _scanSummaryTyped = null;
+                    Assert(ScanSummaryWanted(), "scan summary: written by default");
+                    _configValues["scan-summary"] = "false";
+                    Assert(!ScanSummaryWanted(), "scan summary: the config can turn it off");
+                    _scanSummaryTyped = true;
+                    Assert(ScanSummaryWanted(), "scan summary: a typed --scan-summary forces it on over a config that says no");
+                    _configValues.Remove("scan-summary"); _scanSummaryTyped = false;
+                    Assert(!ScanSummaryWanted(), "scan summary: a typed --no-scan-summary turns it off for one run");
+                }
+                finally
+                {
+                    _scanSummaryTyped = ssWas;
+                    if (ssConfig == null) _configValues.Remove("scan-summary"); else _configValues["scan-summary"] = ssConfig;
+                }
+                Assert(KnownFlags.Contains("no-scan-summary") && !TruedatConfig.Settings.Any(x => x.Key == "no-scan-summary"),
+                    "scan summary: --no-scan-summary is a flag and never a config key");
                 // Per-rate split (operator 2026-11-06: "add the per-rate split to the summary"): what resample-once saves on hi-res
                 // could not be read off a summary, because extractor time was one average over every rate.
                 Assert(RateBucket(44100, false) == "44.1 kHz" && RateBucket(48000, true) == "48 kHz, resampled" && RateBucket(96000, true) == "88.2/96 kHz, resampled"

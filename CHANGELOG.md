@@ -10,6 +10,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ### Added
 
+- `--no-scan-summary` skips saving this scan's summary beside the catalog. Only the config could turn it off before, and a typed `--scan-summary` was accepted and did nothing; it now forces one on over a config that says no.
 - `--log-max-mb N` caps the size of the store's log (default 200 MB, `0` = no cap). Over it, the oldest lines go at the end of a library or `--folder` scan, oldest first. The line a value you hold points at is never removed, and neither is a failure, so a record keeps its provenance and only older history goes. The scan says what went and how far back the log now reaches.
 
 ### Changed
