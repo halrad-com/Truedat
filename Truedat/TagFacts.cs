@@ -46,6 +46,7 @@ namespace Truedat
             ("compilation", "int", false, "album"), ("composer", "text", true, "track"), ("composersort", "text", true, "track"),
             ("conductor", "text", true, "track"), ("copyright", "text", false, "track"), ("date", "date", false, "album"),
             ("director", "text", true, "track"), ("discnumber", "text", false, "track"), ("discsubtitle", "text", false, "album"),
+            ("displayartist", "text", false, "track"), ("displaycomposer", "text", false, "track"),
             ("djmixer", "text", true, "track"), ("encodedby", "text", false, "track"), ("encodersettings", "text", false, "track"),
             ("engineer", "text", true, "track"), ("gapless", "int", false, "track"), ("genre", "text", true, "track"), ("grouping", "text", false, "track"),
             ("isrc", "code", true, "track"), ("itunes_cddb_1", "id", false, "album"), ("key", "text", false, "track"),
@@ -231,7 +232,18 @@ namespace Truedat
             // mapping (docs.mp3tag.de/mapping, read 2026-12-14), which gives these ids for the same fields. ICMT is a comment, so it
             // is free text and mined rather than a fact.
             ("INAM", null, "title"), ("IART", null, "artist"), ("IPRD", null, "album"), ("ICRD", null, "date"),
-            ("IGNR", null, "genre"), ("IPRT", null, "tracknumber"), ("ICOP", null, "copyright"), ("ISFT", null, "encodedby"),
+            ("IGNR", null, "genre"), ("ITRK", null, "tracknumber"), ("ICOP", null, "copyright"), ("ILNG", null, "language"),
+            // ISFT is the RIFF specification's "software": the program that made the file, which is what an encoder is. Mp3tag's
+            // page leaves the INFO column of its own ENCODEDBY row empty, so this one rests on the specification alone.
+            ("ISFT", null, "encodedby"),
+            // The rest of ExifTool's published RIFF INFO table (exiftool.org/TagNames/RIFF.html, read 2026-12-14), where a name it
+            // gives lands on a fact truedat already keeps. Left out on purpose: IWRI is "WrittenBy", which is the composer in one
+            // file and the lyricist in the next, and IKEY, ISBJ and IRTD have no fact to go to. The film-making ids are not audio.
+            ("IENC", null, "encodedby"), ("IENG", null, "engineer"), ("IMUS", null, "composer"), ("IPRO", null, "producer"),
+            ("IMED", null, "media"),
+            // Deliberately not mapped: a 2.3 TDAT frame is a day and month in DDMM, not a date, so putting it in the date fact would
+            // mix two different quantities. It stays in the inventory under its own name until there is a fact that fits it.
+            ("gnre", null, "genre"), ("©con", null, "conductor"), ("©enc", null, "encodedby"),
 
             // The label, where a container spells it differently. ORGANIZATION: the Vorbis comment specification
             // (xiph.org/vorbis/doc/v-comment.html, read 2026-12-14) - "Name of the organization producing the track (i.e. the record
@@ -240,9 +252,31 @@ namespace Truedat
             // PUBLISHER: the same Mp3tag page, which says a Vorbis comment or APEv2 field is not mapped internally but shown under
             // its actual name - so its PUBLISHER field is PUBLISHER in both. No container spells another fact that way.
             ("ORGANIZATION", null, "label"), ("©pub", null, "label"), ("PUBLISHER", null, "label"),
+
+            // MusicBee's own fields, from its wiki's tagging tables (musicbee.fandom.com/wiki/Tagging, supplied 2026-12-14 - the site
+            // refuses an automated read). The display fields are a presentation of several names, not a list: "The Artist and
+            // Composer fields allow you to enter a special Display tag, which is shown in the Tag Editor and the corresponding fields
+            // in your library, while preserving split tag values in the file" - so they are facts of their own and never artist or
+            // composer. The tables give ID3 and Vorbis spellings and leave WMA blank; in an ASF block MusicBee writes the field name
+            // itself, which the Vorbis row already spells, and a spelling is matched by id whatever the container.
+            ("TXXX", "DISPLAY ARTIST", "displayartist"), ("DISPLAY ARTIST", null, "displayartist"),
+            ("TXXX", "DISPLAY COMPOSER", "displaycomposer"), ("DISPLAY COMPOSER", null, "displaycomposer"),
+            // The same tables: grouping in a Vorbis comment, and the website a track came from.
+            ("CONTENTGROUP", null, "grouping"), ("WOAS", null, "website"), ("WWWAUDIOSOURCE", null, "website"),
+            ("WM/AudioSourceURL", null, "website"),
+            // What MusicBee expects to read in a Vorbis comment or an APEv2 tag, from the tag-mapping script published on its forum
+            // (hiccup, 2024, last edited 2026-07), whose stated purpose is to map fields "that would otherwise not show up in
+            // MusicBee correctly". It agrees with the wiki wherever the two overlap, and names the label as PUBLISHER in an APEv2
+            // tag, which is the container Mp3tag's page covers in the same sentence.
+            // ExifTool's published list of Vorbis comment names (exiftool.org/TagNames/Vorbis.html, read 2026-12-14), which names
+            // ENCODED_BY as EncodedBy and ENCODER_OPTIONS as EncoderOptions. Its plain ENCODER is "Encoder" and the page does not say
+            // whether that is the program or its settings, so that one stays unmapped and keeps its own name.
+            ("ENCODED_BY", null, "encodedby"), ("ENCODER_OPTIONS", null, "encodersettings"),
+            ("MIXARTIST", null, "remixer"), ("SETSUBTITLE", null, "discsubtitle"), ("SOURCE MEDIUM", null, "media"),
+            ("MEDIATYPE", null, "media"), ("ORIGYEAR", null, "originaldate"), ("INITIALKEY", null, "key"),
         };
 
-        static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes", "ICMT" };
+        static readonly string[] FreeText = { "COMM", "COMMENT", "DESCRIPTION", "©cmt", "desc", "ldes", "ICMT", "WM/Comments" };
 
         /// <summary>The facts among a file's tag items, in the order found. Every item with a reading is one, under the name a
         /// spelling gives it or, when none does, its own on-disk name. Not facts: comments and lyrics (free text), pictures, and

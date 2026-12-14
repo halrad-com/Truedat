@@ -62,6 +62,17 @@ namespace Truedat
             // The ID3v1 title ("b") is not among them: the old block cuts text at 30 letters, so where another block says the same
             // thing its value is the inventory's, not a fact (2026-12-14).
             assert(titles == "title=a | title=c | title=d | title=e | title=f", $"tag-fact: one name for a fact whatever the container spells it ({titles})");
+            // MusicBee's display fields are a way of showing several names as one line, while the artist and composer fields keep the
+            // split values. So each is its own fact and never joins the artist's or the composer's: a reader that wants what a person
+            // sees asks for it by name, and one that wants the names gets the names (MusicBee's wiki, 2026-12-14).
+            string display = Plain(TagFacts.FromItems(new[]
+            {
+                Item("ID3v2.3", "TPE1", "", "Justin Timberlake"), Item("ID3v2.3", "TXXX", "DISPLAY ARTIST", "Justin Timberlake ft. Ciara"),
+                Item("Vorbis comment", "DISPLAY COMPOSER", "", "Bacharach & David"), Item("ASF", "DISPLAY ARTIST", "", "Shown"),
+            }));
+            assert(display == "artist=Justin Timberlake | displayartist=Justin Timberlake ft. Ciara | displaycomposer=Bacharach & David | displayartist=Shown",
+                $"tag-fact: a display field is its own fact, in a user frame, a Vorbis comment or an ASF attribute ({display})");
+
             string alone = Plain(TagFacts.FromItems(new[] { Item("ID3v1", "title", "", "b"), Item("ID3v1", "artist", "", "x") }));
             assert(alone == "title=b | artist=x", $"tag-fact: where the old block is all a file has, its values are the facts ({alone})");
 

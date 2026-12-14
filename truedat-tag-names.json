@@ -1,4 +1,4 @@
-{
+﻿{
  "version": 1,
  "source": "MusicBrainz Picard's published tag mapping (Appendix A: Tag Mapping), read 2026-12-05",
  "fields": [
@@ -192,6 +192,22 @@
    "type": "text",
    "multi": false,
    "level": "album",
+   "enabled": true
+  },
+  {
+   "key": "displayartist",
+   "preferred": "displayartist",
+   "type": "text",
+   "multi": false,
+   "level": "track",
+   "enabled": true
+  },
+  {
+   "key": "displaycomposer",
+   "preferred": "displaycomposer",
+   "type": "text",
+   "multi": false,
+   "level": "track",
    "enabled": true
   },
   {
@@ -2376,7 +2392,7 @@
    "key": "genre"
   },
   {
-   "item": "IPRT",
+   "item": "ITRK",
    "detail": null,
    "key": "tracknumber"
   },
@@ -2386,7 +2402,52 @@
    "key": "copyright"
   },
   {
+   "item": "ILNG",
+   "detail": null,
+   "key": "language"
+  },
+  {
    "item": "ISFT",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "IENC",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "IENG",
+   "detail": null,
+   "key": "engineer"
+  },
+  {
+   "item": "IMUS",
+   "detail": null,
+   "key": "composer"
+  },
+  {
+   "item": "IPRO",
+   "detail": null,
+   "key": "producer"
+  },
+  {
+   "item": "IMED",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "gnre",
+   "detail": null,
+   "key": "genre"
+  },
+  {
+   "item": "©con",
+   "detail": null,
+   "key": "conductor"
+  },
+  {
+   "item": "©enc",
    "detail": null,
    "key": "encodedby"
   },
@@ -2404,6 +2465,86 @@
    "item": "PUBLISHER",
    "detail": null,
    "key": "label"
+  },
+  {
+   "item": "TXXX",
+   "detail": "DISPLAY ARTIST",
+   "key": "displayartist"
+  },
+  {
+   "item": "DISPLAY ARTIST",
+   "detail": null,
+   "key": "displayartist"
+  },
+  {
+   "item": "TXXX",
+   "detail": "DISPLAY COMPOSER",
+   "key": "displaycomposer"
+  },
+  {
+   "item": "DISPLAY COMPOSER",
+   "detail": null,
+   "key": "displaycomposer"
+  },
+  {
+   "item": "CONTENTGROUP",
+   "detail": null,
+   "key": "grouping"
+  },
+  {
+   "item": "WOAS",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "WWWAUDIOSOURCE",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "WM/AudioSourceURL",
+   "detail": null,
+   "key": "website"
+  },
+  {
+   "item": "ENCODED_BY",
+   "detail": null,
+   "key": "encodedby"
+  },
+  {
+   "item": "ENCODER_OPTIONS",
+   "detail": null,
+   "key": "encodersettings"
+  },
+  {
+   "item": "MIXARTIST",
+   "detail": null,
+   "key": "remixer"
+  },
+  {
+   "item": "SETSUBTITLE",
+   "detail": null,
+   "key": "discsubtitle"
+  },
+  {
+   "item": "SOURCE MEDIUM",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "MEDIATYPE",
+   "detail": null,
+   "key": "media"
+  },
+  {
+   "item": "ORIGYEAR",
+   "detail": null,
+   "key": "originaldate"
+  },
+  {
+   "item": "INITIALKEY",
+   "detail": null,
+   "key": "key"
   }
  ]
 }
