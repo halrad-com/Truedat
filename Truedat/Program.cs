@@ -746,7 +746,7 @@ namespace Truedat
         static long _scanAudioMsTotal;
         static long _processedAudioMsTotal;
         static readonly ConcurrentQueue<(double AtSecs, long AudioMs)> _audioRateEvents = new ConcurrentQueue<(double, long)>();
-        // ETA model pre-flight (set by MoodsMode; -1 = model unavailable, naive ETA):
+        // ETA preflight for library and list scans (-1 = no work breakdown):
         // tracks absent from the existing catalog need the full Essentia pass; the
         // XML <Size> key supplies their byte total so remaining work is bytes-costed
         // at the measured rate instead of count-costed at a blended average.
@@ -1522,44 +1522,17 @@ namespace Truedat
             return n == 0 ? 0.0 : (double)ticks / Stopwatch.Frequency / n;
         }
 
-        /// <summary>
-        /// ETA in seconds. Two-class model when MoodsMode primed it: new-to-catalog
-        /// tracks are bytes-costed at the measured analyzed MB/s (falling back to the
-        /// avg Essentia time per track / parallelism), known tracks at the measured
-        /// cache-tier average. Falls back to the naive blended average (elapsed/done ×
-        /// remaining) when the model has no signal yet.
-        /// </summary>
-        /// <summary>Negative return = no honest estimate yet (analysis work ahead,
-        /// nothing measured) — the caller omits the ETA segment rather than printing
-        /// a misleading near-zero blended average.</summary>
-        /// <summary>The time left in a scan of a handed list, which has no idea in advance what the list holds.
-        /// Operator, 2026-12-15: "the scan estimate time on n: seems like its going up". It had no cost model at
-        /// all — only elapsed / done × remaining — so while the fast cache hits ran it read as minutes, and when
-        /// real analyses took over it climbed. Now the two costs are kept apart: an analysis costs what analyses
-        /// have measured, everything else costs what the rest of the run's thread time divided by it says, and the
-        /// share of the remainder that still needs analysing is at least <paramref name="needFloorRemaining"/> —
-        /// what the catalog itself says needs work, counted before the first track. Returns -1 when analysis lies
-        /// ahead and nothing has measured one yet: no number is better than a wrong one.</summary>
-        internal static double ListEtaSecs(double elapsedSecs, int done, int total, int analyzedDone,
-            int needFloorRemaining, double avgAnalyzeThreadSecs, int parallelism)
+        static void PrimeScanEta(int workers, int newTracks, long newBytes = 0, long newAudioMs = 0)
         {
-            int remaining = total - done;
-            if (remaining <= 0) return 0;
-            if (parallelism <= 0) parallelism = 1;
-            if (done <= 0) return -1;
-
-            double share = (double)analyzedDone / done;
-            double needRemaining = Math.Min(remaining, Math.Max(needFloorRemaining, remaining * share));
-            double hitRemaining = remaining - needRemaining;
-            if (needRemaining > 0 && avgAnalyzeThreadSecs <= 0) return -1;
-
-            // What the hits cost is what is left of the run's thread time once the analyses are paid for.
-            int hitsDone = done - analyzedDone;
-            double hitThreadSecs = Math.Max(0, elapsedSecs * parallelism - analyzedDone * avgAnalyzeThreadSecs);
-            double avgHitThreadSecs = hitsDone > 0 ? hitThreadSecs / hitsDone : 0;
-            return (needRemaining * avgAnalyzeThreadSecs + hitRemaining * avgHitThreadSecs) / parallelism;
+            _scanParallelism = workers;
+            _etaNewTotal = newTracks;
+            _etaNewBytesTotal = newBytes;
+            _etaNewAudioMsTotal = newAudioMs;
         }
 
+        /// <summary>Shared by library and file-list scans. Prefer duration and byte measurements
+        /// when available, otherwise use measured analysis and cache times. A negative result
+        /// means more analysis is expected but no analysis has been timed yet.</summary>
         static double ComputeEtaSecs(TimeSpan elapsed, int done, int total)
         {
             var remaining = total - done;
@@ -6059,21 +6032,6 @@ namespace Truedat
                 // Review #17: audio analyzed in this run, by hash - so two new copies of one audio in a list or folder are analyzed once.
                 var flSameAudio = new SameAudio<TrackEntry>();
 
-                // How much of this list the catalog already says needs analysing: a path it holds no entry for, and
-                // (when this run would refresh them) an entry from before this build. Counted here, in memory, with
-                // no file touched, so the time-left estimate knows the heavy work is coming even while the cheap
-                // cache hits run first — which is what made it climb (operator, 2026-12-15).
-                int flNeedFloor = 0;
-                foreach (var flListed in filePaths)
-                {
-                    string flListedKey;
-                    try { flListedKey = Path.GetFullPath(flListed); } catch { continue; }
-                    if (!flMoodsTracks.TryGetValue(flListedKey, out var flListedEntry)) { flNeedFloor++; continue; }
-                    if (_refreshChroma && flListedEntry?.Features is TrackFeatures flListedF
-                        && BehindThisBuild(flListedF, Math.Min(_chromaFoldReachable, _refreshMarkerCap), _relativesReachable))
-                        flNeedFloor++;
-                }
-
                 // Source-loss latch for the per-file modes. This is the autoscan path (the
                 // MBXHub plugin pipes new paths to --file-list -), so it runs unattended and a
                 // dropped share must not quietly convert a batch of good files into skipped
@@ -6097,6 +6055,8 @@ namespace Truedat
                         if (catalogFailure != null) return catalogFailure;
                     }
                     saveSw.Stop();
+                    Interlocked.Add(ref _saveTicksTotal, saveSw.ElapsedTicks);
+                    Interlocked.Increment(ref _saveCount);
                     Console.Error.WriteLine($"  [Saved {flMoodsTracks.Count} entries in {saveSw.Elapsed.TotalSeconds:F1}s · {FormatTimeSpan(flSw.Elapsed)} elapsed]");
                     return CheckpointOutcome.Durable;
                 };
@@ -6120,12 +6080,7 @@ namespace Truedat
                         double? flEta = null;
                         if (flDone > 0 && flDone < flTotal)
                         {
-                            int flAn = Volatile.Read(ref flAnalyzed);
-                            int flAnCount = Volatile.Read(ref _analyzeCount);
-                            double flAvgAnalyze = flAnCount > 0
-                                ? (double)Interlocked.Read(ref _analyzeTicksTotal) / Stopwatch.Frequency / flAnCount : 0;
-                            var e = ListEtaSecs(flSw.Elapsed.TotalSeconds, flDone, flTotal, flAn,
-                                Math.Max(0, flNeedFloor - flAn), flAvgAnalyze, _scanParallelism);
+                            var e = ComputeEtaSecs(flSw.Elapsed, flDone, flTotal);
                             if (e >= 0) flEta = e;
                         }
                         return new ScanProgress.Snapshot
@@ -6173,6 +6128,14 @@ namespace Truedat
                     if (Volatile.Read(ref flSourceLost) != 0) return;
                     // T18 (TDA 120 / keeper 132): no new file starts once checkpoints have failed persistently.
                     if (flPeriodicSave.PersistentFailure != null) { Interlocked.Increment(ref flNotStartedAfterCheckpointFailure); return; }
+                    long startedAt = Stopwatch.GetTimestamp();
+                    void Cached()
+                    {
+                        RecordTrackOutcome("cached", Stopwatch.GetTimestamp() - startedAt);
+                        Interlocked.Increment(ref flProcessed);
+                        global::Truedat.Store.StoreResult.List?.Current();
+                    }
+
                     // ONE metadata round trip for all three facts this path needs — exists,
                     // mtime, size — where it previously made three separate syscalls spread
                     // across eighty lines. Free on local NTFS out of the OS metadata cache,
@@ -6324,7 +6287,7 @@ namespace Truedat
                                     flMoodsTracks[fullPath] = flMtimeEntry;
                                     if (_storePath != null) RecordPerFileCacheHit(fullPath, flMtimeEntry);   // T18
                                     ClearReviewRecord(filePath);
-                                    Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Current();
+                                    Cached();
                                     Interlocked.Increment(ref flCachedByMtime);
                                     Console.Error.WriteLine($"[CACHED{flMtimeSmfmTag}] {Path.GetFileName(filePath)}");
                                     return;
@@ -6354,7 +6317,7 @@ namespace Truedat
                                         flMoodsTracks[fullPath] = flHeadEntry;
                                         if (_storePath != null) RecordPerFileCacheHit(fullPath, flHeadEntry);   // T18
                                         ClearReviewRecord(filePath);
-                                        Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Current();
+                                        Cached();
                                         Interlocked.Increment(ref flCachedByHeadPath);
                                         Console.Error.WriteLine($"[CACHED·head{flHeadSmfmTag}] {Path.GetFileName(filePath)}");
                                         return;
@@ -6390,7 +6353,7 @@ namespace Truedat
                                         flMoodsTracks[fullPath] = flShaPathEntry;
                                         if (_storePath != null) RecordPerFileCacheHit(fullPath, flShaPathEntry);   // T18
                                         ClearReviewRecord(filePath);
-                                        Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Current();
+                                        Cached();
                                         Interlocked.Increment(ref flCachedByShaPath);
                                         Console.Error.WriteLine($"[CACHED·sha{flShaPathSmfmTag}] {Path.GetFileName(filePath)}");
                                         return;
@@ -6438,7 +6401,7 @@ namespace Truedat
                                     if (_storePath != null) RecordPerFileCacheHit(fullPath, flCrossShaEntry);   // T18
                                     ClearReviewRecord(filePath);
                                     RemoveIfMoved(flMoodsTracks, xs.OldKey!);
-                                    Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Current();
+                                    Cached();
                                     Interlocked.Increment(ref flCachedByShaCross);
                                     Console.Error.WriteLine($"[CACHED·sha{flCrossShaSmfmTag}] {Path.GetFileName(filePath)}");
                                     return;
@@ -6567,8 +6530,6 @@ namespace Truedat
 
                         Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Analyzed();
                         Interlocked.Increment(ref flAnalyzed);
-                        // What an analysis costs, measured, as the library scan has always done: without it a list
-                        // scan's time left was the average of analyses and cache hits together (operator, 2026-12-15).
                         Interlocked.Add(ref _analyzeTicksTotal, flResults.AnalyzeTicks + flAttempt.DiscardedAnalyzeTicks);
                         Interlocked.Increment(ref _analyzeCount);
                         Console.Error.WriteLine($"[OK{flOkSmfmTag}] {Path.GetFileName(filePath)}");
@@ -6629,6 +6590,9 @@ namespace Truedat
                 if (flLikelyCached.Count + flLikelyWork.Count != filePaths.Count)
                     throw new InvalidOperationException("two-lane split dropped or duplicated files");
                 var flOptions = new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = CancellationToken.None };
+                // The dispatch lists already distinguish likely hits from new work. A file list
+                // has no XML durations, so the shared estimator uses its measured per-track cost.
+                PrimeScanEta(flOptions.MaxDegreeOfParallelism, flLikelyWork.Count);
                 _extractorWorkers = Math.Max(1, parallelism);   // .7 spool cap divides RAM by this
                 KeepAwakePump(workMode: true);   // initial assert before the scan phase starts
                 // Fast lane: default (chunked) partitioner -> % races up on cheap cache hits.
@@ -6636,7 +6600,12 @@ namespace Truedat
                 // Work lane: single-item NoBuffering -> slow analyses spread across all threads.
                 Parallel.ForEach(
                     Partitioner.Create(flLikelyWork, EnumerablePartitionerOptions.NoBuffering),
-                    flOptions, processFile);
+                    flOptions, path =>
+                    {
+                        processFile(path);
+                        // A skip or a cache hit here also finishes a candidate for analysis.
+                        Interlocked.Increment(ref _etaNewDone);
+                    });
 
                 flSw.Stop();
                 // codex rescan R5: the final writes OWN persistence from here, or stand down when a stop already saved (BeginFinal waits for a
@@ -7269,11 +7238,8 @@ namespace Truedat
                         continue;
                     etaNew++; etaNewBytes += tt.SizeBytes; etaNewAudioMs += tt.TotalTimeMs;
                 }
-                _etaNewTotal = etaNew;
-                _etaNewBytesTotal = etaNewBytes;
-                _etaNewAudioMsTotal = etaNewAudioMs;
+                PrimeScanEta(parallelism, etaNew, etaNewBytes, etaNewAudioMs);
                 _scanAudioMsTotal = allAudioMs;
-                _scanParallelism = parallelism;
                 _extractorWorkers = Math.Max(1, parallelism);   // .7 spool cap divides RAM by this
                 if (etaNew > 0)
                 {
@@ -19430,6 +19396,36 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Console.Error.WriteLine($"[AUDIT] hfAnalysis file=\"{Path.GetFileName(filePath)}\" sr={sourceSampleRate} hfStart={hfStart} bins=[{hfStart}..{halfBins}) hfRatioRaw={hfRatio:E4} winValid={windowsValid} winValidSym={windowsValidImaging} sumHF={sumHfEnergy:E4} sumTot={sumTotalEnergy:E4}");
             }
             return (Math.Round(hfRatio, FieldPrecision.Dp("hfEnergyRatio")), method, structure);
+        }
+
+        internal static void TestScanEta(Action<bool, string> assert)
+        {
+            var previous = (_etaNewTotal, _etaNewDone, _scanParallelism, _analyzeCount, _analyzeTicksTotal, _etaNewBytesTotal, _etaNewAudioMsTotal);
+            try
+            {
+                PrimeScanEta(workers: 20, newTracks: 5020);
+                _etaNewDone = _analyzeCount = 0;
+                assert(ComputeEtaSecs(TimeSpan.FromSeconds(6), 67000, 72020) < 0,
+                    "scan ETA: cache hits alone cannot predict analysis time");
+
+                _etaNewDone = _analyzeCount = 20;
+                _analyzeTicksTotal = 245 * Stopwatch.Frequency;
+                double seconds = ComputeEtaSecs(TimeSpan.FromSeconds(20), 67020, 72020);
+                assert(Math.Abs(seconds - 3062.5) < 0.01,
+                    $"scan ETA: 5,000 analyses at 12.25 worker-seconds each, 20 workers ({seconds:F1}s)");
+
+                PrimeScanEta(workers: 1, newTracks: 5020);
+                assert(Math.Abs(ComputeEtaSecs(TimeSpan.FromSeconds(20), 67020, 72020) - 61250) < 0.01,
+                    "scan ETA: one worker takes the full measured time");
+                PrimeScanEta(workers: 20, newTracks: 5020);
+                _etaNewDone = 5019;
+                assert(Math.Abs(ComputeEtaSecs(TimeSpan.FromSeconds(21), 72019, 72020) - 0.6125) < 0.01,
+                    "scan ETA: skipped candidates leave the work count too");
+            }
+            finally
+            {
+                (_etaNewTotal, _etaNewDone, _scanParallelism, _analyzeCount, _analyzeTicksTotal, _etaNewBytesTotal, _etaNewAudioMsTotal) = previous;
+            }
         }
 
         /// <summary>Inline FFT sanity checks. Run via --self-test; exits 0 on

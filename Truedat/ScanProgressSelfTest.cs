@@ -13,43 +13,10 @@ namespace Truedat
     /// outside while it runs, and what it had finished is in the catalog with nothing recorded as a failure.</summary>
     internal static class ScanProgressSelfTest
     {
-        /// <summary>The time left in a list scan. Operator, 2026-12-15: "the scan estimate time on n: seems like
-        /// its going up" — it was elapsed / done × remaining over a list whose cheap cache hits came first.</summary>
-        static void TestListEta(Action<bool, string> assert)
-        {
-            const double analyze = 10;   // thread-seconds an analysis measured
-            const int p = 2;
-
-            // Nothing measured yet, and work known to be ahead: no number rather than a wrong one.
-            assert(Program.ListEtaSecs(5, 10, 100, 0, 40, 0, p) < 0, "list eta: no estimate while analysis is ahead and none has been measured");
-            assert(Program.ListEtaSecs(5, 0, 100, 0, 0, analyze, p) < 0, "list eta: no estimate before the first track is done");
-            assert(Program.ListEtaSecs(5, 100, 100, 50, 0, analyze, p) == 0, "list eta: nothing left is no time left");
-
-            // A uniform mix: the estimate FALLS as the run proceeds — it is the same arithmetic at every point.
-            double early = Program.ListEtaSecs(25, 10, 100, 5, 0, analyze, p);
-            double later = Program.ListEtaSecs(125, 50, 100, 25, 0, analyze, p);
-            double last = Program.ListEtaSecs(225, 90, 100, 45, 0, analyze, p);
-            assert(early > later && later > last && last > 0, $"list eta: with a steady mix it only falls ({early:F0} -> {later:F0} -> {last:F0})");
-
-            // The catalog's own count is the floor: a run whose cheap hits come first still knows the heavy work is
-            // coming, which is the whole of the operator's complaint. 4,000 of the remainder need analysing.
-            double hitsFirst = Program.ListEtaSecs(60, 50000, 72905, 100, 4000, analyze, 20);
-            assert(hitsFirst > 4000 * analyze / 20 * 0.99, $"list eta: what the catalog says needs work is counted even while hits dominate ({hitsFirst:F0}s)");
-
-            // Without the floor the same moment reads as almost nothing — the old shape, kept here so the
-            // difference is visible rather than asserted in prose.
-            double noFloor = Program.ListEtaSecs(60, 50000, 72905, 100, 0, analyze, 20);
-            assert(noFloor < hitsFirst / 10, $"list eta: and the share seen so far alone would have said almost nothing ({noFloor:F0}s)");
-
-            // A list that is all cache hits is costed from the hits, not from an analysis that never ran.
-            double allHits = Program.ListEtaSecs(10, 500, 1000, 0, 0, 0, p);
-            assert(allHits > 0 && allHits < 60, $"list eta: a list of nothing but cache hits is costed from the hits ({allHits:F1}s)");
-        }
-
         internal static void Run(Action<bool, string> assert)
         {
             Console.WriteLine("Scan progress and control self-test (--progress, --control)");
-            TestListEta(assert);
+            Program.TestScanEta(assert);
             TestJson(assert);
             TestWrites(assert);
             TestControlParse(assert);
