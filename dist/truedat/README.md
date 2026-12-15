@@ -609,6 +609,24 @@ Scan preview (nothing was analyzed):
 - **Structural skips versus rules.** A missing file, a video, a stream URL, a playlist file, a DSD file or a track over the length limit cannot be analyzed, so it is counted and never offered for review. Everything else is your decision.
 - **The long-track threshold is a prompt, not a rule.** It lists long files so you can judge them. An hours-long ambient piece or a DJ set is one thing and analyzes fine; a radio show or a setlist rip is many pieces averaged into one meaningless description.
 
+## What truedat returns
+
+Every run ends with a code that says what happened, so a script or a launcher never has to read the output to find
+out. A run that failed also writes one plain sentence into `store-result.json` beside the catalog — in `messages`,
+under an id beginning `failure:` — and prints the same sentence.
+
+| Code | Meaning |
+|------|---------|
+| 0 | It worked. |
+| 1 | A bug in truedat. Nothing else returns 1; the details go into `truedat.log` beside the catalog. |
+| 2 | It refused before doing anything: an argument it will not take, a file of the wrong kind, a store it cannot read. |
+| 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. |
+| 4 | A disk ran out of room. The run names each volume it writes to, what of truedat's sits there and how much room was left when it looked. |
+| 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
+| 6 | The scan finished and some tracks did not analyse. Everything else was saved — `truedat --list-review` lists them. |
+| 7 | The library's store could not be used. The message says how to rebuild it. |
+| 130 | Ctrl+C. The analyses that had finished are saved. |
+
 ## Test Tooling
 
 Two utility modes for testing MBXHub at scale or filling mood data without Essentia. Both use a catalog file built from [AcousticBrainz](https://acousticbrainz.org/) and [MusicBrainz](https://musicbrainz.org/) data dumps (`data/synthlib-catalog.jsonl.gz`), built once with `src/catalog-prep.py` (a large one-time download; see the script's docstring).
