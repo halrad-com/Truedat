@@ -6698,12 +6698,14 @@ namespace Truedat
                     : flFinal.Catalog == FinalWrite.Written || string.IsNullOrEmpty(analyzeFileMoods) ? 0 : NotInCatalogFile(analyzeFileMoods!, flMoodsTracks).Count);
                 if (flFailed > 0)
                 {
-                    global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, ListFailedReason(flFailed));
-                    if (!SaveFailed(flFinal, flCheckpointFailure))
-                    {
-                        Failure.Note(Failure.Kind.TracksFailed, TracksFailedSentence(flFailed, saveFailed: false), "truedat --list-review");
-                        Environment.ExitCode = Failure.ExitFor(Failure.Kind.TracksFailed);
-                    }
+                    bool flSaveFailed = SaveFailed(flFinal, flCheckpointFailure);
+                    // The track count never takes the record's reason from the write that failed: a later note
+                    // REPLACES an earlier one, and the write's detail is the part a person needs (MBXGO recheck of
+                    // dc964c6). The count is in the list tally either way, and in the kind's own message.
+                    if (!flSaveFailed)
+                        global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, ListFailedReason(flFailed));
+                    Failure.Note(Failure.Kind.TracksFailed, TracksFailedSentence(flFailed, flSaveFailed), "truedat --list-review");
+                    if (!flSaveFailed) Environment.ExitCode = Failure.ExitFor(Failure.Kind.TracksFailed);
                 }
                 return;
             }
