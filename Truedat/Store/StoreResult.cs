@@ -92,7 +92,9 @@ namespace Truedat.Store
         public void Analyzed() => Interlocked.Increment(ref _analyzed);
         public void Current() => Interlocked.Increment(ref _current);
         public void Excluded() => Interlocked.Increment(ref _excluded);
-        public void Skipped() => Interlocked.Increment(ref _skipped);
+        /// <summary>A skip names itself, like a failure does: the count alone left a hub able to say "148 skipped"
+        /// and nothing else, so a person could not tell DSD from a file held by a review record (operator, 2026-12-15).</summary>
+        public void Skipped(string path, string reason) { Interlocked.Increment(ref _skipped); Name(path, "skipped", reason); }
         public void Failed(string path, string reason) { Interlocked.Increment(ref _failed); Name(path, "failed", reason); }
         public void NotFound(string path, string reason) { Interlocked.Increment(ref _notFound); Name(path, "notFound", reason); }
 
@@ -112,7 +114,8 @@ namespace Truedat.Store
             long reached = list.Analyzed.Value + list.Current.Value + list.Excluded.Value + list.Skipped.Value + list.Failed.Value + list.NotFound.Value;
             list.NotExamined = Math.Max(0, (list.Listed ?? reached) - reached);
             list.Outcomes = _outcomes.ToList();
-            list.OutcomesOmitted = Math.Max(0, list.Failed.Value + list.NotFound.Value - list.Outcomes.Count);
+            // Skips are named too, so they count towards what a record could not name (operator, 2026-12-15).
+            list.OutcomesOmitted = Math.Max(0, list.Failed.Value + list.NotFound.Value + list.Skipped.Value - list.Outcomes.Count);
         }
     }
 

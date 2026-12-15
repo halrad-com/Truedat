@@ -13,9 +13,13 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - Every kind of failure now returns a code of its own, and 1 is left to mean a bug in truedat: 2 refused before doing anything, 3 the music could not be reached, 4 out of disk space, 5 could not write (another truedat on the same library, a file held open, a folder that does not allow it), 6 the scan finished with tracks that did not analyse, 7 the library's store could not be used. `README.md` lists them.
 - A run that fails also writes one plain sentence of what happened, under an id beginning `failure:`, into the messages of `store-result.json`, and prints the same sentence. MBXHub reads that file, so its status line can say what happened instead of that the last scan stopped.
 - Out of disk space says which volume ran out, what of truedat's sits on it, and how much room was left when it looked — and stamps that reading with the time, because it is read before anyone sees it.
+- A scan of a handed list names every path it skipped, with the reason, in `store-result.json` — so "148 skipped" can be read as what they were.
+- `truedat --paths --json` publishes the extensions truedat can never analyse, so a caller stops offering them instead of guessing.
 
 ### Fixed
 
+- The time left in a scan of a handed list no longer climbs as the scan goes on. It averaged cache hits and real analyses together, so it read as minutes while the cheap tracks ran and then rose; it now counts what the catalog says still needs analysing, and prices an analysis and a cache hit apart.
+- A run that could not save no longer says the rest was saved. A failed write was reported after the track count had already ended the run, so a full disk with one failed track read as "everything else was saved".
 - A catalog write that failed part way no longer leaves its part-written temporary file beside the catalog.
 
 ## [0.5.5.5-EV1.2] — 2026-12-14

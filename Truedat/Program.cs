@@ -1532,6 +1532,34 @@ namespace Truedat
         /// <summary>Negative return = no honest estimate yet (analysis work ahead,
         /// nothing measured) — the caller omits the ETA segment rather than printing
         /// a misleading near-zero blended average.</summary>
+        /// <summary>The time left in a scan of a handed list, which has no idea in advance what the list holds.
+        /// Operator, 2026-12-15: "the scan estimate time on n: seems like its going up". It had no cost model at
+        /// all — only elapsed / done × remaining — so while the fast cache hits ran it read as minutes, and when
+        /// real analyses took over it climbed. Now the two costs are kept apart: an analysis costs what analyses
+        /// have measured, everything else costs what the rest of the run's thread time divided by it says, and the
+        /// share of the remainder that still needs analysing is at least <paramref name="needFloorRemaining"/> —
+        /// what the catalog itself says needs work, counted before the first track. Returns -1 when analysis lies
+        /// ahead and nothing has measured one yet: no number is better than a wrong one.</summary>
+        internal static double ListEtaSecs(double elapsedSecs, int done, int total, int analyzedDone,
+            int needFloorRemaining, double avgAnalyzeThreadSecs, int parallelism)
+        {
+            int remaining = total - done;
+            if (remaining <= 0) return 0;
+            if (parallelism <= 0) parallelism = 1;
+            if (done <= 0) return -1;
+
+            double share = (double)analyzedDone / done;
+            double needRemaining = Math.Min(remaining, Math.Max(needFloorRemaining, remaining * share));
+            double hitRemaining = remaining - needRemaining;
+            if (needRemaining > 0 && avgAnalyzeThreadSecs <= 0) return -1;
+
+            // What the hits cost is what is left of the run's thread time once the analyses are paid for.
+            int hitsDone = done - analyzedDone;
+            double hitThreadSecs = Math.Max(0, elapsedSecs * parallelism - analyzedDone * avgAnalyzeThreadSecs);
+            double avgHitThreadSecs = hitsDone > 0 ? hitThreadSecs / hitsDone : 0;
+            return (needRemaining * avgAnalyzeThreadSecs + hitRemaining * avgHitThreadSecs) / parallelism;
+        }
+
         static double ComputeEtaSecs(TimeSpan elapsed, int done, int total)
         {
             var remaining = total - done;
@@ -4343,7 +4371,17 @@ namespace Truedat
                             sb.Append(",\"note\":").Append(JsonSerializer.Serialize(e.Note));
                         sb.Append('}');
                     }
-                    sb.Append("}}");
+                    // What truedat can never analyse, from the same lists the scan refuses by (operator, 2026-12-15,
+                    // at the hub's ask): a caller that reads this stops offering them instead of guessing at our
+                    // capabilities, and a run of one .asx or 34 .dsf is never started.
+                    sb.Append("},\"analysis\":{\"neverAnalyzed\":[");
+                    var never = NeverAnalyzedExtensions();
+                    for (int i = 0; i < never.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        sb.Append(JsonSerializer.Serialize(never[i]));
+                    }
+                    sb.Append("]}}");
                     Console.WriteLine(sb.ToString());
                 }
                 else
@@ -6021,6 +6059,21 @@ namespace Truedat
                 // Review #17: audio analyzed in this run, by hash - so two new copies of one audio in a list or folder are analyzed once.
                 var flSameAudio = new SameAudio<TrackEntry>();
 
+                // How much of this list the catalog already says needs analysing: a path it holds no entry for, and
+                // (when this run would refresh them) an entry from before this build. Counted here, in memory, with
+                // no file touched, so the time-left estimate knows the heavy work is coming even while the cheap
+                // cache hits run first — which is what made it climb (operator, 2026-12-15).
+                int flNeedFloor = 0;
+                foreach (var flListed in filePaths)
+                {
+                    string flListedKey;
+                    try { flListedKey = Path.GetFullPath(flListed); } catch { continue; }
+                    if (!flMoodsTracks.TryGetValue(flListedKey, out var flListedEntry)) { flNeedFloor++; continue; }
+                    if (_refreshChroma && flListedEntry?.Features is TrackFeatures flListedF
+                        && BehindThisBuild(flListedF, Math.Min(_chromaFoldReachable, _refreshMarkerCap), _relativesReachable))
+                        flNeedFloor++;
+                }
+
                 // Source-loss latch for the per-file modes. This is the autoscan path (the
                 // MBXHub plugin pipes new paths to --file-list -), so it runs unattended and a
                 // dropped share must not quietly convert a batch of good files into skipped
@@ -6067,7 +6120,12 @@ namespace Truedat
                         double? flEta = null;
                         if (flDone > 0 && flDone < flTotal)
                         {
-                            var e = ComputeEtaSecs(flSw.Elapsed, flDone, flTotal);
+                            int flAn = Volatile.Read(ref flAnalyzed);
+                            int flAnCount = Volatile.Read(ref _analyzeCount);
+                            double flAvgAnalyze = flAnCount > 0
+                                ? (double)Interlocked.Read(ref _analyzeTicksTotal) / Stopwatch.Frequency / flAnCount : 0;
+                            var e = ListEtaSecs(flSw.Elapsed.TotalSeconds, flDone, flTotal, flAn,
+                                Math.Max(0, flNeedFloor - flAn), flAvgAnalyze, _scanParallelism);
                             if (e >= 0) flEta = e;
                         }
                         return new ScanProgress.Snapshot
@@ -6168,7 +6226,7 @@ namespace Truedat
                         var flSkipExt = Path.GetExtension(filePath);
                         AppendSkipped(flSkippedPath, filePath, flSkipExt, flStructReason);
                         Console.Error.WriteLine($"[skipped {StructuralSkipConsoleTag(flStructReason)}] {Path.GetFileName(filePath)}");
-                        Interlocked.Increment(ref flDsdSkipped); global::Truedat.Store.StoreResult.List?.Skipped();
+                        Interlocked.Increment(ref flDsdSkipped); global::Truedat.Store.StoreResult.List?.Skipped(filePath, flStructReason);
                         return;
                     }
 
@@ -6177,7 +6235,7 @@ namespace Truedat
                     if (flReviewSkip != null)
                     {
                         Console.Error.WriteLine($"[skipped review] {Path.GetFileName(filePath)} ({flReviewSkip})");
-                        Interlocked.Increment(ref flDsdSkipped); global::Truedat.Store.StoreResult.List?.Skipped();
+                        Interlocked.Increment(ref flDsdSkipped); global::Truedat.Store.StoreResult.List?.Skipped(filePath, flReviewSkip);
                         return;
                     }
 
@@ -6509,6 +6567,10 @@ namespace Truedat
 
                         Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Analyzed();
                         Interlocked.Increment(ref flAnalyzed);
+                        // What an analysis costs, measured, as the library scan has always done: without it a list
+                        // scan's time left was the average of analyses and cache hits together (operator, 2026-12-15).
+                        Interlocked.Add(ref _analyzeTicksTotal, flResults.AnalyzeTicks + flAttempt.DiscardedAnalyzeTicks);
+                        Interlocked.Increment(ref _analyzeCount);
                         Console.Error.WriteLine($"[OK{flOkSmfmTag}] {Path.GetFileName(filePath)}");
                         // The analysis-completion path only (a cache hit returns earlier), as in MoodsMode.
                         // A failed checkpoint is the checkpoint's failure, not this file's: PeriodicSave classifies and logs it and never
@@ -28019,6 +28081,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// DSD entirely, which is precisely the drift this helper exists to make
         /// impossible — do not re-inline the extension sets anywhere.
         /// </summary>
+        /// <summary>Every extension a scan refuses by its name alone, lower-case with the dot, sorted: the DSD,
+        /// video and playlist lists <see cref="StructuralSkipReason"/> decides by, and nothing else — a file refused
+        /// for what is INSIDE it (a decode that failed, silence) is not here, because another copy might analyse
+        /// fine. Published in <c>--paths --json</c> so a caller stops offering them rather than guessing at what
+        /// truedat takes (operator, 2026-12-15, at the hub's ask).</summary>
+        internal static List<string> NeverAnalyzedExtensions()
+        {
+            var all = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var set in new[] { UnsupportedExtensions, VideoExtensions, NonAudioExtensions })
+                foreach (var ext in set) if (!string.IsNullOrEmpty(ext)) all.Add(ext.ToLowerInvariant());
+            return new List<string>(all);
+        }
+
         internal static string? StructuralSkipReason(string? filePath)
         {
             if (string.IsNullOrEmpty(filePath)) return null;

@@ -88,7 +88,8 @@ namespace Truedat
 
                 var tally = StoreResult.List;
                 assert(tally != null, "list-record: the list scan has a tally to count into");
-                tally?.Analyzed(); tally?.Current(); tally?.Excluded(); tally?.Skipped();
+                tally?.Analyzed(); tally?.Current(); tally?.Excluded();
+                tally?.Skipped(@"D:\Music\station.asx", "playlist / redirector extension");
                 tally?.Failed(@"D:\Music\bad.mp3", "analysis incomplete: decode-12%");
                 // one of the six is never reached (the source went away): it is counted as not examined, not lost
                 var done = StoreResult.FinishScan(0);
@@ -100,8 +101,13 @@ namespace Truedat
                     $"list-record: every listed path is in exactly one count (analyzed {l?.Analyzed}, current {l?.Current}, excluded {l?.Excluded}, skipped {l?.Skipped}, failed {l?.Failed}, notFound {l?.NotFound}, notExamined {l?.NotExamined})");
                 assert(l != null && l.Analyzed + l.Current + l.Excluded + l.Skipped + l.Failed + l.NotFound + l.NotExamined == l.Listed,
                     "list-record: and the counts add up to the number listed");
-                assert(l != null && l.Outcomes.Count == 1 && l.Outcomes[0].Outcome == "failed" && l.Outcomes[0].Path == @"D:\Music\bad.mp3" && l.Outcomes[0].Reason.Contains("decode-12%"),
-                    "list-record: a failed path is named with its reason, under the same word as its count");
+                // Operator, 2026-12-15: a skip names itself as well, so a reader can tell a .asx from a file a
+                // review record holds. Both rows carry the word their count is named by.
+                assert(l != null && l.Outcomes.Count == 2
+                       && l.Outcomes.Exists(o => o.Outcome == "failed" && o.Path == @"D:\Music\bad.mp3" && o.Reason.Contains("decode-12%"))
+                       && l.Outcomes.Exists(o => o.Outcome == "skipped" && o.Path == @"D:\Music\station.asx" && o.Reason.Contains("playlist")),
+                    $"list-record: a failed path and a skipped path are each named with their reason, under the same word as their count ({l?.Outcomes.Count} named)");
+                assert(l != null && l.OutcomesOmitted == 0, $"list-record: nothing counted is left unnamed when every one of them fits ({l?.OutcomesOmitted})");
                 assert(StoreResult.FinishScan(0) == null && StoreResult.List == null, "list-record: the record is finished exactly once");
 
                 // ---- a stop with no store seals the record as interrupted, with the counts so far
@@ -241,8 +247,14 @@ namespace Truedat
                     Check(l != null && l.Path == listFile && l.Listed == listed, $"list-record-cli: it names the list and counts each listed path once ({l?.Listed} of {listed})");
                     Check(l != null && l.NotFound == 2 && l.Skipped == 1 && l.Failed == 0 && l.Excluded == 0 && l.NotExamined == 0 && l.Analyzed == (haveTrack ? 1 : 0) && l.Current == 0,
                         $"list-record-cli: two files not there, one that is not audio{(haveTrack ? ", one analyzed" : "")} (analyzed {l?.Analyzed}, current {l?.Current}, notFound {l?.NotFound}, skipped {l?.Skipped}, failed {l?.Failed}, excluded {l?.Excluded}, notExamined {l?.NotExamined})");
-                    Check(l != null && l.Outcomes.Count == 2 && l.Outcomes.All(o => o.Outcome == "notFound") && l.Outcomes.Any(o => o.Path == gone1) && l.Outcomes.Any(o => o.Path == gone2),
-                        "list-record-cli: the files that were not there are named, non-ASCII name included");
+                    // The skip is named as well now (operator, 2026-12-15), so the record holds three rows: the two
+                    // files that were not there and the one that is not audio, each under its count's own word.
+                    Check(l != null && l.Outcomes.Count == 3
+                          && l.Outcomes.Count(o => o.Outcome == "notFound") == 2
+                          && l.Outcomes.Any(o => o.Path == gone1) && l.Outcomes.Any(o => o.Path == gone2),
+                        $"list-record-cli: the files that were not there are named, non-ASCII name included ({l?.Outcomes.Count} rows)");
+                    Check(l != null && l.Outcomes.Any(o => o.Outcome == "skipped" && o.Reason.Length > 0),
+                        "list-record-cli: and the file that is not audio is named as skipped, with its reason");
                 }
                 if (haveTrack)
                 {
