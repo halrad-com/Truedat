@@ -38,7 +38,7 @@ reconciliation across library copies (e.g. treating enriched tags like SMFM as a
 syncable field) rather than re-copying audio — read/detect in Truedat, apply outside
 the read-only binary.
 
-*Now (5.4.x) — **diffycat**.* The concrete build of this direction (productizes the
+*Now (5.5.x) — **diffycat**.* The concrete build of this direction (productizes the
 BACKLOG "mood diff engine" item): a read-only **cross-copy reconcile** for the operator's
 5–6 `robocopy /MIR` mirror libraries whose counts disagree. Inventory each copy, diff them
 into a **single ledger** that explains every count gap (filesystem vs MusicBee vs iTunes XML
