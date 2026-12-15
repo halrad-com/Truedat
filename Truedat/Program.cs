@@ -2665,6 +2665,14 @@ namespace Truedat
         /// <summary>A list scan's failures are recorded in the review list; only a library scan writes mbxmoods-errors.csv.</summary>
         internal static string ListFailedReason(int failed) => $"{failed} file(s) failed analysis — see truedat --list-review";
 
+        /// <summary>What a run says about tracks that did not analyse. The first form claims the rest was saved, so
+        /// only a run whose saving WORKED may say it: a failed write used to leave "Everything else was saved" beside
+        /// a full disk (MBXGO review, 2026-12-14).</summary>
+        internal static string TracksFailedSentence(int failed, bool saveFailed)
+            => saveFailed
+                ? $"{failed} track" + (failed == 1 ? "" : "s") + " did not analyse, and this run could not save what it did produce."
+                : $"The scan finished and {failed} track" + (failed == 1 ? "" : "s") + " did not analyse. Everything else was saved.";
+
         /// <summary>Content the store lists as lacking edge rows at the current producer version (loaded before a --refresh scan when a
         /// store and edges are in force; null otherwise). <see cref="HasCurrentEntry"/> treats those entries as stale.</summary>
         internal static HashSet<string>? _edgesStale;
@@ -6675,15 +6683,28 @@ namespace Truedat
                     Console.Error.WriteLine("INCOMPLETE: the source became unreachable — remaining paths were not examined.");
                     Console.Error.WriteLine($"  {flSourceLostDetail}");
                     global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, "the source became unreachable — remaining paths were not examined: " + flSourceLostDetail);
+                    Failure.Note(Failure.Kind.SourceUnreachable,
+                        "The music could not be reached, so this run is incomplete: " + flSourceLostDetail);
                     Environment.ExitCode = 3;
                     return;
                 }
-                if (flFailed > 0) global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, ListFailedReason(flFailed));
-                Environment.ExitCode = flFailed > 0 ? 1 : 0;
+                // The SAVE decides before the track count does: a run that could not write what it produced is not
+                // "the rest was saved", whatever its tracks did (MBXGO review, 2026-12-14). The write handlers set
+                // their own code; the track count takes the run only when the saving worked.
+                if (flFailed == 0) Environment.ExitCode = 0;
                 ExitOnFinalWriteFailure(flFinal);
                 if (flCheckpointFailure != null) ReportPersistentCheckpointFailure(flCheckpointFailure, flPeriodicSave, Volatile.Read(ref flNotStartedAfterCheckpointFailure), flFinal,
                     _storePath != null ? global::Truedat.Store.ScanSink.PendingEntries + flFinal.StoreLost
                     : flFinal.Catalog == FinalWrite.Written || string.IsNullOrEmpty(analyzeFileMoods) ? 0 : NotInCatalogFile(analyzeFileMoods!, flMoodsTracks).Count);
+                if (flFailed > 0)
+                {
+                    global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, ListFailedReason(flFailed));
+                    if (!SaveFailed(flFinal, flCheckpointFailure))
+                    {
+                        Failure.Note(Failure.Kind.TracksFailed, TracksFailedSentence(flFailed, saveFailed: false), "truedat --list-review");
+                        Environment.ExitCode = Failure.ExitFor(Failure.Kind.TracksFailed);
+                    }
+                }
                 return;
             }
 
@@ -8568,22 +8589,27 @@ namespace Truedat
             }
             tee?.Dispose();
 
+            // The SAVE decides before the track count does. A failed write used to be reported after the count had
+            // already taken the run, and the write handlers only fill a zero code — so a full disk with one failed
+            // track ended as 6 beside "Everything else was saved", which was not true (MBXGO review, 2026-12-14).
+            ExitOnFinalWriteFailure(finalWrites);
+            if (checkpointFailure != null) ReportPersistentCheckpointFailure(checkpointFailure, periodicSave, Volatile.Read(ref notStartedAfterCheckpointFailure), finalWrites,
+                _storePath != null ? global::Truedat.Store.ScanSink.PendingEntries + finalWrites.StoreLost : finalWrites.Catalog == FinalWrite.Written ? 0 : NotInCatalogFile(moodsPath, allTracks).Count);
             if (failed > 0)
             {
                 // Source loss (exit 3, noted above) and Ctrl+C outrank a failure count: those notes stay, and source loss keeps its exit
                 // code (review 2026-10-25 R6 — it dropped to 1 here, so a launcher read an ordinary failure where the library had gone).
+                // The count keeps its record either way; only a run that SAVED may say the rest was saved and end as 6.
+                bool saveFailed = SaveFailed(finalWrites, checkpointFailure);
                 if (Volatile.Read(ref scanSourceLost) == 0 && !wasCancelled)
                 {
-                    global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, $"{failed} track(s) failed analysis — see mbxmoods-errors.csv");
-                    Failure.Note(Failure.Kind.TracksFailed,
-                        $"The scan finished and {failed} track" + (failed == 1 ? "" : "s") + " did not analyse. Everything else was saved.",
-                        "truedat --list-review");
+                    if (!saveFailed)
+                        global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, $"{failed} track(s) failed analysis — see mbxmoods-errors.csv");
+                    Failure.Note(Failure.Kind.TracksFailed, TracksFailedSentence(failed, saveFailed), "truedat --list-review");
                 }
-                Environment.ExitCode = ExitAfterFailedTracks(Environment.ExitCode, Volatile.Read(ref scanSourceLost) != 0);
+                if (!saveFailed)
+                    Environment.ExitCode = ExitAfterFailedTracks(Environment.ExitCode, Volatile.Read(ref scanSourceLost) != 0);
             }
-            ExitOnFinalWriteFailure(finalWrites);
-            if (checkpointFailure != null) ReportPersistentCheckpointFailure(checkpointFailure, periodicSave, Volatile.Read(ref notStartedAfterCheckpointFailure), finalWrites,
-                _storePath != null ? global::Truedat.Store.ScanSink.PendingEntries + finalWrites.StoreLost : finalWrites.Catalog == FinalWrite.Written ? 0 : NotInCatalogFile(moodsPath, allTracks).Count);
 
             // A scan only ever ADDS and UPDATES — it never removes — so after every scan the
             // catalog is a superset of what is on disk, holding entries for files that are

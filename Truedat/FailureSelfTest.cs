@@ -67,6 +67,19 @@ namespace Truedat
             assert(Program.FinalWriteExit(ranOut) == 4 && Program.FinalWriteExit(held) == WriterLock.BusyExit
                    && Program.FinalWriteExit(silent) == Failure.ExitFor(Failure.Kind.CannotWrite),
                 "failure: a final write says why it could not write — and a cause it cannot read is still a write that failed, not a bug");
+
+            // A run that could not save must not claim the rest was saved, whatever its tracks did: a full disk with
+            // one failed track used to end 6 beside "Everything else was saved" (MBXGO review, 2026-12-14). The save
+            // is asked first now, by the one function that knows both halves.
+            assert(Program.TracksFailedSentence(1, saveFailed: false).Contains("Everything else was saved")
+                   && !Program.TracksFailedSentence(1, saveFailed: true).Contains("Everything else was saved")
+                   && Program.TracksFailedSentence(1, saveFailed: true).Contains("could not save"),
+                "failure: only a run that saved says the rest was saved");
+            assert(Program.TracksFailedSentence(1, false).Contains("1 track did not") && Program.TracksFailedSentence(2, false).Contains("2 tracks did not"),
+                "failure: one track reads as one track");
+            assert(Program.SaveFailed(ranOut, null) && Program.SaveFailed(silent, null)
+                   && !Program.SaveFailed(new Program.FinalWrites { Catalog = Program.FinalWrite.Written, Store = Program.FinalWrite.Written }, null),
+                "failure: a failed write is a failed save, and a written one is not");
         }
     }
 }
