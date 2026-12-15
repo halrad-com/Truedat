@@ -141,6 +141,16 @@ local tidy-up:
   A cancel mid-analysis is what records those tracks as failed "Cancelled", which later scans then skip until
   `--retry-errors` — which is also why the headless Ctrl+C path is NOT the stop to offer a launcher. Both are one run's
   paths and neither may become a config key. Wired into the library scan and `--file-list` / `--folder`.
+- **Exit code 4 = a disk ran out of room** (2026-12-15, `DiskFull`; operator: "i dont want to see 1 for out of disk space
+  got it"). Four runs on a nearly full library volume ended "exited with code 1", with the cause only in the record's
+  prose, so the code now says it: wherever a run meets a full disk — the catalog write, the publication from the store,
+  the store flush — it ends with 4, a report naming each volume, what of truedat's sits on it and how much room was
+  left **when it was read** (a point-in-time figure read minutes before a person sees it, so it is stamped), and a
+  `failure:disk-full` message in `store-result.json`, which is the channel a hub renders. Every kind of failure
+  carries an id under the one `failure:` prefix (`DiskFull.Family`), so a hub admits the family once instead of
+  being told about each kind as it is added. `DiskFull.Is` is the checkpoint
+  path's own recognizer (Windows 112 / 39, SQLITE_FULL 13), so one cause cannot read as a full disk in one place and
+  an unexpected error in another. Changing the code or the message id is a cross-repo decision.
 - **Exit code 5 = another truedat is writing to this library** (2026-12-12, `WriterLock`; operator: "only one writer").
   Every scan and every verb that changes the catalog, the store or the review list calls `Program.TakeLibrary` with its
   catalog and its store, **before** anything is written or moved, the run record included (`store-result.json` sits where

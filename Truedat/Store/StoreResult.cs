@@ -324,6 +324,17 @@ namespace Truedat.Store
         /// analysis failures → failed): recorded for <see cref="FinishScan"/>. Later notes replace earlier ones.</summary>
         internal static void NoteScanOutcome(string outcome, string reason) { _scanOutcome = outcome; _scanReason = reason; }
 
+        /// <summary>An id'd message for the record's messages channel, which a hub renders. A condition a person
+        /// must be told about by name — a full disk — says so here, not only inside the reason's prose: the hub
+        /// otherwise falls back to "the last scan stopped", which tells nobody anything (restfulbee, 2026-12-15).
+        /// Replaces an earlier message with the same id; nothing is recorded when no record is pending.</summary>
+        internal static void NoteMessage(string id, string text, string? action = null)
+        {
+            if (_scan == null || string.IsNullOrEmpty(id)) return;
+            _scan.Messages.RemoveAll(m => m.Id == id);
+            _scan.Messages.Add(new StoreResultMessage { Id = id, Text = text, Action = action });
+        }
+
         /// <summary>T18a-d: a store-authoritative scan published the triple derived from the store (at a checkpoint or at the end). The scan's
         /// pending record carries what the LAST publication wrote; a failed publication says so (the store is ahead of the files, T07) and
         /// names its cause. FinishScan writes it at the process boundary.</summary>

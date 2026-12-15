@@ -1617,6 +1617,8 @@ namespace Truedat
             internal int Entries;
             internal long Generation;
             internal string? Error;
+            /// <summary>The last failure as it was thrown: the described text cannot be asked whether the disk is full.</summary>
+            internal Exception? LastError;
             internal int Succeeded;
             internal int Failed;
         }
@@ -3019,11 +3021,27 @@ namespace Truedat
                 // else is unexpected and keeps the runtime's own ending, whose code the scan's record must carry rather than
                 // "completed" or the provisional "interrupted".
                 bool storeError = ex is global::Truedat.Store.SqliteException || ex is global::Truedat.Store.StoreException;
-                int code = storeError ? 1 : unchecked((int)0xE0434352);
+                // No room to write is not "an unexpected error" and is not the generic 1 — the operator saw four runs
+                // end "exited with code 1" and had to ask what it meant (his ruling, 2026-12-15). Whatever ran out,
+                // the catalog write or the store, it is the same condition and the same answer.
+                bool diskFull = DiskFull.Is(ex);
+                // 1 is left for a bug in truedat (operator, 2026-12-15), so a store that cannot be used has its own
+                // code; an unexpected error keeps the runtime's own ending, whose code the record must carry.
+                int code = diskFull ? DiskFull.Exit
+                    : storeError ? Failure.ExitFor(Failure.Kind.StoreUnusable)
+                    : unchecked((int)0xE0434352);
                 // Whatever ends the run, a caller watching --progress is left with a final state rather than the last heartbeat.
                 try { _progressActive?.Final(ScanProgress.State.Failed, "stopped by an error"); } catch { }
+                var diskPlaces = DiskPlaces();
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed,
-                    (storeError ? "the store could not be used: " : "truedat stopped on an unexpected error: ") + ex.Message);
+                    diskFull ? DiskFull.Summary(diskPlaces) + " (" + ex.Message + ")"
+                    : (storeError ? "the store could not be used: " : "truedat stopped on an unexpected error: ") + ex.Message);
+                // The id is the hub's: a rendered message saying the disk is full, instead of its fallback "the last
+                // scan stopped" (restfulbee, 2026-12-15). Before FinishScan, which writes the record.
+                if (diskFull) Failure.Note(Failure.Kind.OutOfSpace, DiskFull.Summary(diskPlaces));
+                else if (storeError) Failure.Note(Failure.Kind.StoreUnusable, "truedat could not use this library's store: " + ex.Message,
+                    global::Truedat.Store.StoreScan.RebuildAdvice(_storePath, _storeCatalogPath, always: false));
+                else Failure.Note(Failure.Kind.Crash, "truedat stopped on an unexpected error: " + ex.Message);
                 global::Truedat.Store.StoreResult.FinishScan(code);
                 // The console text is gone when the window scrolls or closes, so the whole error — time, build, command line,
                 // stack — also goes into truedat.log beside the catalog (through the --audit tee when one holds the file).
@@ -3037,13 +3055,23 @@ namespace Truedat
                     else where = CrashReport.Append(WorkFolder.Current ?? (_storeCatalogPath == null ? null : Path.GetDirectoryName(Path.GetFullPath(_storeCatalogPath))), block);
                 }
                 catch { }
-                if (!storeError)
+                if (diskFull)
+                {
+                    // Its own report and its own exit code: the volume that ran out, what of truedat's sits there
+                    // and how much room was left when it was read. A launcher sees the code, a person sees the lines.
+                    Console.Error.WriteLine(DiskFull.Report(diskPlaces, where));
+                    Environment.ExitCode = DiskFull.Exit;
+                }
+                else if (!storeError)
                 {
                     if (where != null) Console.Error.WriteLine($"truedat stopped on an unexpected error. The details are in {where}");
                     throw;
                 }
-                Console.Error.WriteLine(CrashReport.StoreErrorLine(_storePath, _storeCatalogPath, ex.Message, where));
-                Environment.ExitCode = 1;
+                else
+                {
+                    Console.Error.WriteLine(CrashReport.StoreErrorLine(_storePath, _storeCatalogPath, ex.Message, where));
+                    Environment.ExitCode = Failure.ExitFor(Failure.Kind.StoreUnusable);
+                }
             }
             finally
             {
@@ -8545,7 +8573,12 @@ namespace Truedat
                 // Source loss (exit 3, noted above) and Ctrl+C outrank a failure count: those notes stay, and source loss keeps its exit
                 // code (review 2026-10-25 R6 — it dropped to 1 here, so a launcher read an ordinary failure where the library had gone).
                 if (Volatile.Read(ref scanSourceLost) == 0 && !wasCancelled)
+                {
                     global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, $"{failed} track(s) failed analysis — see mbxmoods-errors.csv");
+                    Failure.Note(Failure.Kind.TracksFailed,
+                        $"The scan finished and {failed} track" + (failed == 1 ? "" : "s") + " did not analyse. Everything else was saved.",
+                        "truedat --list-review");
+                }
                 Environment.ExitCode = ExitAfterFailedTracks(Environment.ExitCode, Volatile.Read(ref scanSourceLost) != 0);
             }
             ExitOnFinalWriteFailure(finalWrites);
@@ -13830,7 +13863,7 @@ namespace Truedat
             var p = _publish ??= new PublishState();
             if (ex != null)
             {
-                p.Ok = false; p.Error = CheckpointCause.Describe(ex); p.Failed++;
+                p.Ok = false; p.Error = CheckpointCause.Describe(ex); p.LastError = ex; p.Failed++;
                 Console.Error.WriteLine($"  WARNING: {(checkpoint ? "checkpoint" : "final")} publication from the store failed ({p.Error}); " +
                                         "the store holds the work and is ahead of the files — the next publication brings them level");
                 return false;
@@ -14246,6 +14279,9 @@ namespace Truedat
         {
             internal FinalWrite Catalog = FinalWrite.NotAttempted, Store = FinalWrite.NotAttempted;
             internal Exception? CatalogError; internal string? StoreError;
+            /// <summary>The store half's cause as it was thrown, beside its described text: a full disk has its own
+            /// ending, and deciding that from prose would be guesswork (operator's ruling, 2026-12-15).</summary>
+            internal Exception? StoreException;
             /// <summary>T18: entries a failed final store flush did not write (exact; they existed only in memory).</summary>
             internal int StoreLost;
         }
@@ -14272,7 +14308,7 @@ namespace Truedat
             {
                 var r = flushStore();
                 w.Store = r == null ? FinalWrite.NotAttempted : r.Ok ? FinalWrite.Written : FinalWrite.Failed;
-                if (r != null && !r.Ok) w.StoreError = CheckpointCause.Describe(r.ErrorException) + (r.ErrorException == null ? " (" + r.Error + ")" : "");
+                if (r != null && !r.Ok) { w.StoreError = CheckpointCause.Describe(r.ErrorException) + (r.ErrorException == null ? " (" + r.Error + ")" : ""); w.StoreException = r.ErrorException; }
             }
             return w;
         }
@@ -14291,11 +14327,17 @@ namespace Truedat
             {
                 var r = FlushStoreSink(keys);
                 w.Store = r == null ? FinalWrite.NotAttempted : r.Ok ? FinalWrite.Written : FinalWrite.Failed;
-                if (r != null && !r.Ok) { w.StoreError = CheckpointCause.Describe(r.ErrorException) + (r.ErrorException == null ? " (" + r.Error + ")" : ""); w.StoreLost = r.LostEntries; }
+                if (r != null && !r.Ok) { w.StoreError = CheckpointCause.Describe(r.ErrorException) + (r.ErrorException == null ? " (" + r.Error + ")" : ""); w.StoreException = r.ErrorException; w.StoreLost = r.LostEntries; }
             }
             if (deferPublish && w.Store != FinalWrite.Failed) global::Truedat.Store.StoreResult.NoteScanDeferred();
             else if (w.Store == FinalWrite.Written || w.Store == FinalWrite.Skipped)
-                w.Catalog = PublishFromStore(catalogPath, checkpoint: false) ? FinalWrite.Written : FinalWrite.Failed;
+            {
+                // The publication's own cause travels with it: a full disk here used to end the run as this path's
+                // exit 1 and a paragraph of prose, which is what the operator saw four times (2026-12-14).
+                bool published = PublishFromStore(catalogPath, checkpoint: false);
+                w.Catalog = published ? FinalWrite.Written : FinalWrite.Failed;
+                if (!published) w.CatalogError = _publish?.LastError;
+            }
             else w.Catalog = FinalWrite.Skipped;
             if (compactAfter && w.Catalog == FinalWrite.Written && _storePath != null) CompactStoreAfterScan(_storePath);
             return w;
@@ -14319,15 +14361,50 @@ namespace Truedat
             return null;
         }
 
-        /// <summary>A failed final write is a failed run: the sentence, the record's outcome, exit 1 (a higher code already set stands).</summary>
+        /// <summary>A failed final write is a failed run: the sentence, the record's outcome, its exit code (a higher code already set stands).</summary>
         internal static void ExitOnFinalWriteFailure(FinalWrites w)
         {
             var reason = FinalWriteFailure(w);
             if (reason == null) return;
             Console.Error.WriteLine("=== FAILED - " + reason + " ===");
             global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, reason);
-            if (Environment.ExitCode == 0) Environment.ExitCode = 1;
+            var kind = FinalWriteKind(w);
+            if (kind == Failure.Kind.OutOfSpace)
+            {
+                // The publication or the flush ran out of room: the same report and the same code as any other
+                // way a run meets a full disk, rather than this path's own "exit 1 and read the prose".
+                Console.Error.WriteLine(DiskFull.Report(DiskPlaces(), null));
+                Failure.Note(kind, DiskFull.Summary(DiskPlaces()));
+            }
+            else
+            {
+                // The sentence a reader gets, beside the paragraph that stays in the record's reason.
+                var cause = w.CatalogError != null ? CheckpointCause.Describe(w.CatalogError) : w.StoreError;
+                Failure.Note(kind, "truedat could not write what this run produced"
+                    + (string.IsNullOrEmpty(cause) ? "" : ": " + cause)
+                    + ". The work it had done is in whichever of the store and the catalog was written.");
+            }
+            if (Environment.ExitCode == 0) Environment.ExitCode = Failure.ExitFor(kind);
         }
+
+        /// <summary>What a failed final write is: out of room, or something holding the file — whichever half ran
+        /// out (operator, 2026-12-15: "i dont want to see 1 for out of disk space"). A cause it cannot read is still
+        /// a write that failed, never a bug in truedat.</summary>
+        internal static Failure.Kind FinalWriteKind(FinalWrites w)
+            => Failure.KindOf(w.CatalogError) ?? Failure.KindOf(w.StoreException) ?? Failure.Kind.CannotWrite;
+
+        /// <summary>The code that <see cref="FinalWriteKind"/> ends the run with.</summary>
+        internal static int FinalWriteExit(FinalWrites w) => Failure.ExitFor(FinalWriteKind(w));
+
+        /// <summary>Everything of truedat's whose volume can run out, in the order a person needs them named.</summary>
+        internal static (string, string?)[] DiskPlaces() => new[]
+        {
+            // WorkFolder.Current when no store resolved this run: a scan without a store still writes the catalog,
+            // and its volume is the one the operator most needs named (measured, 2026-12-14).
+            ("the library's files", _storeCatalogPath ?? WorkFolder.Current),
+            ("the store", _storePath),
+            ("staged copies", _stageOpts == null ? null : _stageOpts.StageDir),
+        };
 
         /// <summary>Survivor facts for the CURRENT staging (catalog saved before the store flush; T18's final order — store commit then
         /// derived publication — will restate these). Derived from what the end actually wrote. No recovery verb is promised:
@@ -14375,7 +14452,15 @@ namespace Truedat
                          (_storePath != null ? AuthoritativeSurvivorFacts(w, catalogMissing) : SurvivorFacts(w, catalogMissing, p.SinceDurable));
             Console.Error.WriteLine("=== FAILED - " + reason + " ===");
             global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, reason);
-            if (Environment.ExitCode == 0) Environment.ExitCode = 1;
+            // The saving stopped working part way through the run, and this is the path that fired on a full library
+            // volume: the cause decides the code, not a blanket 1 (operator, 2026-12-15).
+            var kind = Failure.KindOf(f.Error) ?? Failure.Kind.CannotWrite;
+            if (kind == Failure.Kind.OutOfSpace) Console.Error.WriteLine(DiskFull.Report(DiskPlaces(), null));
+            Failure.Note(kind, kind == Failure.Kind.OutOfSpace
+                ? DiskFull.Summary(DiskPlaces())
+                : "truedat stopped being able to save part way through this run: " + CheckpointCause.Describe(f.Error)
+                  + ". What it had saved up to then is kept; the rest of the run was not written.");
+            if (Environment.ExitCode == 0) Environment.ExitCode = Failure.ExitFor(kind);
         }
 
         /// <summary>The scan's final store step after its final flush (<paramref name="final"/>): the summary lines, the companion
@@ -14486,9 +14571,13 @@ namespace Truedat
         }
 
         /// <summary>The version token from an ffmpeg/ffprobe <c>-version</c> first line ("ffmpeg version X Copyright ...").</summary>
-        /// <summary>The scan's exit code once some tracks failed: 1, unless the library went away mid-scan — its code (3) outranks a failure
+        /// <summary>The scan's exit code once some tracks failed, unless the library went away mid-scan — its code (3) outranks a failure
         /// count, so a launcher can tell "the source vanished" from "a few files would not analyse" (review 2026-10-25 R6).</summary>
-        internal static int ExitAfterFailedTracks(int current, bool sourceLost) => sourceLost ? current : 1;
+        /// <summary>A run that finished with tracks that did not analyse has its own code — it is not a bug in
+        /// truedat, and 1 said nothing (operator, 2026-12-15). A run whose source went away keeps the code that
+        /// already says so.</summary>
+        internal static int ExitAfterFailedTracks(int current, bool sourceLost)
+            => sourceLost ? current : Failure.ExitFor(Failure.Kind.TracksFailed);
 
         internal static string? FfmpegVersionFrom(string? firstLine)
         {
@@ -19327,6 +19416,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
             WriterLockSelfTest.Run(Assert);                            // one writer of a library at a time
+            DiskFullSelfTest.Run(Assert);                              // a full disk, said in words a person can act on
+            FailureSelfTest.Run(Assert);                               // one code and one id per kind of failure
             ValuePrecisionSelfTest.Run(Assert);                      // small numbers keep their digits; older stores keep their values
             MachineHomeSelfTest.Run(Assert);                         // a library carried to another computer is adopted once, for good
             global::Truedat.Store.StoreLogSelfTest.Run(Assert);      // the console gets errors and one-time events; the rest is for --audit
@@ -24659,8 +24750,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(FfmpegVersionFrom("") == null && FfmpegVersionFrom("garbage") == null, "env: no version line reads as none");
                 // R6 (review 2026-10-25): a scan with failed tracks exits 1, unless the library went away mid-scan — then the source-loss
                 // code set earlier (3) stands. It used to drop to 1 for two months behind a comment saying source loss outranks it.
-                Assert(ExitAfterFailedTracks(3, sourceLost: true) == 3 && ExitAfterFailedTracks(0, sourceLost: false) == 1,
-                    $"exit: source loss keeps 3 over a failure count ({ExitAfterFailedTracks(3, true)}), failures alone exit 1 ({ExitAfterFailedTracks(0, false)})");
+                Assert(ExitAfterFailedTracks(3, sourceLost: true) == 3 && ExitAfterFailedTracks(0, sourceLost: false) == 6,
+                    $"exit: source loss keeps 3 over a failure count ({ExitAfterFailedTracks(3, true)}), failures alone exit 6 ({ExitAfterFailedTracks(0, false)})");
                 var clSet = ConfigListingLines(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["store"] = "false" }, 78);
                 Assert(clSet.Contains("    " + "store".PadRight(17) + " " + "false *".PadRight(10) + " write the store every scan"), "config-listing: a value the file sets is starred");
 
@@ -29428,7 +29519,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // Fast path: stream the whole catalog into ONE file (no origin header: a plain save writes
             // the v1 catalog exactly as before — the v2 header is the published path's, SaveResultsPublished).
-            bool overflow = WriteCatalogSingleTemp(tmpPath, items, total, generatedAt, null);
+            // A write that fails part way leaves nothing beside the catalog: the published path has cleaned up
+            // after itself since it was written, and this one did not — a field report's full volume left a
+            // 0-byte mbxmoods.json.tmp beside a good catalog (2026-12-14).
+            bool overflow;
+            try { overflow = WriteCatalogSingleTemp(tmpPath, items, total, generatedAt, null); }
+            catch { try { File.Delete(tmpPath); } catch { } throw; }
 
             if (overflow)
             {

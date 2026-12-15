@@ -371,7 +371,10 @@ namespace Truedat
                         exit = child.ExitCode; log = o.GetAwaiter().GetResult() + e.GetAwaiter().GetResult();
                     }
                     var end = Read(progress);
-                    bool ok = (store ? exit == 1 : exit != 0) && end.GetProperty("failed").GetInt64() == 0 && end.GetProperty("analyzed").GetInt64() == 1;   // without a store a failed catalog write ends as an unexpected error
+                    // A publication that cannot write ends with the code that says so (5), not a bare 1 (operator, 2026-12-15);
+                    // without a store a failed catalog write still ends as an unexpected error, with the runtime's own code.
+                    bool ok = (store ? exit == Failure.ExitFor(Failure.Kind.CannotWrite) : exit != 0)
+                              && end.GetProperty("failed").GetInt64() == 0 && end.GetProperty("analyzed").GetInt64() == 1;
                     assert(ok, $"{label}: the fixture's one track is analyzed and the run does not exit 0 (exit {exit}, failed {end.GetProperty("failed").GetInt64()}){(ok ? "" : " " + log)}");
                     assert(end.GetProperty("state").GetString() == "failed", $"{label}: the file says failed, not {end.GetProperty("state").GetString()}");
                 }

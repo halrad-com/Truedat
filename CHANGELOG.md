@@ -6,6 +6,18 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV1.3] — 2026-12-15
+
+### Changed
+
+- Every kind of failure now returns a code of its own, and 1 is left to mean a bug in truedat: 2 refused before doing anything, 3 the music could not be reached, 4 out of disk space, 5 could not write (another truedat on the same library, a file held open, a folder that does not allow it), 6 the scan finished with tracks that did not analyse, 7 the library's store could not be used. `README.md` lists them.
+- A run that fails also writes one plain sentence of what happened, under an id beginning `failure:`, into the messages of `store-result.json`, and prints the same sentence. MBXHub reads that file, so its status line can say what happened instead of that the last scan stopped.
+- Out of disk space says which volume ran out, what of truedat's sits on it, and how much room was left when it looked — and stamps that reading with the time, because it is read before anyone sees it.
+
+### Fixed
+
+- A catalog write that failed part way no longer leaves its part-written temporary file beside the catalog.
+
 ## [0.5.5.5-EV1.2] — 2026-12-14
 
 ### Fixed
