@@ -19,9 +19,10 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   - `ffmpeg.exe`: optional. Multi-channel downmix, decode retry for codecs the extractor lacks (such as `.opus`), the
     bitUsage and HF authenticity checks, `--transcode`.
   - `ffprobe.exe`: optional. Source rate and depth for `--transcode`.
-  - `fpcalc.exe`: optional, used only with `--chromaprint` and a store. Its fingerprint goes in the store's `value` table
-    (producer `fpcalc`, the data in `vec`, the length in `num`; a reader takes `txt` when present). Never a catalog field.
-    `Truedat/Fpcalc.cs`, `Store/ChromaprintStore.cs`.
+  - `fpcalc.exe`: optional, used only with a store: when `--chromaprint` is on, or when `--verify --backfill
+    --backfill-level fingerprint` asks for it by name. `--no-chromaprint` stops both. Its fingerprint goes in the store's
+    `value` table (producer `fpcalc`, the data in `vec`, the length in `num`; a reader takes `txt` when present). Never a
+    catalog field. `Truedat/Fpcalc.cs`, `Store/ChromaprintStore.cs`.
 - Identity hashing is managed code; no subprocess.
 
 ## The store
@@ -49,7 +50,10 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
 - **The store is the authority when in force.** Every catalog-changing verb runs through `RunStoreBackedVerb`: publish
   from the store, run the verb, write the result into the store in one transaction, publish again. Every scan publishes
   the catalog, sidecar and companion from the store at checkpoints and at the end. When the files are behind the store,
-  the remedy is a scan (`StoreScan.ScanPublishes`), never `--store-export` / `--edges-export`.
+  the remedy is a scan (`StoreScan.ScanPublishes`), never `--store-export` / `--edges-export`. Two exceptions: with
+  `--no-publish` (config `publish false`) nothing is published, and files already there are kept once in a
+  `.retired.<time>.zip` and removed; with `--analyze-file --defer-publish` the files are left alone, unless the catalog
+  was never published from this store, and then it is published anyway.
 - **`--snapshot`** bundles the store as a `VACUUM INTO` copy (never a file copy) with schema, generation and SHA-256 in
   the manifest. **`--restore`** of such an archive checks the store opens, passes `quick_check` and is not from a newer
   schema before replacing anything, snapshots the one it replaces, and publishes at a new generation.
@@ -67,8 +71,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
 - **The log has a size cap** (`--log-max-mb`, default 200, 0 = no cap; `Store/LogQuota.Enforce`). A stored value points
   at the log line that wrote it, so the log is its provenance. Oldest lines go first. Never evicted: the newest line per
   file and tool, and any failed line. An evicted line's pointers are set to NULL, never re-pointed at another line. Bytes
-  are measured by `StoreSize`, the same as the size-by-feature block. `--keep-runs N` (default 0 = all;
-  `Store/RunHistory.cs`) keeps the newest N runs per copy and producer, never a failed run or one a stored row names.
+  are measured by `StoreSize`, the same as the size-by-feature block. `--keep-runs N` (default 0 = keep all;
+  `Store/RunHistory.cs`) removes successful runs past the newest N per copy and producer. It never removes a failed or
+  skipped run, a run with no copy, or a run a stored row names.
 - **Every entry lands in exactly one outcome bucket** in the store summary and `store-result.json`
   (`ImportReport.Accounted == Entries`, pinned).
 
@@ -164,7 +169,9 @@ the hub's maintainers first.
     extension). The walk skips hidden and system items and `._` files, and names a folder it cannot list and goes on;
     the selected folder unreadable, or its drive gone, ends the run with exit 3.
   - `analysis` has `tracks` and `behindThisBuild` (`Program.AnalysisCounts`), null when not known.
-  - A `--defer-publish` run says `export.performed` false with message `publication-deferred`.
+  - A `--defer-publish` run that left the files alone says `export.performed` false with message
+    `publication-deferred`. One that published anyway (the catalog was never published from this store) records the
+    publication like any other run.
   - Every record has `workFolder`, absent until the run settles its library; it is the catalog folder.
   - Not written: a run with no catalog target, and a `--chunk` shard with no store. A shard with a store writes
     `store-result.<host>.json`.
@@ -193,7 +200,8 @@ the hub's maintainers first.
 - **The `kind` string** of every JSON file written to the hub's review folder (`preview`, `dupes`,
   `exclusion-apply-result`) is fixed. A new file there needs a heads-up.
 - **There is no `purge` mode for catalog entries, and there must not be one.** Nothing removes an entry on a
-  classification. Two verbs can remove entries, each on its own ground truth:
+  classification. Three verbs can remove entries, each on its own ground truth:
+  - `--prune-entry <path>` removes exactly the entries named on the command line. Guarded by `--dry-run` and a backup.
   - `--prune-excluded` removes entries matching the operator's own rules in `mbxmoods-exclude.json`. `include` wins.
     Guarded by `--dry-run`, a rotated backup, and a refusal under `--no-exclusions`. A request to prune by a heuristic
     is answered by writing a rule and running this, never by teaching it to classify.
@@ -205,14 +213,17 @@ the hub's maintainers first.
   into a zip beside the catalog, read it back before removing anything, and run a scan from nothing. Both keep
   snapshots, earlier archives, the field registry and the exclusion lock. `--clear` also keeps the config file,
   `truedat.log` and the operator's own files (`ResetCommand.IsOperatorFile`), and carries the review list's `ignore`
-  records over. `--reset` takes all of it and reads no config for the scan after. Each needs the typed word or
+  records over. `--reset` takes all of it and reads no config for the scan after; with `--no-config` it leaves the
+  config file where it is (`ResetCommand.ConfigToTake`). Each needs the typed word or
   `--imeanit`; none of the three may become a config key. Each refuses unless the scan after it can run. `--restore` of
   a reset archive puts the operator files and config back, refusing to overwrite.
 - **The review list (`mbxmoods-review.json`) lives beside the catalog** (`ResolveReviewLedgerPath`). It holds only
   failures and the operator's `ignore` (`ReviewLedgerRules.Earns`, derived from `StopsAttempt`). A skip never creates a
   record and never converts a failure record. A record leaves when its file is analyzed, when the library no longer lists
-  it, when `--fixup` finds it gone, or when it never earned a place. `--review-ignore` / `--review-unignore` are the
-  only verbs that write a decision; one unknown path refuses the whole call (exit 2).
+  it (`RetireNotListed`; an `ignore` record stays, because a person made that decision), when the file is confirmed gone
+  (`RetireGone`, any state, after the roots are probed as `--fixup` does), or when it never earned a place.
+  `--review-ignore` / `--review-unignore` are the only verbs that write a decision; one unknown path refuses the whole
+  call (exit 2).
 - **`ruleId`** in the review list is 64-bit FNV-1a over `ExclusionRule.Identity()`, 16 lowercase hex characters. Nothing
   reads it today; keep the format anyway.
 

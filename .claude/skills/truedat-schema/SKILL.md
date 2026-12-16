@@ -18,14 +18,16 @@ audio again. Such fields are not in the re-extract canary.
 - **Extended** (nullable): the 40 extended fields (names in `FieldPrecision` and README: dynamic range, loudness envelope,
   silence rates, spectral shape, Bark/ERB/Mel band stats, rhythm and tonal scalars).
   - `bitUsage` block: from `ComputeBitUsage` (ffmpeg, s32le mono, 30 s from mid-track, trailing-zeros histogram). Null on
-    old entries, without ffmpeg, and on silent or undecodable files. Valid only for codec flac, alac, wav or aiff claiming
-    24-bit or more; lossy decoding fills the low bits with noise.
+    old entries, without ffmpeg, and on silent or undecodable files. Valid only for codec flac, alac, wav, aiff or wavpack
+    claiming 24-bit or more (`IsLosslessCodecForHiresCheck`); lossy decoding fills the low bits with noise.
   - `hfEnergyRatio`, `hfEnergyMethod` and the `hfSpectralStructure` block: one ffmpeg-piped managed FFT pass
     (`ComputeHfAnalysis`) over 30 s from mid-track at the source's own rate. Only when `sourceSampleRate > 44100`.
     `hfEnergyRatio` is the energy share above 22.05 kHz. `hfSpectralStructure` has `flatness` (Wiener entropy of the HF
     bins, 0..1; broadband = real, peaky = imaging), `peakToMean` (max/mean HF magnitude squared) and `imagingSymmetry`
-    (Pearson r of the HF bins with their mirror about 22.05 kHz, -1..1; not used in the verdict). Method tag
-    `managed-fft-radix2-30s-mid-native`. With `bitUsage`, these are the fake-hi-res signals dither cannot fake.
+    (Pearson r of the HF bins with their mirror about 22.05 kHz, -1..1; not used in the verdict). The two measurements
+    carry their own method tags, `HfEnergyMethodCurrent` and `HfStructureMethodCurrent`; a stored tag that differs is stale
+    to `--refresh-authenticity` (`AuthenticityStale`). The verdict has its own tag. With `bitUsage`, these are the
+    fake-hi-res signals dither cannot fake.
 - **Tonal and rhythm** (nullable, Essentia-derived): `keyVotes` (a block with all three key profiles `krumhansl`,
   `temperley`, `edma`, each `{key, scale, strength}`; the flat `key` / `mode` come from edma), the tempo-histogram peaks
   `bpmFirstPeak` / `bpmFirstPeakWeight` / `bpmFirstPeakSpread` / `bpmSecondPeak` / `bpmSecondPeakWeight` /

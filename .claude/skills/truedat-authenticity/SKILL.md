@@ -16,9 +16,10 @@ What a scan records about a file's authenticity:
 
 Known signal gaps (future work, not bugs):
 
-- **No authenticity coverage for 44.1 kHz lossless**, the commonest file in a ripped-CD library. `ComputeBitUsage` needs
-  24-bit or more, `ComputeHfAnalysis` needs more than 44.1 kHz, the transcode axis covers MP3/AAC only, and the hi-res
-  axis abstains. A 16/44.1 FLAC is unanalyzed, not analyzed and passed. Closing it needs the spectral-ceiling and cliff
+- **No authenticity coverage for 16-bit 44.1 kHz lossless**, the commonest file in a ripped-CD library. `ComputeBitUsage`
+  needs 24-bit or more, `ComputeHfAnalysis` needs more than 44.1 kHz, the transcode axis covers MP3/AAC only, and the
+  hi-res axis abstains. A 16/44.1 FLAC is unanalyzed, not analyzed and passed. A 24/44.1 file still gets the bitUsage
+  padding check (flac, alac, wav, aiff, wavpack); only the HF signals are missing. Closing it needs the spectral-ceiling and cliff
   detector in `BACKLOG.md`.
 - An MP3 re-encoded by LAME twice reads "no": the second encode rewrites the Xing tag. It needs cascade-encode detection.
 - `hfSpectralStructure.imagingSymmetry` is written but not used in the vote.

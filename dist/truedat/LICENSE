@@ -100,8 +100,9 @@ License: https://www.gnu.org/licenses/gpl-3.0.html
 
 ## Chromaprint (fpcalc)
 
-fpcalc.exe ships beside truedat.exe. Truedat runs it only with --chromaprint,
-to keep a fingerprint of each file in the store. It is the unmodified Windows
+fpcalc.exe ships beside truedat.exe. Truedat runs it only with a store, when
+--chromaprint is on or a backfill asks for fingerprints by name, to keep a
+fingerprint of each file in the store. --no-chromaprint stops both. It is the unmodified Windows
 build from the Chromaprint project. Truedat runs it as a separate program and
 does not link to it. Chromaprint's own source is MIT; the fpcalc binary links
 FFmpeg's libraries, so the binary as a whole is LGPL-2.1.
