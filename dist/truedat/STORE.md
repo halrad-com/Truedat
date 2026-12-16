@@ -18,8 +18,9 @@ come with it. A store already at the default location is used without asking.
 
 - A library that already has a catalog is loaded into the new store first. No audio is read and nothing is analyzed again;
   those tracks get edges only from `truedat --refresh`.
-- Only a scan makes a store. A command that reads never does, nor does a `--chunk` shard, or `--file-list` / `--analyze-file`
-  without `--moods`.
+- Only a scan makes a store. A command that reads never does, nor does `--file-list` / `--analyze-file` without `--moods`.
+- A `--chunk M/N` scan keeps its own store, named for the machine: `truedat.<machine>.db`, with `mbxedges.v1.<machine>.json` and
+  `store-result.<machine>.json` beside it.
 - `--no-store` and `--no-edges` turn it off for one run.
 - If SQLite is missing or the first load fails, the scan runs without a store and says so.
 
@@ -272,8 +273,7 @@ on open, and the scans after that analyze its older tracks again until none is l
 | `truedat.db.bak.roots.<time>` | merging duplicate library folders |
 | `truedat.db.bak.<time>.db` | a restore, or `--adopt-store` |
 
-They are full copies, and `--keep-backups` (default 1) keeps the newest N: the copy just made rotates the older ones out, and every scan rotates what earlier runs left. Older
-ones yourself.
+They are full copies, and `--keep-backups` (default 1) keeps the newest N: the copy just made rotates the older ones out, and every scan rotates what earlier runs left.
 
 **Run history.** Every full scan adds to `run`, and the scan summary prints its size. `--keep-runs N` (config `keep-runs`,
 default 0 = all) keeps the newest N per copy and producer. A failed run, and any run a stored row still names, always stay.
@@ -309,8 +309,12 @@ runs. Don't write to the store with another tool.
   generation. It changes nothing if the copy won't open, fails `PRAGMA quick_check` or comes from a newer schema. The store it
   replaces is kept as a backup copy. An archive without a store is refused; to load a catalog, use `--store-import`.
 - **`--merge-moods`** takes catalogs and other stores as `--merge-source`. The later source wins a path, but only with what it
-  carries: a missing or null field never clears a stored value. From another store come descriptions and file facts, not its
-  edges, conflicts or run history. `--chunk` shards run without a store, so they merge as catalogs.
+  carries: a missing or null field never clears a stored value. From another store come descriptions, file facts and edges, not
+  its conflicts or run history. Edges are matched by audio hash; a row this store already holds stays as it is, and a copied row
+  points at no log line. A track with no audio hash keeps its edges in its own store. To join `--chunk` stores into a new library,
+  name the new store with `--store`: when it does not exist and the merge's catalog is empty, the merge makes it. A merge keeps
+  only what its sources hold, so a destination that already has tracks must be one of the sources. An older store is read
+  through a copy upgraded to the current schema; the source is not changed.
 - **`--adopt-store <store or its folder>`** takes the finished store of another computer that scanned the same music, so this one
   need not analyze it again. `--remap "E:\music=D:\music"` names their library folder and the one here, once per library folder;
   every file moves with it, the ones never analyzed included. Their store is only read, and must not be in use by a truedat or
