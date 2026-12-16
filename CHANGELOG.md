@@ -6,6 +6,20 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV2] — 2026-12-16
+
+### Changed
+
+- Scan several folders at once: `truedat --folder "D:\Music" --folder "E:\Live"`.
+- Folder scans skip hidden and system files, including `System Volume Information`, the recycle bin, `desktop.ini` and Mac `._` files.
+- Folder scans skip folders they can't open and keep going.
+- `store-result.json` now reports folder scans: each file's result and reason, what was skipped, and a count of other files by type.
+
+### Fixed
+
+- Scanning a whole drive no longer fails at `System Volume Information`.
+- `truedat --config` fits the window.
+
 ## [0.5.5.5-EV1.3] — 2026-12-15
 
 ### Changed
