@@ -11,8 +11,8 @@ This is the honest comparison. Every claim is tagged:
 **[measured]** — quantified on real library data · **[structural]** — follows from what each
 system *is* · **[inference]** — our judgement, not yet verified.
 
-Measurement basis (see method note at bottom): ~100-track correlation battery, 362-track
-raw-byte STMO verification, 52-track live device test.
+Measurement basis (see method note at bottom): a correlation battery, a raw-byte STMO
+verification, and a live device test.
 
 ## Strengths (SMFM)
 
@@ -97,7 +97,7 @@ raw-byte STMO verification, 52-track live device test.
 The `[measured]` numbers compare SMFM against *a specific downstream V/A formula built on
 Essentia features* — not against Essentia itself. Essentia supplies features; turning features
 into valence/arousal is a separate modeling step, and the +0.04 valence flatness is a property
-of that formula, not of the features. Sample sizes: ~100 random library tracks for the
-correlation battery; 362 tracks for the raw-byte STMO sub-index verification; 52 tracks for the
-live Walkman channel test. All measurements are single-library and should be treated as strong
-indications, not universal constants.
+of that formula, not of the features. The correlation battery used random library tracks; the
+STMO sub-index verification read the raw bytes; the channel test ran on a live Walkman. All
+measurements are single-library and should be treated as strong indications, not universal
+constants.

@@ -11,22 +11,22 @@ x64 port) and `essentia-build/output-x64.2/` (adds the ChordsDetection
 large-file patch, ~13.5 h track ceiling) — 54 tools each, including the primary
 `essentia_streaming_extractor_music.exe` (28MB). These are static binaries with
 no external dependencies. See
-[`essentia-build/OUTPUT-BUILDS.md`](essentia-build/OUTPUT-BUILDS.md) for the
+[`essentia-build/OUTPUT-BUILDS.md`](OUTPUT-BUILDS.md) for the
 differences between the two builds.
 
 Later builds of the music extractor alone live in `essentia-build/output-x64.3/` onward,
-one folder per build. **The current one is `essentia-build/output-x64.8/`** — the same
-analysis as `.7`, built profile-guided with link-time optimization
-(`essentia-build/run-x8-build.sh`). `OUTPUT-BUILDS.md` records what each build changed and
-how it was verified; `essentia-build/BUILD.md` describes the `.8` build steps.
+one folder per build. **The current one is `essentia-build/output-x64.10/`**, built by
+`essentia-build/run-x10-build.sh` with the profile-guided, link-time-optimized recipe of
+`.8`. `OUTPUT-BUILDS.md` records what each build changed and how it was verified;
+`essentia-build/BUILD.md` describes the build steps.
 
-The deployed Truedat distribution is in [`dist/truedat/`](dist/truedat/) with both i686 and x64 binaries for comparison.
+The deployed Truedat distribution is in [`dist/truedat/`](../dist/truedat/). It ships one extractor, the x64 `output-x64.10` build.
 
-For a full list of all tools and what they do, see [`essentia-build/tools-summary.md`](essentia-build/tools-summary.md).
+For a full list of all tools and what they do, see [`essentia-build/tools-summary.md`](tools-summary.md).
 
 ## Building from Source
 
-For step-by-step environment setup from a fresh machine, see [`essentia-build/bringup.md`](essentia-build/bringup.md).
+For step-by-step environment setup from a fresh machine, see [`essentia-build/bringup.md`](bringup.md).
 
 ### Quick Start
 
@@ -53,7 +53,7 @@ bash build_essentia.sh          # full build, ~19 min at -j8
 ```
 
 Caveats that bit us (details in `essentia-build/BUILD.md` Rebuild Notes):
-WAF's default `-j$(nproc)` can OOM-kill mingw on a 15 GB WSL VM (use `-j8`);
+WAF's default `-j$(nproc)` can OOM-kill mingw when the WSL VM is short of memory (use `-j8`);
 a killed build loses all incremental state (WAF saves it only on clean exit),
 so let it run uninterrupted.
 
@@ -121,34 +121,37 @@ The official Essentia build scripts target i686 (32-bit). The following changes 
 ```
 truedat/
 ├── essentia-build/
+│   ├── build-readme.md         # This file
 │   ├── build_config.sh         # x64 config: HOST, library versions, compiler flags
 │   ├── build_3rdparty.sh       # Master script: builds all deps in order
 │   ├── build_essentia.sh       # Builds Essentia + patches WAF for x64
+│   ├── run-x10-build.sh        # Builds the current extractor (output-x64.10)
 │   ├── bringup.md              # Full environment setup guide
-│   ├── tools-summary.md        # Summary of all 53 built tools
+│   ├── tools-summary.md        # Summary of all 54 built tools
 │   ├── 3rdparty-x64-deps.tar.gz  # Pre-built deps archive (skip dep build)
 │   ├── 3rdparty/
 │   │   ├── build_eigen3.sh ... build_chromaprint.sh  # Individual dep scripts
 │   │   ├── include/            # (created by build)
 │   │   └── lib/                # (created by build)
 │   ├── essentia-src/           # Full Essentia source tree
-│   └── output-x64/             # 53 x64 static binaries
+│   ├── output-x64/             # build_essentia.sh output (not in the repository)
+│   └── output-x64.N/           # One folder per released build; .1 and .2 hold all 54 tools
 ├── dist/
-│   └── truedat/                # Deployed Truedat + both i686/x64 extractors
-├── Truedat/                    # Truedat C# source
-└── build-readme.md             # This file
+│   └── truedat/                # Deployed Truedat + the x64 extractor
+└── Truedat/                    # Truedat C# source
 ```
 
 ## Deploy
 
-Copy the x64 extractor to the Truedat distribution:
+Copy the extractor from the folder you gave `run-x10-build.sh` as its destination. For the
+shipped build that is `output-x64.10`:
 
 ```cmd
-copy essentia-build\output-x64\essentia_streaming_extractor_music.exe dist\truedat\essentia_streaming_extractor_music.exe
+copy essentia-build\output-x64.10\essentia_streaming_extractor_music.exe dist\truedat\essentia_streaming_extractor_music.exe
 ```
 
 Truedat invokes the extractor as a subprocess — the CLI is identical between 32/64-bit.
 
 ## Troubleshooting
 
-See [`essentia-build/bringup.md`](essentia-build/bringup.md) for a comprehensive list of issues encountered and fixes applied during the first build.
+See [`essentia-build/bringup.md`](bringup.md) for a comprehensive list of issues encountered and fixes applied during the first build.

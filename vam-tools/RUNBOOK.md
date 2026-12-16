@@ -178,9 +178,8 @@ MBXHub's projection of Sony SMFM data into V/A space, and they exist **only** in
 the `/vam/train/moods` export. Raw `mbxmoods.json` has no such keys. Training
 against the raw file still *runs* (those columns impute flat, Ridge zeroes their
 weight) and produces a valid-looking model — but it throws away the strongest
-valence signal you have. The gap is not subtle: on a real ~180-anchor set,
-valence cross-validation measured **r ≈ 0.86 with the SMFM columns vs ≈ 0.32
-without**.
+valence signal you have. The trainer prints the valence score without the SMFM
+columns on every run, so you can see the gap yourself.
 
 Fetch the export from a running hub:
 
@@ -201,11 +200,11 @@ python calibrate-valence-arousal.py \
 ### Read the trainer's output — it tells you everything
 
 ```
-  joined 180 of 180                                 <- want this near 100%
-  valence LOO-CV (raw Ridge): RMSE=... r=+0.862      <- your headline number
-  arousal LOO-CV (raw Ridge): RMSE=... r=+0.977
-  valence pair concordance: 3 / 4 = 75.0%            <- pairs joined & scored
-  [essentia-only] valence LOO-CV r=+0.324            <- what you'd get WITHOUT SMFM
+  joined N of M                                     <- want this near 100%
+  valence LOO-CV (raw Ridge): RMSE=... r=...         <- your headline number
+  arousal LOO-CV (raw Ridge): RMSE=... r=...
+  valence pair concordance: P / Q = ...%             <- pairs joined & scored
+  [essentia-only] valence LOO-CV r=...               <- what you'd get WITHOUT SMFM
 ```
 
 - **`joined N of M`** — if this is well below your label count, your labels
@@ -312,7 +311,7 @@ every model so you can always trace one back to a label set.
 
 Keep every model generation so a shipped model can always be traced back to the
 data that produced it. One folder per generation, named `<version>_<anchors>_<MMDD>`
-(e.g. `0.5.4.2_180_717` — the consuming app's version, 180 anchors, baked 7/17).
+(e.g. `1.2.0_150_0301` — the consuming app's version, 150 anchors, baked March 1).
 Preserve original filenames inside; don't rename, just group.
 
 **Archive these — the human-made inputs and the model output (all small, unique):**

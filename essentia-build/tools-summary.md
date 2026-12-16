@@ -1,6 +1,6 @@
 # Essentia x64 Tools Summary
 
-All 53 tools built from `essentia-src/src/examples/`. Each is a standalone static x64 Windows binary.
+All 54 tools built from `essentia-src/src/examples/` (committed in `output-x64.1/` and `output-x64.2/`). Each is a standalone static x64 Windows binary.
 
 ## Rhythm & Beat Detection
 
@@ -115,14 +115,3 @@ All 53 tools built from `essentia-src/src/examples/`. Each is a standalone stati
 | standard_predominantmask | Predominant source isolation via masking |
 | streaming_panning | Stereo panning analysis |
 | streaming_beatsmarker | Streaming beat marker |
-
-## Most Relevant to MBX
-
-1. **streaming_extractor_music** — Primary tool. Extracts mood/arousal/valence used by MoodEstimator.
-2. **streaming_rhythmextractor_multifeature** — BPM and beat detection.
-3. **streaming_key** — Musical key detection.
-4. **standard_chromaprinter** — Audio fingerprinting for duplicate detection.
-5. **streaming_md5** — Fast duplicate detection via audio hash.
-6. **standard_coversongsimilarity** — Cover/duplicate song detection.
-7. **standard_tempocnn** — Deep learning BPM detection (alternative to rhythm extractor).
-8. **standard_extractor_la-cupula** — Audio quality analysis (defect detection).

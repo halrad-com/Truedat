@@ -5,7 +5,7 @@ Open work only. Shipped items live in `CHANGELOG.md`.
 ## Queued work — next sprint
 
 1. **diffycat — cross-copy library reconcile** (spec-ready). Answer "what is actually
-   different between the 5–6 `robocopy /MIR` mirror libraries" whose counts disagree
+   different between several mirror copies of a library" whose counts disagree
    (filesystem vs MusicBee vs iTunes XML vs `mbxmoods.json`). Read-only `--inventory` +
    `--reconcile`: a single ledger that explains every count gap, filesystem-anchored
    (canonical relpath + `audioStreamSha256`), an audio-identity + SMFM drift explainer
@@ -13,8 +13,7 @@ Open work only. Shipped items live in `CHANGELOG.md`.
    divergence), and a `reconcile-decisions.json` (exclude-file idiom) that converges the
    ledger to zero. Sync stays **outside** the binary (robocopy + SMFM transplant), proven by
    re-reconcile-to-zero. Guardrail: single ledger, offline/static files, no DB/federation.
-   L0 filesystem + drift explainer = MVP; L1 tag-content diff deferred. Spec and resume doc
-   in the local `docs/` tree. Next step: invoke writing-plans at sprint start.
+   L0 filesystem + drift explainer = MVP; L1 tag-content diff deferred.
 
 2. **Tier 1 detection — spectral-ceiling + cliff detector** (`prov: up44` / `lossy`).
    The one new measurement that closes both the 44.1→48k upsample gap and the
@@ -25,9 +24,10 @@ Open work only. Shipped items live in `CHANGELOG.md`.
    is what answers the false-positive failure that killed Signal D. Must run on lossless at
    ANY rate/depth (44.1k FLAC is *the* laundering container and is exactly where HF analysis
    refuses today). Honest `unknown` expected on streaming-derived 48k material. The `prov`
-   code plumbing shipped in v0.5.4.8-RC1 and is waiting for these codes. Needs operator go.
+   code plumbing shipped in v0.5.4.8-RC1 and is waiting for these codes. Not yet approved
+   to build.
 
-   **Two more discriminators, both content-independent** (2026-08-28) — ceiling position
+   **Two more discriminators, both content-independent** — ceiling position
    alone condemns dark masters:
    - **What lies above the ceiling.** Real recordings carry a noise floor to Nyquist
      (dither, ADC, hiss); decoded lossy audio has a dead band. A quiet ambient master still
@@ -37,112 +37,86 @@ Open work only. Shipped items live in `CHANGELOG.md`.
      per-bin mean the current loop accumulates — plan the loop for it up front.
 
    Motivation: a forum report of ambient CD rips flagged as lossy transcodes by
-   rolloff-based tooling — the false positive this must not reproduce. The 2026-08-28 rate
-   gate made the 44.1 hole explicit, so this is the only thing that will ever cover a
+   rolloff-based tooling — the false positive this must not reproduce. The rate gate made
+   the 44.1 hole explicit, so this is the only thing that will ever cover a
    16/44.1 or 24/44.1 lossless file.
 
-3. **v3 `.mbxs` fixture for restfulbee** (chore, small). Generate a small synthetic v3
-   sidecar (178 B records) + matching mini-catalog so the hub-side v3 reader lands against a
-   known-good file. Their lane after that: sidecar-only boot. Delivery is unconfirmed as of
-   2026-11-03; the existing writer and round-trip self-tests do not establish that this
-   consumer fixture was delivered. Check that before duplicating the work.
+3. **v4 `.mbxs` fixture for the hub** (chore, small). Generate a small synthetic v4
+   sidecar (186-byte records) and a matching mini-catalog, so the hub's v4 reader can be
+   tested against a known-good file. The hub's next step after that is booting from the
+   sidecar alone. No such fixture is in the repo; the writer's round-trip self-tests do not
+   replace it.
 
 ## Newer open work — priority not assigned
 
-Recorded through 2026-11-03. These items do not change the next-sprint queue above or grant
-implementation approval.
+These items do not change the next-sprint queue above, and none is approved to build.
 
-- **Automatic iTunes XML discovery and library selection** (requested 2026-11-01).
-  Standalone discovery only checks the executable's parent, executable directory, and
-  working directory; it can stay pinned to an old library or find nothing from a neutral
-  install. Assess MusicBee library discovery, active versus remembered selection, and
-  libraries without an export yet. Keep the XML as the membership source and output beside
-  the chosen XML; folder scanning was rejected as a substitute. Report the selected XML and
-  resolution step through `--paths`. **Assessment and proposed design requested; no code
-  until approved.** Sharing the resolver with the hub is a cross-repo contract decision
-  requiring coordination with restfulbee.
-- **Explicit clearing of stored observations** (2026-10-31 review; **design ruling
-  required**). Distinguish "producer did not run" from "producer ran and found no applicable
-  value or block" in both the catalog and store. The current null-preservation rule can
+- **Choosing among several MusicBee libraries.** Discovery walks up from the executable,
+  checks each `Library` folder, finds library folders by their `MusicBeeLibrarySettings.ini`,
+  and then looks in `%APPDATA%\MusicBee`. `--paths` reports what it chose and which step
+  chose it. Still open: when more than one library is found, which one MusicBee has active
+  and which it only remembers, and what to do with a library that has no XML export yet.
+  Keep the XML as the membership source and write output beside the chosen XML; folder
+  scanning was rejected as a substitute. Needs an assessment and a proposed design before
+  any code. Sharing the resolver with the hub is a cross-repo contract decision.
+- **Explicit clearing of stored observations** (**needs a design decision**). Distinguish
+  "producer did not run" from "producer ran and found no applicable value or block" in both
+  the catalog and store. The current null-preservation rule can
   retain old HF/bitUsage values after a not-applicable measurement, or SMFM after its reader
   observes that the block is gone. The authenticity case can repeat analysis when
   `--refresh-authenticity` is requested. An explicit observed-absence signal needs a decision;
   changing only the catalog would let the store publish the old value again. Preserve the
   existing rule that absent/null arrivals do not clear values until that decision is made.
-- **Mood ground truth and valence fitting** (2026-10-31 proposal). Use stored features for
+- **Mood ground truth and valence fitting** (proposal). Use stored features for
   already-labeled tracks, evaluate a refit, and expand annotation toward the proposed
   approximately 900-track target. Pipeline-diversity corpus work is a separate proposal;
-  more audio alone does not supply mood labels. **Proposed route, not implementation or
-  download approval.** Acceptance criteria and training-data licensing remain decisions
-  before acquiring additional data.
-- **Absolute valence scale and map opening view — restfulbee's lane** (2026-11-03).
-  Design agreed and written as a handoff: fixed-zero valence without boundary clamping,
-  comparable across libraries, plus whole-map versus fit-to-library opening views. Zoom
-  changes the view, never the score. **Not built in the handoff record; receipt and
-  implementation status unverified.** Scale units and zero anchoring belong to the retrain;
-  the opening-view default remains the operator's call. This is hub-side work, not a new
-  Truedat implementation task.
-- **Track DNA — compact whole-track descriptor timeline** (2026-10-31 idea capture).
-  Extend the existing packed edge-descriptor approach across the track. **Not a go; no
-  implementation or producer-version bump authorized.** If approved, first measure binary
-  whole-track frame output time and memory. Descriptor set, pooling rate, compression, and
+  more audio alone does not supply mood labels. **Not approved to build or to download
+  data.** Acceptance criteria and training-data licensing must be decided before acquiring
+  more data.
+- **Track DNA — compact whole-track descriptor timeline** (idea). Extend the existing
+  packed edge-descriptor approach across the track. **Not approved; no producer-version
+  bump either.** If approved, first measure binary whole-track frame output time and
+  memory. Descriptor set, pooling rate, compression, and
   runtime versus training capture remain undecided. Any eventual capture stays opt-in,
   sticky per track, and removable only through explicit discard with `--dry-run`.
-- **Extractor access violation on a decodable MP3** (recorded 2026-10-26). ffmpeg decodes
-  the file, while the extractor exits with `0xC0000005` after decoding warnings. Candidate
-  for a later extractor drop; current-build reproduction and closure remain unverified.
-  Keep the crash visible rather than hiding it behind a bad-file exclusion.
-- **A map for tag field names — input spellings, published names, and join targets**
-  (requested 2026-12-07). The store keeps what a file's tags declare (`tag_fact`, schema 7),
-  and three different kinds of name meet there with nothing that writes the correspondence
-  down outside the source:
-  - **Input.** What a tagger wrote on disk, which differs per container: an ID3v2 frame, a
-    `TXXX` description, a Vorbis comment, an MP4 atom, an ASF attribute. `TagFacts.Spellings`
-    maps each to one declared name; an item with no entry is kept under its own on-disk name
-    with `mapped = 0`.
-  - **Output.** The declared name we publish, with the type, scope and whether it repeats
-    (`TagFacts.Names`, surfaced by `tag_fact_name` and the `tag_fact_typed` view). A reader
-    today learns the set by reading C# or by querying a store that happens to hold the name.
-  - **Links and joins.** Which declared names are identifiers into an external reference
-    database (MusicBrainz, Discogs), which table and column they join, and **in what form** —
-    an MBID is lower-case and hyphenated, an ISRC is twelve upper-case characters with no
-    hyphens. A join against the wrong form returns nothing and reports nothing, which is the
-    same silent-emptiness failure class as a name a listing offers and a query then denies.
-  Wanted: one published map carrying all three, in the shape `FIELD-CATALOG.md` already uses
-  for catalog fields, so a consumer never reads the source to learn a name or a key's form;
-  and a stated route from "an unmapped on-disk name is observed" to "it is declared, mapped,
-  and its join form written down". The observing half already exists — `tag_fact.mapped`
-  distinguishes the two, and `tag_presence` / `--tag-matrix` list the names in use — so what
-  is missing is the map, the normalization rule per join key, and the route. **A declared name
-  is a contract: its spellings come from the tagger's own published documentation, never
-  recalled and never taken from what one library happens to hold.** A library's unmapped names
-  show where to look, not what to declare. Normalizing a join key on write versus on read is an open decision; writing the
-  value as the tag carried it and normalizing at the join keeps the fact faithful, at the cost
-  of every reader knowing the rule — which is the argument for publishing it.
+- **Extractor access violation on a decodable MP3**. ffmpeg decodes the file, while the
+  extractor exits with `0xC0000005` after decoding warnings. Not yet reproduced on the
+  current extractor build. Keep the crash visible rather than hiding it behind a bad-file
+  exclusion.
+- **Join targets and forms for tag identifiers.** The tag name map ships as
+  `truedat-tag-names.json` (`Truedat/TagMap.cs`). It gives each field's on-disk spellings,
+  its key, its type and level, and whether it repeats. It does not say which keys are
+  identifiers into an external reference database (MusicBrainz, Discogs), which table and
+  column they join, or **in what form**. An MBID is lower-case and hyphenated. An ISRC is
+  twelve upper-case characters with no hyphens. A join against the wrong form returns
+  nothing and reports nothing. Wanted: the join target and form for each identifier key,
+  and the normalization rule for each. Open decision: normalize on write or on read.
+  Writing the value as the tag carried it and normalizing at the join keeps the fact
+  faithful, but then every reader must know the rule, which is the argument for publishing
+  it. **A field added later takes its spellings from the tagger's own published
+  documentation, never from what one library happens to hold.**
 
-## Extractor build detection (parked 2026-07-30)
+## Extractor length limit by build (parked)
 
-Truedat cannot tell which Essentia extractor build it is running — `.1`/`.2`/`.3` all report
-the same library version string, but they differ in the ChordsDetection length ceiling
-(~12,172 s small-buffer vs ~48,695 s large-buffer) and, since `.3`, in speed (-O2). With
-`--max-duration` defaulting to 48000, a box still carrying the old `.1` extractor silently
-feeds >200-min tracks to a binary that dies at ~12,172 s (per-track FAILED, sticky in the
+Truedat detects which extractor build it runs. The scan header names it, and an older or
+unknown build says to update. It does not check `--max-duration` against that build's
+length limit. The `.1` build fails at about 12,172 s (ChordsDetection's small buffer); later
+builds reach about 48,695 s. With `--max-duration` defaulting to 48000, a machine still on
+`.1` sends long tracks to a binary that fails on them (per-track FAILED, sticky in the
 errors CSV).
 
-Proposed: hash the extractor exe once at scan start (~20 ms, MD5) against a small built-in
-table of known builds (canonical list in `essentia-build/OUTPUT-BUILDS.md`); print the build
-and its real ceiling in the scan header; warn or cap when the effective `--max-duration`
-exceeds what the detected build survives. Unknown hash → say so and trust the flag. An
+Open: keep a length limit for each known build, print it in the scan header, and warn or
+cap when the effective `--max-duration` is above it. An unknown build trusts the flag. An
 explicit `--max-duration` always wins.
 
-Operator-parked; do not build without an explicit go.
+Parked; not approved to build.
 
 ## Compressed live catalog — stretch
 
-The backup/snapshot half shipped 2026-08-09 (`CatalogArchive`, compressed rotated backups,
+The backup/snapshot half shipped (`CatalogArchive`, compressed rotated backups,
 `--snapshot`, `--restore`). The live-catalog half is unbuilt.
 
-**It is mutually exclusive with MBXHub's catalog span index (2026-08-21).** The hub boots
+**It is mutually exclusive with MBXHub's catalog span index.** The hub boots
 its mood cache from a byte-offset index into the live catalog (`CatalogSpanIndex`): ~20 bytes
 per track, seeking one record on demand. You cannot seek to an arbitrary byte in a DEFLATE
 stream, so compressing the live file does not degrade that index — it deletes it, and hands
@@ -151,7 +125,7 @@ therefore a **trade, not a permission**: taking it means first replacing the spa
 something that survives compression (a per-record-framed container, or spans as decompressed
 offsets plus a framing index). Recorded on the MBXHub side too.
 
-If it is ever taken, the consumer-side constraints restfulbee set (2026-08-09) stand:
+If it is ever taken, the hub's consumer-side constraints stand:
 
 1. **All consumers, not just the hub** — the AutoQ model tooling reads `mbxmoods.json`
    directly and would break silently at the next retrain.
@@ -170,7 +144,7 @@ Deliberately not: delta/diff archives, zstd/brotli (not in net48).
 Per-entry `lastVerified` timestamps so verify auto-resumes over the un-verified remainder
 without manual sharding. Its costs stand: it changes the locked schema and makes *plain*
 verify a writer (saving the whole catalog to record timestamps), turning a read-only audit
-into a full write. `--chunk M/N` on `--verify` (shipped 2026-08-16) covers the driving case;
+into a full write. `--chunk M/N` on `--verify` (shipped) covers the driving case;
 only revisit this if manual sharding proves too clumsy in the field.
 
 ## Scan policy — next items
@@ -185,7 +159,8 @@ only revisit this if manual sharding proves too clumsy in the field.
   Rejected alternative: gating on a cheap pre-analysis proxy (duration + codec) — that is a
   heuristic deciding, which is exactly what the Heuristics → Evidence arc removed.
 - **`--log [path]`** — tee console output to a file *without* `--audit`'s per-track verbosity.
-  Today the only way to keep a run's output is `--audit`, which couples "persist my output" to
+  A scan saves its end-of-scan summary beside the catalog by default (config `scan-summary`).
+  The rest of a run's output is kept only by `--audit`, which couples "persist my output" to
   "tell me about every skipped track". `TeeWriter` and the plumbing already exist; `--audit`
   would become "verbose, implies `--log`".
 - **`--apply-exclusions` concurrency.** The write is atomic and takes a cross-process lock, so
@@ -198,7 +173,7 @@ only revisit this if manual sharding proves too clumsy in the field.
 `speechLikely` classifies a **genus** — audiobook, comedy, lecture, news, interview and
 talk-dominant are one class — and deliberately does not attempt the species, because
 podcast-vs-audiobook is provenance and provenance is not in the audio. **There will be no
-`podcastLikely` verdict** (see `CLAUDE.md`).
+`podcastLikely` verdict** (see `.claude/skills/truedat-exclusions/SKILL.md`).
 
 Transcription is the direction detection points at. Not started, and it changes the tuning
 question: today the thresholds favour precision because a `"yes"` once drove a destructive
@@ -257,10 +232,9 @@ hi-res and 21/23 transcode on corpus-1. What is left, roughly by value/cost:
    change. Full ML inference in production stays deferred — the explicit voter is the
    labeled-data accumulator first.
 3. **AAC ESDS-box encoder fingerprint** — the MP3 LAME-tag equivalent for AAC/M4A.
-4. **Verdict-only re-emit mode** — tune thresholds on a 70k library without a rescan.
-5. **LAME→LAME re-encode chain detection** — the remaining transcode gap: a second LAME encode
+4. **LAME→LAME re-encode chain detection** — the remaining transcode gap: a second LAME encode
    rewrites the Xing tag and masks the source, so both chain cases verdict "no".
-6. **`hfSpectralStructure.imagingSymmetry` is emitted but unused in the vote** — Lanczos
+5. **`hfSpectralStructure.imagingSymmetry` is emitted but unused in the vote** — Lanczos
    suppression neutralized it on corpus-1; kept for future-corpus tuning.
 
 ### Detection challenges that must inform any new signal
@@ -283,7 +257,7 @@ naturally-low-HF corpora as a legitimate class, not a defect.
 | Axis | Status |
 |---|---|
 | **Section-aware mood** | Parked — a structural schema change (per-section arrays vs scalars), needs MBXHub-side consumer changes and a new validation corpus. |
-| **VADER lyrical sentiment** | Parked indefinitely — runtime lyric fetching is off-limits under offline-first, and library coverage is whatever fraction carries tagged USLT/SYLT (low). Revisit only if a lyrics-curation flow exists upstream. |
+| **VADER lyrical sentiment** | Parked indefinitely — runtime lyric fetching is off-limits under offline-first. Lyrics come only from the file: USLT/SYLT tags, or a `.lrc` file beside the track (`--lyrics-files` adds other extensions). The tag capture counts and hashes lyrics but does not keep the text. Revisit only if a lyrics-curation flow exists upstream. |
 
 ## DSD / non-PCM format support
 
@@ -300,39 +274,13 @@ Heuristics → Evidence rewrite the sniffer no longer skips or prunes anything �
 human via `--preview` is its only job — so a cap that silently truncates evidence deserves a
 deliberate decision rather than the accident it currently is.
 
-Proven live: an XTC MP3 in the test corpus carries a 703 KB `APIC` frame that trips the
-malformed-frame bailout at ~132 KB; any marker after it is unreachable. That file is a clean
+Proven on a test file: an MP3 whose large `APIC` frame runs past the cap trips the
+malformed-frame bailout, so any marker after it is unreachable. That file is a clean
 negative, so nothing is known to be missed today, but the ceiling will bind on some future
 file with large artwork ahead of a genuine marker.
 
-Raise with the operator whether to grow the cap, skip over an oversized non-text frame instead
-of bailing, or leave it. Do not change it without that decision.
-
-## Scan-summary perf diagnostics (low priority)
-
-Add CPU + disk-IO lines to the end-of-scan summary so a run self-reports whether it was
-CPU-bound or IO-bound. Motivated by a 2026-07-14 storage benchmark: analysis time was flat at
-~59 s/track across WiFi / LAN / USB HDD / SSD, pointing at an on-box bottleneck — the scan runs
-`ProcessorCount-2` uncapped Essentia subprocesses, each a heavy multi-pass FFT workload.
-
-```
-  CPU:        avg 96%   peak 100%          (all cores)
-  Disk read:  avg 18 MB/s  peak 140 MB/s   (2.9 GB total)
-  Disk write: avg 0.3 MB/s peak 12 MB/s    (72 MB total)
-```
-
-- **Existing Windows counters only** — `System.Diagnostics.PerformanceCounter` (in net48, no
-  P/Invoke, no new deps): `Processor(_Total)\% Processor Time`, `PhysicalDisk(_Total)\Disk Read
-  Bytes/sec`, `Disk Write Bytes/sec`. Sample ~1 s on a background thread, track avg + peak;
-  total bytes falls out of integrating the rate.
-- Use `_Total`, **not** per-process: the real disk IO happens inside the Essentia/ffmpeg child
-  processes, so a `Process\truedat` counter reads ~0 and would mislead. System-wide numbers are
-  fine on a dedicated box and noisy on a busy workstation — worth saying so in the output.
-- Wrap counter creation in try/catch and degrade to `unavailable`; a diagnostic must never
-  abort a scan. Discard the first `.NextValue()`.
-
-Interpretation: CPU ≈ 100% with low disk read ⇒ CPU-bound (scale out via `--chunk`); low CPU
-with high disk ⇒ IO-bound. Observability only, hence low.
+Decision needed: grow the cap, skip over an oversized non-text frame instead of bailing, or
+leave it. Do not change it until that is decided.
 
 ## Diagnostics: name the subject, measure the cost
 
@@ -351,13 +299,13 @@ error.
 ### Storage profile with a stored baseline
 
 Report per root: ops/sec (latency regime) and bytes/sec (bandwidth regime). The ratio says
-which side of the sequential-vs-parallel line a phase sits on, without the operator needing
-to know the transport. A fixed-sample benchmark writes a baseline; later runs diff against
+which side of the sequential-vs-parallel line a phase sits on, without the user needing to
+know the transport. A fixed-sample benchmark writes a baseline; later runs diff against
 it, so comparing two environments is a measurement rather than two anecdotes.
 
 ### Scan-summary advice — production verification pending
 
-The remaining check is the 2026-10-25 production case where the scan summary prescribed
+The remaining check is a production case where the scan summary prescribed
 `--refresh` for feature/edge gaps that `--stats` classified as errored or short, and a
 refresh analyzed nothing. Later code reports review-ledger entries separately and fixes
 fresh-analysis versus cache-hit accounting, but that exact production case has not been

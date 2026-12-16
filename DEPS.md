@@ -6,7 +6,7 @@ Binary dependencies not built by this project. Place alongside `truedat.exe` in 
 
 ## FFmpeg (Optional)
 
-Enables multi-channel audio downmixing, the `Unsupported codec` decode retry (e.g. `.opus`), the `bitUsage` / HF-analysis authenticity signals, and the standalone `--transcode` utility (`ffprobe.exe` matches source rate/depth).
+Enables the hi-res resample to 44.1 kHz before analysis (with its libsoxr), multi-channel audio downmixing, the `Unsupported codec` decode retry (e.g. `.opus`), the `bitUsage` / HF-analysis authenticity signals, and the standalone `--transcode` utility (`ffprobe.exe` matches source rate/depth).
 
 | File | Size | SHA-256 |
 |------|------|---------|
@@ -23,7 +23,7 @@ Enables multi-channel audio downmixing, the `Unsupported codec` decode retry (e.
 
 ## Chromaprint fpcalc (Optional)
 
-With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat keeps each analyzed file's Chromaprint fingerprint in the store. The unmodified Windows x86-64 binary from the Chromaprint release.
+With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` beside `truedat.exe` and a store in force, truedat keeps each analyzed file's Chromaprint fingerprint in the store. The unmodified Windows x86-64 binary from the Chromaprint release.
 
 | File | Size | SHA-256 |
 |------|------|---------|
@@ -36,11 +36,11 @@ With `fpcalc.exe` beside `truedat.exe` and a store in force, truedat keeps each 
 
 ## Essentia
 
-The x64 extractor is built from `essentia-build/` (see `bringup.md`). The current build, `output-x64.8`, is in [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat). The [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch carries an older one, `output-x64.5`.
+The x64 extractor is built from `essentia-build/` (see `bringup.md`). The current build, `output-x64.10`, is in [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat). The [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch carries an older one, `output-x64.5`.
 
 | File | Build | SHA-256 |
 |------|-------|---------|
-| `essentia_streaming_extractor_music.exe` (`dist/truedat/`) | `output-x64.8` | `902159370d4d6e85f850ae94b2d735e15820af517d587e212225248ceb57d837` |
+| `essentia_streaming_extractor_music.exe` (`dist/truedat/`) | `output-x64.10` | `35b833c8958e4cfe6dcc1c71ed42ed5dcbdfe90e5b04826ff69a4cbdaa71b10d` |
 | `essentia_streaming_extractor_music.exe` (`truedat-deps`) | `output-x64.5` | `5114426816ef64f11cb3b8c53844dc324cf420272ba9d757e148bc7edf224a98` |
 
 ### i686 (superseded)

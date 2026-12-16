@@ -24,7 +24,7 @@ sudo apt-get install -y curl
 
 ```bash
 # From WSL, navigate to the build directory
-cd /mnt/c/Users/builder/source/repos/MBX/truedat/essentia-build
+cd <repo>/essentia-build
 
 # Step 1: Build all 9 third-party dependencies (~30-60 min)
 bash build_3rdparty.sh
@@ -33,14 +33,14 @@ bash build_3rdparty.sh
 bash build_essentia.sh
 ```
 
-Output: `output/essentia_streaming_extractor_music.exe` (64-bit)
+Output: `output-x64/essentia_streaming_extractor_music.exe` (64-bit)
 
 ## What Changed from Official i686 Build
 
 | File | Change | Why |
 |------|--------|-----|
 | `build_config.sh` | `HOST=x86_64-w64-mingw32` | Target x64 instead of i686 |
-| `build_config.sh` | FFTW: removed `--with-incoming-stack-boundary=2`, `--with-our-malloc16`; added `--enable-avx` | Those flags are i686 stack/malloc alignment workarounds; x64 ABI guarantees alignment |
+| `build_config.sh` | FFTW: removed `--with-incoming-stack-boundary=2`; added `--enable-avx`; kept `--with-our-malloc16` | The stack flag is an i686 workaround; the x64 ABI guarantees stack alignment. `--with-our-malloc16` stays because a cross-compiling configure cannot detect MinGW's aligned malloc |
 | `3rdparty/build_ffmpeg.sh` | `--arch=x86_64`, removed `--enable-memalign-hack` | x64 architecture, memalign hack is i686-only |
 | `build_essentia.sh` | Post-configure sed to patch compiler paths | WAF hardcodes i686 compilers in `--cross-compile-mingw32` mode |
 
@@ -52,8 +52,13 @@ essentia-build/
 ├── build_config.sh       ← x64 config (HOST, versions, flags)
 ├── build_3rdparty.sh     ← master script: builds all deps
 ├── build_essentia.sh     ← builds Essentia + extractor (full rebuild, plain flags)
+├── resume-build.sh       ← resumes an interrupted build at -j8, no reconfigure
+├── run-o2-build.sh       ← runs build_essentia.sh with a log (output-x64.3)
+├── run-x5-build.sh       ← incremental build of the extractor (output-x64.5)
 ├── run-x6-build.sh       ← incremental build of the extractor + its test tools (output-x64.6 / .7)
 ├── run-x8-build.sh       ← profile-guided + link-time-optimized build (output-x64.8)
+├── run-x9-build.sh       ← checks the build id, then runs run-x8-build.sh (output-x64.9)
+├── run-x10-build.sh      ← checks the build id, then runs run-x8-build.sh (output-x64.10, current)
 ├── OUTPUT-BUILDS.md      ← what each output-x64.N build is, how it was verified
 ├── 3rdparty/             ← individual dep build scripts + install prefix
 │   ├── build_eigen3.sh
@@ -69,14 +74,22 @@ essentia-build/
 │   └── lib/              ← (created by build)
 ├── essentia-src/         ← full Essentia source tree
 ├── output-x64.N/         ← one folder per released extractor build (see OUTPUT-BUILDS.md)
-└── output/               ← final .exe lands here
+└── output-x64/           ← build_essentia.sh puts its .exe files here (not in the repository)
 ```
 
-## The current extractor build (output-x64.8, 2026-11-21)
+## The current extractor build (output-x64.10, 2026-12-11)
 
-The extractor truedat ships is built by `run-x8-build.sh`, not by `build_essentia.sh`. It
-is the same sources and the same compiler flags (`-O2 -ffp-contract=off`, baseline
-x86-64), built in three steps:
+The extractor truedat ships is built by `run-x10-build.sh`, not by `build_essentia.sh`.
+`run-x10-build.sh` does two checks and then hands over:
+
+- it stops unless the source's build id (`extractor_version.h`) says `output-x64.10`;
+- it stops unless the TempoCNN weights `tempocnn/deeptemp.bin` are there;
+- it then runs `run-x8-build.sh` with `X8_OUT=x10`, so the build tree is
+  `essentia-src/build/x10`.
+
+So the recipe is `.8`'s, unchanged. The compiler flags are `-O2 -ffp-contract=off`, baseline
+x86-64. One file, the TempoCNN network, is built at `-O3` (see the `output-x64.9` section of
+`OUTPUT-BUILDS.md`). The build has three steps:
 
 1. an **instrumented** build (`-fprofile-generate`);
 2. a **training run** of that build over a list of local audio files, in the call shape a
@@ -86,12 +99,12 @@ x86-64), built in three steps:
 
 ```bash
 # record a new profile and build from it (the audio list is local, not in the repo)
-bash run-x8-build.sh <dest dir> <training list>
+bash run-x10-build.sh <dest dir> <training list>
 # or rebuild from the profile a build was made with - no audio needed
-bash run-x8-build.sh <dest dir> output-x64.8/profile-gcda.tar.gz
+bash run-x10-build.sh <dest dir> output-x64.10/profile-gcda.tar.gz
 ```
 
-The script's header says how the extra flags reach waf without editing the wscript, and
+The header of `run-x8-build.sh` says how the extra flags reach waf without editing the wscript, and
 how the counters get from the Windows program back into the build tree. Recorded counters
 fit only the sources and the gcc they were recorded with: after a source change, record a
 new profile. A new build is accepted on its values, not on the recipe — see the
@@ -110,8 +123,9 @@ Lessons from the second full build (in-place on `/mnt/c`, WSL Ubuntu-24.04 — s
   ```bash
   sed -i 's|/home/builder/essentia-build/3rdparty|/mnt/c/<this-repo>/essentia-build/3rdparty|g' 3rdparty/lib/pkgconfig/*.pc
   ```
-- **Cap parallelism.** WAF defaults to `-j$(nproc)` (22 on this box); each mingw
-  g++ peaks ~1 GB, and 22 of them OOM-killed the build on a 15 GB WSL VM. Use
+- **Cap parallelism.** WAF defaults to `-j$(nproc)`, one job per core; each mingw
+  g++ peaks ~1 GB, so on a many-core machine they can OOM-kill the build in the
+  WSL VM. Use
   `python3 waf -j8` — `resume-build.sh` does this and skips the reconfigure.
 - **The build must finish in one uninterrupted run.** WAF persists its
   incremental state only on clean exit — a killed build (timeout, OOM, closed

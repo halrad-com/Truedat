@@ -53,7 +53,7 @@ readable; `truedat --migrate` renames them in place.
 
 The headline finding, so nobody re-derives it the hard way: **the 10 STMO slots are mood-model
 scores, not SensMe channels.** Device SensMe channels are overlapping regions on a 2-D
-arousal × valence canvas; no slot→channel mapping exists (a live 52-track Walkman test refuted
+arousal × valence canvas; no slot→channel mapping exists (a live Walkman test refuted
 it). And the slots are whole-track values — the apparent 4× "segments" are byte-identical
 replicas, not a temporal arc.
 
@@ -72,9 +72,9 @@ Python 3.9+, standard library only.
 
 ## Provenance & confidence
 
-Reverse-engineered from observed data: 900+ analyzed tracks across all four carriers, raw-byte
-verification runs (e.g. the STMO sub-index result covers 362 tracks at 100%), and a live
-52-track device test on a Walkman. Where a claim is a guess, the docs say so; where an earlier
+Reverse-engineered from observed data: analyzed tracks across all four carriers, raw-byte
+verification runs (e.g. the STMO sub-index result held on every track checked), and a live
+device test on a Walkman. Where a claim is a guess, the docs say so; where an earlier
 claim was disproven, it is listed under FALSIFIED in `SMFM-KNOWLEDGE.md` rather than silently
 removed. Sony product names (SensMe, 12 TONE, ZAPPIN, Music Center) are used descriptively to
 identify what is being documented.

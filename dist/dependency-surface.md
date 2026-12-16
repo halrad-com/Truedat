@@ -1,10 +1,5 @@
 # Truedat dependency surface — what's needed, what breaks if missing
 
-Date: 2026-05-23 (updated 2026-07-11 — legacy fingerprint pipeline removed; updated 2026-07-26 —
-re-verified against `Program.cs`, including staging/sweep behavior changed the same day; re-verified
-2026-08-09 for v0.5.4.7 — the harmonic + capture-once field wave added NO new runtime dependencies:
-every new field derives from the existing Essentia output, parsed in-process; updated 2026-12-05 —
-`fpcalc.exe` is back as an optional tool for one purpose, the fingerprint kept in the store)
 Scope: runtime dependencies of `dist/truedat/truedat.exe` and what happens when each is absent. Authoritative source: `Truedat/Program.cs` + `dist/truedat/` contents.
 
 ## Lookup mechanism
@@ -16,12 +11,12 @@ All native helpers are located via `FindTool(exeName, params searchDirs)` in `Pr
 | File | Required? | Used by | Missing-file behavior |
 |---|---|---|---|
 | **`essentia_streaming_extractor_music.exe`** | **HARD** (default scan) | `MoodsMode`, `--file-list`, `--analyze-file`, `--folder` | `Console.Error.WriteLine("Error: essentia_streaming_extractor_music.exe not found")` and the mode aborts. No fallback — moods cannot be computed without it. |
-| **`ffmpeg.exe`** | **SOFT** for default scan / **HARD** for some modes | `ComputeBitUsage`, `ComputeHfAnalysis` (Phase 2.5+3+5 signals), multi-channel downmix retry, `Unsupported codec` retry (e.g. `.opus`), `--transcode`, backfill features tier | Lazy-resolved via `_ffmpegPath`. On null: every helper that consumes it returns `null` and the worker continues — affected features simply omit from JSON. Status banner prints `not found (multi-channel files will be skipped)`. **Hard fail** in `--transcode` and the backfill features tier prints `WARNING: ffmpeg not found on PATH — features tier will silently skip every entry.` Phase 4 verdict block downgrades to `"unknown"`/`"n/a"` because Signal F (`hfSpectralStructure`) and `bitUsage` vote weights vanish. **Same omission shape can be requested explicitly** via `--no-bitusage` (drops `ComputeBitUsage` only) or `--no-hf-analysis` (drops `ComputeHfAnalysis` only) — both flags are orthogonal to ffmpeg presence and skip the subprocess regardless. |
+| **`ffmpeg.exe`** | **SOFT** for default scan / **HARD** for some modes | Hi-res resample to 44.1 kHz before analysis (soxr), `ComputeBitUsage`, `ComputeHfAnalysis` (Phase 2.5+3+5 signals), multi-channel downmix retry, `Unsupported codec` retry (e.g. `.opus`), `--transcode`, backfill features tier | Lazy-resolved via `_ffmpegPath`. On null: every helper that consumes it returns `null` and the worker continues — affected features simply omit from JSON. A hi-res file is analyzed without the resample. A multi-channel file, or a codec the extractor lacks, fails: its error ends with `(install ffmpeg on PATH to auto-downmix)` or `(install ffmpeg on PATH to auto-transcode)`. The status banner prints `not found (multi-channel files will fail)`. **Hard fail** in `--transcode` and the backfill features tier prints `WARNING: ffmpeg not found on PATH — features tier will silently skip every entry.` Phase 4 verdict block downgrades to `"unknown"`/`"n/a"` because Signal F (`hfSpectralStructure`) and `bitUsage` vote weights vanish. **Same omission shape can be requested explicitly** via `--no-bitusage` (drops `ComputeBitUsage` only) or `--no-hf-analysis` (drops `ComputeHfAnalysis` only) — both flags are orthogonal to ffmpeg presence and skip the subprocess regardless. |
 | **`ffprobe.exe`** | **SOFT** | `--transcode` (source-rate matching) | Lazy. `--transcode` still works without it but loses native-rate matching. Default scan does not call ffprobe. |
-| **`fpcalc.exe`** | **SOFT**, and only with a store | A scan with a store (each analyzed file), `--verify --backfill` (fingerprint tier) | Looked for beside the exe, then in the current directory. Without it, or without a store, no Chromaprint fingerprint is computed and nothing else changes. A file it fails on is logged and has no fingerprint. |
+| **`fpcalc.exe`** | **SOFT**, and only with `--chromaprint` and a store | A scan with `--chromaprint` and a store (each analyzed file), `--verify --backfill` (fingerprint tier) | Looked for beside the exe, then in the current directory. `--chromaprint` (config key `chromaprint`) is off by default. Without it, without `fpcalc.exe`, or without a store, no Chromaprint fingerprint is computed and nothing else changes. A file it fails on is logged and has no fingerprint. |
 | **NuGet: `TagLibSharp`, `System.Text.Json`** | Merged into exe via ILRepack | All TagLib reads, all JSON I/O | Not separable at runtime — already inside `truedat.exe`. |
 
-The legacy fingerprint binaries (`essentia_streaming_md5.exe`, `fpcalc.exe`, `essentia_standard_chromaprinter.exe`) and the modes that invoked them (`--fingerprint` / `--md5-only` / `--quick-fingerprint` / `--details`) were removed on 2026-07-11 (v5.4.0). `fpcalc.exe` returned on 2026-12-05 for the store-only fingerprint in the row above; none of those modes came back, and the catalog still carries no fingerprint from it.
+The modes `--fingerprint`, `--md5-only`, `--quick-fingerprint` and `--details` do not exist, and neither `essentia_streaming_md5.exe` nor `essentia_standard_chromaprinter.exe` is used. `fpcalc.exe` is used only for the store's fingerprint in the row above. The catalog carries no fingerprint from it.
 
 ## Source staging
 
@@ -34,7 +29,7 @@ Staging triggers for:
 - **Local non-ASCII paths** — method `staged-fallback`. Covers the case where the existing `TryCreateHardlink` mitigation can't help (hardlinks don't help paths on volumes that don't host hardlinks).
 - Local ASCII-only paths on local NTFS pass through directly — no copy.
 
-The cache hierarchy is stage-aware and is tiers **1, 1.5, 2, and 4** (the former tier 3, cross-MD5, was removed in v5.4.0; cross-SHA at tier 4 is a strict superset, so the "4" name was kept rather than renumbered). Tier-1 (path + mtime equality) and tier-1.5 (path match + mtime drift + a 64 KB head-hash check, `--no-quick-cache` to disable) do NOT open a staging handle — tier-1.5 reads only the first 64 KB, straight from the original path. Tier-2 (path + audioStreamSha256), tier-4 (cross-SHA), and the cache-miss worker fan-out all route their body reads through one lazily-opened staged copy via `EnsureStagedSrc()` — opened on first body read, reused for every subsequent read, disposed in `finally`. So a tier-1 or tier-1.5 hit on a UNC library track stays free (or nearly free); a tier-2/4 hit or cache miss copies once and amortizes the copy across all 8-9 reads.
+The cache hierarchy is stage-aware and is tiers **1, 1.5, 2, and 4**. There is no tier 3. Tier-1 (path + mtime equality) and tier-1.5 (path match + mtime drift + a 64 KB head-hash check, `--no-quick-cache` to disable) do NOT open a staging handle — tier-1.5 reads only the first 64 KB, straight from the original path. Tier-2 (path + audioStreamSha256), tier-4 (cross-SHA), and the cache-miss worker fan-out all route their body reads through one lazily-opened staged copy via `EnsureStagedSrc()` — opened on first body read, reused for every subsequent read, disposed in `finally`. So a tier-1 or tier-1.5 hit on a UNC library track stays free (or nearly free); a tier-2/4 hit or cache miss copies once and amortizes the copy across all 8-9 reads.
 
 `SourceHandle.SourceLastWriteUtc` captures the source's mtime inside `OpenStagedSource` immediately after `File.Copy`. The scan modes record `TrackEntry.LastModified` from this snapshot instead of re-stat'ing at end-of-work, so a tag touch between the copy and the entry being persisted can't make the recorded mtime newer than the analyzed audio.
 
@@ -43,16 +38,22 @@ The per-track concurrent worker fan-out (Essentia + ComputeFileMd5 (only when `-
 Flags (`--help` carries the same):
 
 - `--no-stage` — disable staging; workers read source directly (pre-staging behavior).
-- `--stage-dir <path>` — override the scratch dir used for staged source copies **and** the multi-channel downmix WAVs (default `%TEMP%\.truedat-stage`). Validated writable at startup; per-track stage failures fall back to direct read with a `  Warning:` stderr line. Since 2026-07-26 this is also the isolation lever for running two truedat invocations concurrently against different stage dirs — see the sweep-scope note below; it isolates two of the three sweep targets, not all three.
+- `--stage-dir <path>` — override the scratch dir used for staged source copies **and** the multi-channel downmix WAVs (default `%TEMP%\.truedat-stage`). Validated writable at startup; per-track stage failures fall back to direct read with a `  Warning:` stderr line. Giving two truedat runs different stage dirs keeps them apart for two of the three sweep targets, not all three; see the sweep-scope note below.
 - `--no-bitusage` — suppress `ComputeBitUsage` (omits the `bitUsage` JSON block).
 - `--no-hf-analysis` — suppress `ComputeHfAnalysis` (omits `hfEnergyRatio` + `hfEnergyMethod` + `hfSpectralStructure`).
 - `--no-quick-cache` — disable the tier-1.5 head-64k quick-cache check. Relevant here because tier 1.5 is the one cache tier that does **not** open a staged copy on a mtime-drifted hit (it reads just the first 64 KB from the original path); disabling it pushes those hits down to tier 2, which does stage the whole file. On a UNC/mapped-drive library this flag trades a cheaper check for a full network copy on every tag-touched track, so it interacts with the staging cost even though it isn't a staging flag itself.
 
-End-of-scan summary: `EmitStagingSummary` prints `staging: N staged` (or `N staged, M direct-fallback` when fallbacks occurred), and emits a `WARNING: staging degraded` stderr line when more than 5% of attempted stages fell back to direct read — surfaces a wedged stage-dir (no disk space, missing permissions) instead of silently slow scans.
+End-of-scan summary: `EmitStagingSummary` prints the lines from `StagingSummaryLines` to stdout, so they land in the run log:
+
+- `Staging:    N staged from the network (one local copy per track)`, or `…, M direct-fallback (P% fell back)` when reads fell back to the source.
+- `N local copies for non-ASCII file names`, with `(no network source)` when nothing came over the network.
+- `source link slow or unstable — M of T reads bypassed staging`, when more than 5% of network stages fell back.
+- `N staged file(s) briefly locked by another process — retried OK (see [stage-lock] lines; --stage-dir to relocate)`.
+- `X MB pulled over the source link @ R MB/s while copying`.
 
 No new dist dependencies; staging is pure-managed `File.Copy`. Orphans from killed scans are swept at next startup by `CleanupOrphanedFiles`.
 
-**Startup sweep scope (changed 2026-07-26, `fix(staging): stop the startup sweep reaching past --stage-dir`).** The sweep deletes aged-out (60+ minute old) leftovers from three places: staged copies, multi-channel downmix WAVs, and per-drive `<drive>\.truedat-tmp` hardlink scratch. Before this change, downmix WAVs were hard-coded to `%TEMP%` in both writer and sweeper, so a second invocation using a different `--stage-dir` could still delete a *live* run's in-flight downmix — and a WAV disappearing mid-Essentia surfaced as a mis-diagnosed analysis failure on that track, not as a collision. `DownmixToStereo` now writes into `--stage-dir`, so **two of the three** sweep targets (staged copies, downmixes) are isolated by giving each invocation its own `--stage-dir`. The third, `<drive>\.truedat-tmp` hardlinks, **cannot be relocated by `--stage-dir`** — a hardlink must live on the same volume as its source, so there is no directory to redirect. That target instead relies on two runtime guards, which now exist for all three targets as the backstop: the sweep refuses entirely (with a stderr warning naming `--chunk` as the supported alternative) when `CountSiblingTruedatProcesses()` finds another truedat process on the machine, and separately spares any file touched within the last 60 minutes regardless of process visibility (covering a sibling on another machine, or a blocked process-enumeration call). Truedat is still single-instance by design and the supported cross-machine scaling path is `--chunk M/N` plus `--merge-moods`, not concurrent runs against one library — the guards make an accidental second run *safe* (it won't delete the first run's live files), not *supported*.
+**Startup sweep scope.** The sweep deletes aged-out (60+ minute old) leftovers from three places: staged copies, multi-channel downmix WAVs, and per-drive `<drive>\.truedat-tmp` hardlink scratch. `DownmixToStereo` writes into `--stage-dir`, so **two of the three** sweep targets (staged copies, downmixes) are isolated by giving each invocation its own `--stage-dir`. The third, `<drive>\.truedat-tmp` hardlinks, **cannot be relocated by `--stage-dir`** — a hardlink must live on the same volume as its source, so there is no directory to redirect. That target instead relies on two runtime guards, which apply to all three targets as the backstop: the sweep refuses entirely (with a stderr warning naming `--chunk` as the supported alternative) when `CountSiblingTruedatProcesses()` finds another truedat process on the machine, and separately spares any file touched within the last 60 minutes regardless of process visibility (covering a sibling on another machine, or a blocked process-enumeration call). Truedat is still single-instance by design and the supported cross-machine scaling path is `--chunk M/N` plus `--merge-moods`, not concurrent runs against one library — the guards make an accidental second run *safe* (it won't delete the first run's live files), not *supported*.
 
 ## Failure-mode summary
 
@@ -63,7 +64,8 @@ Three categories:
 2. **Quality degrades silently** without `ffmpeg.exe`:
    - No `bitUsage` block (Phase 2.5).
    - No `hfEnergyRatio` / `hfSpectralStructure` (Phase 3+5).
-   - Multi-channel files / `.opus` / other unsupported-codec files get skipped instead of retried.
+   - Hi-res files are analyzed without the 44.1 kHz resample.
+   - Multi-channel files / `.opus` / other unsupported-codec files fail instead of being retried; the error ends with `(install ffmpeg on PATH to auto-downmix)` or `(install ffmpeg on PATH to auto-transcode)`.
    - Phase 4 verdict downgrades to `"unknown"` for the affected questions because Signals C/F drop out.
    - No `--transcode`.
    - Backfill `features` tier becomes a no-op (prints warning).
@@ -71,17 +73,13 @@ Three categories:
 3. **Mode-specific aborts** with clear error messages:
    - `--transcode` → needs `ffmpeg.exe` (ffprobe optional).
 
-## Recommendations
-
-- **Consider preflight banner:** the default-scan modes print one ffmpeg/ffprobe status line on startup, but a user who runs only `--analyze-file` doesn't get a similar advisory before Phase 2.5/3+5 silently no-op. Optional polish, not a defect.
-
 ## Quick reference: dependency on/off matrix for the default scan
 
 | `truedat library.xml` (default scan) | essentia ext. | ffmpeg | ffprobe | Result |
 |---|---|---|---|---|
-| All present | ✓ | ✓ | ✓ | Full feature set (see README's *Extracted Features* section for the measured field counts — deliberately not repeated here, since a hand-maintained number goes stale the moment a field is added; the 2026-08-09 harmonic + capture-once wave is the most recent set) + verdict |
+| All present | ✓ | ✓ | ✓ | Full feature set (see README's *Extracted Features* section for the measured field counts — deliberately not repeated here, since a hand-maintained number goes stale the moment a field is added) + verdict |
 | ffprobe missing | ✓ | ✓ | ✗ | Same (ffprobe not used here) |
-| ffmpeg missing | ✓ | ✗ | — | Core 15 + most extended; no Phase 2.5/3/5 fields, verdict mostly "unknown", multi-channel skipped |
+| ffmpeg missing | ✓ | ✗ | — | Core 15 + most extended; no Phase 2.5/3/5 fields, verdict mostly "unknown", multi-channel and unsupported-codec files fail |
 | Essentia missing | ✗ | — | — | Abort with error |
 | All present, `--no-bitusage` | ✓ | ✓ | ✓ | Full features minus `bitUsage` block; verdict loses Signal A |
 | All present, `--no-hf-analysis` | ✓ | ✓ | ✓ | Full features minus `hfEnergyRatio` + `hfSpectralStructure`; verdict loses Signals B + F |

@@ -18,11 +18,21 @@ and runs:
 truedat.exe --hash-only --level stream --file-list <tmp> --output <manifest>
 ```
 
-The `--output <path>` flag makes truedat append one identity envelope per file
-as NDJSON to `<manifest>`. No HTTP server required — the rig is fully offline.
+The `--output <path>` flag makes truedat write one identity envelope per file
+as NDJSON to `<manifest>`. Each run replaces the manifest; it does not append.
+No HTTP server required — the rig is fully offline.
 
-Each NDJSON line carries `identity.audioStreamSha256` and (when the TagLib
-invariant region was unavailable) `identity.audioStreamSha256Source`.
+Each NDJSON line carries `identity.audioStreamSha256` and, when the hash is not
+the default kind, `identity.audioStreamSha256Source`. The values are:
+
+- **`invariant`** (left out): the hash covers TagLib's audio region, so a tag
+  edit does not change it.
+- **`flac-frames`**: a FLAC file, hashed from its first audio frame to the end.
+  A tag edit does not change it either.
+- **`whole-file`**: TagLib found no audio region, so the hash covers the whole
+  file. A tag edit changes it.
+
+The catalog and this manifest use the same labels for the same hash.
 
 ### Two-machine verification protocol
 
@@ -49,8 +59,11 @@ invariant region was unavailable) `identity.audioStreamSha256Source`.
    manifest against the original from the other machine:
    - Files where `audioStreamSha256Source` is `"invariant"` (the omit-default)
      should still match — the audio region didn't change.
-   - Files where `audioStreamSha256Source` is `"whole-file"` will diverge for
-     the edited file. This is the pass criterion: the source signal is
+   - Files where `audioStreamSha256Source` is `"flac-frames"` should still
+     match too: the hash starts at the first audio frame, so a tag edit does
+     not reach it.
+   - Files where `audioStreamSha256Source` is `"whole-file"` will diverge
+     for the edited file. This is the pass criterion: the source signal is
      meaningful and consumers can trust it.
 
 ### Exit codes
@@ -58,3 +71,59 @@ invariant region was unavailable) `identity.audioStreamSha256Source`.
 The script exits 0 on success and 1 if truedat returns non-zero or the manifest
 isn't produced. Per-file failures are written to `mbxhub-hash-only-errors.csv`
 adjacent to the file-list (truedat's existing convention).
+
+## init-dedupe-verdicts.ps1
+
+Creates or updates the verdicts file for a `--duplicates` report.
+
+```powershell
+pwsh -File tools/init-dedupe-verdicts.ps1 `
+    -Manifest mbxmoods-duplicates.json `
+    -Verdicts mbxmoods-duplicates.verdicts.json
+```
+
+It adds one entry per duplicate group, keyed by the group's `key`, with an
+empty `verdict`. An exact group gets its keeper filled in; a probable group
+does not. A verdict you already wrote is never replaced, so an `expected`
+ruling survives every new report. Entries for groups no longer detected are
+kept.
+
+## apply-dedupe-verdicts.ps1
+
+Moves the losers of each `resolve` group into a quarantine folder. It never
+deletes a file.
+
+```powershell
+pwsh -File tools/apply-dedupe-verdicts.ps1 `
+    -Manifest mbxmoods-duplicates.json `
+    -Verdicts mbxmoods-duplicates.verdicts.json `
+    -ManifestRoot <root the report was made on> `
+    -Root <library root to act on> `
+    [-QuarantineRoot <folder>] [-Apply] [-LogCsv <path>]
+```
+
+- Without `-Apply` it only prints the plan. With `-Apply` it moves the files.
+- Paths are moved from `-ManifestRoot` to `-Root`, so one verdicts file works
+  on any copy of the library.
+- The quarantine folder defaults to `<Root>-quarantine`.
+- It skips `expected` groups and groups with no verdict. A group whose keeper
+  is missing is skipped. A move whose target already exists is refused.
+- Running it again is safe: a loser already in quarantine is reported, not
+  moved.
+- `-LogCsv` appends each plan line to a CSV.
+
+## tests/
+
+- `tests/test-dedupe-verdicts.ps1` tests the two scripts above on files it
+  makes in the temp folder. No arguments.
+- `tests/test-review-ledger.ps1` runs a truedat build against small files it
+  makes, and checks the review list it writes. `-TruedatExe` defaults to
+  `dist\truedat\truedat.exe`.
+- `tests/test-json-audit.ps1` checks that a JSON scan prints exactly one JSON
+  value, using a short FLAC clip from `tests/edges/fixtures`. It needs
+  PowerShell 7 and the Essentia extractor beside the exe, and it refuses to run
+  while another truedat is running. `-TruedatExe` defaults to
+  `dist/truedat/truedat.exe`; `-OutputDirectory` sets where it keeps its
+  evidence.
+
+Each exits 1 on any failure.

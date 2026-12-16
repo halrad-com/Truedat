@@ -194,10 +194,9 @@ plugin's projection of Sony SMFM data into V/A space, and they exist **only in
 the `/vam/train/moods` export**. Raw `mbxmoods.json` has no such keys. Training
 against the raw file still *works* (those columns mean-impute flat and Ridge
 zeroes their weight) but it silently discards the strongest valence signal you
-have, and the resulting model file looks perfectly valid. On a real 180-anchor
-set the difference measured **valence LOO-CV r = 0.86 with the SMFM columns vs
-0.32 without** — the script prints the latter every run as the `[essentia-only]`
-line, so you can always see what you'd be giving up.
+have, and the resulting model file looks perfectly valid. The script prints the
+score without the SMFM columns every run as the `[essentia-only]` line, so you
+can always see what you'd be giving up.
 
 Joins labels to feature vectors by `audioStreamSha256` with a path fallback,
 fits a StandardScaler + Ridge regression for both valence and arousal (raw
@@ -236,7 +235,7 @@ When your library grows or your taste shifts:
 1. Re-run truedat to refresh `mbxmoods.json` (cache means only new/changed
    tracks pay full Essentia cost).
 2. Either re-run `seed-autocal-from-extremes.py` for fresh candidates,
-   or add more annotations directly to your existing `my-baseline-labels-vN.json`.
+   or add more annotations directly to your existing `mbxvam-labels.json`.
 3. Re-fetch the enriched export (`GET /vam/train/moods -o train-moods.json`) so
    it reflects the refreshed library, then re-run `calibrate-valence-arousal.py`
    with the updated `--moods` + labels and write to a new versioned output
@@ -254,7 +253,7 @@ sidecar files (10 raw STMO slot scores + BPM), and joins them to
 auxiliary labeled training data.
 
 Note: truedat itself now ships a C# Sony SMFM (12-TONE) reader wired into
-the scan path (commit `6283ce6` and follow-ups), which populates the
+the scan path, which populates the
 `smfm*` fields (`smfmScores` / `smfmChannel` / `smfmBpm`) directly into
 `mbxmoods.json` per-track during a normal scan. (The per-slot channel
 *names* were device-refuted on 2026-06-27 and are no longer emitted —
@@ -348,7 +347,7 @@ remaining fields are bookkeeping the trainer ignores.
 
 Valence used to ride a PCA(K=6) latent bottleneck; as of 2026-06-16 the
 trainer fits raw-Ridge on both axes (the PCA path degraded LOO-CV vs raw
-on a 386-anchor bake-off). MBXHub's MoodModelLoader handles either
+in a bake-off). MBXHub's MoodModelLoader handles either
 transform — older `transform=pca` model files still load.
 
 MBXHub consumes this at the path documented in the MBXHub README.

@@ -46,7 +46,7 @@ Sub-blocks are written back-to-back; no padding between them. The six common sub
 sum exactly to the FLAC APPLICATION payload size and the `smfmf.bin` file size, in every sample
 observed.
 
-## Sub-blocks (observed across 900+ analyzed tracks)
+## Sub-blocks (observed on analyzed tracks)
 
 | Tag    | Typical Len | Confidence | Meaning |
 | ------ | ----------- | ---------- | ------- |
@@ -69,8 +69,7 @@ observed.
 42 ae 12 b0                   payload = float32 BE = 87.034 (BPM)
 ```
 
-Sleepy Lagoon (Vaughn Monroe, 1942, slow swing): 87.034 BPM — plausible.
-The Old Man 4416 (BATIK jazz): 92.193 BPM — plausible.
+A slow swing track: 87.034 BPM — plausible.
 
 ### STMO — mood-model scores
 
@@ -78,14 +77,14 @@ The Old Man 4416 (BATIK jazz): 92.193 BPM — plausible.
 
 - `01` — constant tag/type byte
 - `SL` — slot index 0–9 (10 distinct values observed)
-- `SI` — sub-index 0–3. **NOT temporal.** Raw-byte-verified across 362 tracks: the 4 sub-indices
-  are IDENTICAL in 100% of cases. The earlier "per-segment / per-quarter" reading is
+- `SI` — sub-index 0–3. **NOT temporal.** Raw-byte-verified: the 4 sub-indices
+  are IDENTICAL on every track checked. The earlier "per-segment / per-quarter" reading is
   **falsified** — STMO is a single whole-track value replicated 4×; averaging the replicas is a
   no-op. There is no within-track mood arc in STMO (that lives in STHF, if anywhere).
 - `VV` — score byte 0–255. `0xFE` (254) appears as a degenerate/junk value on some tracks
   (observed on low-quality live recordings) — "analyzed" does not imply "usable".
 
-Example (Sleepy Lagoon), decoded slot scores: `[49, 37, 45, 47, 24, 40, 0, 55, 24, 61]`.
+Example (the same track), decoded slot scores: `[49, 37, 45, 47, 24, 40, 0, 55, 24, 61]`.
 
 The 10 slots are **per-slot scores over Sony's internal mood model** — they do **not** map 1:1
 to the SensMe channel names shown on devices. A live device test established that SensMe

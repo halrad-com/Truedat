@@ -18,8 +18,7 @@
      conflict-dest-exists  - quarantine destination already occupied by a different file;
                              move is REFUSED to avoid clobbering it (from=root path, to=quarantine path)
      skip-unknown-verdict  - sidecar verdict is neither null, 'resolve', nor 'expected' (e.g. a typo);
-                             operator intent could not be honored, surfaced instead of silently dropped
-   Spec: restfulbee docs/superpowers/specs/2026-07-04-intake-dedupe-design.md #>
+                             the user's intent could not be honored, surfaced instead of silently dropped #>
 param(
     [Parameter(Mandatory=$true)][string]$Manifest,
     [Parameter(Mandatory=$true)][string]$Verdicts,
@@ -46,7 +45,7 @@ foreach ($g in $m.groups) {
     if ($null -eq $e -or $null -eq $e.verdict) { $stats.uncurated++; continue }
     if ($e.verdict -eq 'expected') { $stats.expected++; continue }
     if ($e.verdict -ne 'resolve') {
-        Write-Warning ("apply-dedupe-verdicts: unknown verdict '{0}' for key {1} - operator edit ignored" -f $e.verdict, $g.key)
+        Write-Warning ("apply-dedupe-verdicts: unknown verdict '{0}' for key {1} - this edit is ignored" -f $e.verdict, $g.key)
         $stats.unknownVerdicts++
         [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$null; to=$null; action='skip-unknown-verdict' })
         continue
@@ -93,7 +92,7 @@ foreach ($g in $m.groups) {
                 # Quarantine destination is already occupied (e.g. loser was
                 # quarantined on a prior run and a different file has since
                 # reappeared at the same root path). Never overwrite it -
-                # refuse the move and surface the conflict for the operator.
+                # refuse the move and surface the conflict for the user.
                 [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$c.qp; action='conflict-dest-exists' })
                 $stats.conflicts++
                 continue

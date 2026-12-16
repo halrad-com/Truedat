@@ -4,8 +4,7 @@
    Manifest shape (pinned contract): groups[{key, tier, members[{path, keeper?}]}].
    key is opaque group identity (exact: 16-hex sha256 prefix; probable: opaque
    composite string) — never re-derive it. Exactly one member per group carries
-   keeper:true; unknown fields are ignored (tolerant reader).
-   Spec: restfulbee docs/superpowers/specs/2026-07-04-intake-dedupe-design.md #>
+   keeper:true; unknown fields are ignored (tolerant reader). #>
 param(
     [Parameter(Mandatory=$true)][string]$Manifest,
     [Parameter(Mandatory=$true)][string]$Verdicts

@@ -15,7 +15,7 @@ Around that sit the library-scale operations: incremental, cache-aware scanning,
 
 - `mbxmoods.json` — the catalog: features, identity and authenticity for every track. `mbxmoods.mbxs` is the same data in a compact binary form MBXHub loads first.
 - `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written and later scans skip it until `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
-- `mbxmoods-skipped.csv` — every track dropped before analysis and why: stream URLs, DSD, video, playlist entries, missing files, files over `--max-duration`, and tracks an `exclude` rule covers (see [Excluding files from analysis](#excluding-files-from-analysis)). Columns `path,extension,reason,timestamp`, appended per run.
+- `mbxmoods-skipped.csv` — every track dropped before analysis and why: stream URLs, DSD, video, playlist entries, missing files, files over `--max-duration`, files under 5 seconds (`--enableshortfiles` analyzes them), and tracks an `exclude` rule covers (see [Excluding files from analysis](#excluding-files-from-analysis)). Columns `path,extension,reason,timestamp`, appended per run.
 - `mbxmoods-review.json` — the review list: the files that failed, and the files you decided about. `truedat --list-review` shows it; `truedat --review-ignore "<path>"` stops truedat re-attempting and reporting a file, and `--review-unignore "<path>"` puts it back. Paste the path as `--list-review` printed it; a path that is not in the list refuses the whole command.
 - `mbxmoods-scan-<date>-<n>.txt` — the end-of-scan summary as printed (config `scan-summary false` turns it off).
 - `truedat.log` — the full console output, with `--audit`.
@@ -105,12 +105,12 @@ FLAC entries hashed by builds before mid-2026 are recognized and upgraded in pla
 
 The store keeps a log: one line per file, per tool, per attempt - which tool, which build, when, how it went - and a
 stored value points at the line that wrote it, so the log is where a record's provenance comes from. It grows only when
-files are analysed again: one line per file per tool per pass, about 50 MB for a full rescan of 72,000 tracks.
+files are analyzed again: one line per file per tool per pass.
 
 `--log-max-mb N` (config `log-max-mb`, default 200, `0` = no cap) caps it. Over the cap, the oldest lines are evicted at
 the end of a library or `--folder` scan, oldest first, until it is under. Two kinds of line are never evicted: the
 **newest line of a file and tool**, which is the one a value you hold today points at, and a **failed** line, which is
-what stops a re-attempt. So the cap governs history only - at worst it loses "this file was also analysed on these older
+what stops a re-attempt. So the cap governs history only - at worst it loses "this file was also analyzed on these older
 dates", never "what wrote this value". An evicted line's pointers are set to nothing rather than moved to a surviving
 line, which would make the store claim a run wrote values it never touched, so the rows it was pointing at then record
 no run. The scan says what it evicted and how far back the history now reaches.
@@ -260,7 +260,7 @@ Commands can be piped in, one per line: `echo names | truedat --browse`.
 truedat.exe <path-to-iTunes-Music-Library.xml> [options]
 
 Scanning
-  -p, --parallel <N>      Parallel workers (default: all cores)
+  -p, --parallel <N>      Parallel workers (default: cores minus 2; -p max uses all cores)
   --folder <dir>          Scan a folder and its subfolders. Repeat for more folders in the same run
   --analyze-file <path>   Analyze one file (no XML needed); --json-output prints the result as JSON
   --file-list <path>      Analyze the files listed in a text file (one per line, UTF-8, # comments;
@@ -269,9 +269,9 @@ Scanning
   --retry-errors          Re-attempt every file that failed before
   --refresh               Re-analyze entries missing the newest fields; with a store, tracks without edges
   --refresh-chroma        Re-analyze every track analyzed under older rules for saving values (its chromaFold
-                          marker is behind): the chroma grouping, the energy fields kept in full, and tempo /
-                          tempoAgreement. On an older library that is every track; a second run finds nothing.
-                          Also a config key.
+                          marker is behind): the chroma grouping, the energy fields kept in full, tempo /
+                          tempoAgreement, and the averages taken over the sound only (extractor .10). On an
+                          older library that is every track; a second run finds nothing. Also a config key.
   --refresh-authenticity  Re-analyze tracks whose bitUsage or HF signals were measured by an older method
   --budget <time>         Library scan: after 90s / 30m / 2h / 1h30m, finish the tracks in hand, save and exit
   --max-duration <secs>   Longest track Essentia is given (default 48000 = 800 min). Longer tracks are
@@ -383,7 +383,12 @@ A first scan of a large library takes a long time. The scan is built for that:
 - **Long tracks first, within memory** — tracks are ordered and the decode buffer is shared so a few very long files do not exhaust RAM or leave one worker running alone at the end.
 - **Progress** — each per-track line shows the count, percent, audio done, estimated time left, cost per track, rate and busy workers. A long track carries its length on its line. The end-of-scan summary gives the throughput and a breakdown by outcome, and is saved beside the catalog.
 - **Failures** — a failed track is tried once more in the same scan, then recorded in `mbxmoods-errors.csv` and skipped until `--retry-errors`.
-- **Several machines** — `--chunk 1/2` and `--chunk 2/2` on two machines produce `mbxmoods.<host>.json` shards; `--merge-moods` combines them. The split is by hash, so the two XML files need not be identical. Shards run without a store. A merge can also read another machine's store as a source (`--merge-source <truedat.db>`); it carries descriptions and file facts, not edges or history.
+- **Several machines** — split one large library across two or more machines. `--chunk M/N` means "this is machine M of N". With three machines:
+  - Run `truedat --chunk 1/3` on the first, `truedat --chunk 2/3` on the second and `truedat --chunk 3/3` on the third.
+  - Each machine analyzes its share and writes it to `mbxmoods.<machine name>.json`.
+  - Copy the files to one machine and join them: `truedat --merge-moods --merge-source mbxmoods.PC1.json --merge-source mbxmoods.PC2.json --merge-source mbxmoods.PC3.json --merge-output mbxmoods.json`.
+
+  Each track goes to one machine by its path, so the machines' library files do not have to match. A split scan does not use a store; if your config turns one on, add `--no-store`. A `--merge-source` can also be another machine's `truedat.db`. The merge takes its track data, not its edges or history.
 
 ```cmd
 REM First run, and again after an interruption: it picks up where it left off
@@ -554,7 +559,8 @@ Edit the file by hand, or merge changes into it with `truedat --apply-exclusions
 Every exclusion is listed in `mbxmoods-skipped.csv` with the rule that caused it. A library scan also reports how many tracks each rule matched:
 
 ```
-  Exclusions: 2 rule(s) from D:\MusicBee\Library\mbxmoods-exclude.json
+  Exclusions: D:\MusicBee\Library\mbxmoods-exclude.json (2 rule(s))
+  Exclude playlist: none found (mbxmoods-exclude.m3u8/.m3u)
   Excluded 374 track(s) by rule — listed in mbxmoods-skipped.csv (--audit lists each)
     genre=Podcast: 374 matched
     folder=\Old Shows\**: 0 matched   (stale rule?)
@@ -631,14 +637,16 @@ under an id beginning `failure:` — and prints the same sentence.
 | Code | Meaning |
 |------|---------|
 | 0 | It worked. |
-| 1 | A bug in truedat. Nothing else returns 1; the details go into `truedat.log` beside the catalog. |
+| 1 | It refused an argument, a setting or a file before doing anything (many refusals return 1, others return 2). `--verify` also returns 1 when it finds drift, a missing file or an error. |
 | 2 | It refused before doing anything: an argument it will not take, a file of the wrong kind, a store it cannot read. |
 | 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. |
 | 4 | A disk ran out of room. The run names each volume it writes to, what of truedat's sits there and how much room was left when it looked. |
 | 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
-| 6 | The scan finished and some tracks did not analyse. Everything else was saved — `truedat --list-review` lists them. |
+| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. |
 | 7 | The library's store could not be used. The message says how to rebuild it. |
 | 130 | Ctrl+C. The analyses that had finished are saved. |
+
+A bug in truedat ends the run with the .NET runtime's own exit code, not one of these. The details go into `truedat.log` beside the catalog.
 
 ## Test Tooling
 
@@ -717,7 +725,7 @@ Everything outside Core is nullable: a value Essentia did not produce is left ou
 
 Which fields are written is set by `mbxmoods-schema.json` beside the exe: a field in its `excluded` block is not written, and `--fixup` strips it from existing catalogs (`bpmHistogram` and `trackId` today). Bringing a cut Essentia field back costs a full rescan, because the extractor's output is not kept.
 
-`chromaFold` on each entry is the marker for the rules its values were saved under (5 today). A track with a lower number was analyzed before a correction; `--refresh-chroma` re-analyzes those.
+`chromaFold` on each entry is the marker for the rules its values were saved under (6 today). A track with a lower number was analyzed before a correction; `--refresh-chroma` re-analyzes those.
 
 ### Core — energy and rhythm
 
@@ -879,7 +887,7 @@ The same five statistics over three filterbanks: **Bark** (27 bands), **ERB** (4
       "averageLoudness": 0.87,
       "hpcp12": [1.0, 0.21, 0.44, "..."],
       "thpcp12": [1.0, 0.33, 0.18, "..."],
-      "chromaFold": 5,
+      "chromaFold": 6,
       "dynamicComplexity": 3.14,
       "beatsIntervalMean": 0.469, "beatsIntervalStdev": 0.011,
       "beatsIntervalMin": 0.44, "beatsIntervalMax": 0.51,

@@ -37,18 +37,18 @@ the scan continues).
 
 RAM note: the bigger buffers are allocated eagerly per extractor process —
 about +36 MB each (1.31 M `std::string` slots for chords + floats for
-strength). At truedat's default parallelism (cores−2 ≈ 20 workers) that is
-under 1 GB system-wide during a scan; accepted as negligible.
+strength). At truedat's default parallelism (cores−2 workers) that is about
+36 MB per worker during a scan; accepted as negligible.
 
 `essentia_streaming_extractor_music.exe`: MD5 `f52e166e9063b23cdda538cdf8530ed4`
 (byte size is identical to `.1` — the patch swaps an enum constant, which
 doesn't change code layout — so distinguish builds by hash, not size).
 
-Build log for `.2`: `build-chordsfix.log` (417 steps, 18m42s).
+Build log for `.2`: `build-chordsfix.log` (not in the repository; 417 steps, 18m42s).
 Rebuild recipe: extract deps (`tar xzf 3rdparty-x64-deps.tar.gz -C 3rdparty/`),
 fix the `.pc` prefix paths to the current mount, then `bash build_essentia.sh`
 (or `resume-build.sh` for an incremental run — it caps WAF at `-j8` because the
-default `-j$(nproc)` OOM-kills mingw on a 15 GB WSL VM).
+default `-j$(nproc)` can OOM-kill mingw when the WSL VM is short of memory).
 
 ## output-x64.3 — optimization fix, -O2 (2026-07-29)
 
@@ -85,7 +85,7 @@ absorbed this noise.
 Truedat pairing: unchanged from `.2` — `--max-duration 48000` applies when
 scanning with `.2`-lineage extractors (`.3` included).
 
-Build log for `.3`: `build-o2.log` (417 steps, 19m20s; launched via
+Build log for `.3`: `build-o2.log` (not in the repository; 417 steps, 19m20s; launched via
 `run-o2-build.sh` one-shot).
 `essentia_streaming_extractor_music.exe`: MD5 `6c6e2737d97c146fdedf13fb4832183e`
 
@@ -114,8 +114,8 @@ but not yet wired into truedat).
 
 Identical analysis code to `.4` — no algorithm, beat-tracking, key or optimisation-flag change;
 `-O2 -ffp-contract=off` and the 13-hour `forLargeAudioStream` cap carry forward — plus three
-**additive** changes (operator ruling 2026-10-11/12: do not modify the existing writers; select
-the binary writer by a new argument path):
+**additive** changes (the existing writers are not modified; the binary writer is selected by a
+new argument path):
 
 - **`BinaryPoolOutput`** — a new standard algorithm beside `YamlOutput`
   (`essentia-src/src/algorithms/io/binarypooloutput.{h,cpp}`), picked up by the build's
@@ -136,11 +136,12 @@ the binary writer by a new argument path):
   read the build from the output instead of an MD5 table.
 
 Incremental build on `.4`'s object cache (`run-x5-build.sh`, one-shot scheduled task, `-j6`):
-418 steps (+1 source), **8m19s** (20:22:53 → 20:31:12 PDT 2026-10-11), log `build-x5.log`.
+418 steps (+1 source), **8m19s** (20:22:53 → 20:31:12 PDT 2026-10-11), log `build-x5.log`
+(not in the repository).
 `essentia_streaming_extractor_music.exe`: MD5 **`6f47bdfcaadfd4f510c5e1621c07945d`**.
 
-**Verification (2026-10-11 PDT, this box, solo process, no CPU cap; scripts in `spike-x5/`,
-run with `python -I`):**
+**Verification (2026-10-11 PDT, one machine, solo process, no CPU cap; scripts in `spike-x5/`,
+not in the repository, run with `python -I`):**
 
 - (i) 60 s 44.1 kHz stereo sine WAV, 2-arg call, `.4` vs `.5` main JSON: 4499 vs 4500 keys,
   the one extra key is `metadata.version.extractor_build`, **0 numeric values differ**
@@ -154,8 +155,8 @@ run with `python -I`):**
   lowlevel.loudness_ebu128, rhythm.beats_position, rhythm.beats_loudness`: 9 descriptors,
   337 KB, nothing outside the six prefixes (`rhythm.beats_loudness_band_ratio` correctly
   excluded by the prefix-plus-dot rule).
-- (v) **Real audio, five files from the local library** (MP3 "I Ran" 5:00, M4A Tiny Desk
-  concert, WMA "Get Born Again", a 78-rpm HD FLAC transfer, and a 25.7-minute live FLAC),
+- (v) **Real audio, five files** (a 5:00 MP3, an M4A live concert, a WMA, a 78-rpm HD FLAC
+  transfer, and a 25.7-minute live FLAC),
   `.4` vs `.5` with the identical 2-arg call: **key sets identical on all five except the one
   allowed key; zero non-numeric (string) differences.** Numeric differences were judged
   against run-to-run noise the way the `.3` section describes: three `.4` runs of the MP3 differ
@@ -182,7 +183,7 @@ run with `python -I`):**
   pattern (26–27 descriptors, 1–131 frames each); `mfcc`, `hpcp`, the band matrices,
   `loudness_ebu128.*` and `rhythm.beats_*` were identical across runs on every file.
 
-**Timing** (wall clock, one process, this box):
+**Timing** (wall clock, one process, one machine):
 
 | file | `.4` 2-arg | `.5` 2-arg | `.5` + JSON frames | `.5` + `--frames-bin` (all) |
 |---|---|---|---|---|
@@ -192,7 +193,7 @@ run with `python -I`):**
 
 Binary frames cost ~3.4 MB/min of audio (88.0 MB for 25.7 min; 17.4 MB vs 76.2 MB JSON for
 the MP3) and essentially no wall time; the curated `framesInclude` list is ~10× smaller again.
-A sine is not music — the real measurement is the 20-track slice on max (architect).
+A sine is not music — the real measurement is a 20-track slice of real audio.
 
 **Additive guarantee:** with two or three arguments `.5` executes the `.4` code paths; the only
 difference in any output is the `metadata.version.extractor_build` key, plus the run-to-run noise
@@ -228,7 +229,8 @@ Incremental build on `.5`'s object cache (`run-x6-build.sh`, one-shot scheduled 
 5 sources recompiled, **8m33s** (21:03:13 → 21:11:46 PDT 2026-10-24).
 `essentia_streaming_extractor_music.exe`: MD5 **`2fe852f564c894691e144697c6a0d200`**.
 
-**Verification** (evidence and method: `spike-x6/README.md`; 45-row corpus — every codec the
+**Verification** (evidence and method: `spike-x6/README.md`; `spike-x6/` is not in the
+repository; 45-row corpus — every codec the
 extractor's FFmpeg decodes, 44.1–192 kHz, mono/stereo, incomplete final frames, short and
 truncated files, 65,535-block FLAC — synthetic rows regenerating byte-identically, plus eight
 real files):
@@ -275,7 +277,7 @@ real files):
   `extractor_build`; 3-arg JSON frames byte-identical; the ESPB file differs in one byte, the
   header tag.
 
-Against the shipped `dist/truedat/ffmpeg.exe` (FFmpeg 8.x) AAC in MP4 decodes 288–867 frames
+Against the `dist/truedat/ffmpeg.exe` shipped then (FFmpeg 8.x; 9.1 ships now) AAC in MP4 decodes 288–867 frames
 shorter (8.x trims the end padding) and AAC/WMA differ in the last bits; both loaders are
 bit-exact against 7.1.1 there, so these are FFmpeg-version effects (`references.txt`).
 Not verified: an Opus decoder (none in this FFmpeg build), multichannel input, real files with
@@ -299,7 +301,7 @@ libavcodec's decoder holds the rest; a packet it refuses with `EAGAIN` is kept a
 the next receive; the drain packet is sent once; the `AVFrame` is reused across `reset()`,
 closing the leak noted below), which for every one-frame-per-packet codec is exactly `.5`'s
 downstream rhythm; and `StereoDemuxer` returns `NO_OUTPUT` when its output is full (one line,
-`stereodemuxer.cpp`, from the operator's review session). Gates: the fixtures in step form, a
+`stereodemuxer.cpp`). Gates: the fixtures in step form, a
 64-frames-per-packet scenario added; `luckynight.ape` as corpus row `r_ape` — `.6` loader
 byte-exact, `.5` loader 175,104 of 2,667,168 frames; the full extractor completes on it under
 the 2-arg call and the scan profile with length 60.48; `spike-x6/test_ape_regression.py` 3/3;
@@ -431,7 +433,7 @@ Incremental build (`run-x6-build.sh`, one-shot scheduled task, `-j6`). `essentia
 extractor_music.exe`: MD5 **`0fb6f804f8f53dad65c4c963e6447e47`** (`220d877`). It replaced
 the three-change build, `6af75d493dfb3b4949ec1fd433b4c58c` (`9844483`), which was never released.
 
-**Verification** (`spike-x6/`, against the `.6` drop 2 outputs on the strict gate tools —
+**Verification** (`spike-x6/`, not in the repository, against the `.6` drop 2 outputs on the strict gate tools —
 coverage, freshness and finite/non-finite checks — 45 decodable rows, 37 exactly repeating):
 
 - Every exactly-repeating row identical in the main output and byte-identical in the frames
@@ -616,8 +618,7 @@ gives a double at 285 or just under for a true double of 286–296, and 58–62 
 over. The vote, its agreement and every other value are computed exactly as before.
 
 **One file at -O3.** `algorithms/rhythm/tempocnnnative.cpp` — the translation unit the
-network compiles into — is built at `-O3`, everything else at `.8`'s flags (operator,
-2026-12-08). At `-O2`, GCC 13's "very cheap" vectorizer cost model declines any loop that
+network compiles into — is built at `-O3`, everything else at `.8`'s flags. At `-O2`, GCC 13's "very cheap" vectorizer cost model declines any loop that
 needs a scalar tail, and the convolution's loops run over a width known only at run time, so
 they stay scalar; at `-O3` they are vectorized with SSE2 (16 bytes: the build is still
 baseline x86-64, no `-march`, so no new CPU is needed). Measured on the network alone:
@@ -638,8 +639,8 @@ binary was built from.
 `501b0788433623d3eb1043b7726de305` (the profiler fix described next, profile
 `a36bac92bdc3480d2c189d56f0d3482c`), then this one (2026-12-09), which adds the octave relatives
 and changes nothing else: the same recipe, a newly recorded profile because the source changed.
-It passed its build verification test and is released for further testing and integration
-(operator, 2026-12-09). The build verification test: on the six rows that repeat exactly, the main output is
+It passed its build verification test and is released for further testing and integration.
+The build verification test: on the six rows that repeat exactly, the main output is
 byte-identical to `501b0788`'s with the four new keys left out, and the frames file is
 byte-identical; the relatives match values worked from Essentia's TensorFlow class sums over the
 same generated audio, three runs a clip, including tempos whose double is cut by the last class
@@ -655,7 +656,7 @@ gates under Verification were then repeated on this binary and hold (the last it
 phase began before network 2's closing total was recorded, so `5 network2` read 0 and the
 `5b tempocnn` total also carried network 2's tail and the tuning-system step. No saved value
 was affected (the profiler is off unless that variable is set, and truedat never sets it), but
-the operator ruled it fixed at once rather than in a later build. The fix is in
+it was fixed at once rather than in a later build. The fix is in
 `musicextractor.cpp` only and changes no output; the build is the same recipe with a newly
 recorded profile, because the old one's counters belong to the old source. Gated as a
 profiler-only change: on the six rows that repeat exactly, main output and frames file
@@ -668,8 +669,8 @@ different file (`eb34c3c0b45c5909f1a9ddb6b3517928`), byte-identical in output on
 values reproduce, bytes do not. The gates below were run on `136655f0`; the last item says
 what was repeated on `632eac70`.
 
-**Verification** (gate order as the task set it; every timed figure on a machine with no
-other extractor or build running):
+**Verification** (every timed figure on a machine with no other extractor or build
+running):
 
 - **Nothing else moves.** With the branch off, against `.8`, three passes each over the 29-track
   corpus `.8` was gated on: the 6 rows that repeat exactly are byte-identical in the main output
@@ -747,7 +748,7 @@ other extractor or build running):
     move is taken from them: the TempoCNN phase is 3.0 % of the profiled total over the 29
     tracks (2.9 % over two multi-hour tracks), and peak working set is 15.7 MiB higher with
     the branch on (15.0–16.3 over the 29 tracks).
-  - *Cost on a library scan* (2026-12-10). On a full pass over a library on another machine, the
+  - *Cost on a library scan* (2026-12-10). On a full pass over a real library, the
     extractor's CPU per minute of audio went up **about 1 %** from `.7` to `.9`, measured. That
     is both builds together: `.8` took about 2 % off and `.9` put about 3 % on. TempoCNN's own
     cost is the 3 %, not the 1 %.

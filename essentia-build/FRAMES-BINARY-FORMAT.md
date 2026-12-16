@@ -62,10 +62,11 @@ correct contents, just misnamed). A caller that opens its expected path gets fil
 with no diagnosis anywhere in the output.
 
 Mitigation, and it is load-bearing rather than incidental: **callers keep frames paths
-ASCII by construction.** truedat's C4 producer does this already — `CreateExtractorOutputPath`
-uses `--stage-dir` only when `IsAsciiPrintable(stageDir)` and otherwise falls back to
-`Path.GetTempFileName()`, and the profile file goes the same way — so a non-ASCII
-`--frames-bin` never reaches the extractor from truedat. Do not relax that guard without
+ASCII by construction.** truedat's C4 producer does this already. `CreateExtractorOutputPath`
+uses `--stage-dir` only when `IsAsciiPrintable(stageDir)`. Otherwise it falls back in two
+steps: first the default stage dir, `%TEMP%\.truedat-stage`, if that path is ASCII; then
+`Path.GetTempFileName()`. The frames and profile files sit beside that path, so they go the
+same way, and a non-ASCII `--frames-bin` never reaches the extractor from truedat. Do not relax that guard without
 fixing the writer.
 
 Fixing it properly means a wide-char open in `BinaryPoolOutput` (and `YamlOutput`), which is
@@ -76,7 +77,7 @@ visible to anyone writing a producer.
 
 Both outputs carry the build id, so a reader never needs an MD5 table:
 
-- main JSON: `metadata.version.extractor_build` = `"output-x64.5"` (string; `.4` and older have no such key)
+- main JSON: `metadata.version.extractor_build` = `"output-x64.N"` (string; `"output-x64.10"` today; `.4` and older have no such key)
 - ESPB header: the `tag` field holds the same string
 
 The constant is `MUSIC_EXTRACTOR_BUILD_ID` in `essentia-src/src/essentia/utils/extractor_music/extractor_version.h`.
@@ -150,8 +151,9 @@ beat. Two series of the same cadence have the same `count` for the same track.
 
 ## Worked example
 
-A real file: `essentia-build/spike-x5/sine_curated.bin`, written by `.5` for a 60 s 44.1 kHz
-stereo sine with `spike-x5/frames-curated.yaml` (the six-prefix `framesInclude` above).
+A real file: `essentia-build/spike-x5/sine_curated.bin` (not in the repository), written by
+`.5` for a 60 s 44.1 kHz stereo sine with `spike-x5/frames-curated.yaml` (not in the
+repository; the six-prefix `framesInclude` above).
 337,102 bytes, 9 descriptors. The first 96 bytes (`od -A d -t x1`):
 
 ```
@@ -199,7 +201,7 @@ informational.
 
 ### Checking a file
 
-`spike-x5/check_espb.py` (run with `python -I`) parses any ESPB v1 file, prints the table,
+`spike-x5/check_espb.py` (not in the repository; run with `python -I`) parses any ESPB v1 file, prints the table,
 verifies the layout invariants (table ends at `payloadOffset`, payloads contiguous, file size
 matches), and optionally cross-checks every descriptor against the extractor's `_frames` JSON
 for the same track (names, dims, counts, values within 1e-6 relative) and against an expected

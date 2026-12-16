@@ -43,7 +43,7 @@ incomplete) · **HYPOTHESIS** (plausible, unverified) · **OPEN** (unknown) ·
   They are stable scores, not per-track-reshuffled.
 - **Device SensMe channels are REGIONS on a 2-D arousal × valence canvas, NOT bins of the 10
   slots.** Channels overlap (a track appears in several). The STMO argmax does NOT predict the
-  device channel. Established by a live 52-track test on a Walkman (NW-ZX300 class).
+  device channel. Established by a live test on a Walkman (NW-ZX300 class).
 - That device shows **12 channels (no "Emotional")**: 7 mood (Energetic, Lounge, Dance, Extreme,
   Upbeat, Relax, Mellow) + 5 time-of-day (Morning, Daytime, Evening, Night, Midnight). Other
   Walkman models may differ.
@@ -55,7 +55,7 @@ incomplete) · **HYPOTHESIS** (plausible, unverified) · **OPEN** (unknown) ·
 
 The 10 STMO scores project cleanly onto a 2-D (valence, arousal) space. We fitted such a
 projection downstream via unsupervised PCA (standardize → project → scale to 0..1) and compared
-it against an Essentia-feature-based V/A estimate over ~100 random library tracks:
+it against an Essentia-feature-based V/A estimate over a random sample of library tracks:
 
 - **Arousal:** the two agree well — correlation ≈ 0.75 — and both track energy proxies
   (spectral centroid ≈ 0.6, danceability ≈ 0.4). Absolute scale differs (SMFM spread ~0.23 vs
@@ -82,7 +82,7 @@ Listed explicitly so stale copies of them (old scripts, old notes) can't re-ente
 - **Slot→channel name tables** (e.g. "slot 6 = Extreme", "slot 2 = Emotional") — REFUTED by the
   device test. No such mapping exists; channels are canvas regions, slots are model scores.
 - **"STMO's 4 sub-indices = temporal segments / per-quarter values"** — FALSIFIED. Raw-byte
-  verification across 362 tracks: all 4 replicas identical in 100% of cases.
+  verification: all 4 replicas identical on every track checked.
 - **"STBF = 12-tone chroma"** — FALSIFIED. Body argmax pins to fixed offsets regardless of
   musical key; it's a fixed-axis spectral feature vector.
 - **"12 TONE = 12 feature dimensions" / "= the SensMe channels"** — wrong; it's the 12 chromatic
