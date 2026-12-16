@@ -80,7 +80,19 @@ namespace Truedat.Store
         /// <summary>Distinct worker paths plus recognized walk skips. Unknown until all roots have been walked.</summary>
         public long? Found;
         public override long? Total => Found;
+        /// <summary>What the walk passed over and why, named up to <see cref="StoreResult.MaxListOutcomes"/>: hidden and system
+        /// items, macOS resource files, and folders that refused listing. None of it was ever a candidate, so none of it is in
+        /// <see cref="Found"/>, and a passed-over folder is named once, never its contents.</summary>
+        public List<StoreResultPassedOver> NeverScanned = new List<StoreResultPassedOver>();
+        /// <summary>How many passed-over items are counted but not named in <see cref="NeverScanned"/>.</summary>
+        public long NeverScannedOmitted;
+        /// <summary>The files under the roots that are neither audio nor a recognized skip, counted by extension in lower case
+        /// (<c>(none)</c> for a file without one). Counted, never named: they are mostly cover art and notes.</summary>
+        public SortedDictionary<string, long> OtherFiles = new SortedDictionary<string, long>(StringComparer.Ordinal);
     }
+
+    /// <summary>One item a folder walk passed over: <c>kind</c> is <c>folder</c> or <c>file</c>.</summary>
+    internal sealed class StoreResultPassedOver { public string Path = "", Kind = "", Reason = ""; }
 
     internal abstract class StoreResultPaths
     {
@@ -211,6 +223,36 @@ namespace Truedat.Store
             if (folder == null) return;
             folder.Found = found;
             WritePendingPaths();
+        }
+
+        /// <summary>The walk passed over a folder or a file it will never scan: named with its reason up to
+        /// <see cref="MaxListOutcomes"/>, counted past that. Nothing when no folder record is pending.</summary>
+        internal static void FolderPassedOver(string path, bool isFolder, string reason)
+        {
+            var folder = _scan?.Folder;
+            if (folder == null) return;
+            lock (folder)
+            {
+                if (folder.NeverScanned.Count >= MaxListOutcomes) { folder.NeverScannedOmitted++; return; }
+                folder.NeverScanned.Add(new StoreResultPassedOver
+                {
+                    Path = path ?? "", Kind = isFolder ? "folder" : "file",
+                    Reason = (reason ?? "").Replace((char)13, ' ').Replace((char)10, ' ').Trim(),
+                });
+            }
+        }
+
+        /// <summary>The walk met a file that is neither audio nor a recognized skip: counted under its extension.</summary>
+        internal static void FolderOtherFile(string extension)
+        {
+            var folder = _scan?.Folder;
+            if (folder == null) return;
+            var key = string.IsNullOrEmpty(extension) ? "(none)" : extension.ToLowerInvariant();
+            lock (folder)
+            {
+                folder.OtherFiles.TryGetValue(key, out var n);
+                folder.OtherFiles[key] = n + 1;
+            }
         }
 
         static void WritePendingPaths()
@@ -687,6 +729,24 @@ namespace Truedat.Store
                         }
                         w.WriteEndArray();
                         w.WriteNumber("outcomesOmitted", l.OutcomesOmitted);
+                        if (l is StoreResultFolder walk)
+                        {
+                            lock (walk)
+                            {
+                                w.WriteStartArray("neverScanned");
+                                foreach (var o in walk.NeverScanned)
+                                {
+                                    w.WriteStartObject();
+                                    w.WriteString("path", o.Path); w.WriteString("kind", o.Kind); w.WriteString("reason", o.Reason);
+                                    w.WriteEndObject();
+                                }
+                                w.WriteEndArray();
+                                w.WriteNumber("neverScannedOmitted", walk.NeverScannedOmitted);
+                                w.WriteStartObject("otherFiles");
+                                foreach (var kv in walk.OtherFiles) w.WriteNumber(kv.Key, kv.Value);
+                                w.WriteEndObject();
+                            }
+                        }
                         w.WriteEndObject();
                     }
                     if (r.Capture != null)
@@ -777,6 +837,13 @@ namespace Truedat.Store
                     r.Folder = new StoreResultFolder { Found = NL(li, "found") };
                     if (li.TryGetProperty("roots", out var roots) && roots.ValueKind == JsonValueKind.Array)
                         r.Folder.Roots = roots.EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
+                    if (li.TryGetProperty("neverScanned", out var nsc) && nsc.ValueKind == JsonValueKind.Array)
+                        foreach (var o in nsc.EnumerateArray())
+                            r.Folder.NeverScanned.Add(new StoreResultPassedOver { Path = Str(o, "path"), Kind = Str(o, "kind"), Reason = Str(o, "reason") });
+                    r.Folder.NeverScannedOmitted = L(li, "neverScannedOmitted");
+                    if (li.TryGetProperty("otherFiles", out var of) && of.ValueKind == JsonValueKind.Object)
+                        foreach (var kv in of.EnumerateObject())
+                            if (kv.Value.ValueKind == JsonValueKind.Number) r.Folder.OtherFiles[kv.Name] = kv.Value.GetInt64();
                 }
                 if (r.Paths is StoreResultPaths paths)
                 {

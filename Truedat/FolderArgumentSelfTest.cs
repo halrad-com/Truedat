@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 namespace Truedat
 {
@@ -84,10 +87,9 @@ namespace Truedat
                 @"D:\Music2", @"E:\Music", @"E:\" }, _ => true, Special, _ => { }, out var selected, out missing);
             assert(missing == null && batch.SequenceEqual(new[] { @"D:\Music\Jazz", real, @"D:\Music\Live", @"D:\Music2", @"E:\Music", @"E:\" }),
                 "folder-arg: keep each selection once, including a drive root and a sibling with a similar name");
-            assert(!Program.DescendIntoFolder(@"D:\Music\Jazz", FileAttributes.Directory, selected)
-                && !Program.DescendIntoFolder(@"d:\music\live\", FileAttributes.Directory, selected)
-                && Program.DescendIntoFolder(@"D:\Music\Other", FileAttributes.Directory, selected),
-                "folder-arg: a nested selection has its own walk, regardless of the order selected");
+            assert(selected.Contains(global::Truedat.Store.CanonicalPath.Root(@"d:\music\live\"))
+                && !selected.Contains(global::Truedat.Store.CanonicalPath.Root(@"D:\Music\Other")),
+                "folder-arg: a nested selection is known as selected in any spelling, so its parent's walk leaves it to its own");
 
             batch = Program.ResolveScanFolders(new[] { real, @"D:\Music\Offline" }, p => p == real,
                 Special, _ => { }, out _, out missing);
@@ -97,17 +99,102 @@ namespace Truedat
                 && !Program.TryValidateArgValues(new[] { "--folder", real, "--folder" }, 0, out _),
                 "folder-arg: each --folder, /folder or -folder takes its own argument");
 
-            const FileAttributes systemFolder = FileAttributes.Directory | FileAttributes.System | FileAttributes.Hidden;
-            const string link = @"C:\Public\Documents\My Music";
-            assert(!Program.DescendIntoFolder(link, systemFolder | FileAttributes.ReparsePoint, selected)
-                && Program.DescendIntoFolder(link, systemFolder, selected)
-                && Program.DescendIntoFolder(link, FileAttributes.Directory | FileAttributes.ReparsePoint, selected),
-                "folder-arg: bypass the hidden system junctions under Public without dropping real folders or ordinary links");
+            // What the walk passes over, from an entry's attributes and name alone.
+            const FileAttributes dir = FileAttributes.Directory;
+            const FileAttributes hs = FileAttributes.Hidden | FileAttributes.System;
+            assert(Program.PassOverReason("System Volume Information", dir | hs, true) == "system folder"
+                && Program.PassOverReason("$RECYCLE.BIN", dir | hs, true) == "system folder"
+                && Program.PassOverReason("My Music", dir | hs | FileAttributes.ReparsePoint, true) == "system folder",
+                "folder-walk: a system folder is passed over, link or not, the one at every drive root included");
+            assert(Program.PassOverReason(".cache", dir | FileAttributes.Hidden, true) == "hidden folder"
+                && Program.PassOverReason("desktop.ini", hs | FileAttributes.Archive, false) == "system file"
+                && Program.PassOverReason("old.mp3", FileAttributes.Hidden | FileAttributes.Archive, false) == "hidden file",
+                "folder-walk: so is anything hidden, folder or file");
+            assert(Program.PassOverReason("._track.mp3", FileAttributes.Archive, false) == "macOS resource file"
+                && Program.PassOverReason("._Live", dir, true) == null,
+                "folder-walk: a macOS resource file carries its track's extension and holds no audio; a folder of that name is a folder");
+            assert(Program.PassOverReason("Jazz", dir, true) == null
+                && Program.PassOverReason("Linked", dir | FileAttributes.ReparsePoint, true) == null
+                && Program.PassOverReason("track.mp3", FileAttributes.Archive | FileAttributes.ReadOnly, false) == null,
+                "folder-walk: an ordinary folder, an ordinary link and a read-only track are taken");
+
+            TestWalk(assert);
 
             // The real thing, on whatever machine runs this: Windows either has a Music folder or reports none.
             string here = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
             got = Program.ResolveFolderArgument("music", _ => false, Environment.GetFolderPath, out _);
             assert(got == (string.IsNullOrEmpty(here) ? "music" : here), $"folder-arg: on this machine it reads what Windows reports ({got})");
+        }
+
+        /// <summary>A real walk over a tree that holds a hidden folder, a system file, a hidden track, a macOS resource
+        /// file, a nested selection and a folder this user may not list.</summary>
+        static void TestWalk(Action<bool, string> assert)
+        {
+            var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "walk-" + Guid.NewGuid().ToString("N"));
+            string? locked = null;
+            FileSystemAccessRule? deny = null;
+            try
+            {
+                string Dir(string rel) => Directory.CreateDirectory(Path.Combine(root, rel)).FullName;
+                string Touch(string rel, FileAttributes add = 0)
+                {
+                    var p = Path.Combine(root, rel);
+                    File.WriteAllText(p, "");
+                    if (add != 0) File.SetAttributes(p, File.GetAttributes(p) | add);
+                    return p;
+                }
+                var music = Dir("Music");
+                var jazz = Dir(@"Music\Jazz");
+                Dir(@"Music\Rock");
+                var cache = Dir(@"Music\.cache");
+                new DirectoryInfo(cache).Attributes |= FileAttributes.Hidden;
+                Touch(@"Music\.cache\inside.mp3");
+                var song = Touch(@"Music\Rock\song.mp3");
+                var tune = Touch(@"Music\Jazz\tune.flac");
+                var fork = Touch(@"Music\Rock\._song.mp3");
+                var hidden = Touch(@"Music\Rock\old.mp3", FileAttributes.Hidden);
+                var ini = Touch(@"Music\desktop.ini", FileAttributes.Hidden | FileAttributes.System);
+                locked = Dir(@"Music\Locked");
+                Touch(@"Music\Locked\x.mp3");
+                var me = WindowsIdentity.GetCurrent().User!;
+                deny = new FileSystemAccessRule(me, FileSystemRights.ListDirectory, AccessControlType.Deny);
+                var acl = Directory.GetAccessControl(locked);
+                acl.AddAccessRule(deny);
+                Directory.SetAccessControl(locked, acl);
+
+                var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                    { global::Truedat.Store.CanonicalPath.Root(music), global::Truedat.Store.CanonicalPath.Root(jazz) };
+                var passed = new List<(string Path, bool Folder, string Reason)>();
+                var taken = Program.WalkScanFolder(music, selected, (p, f, r) => passed.Add((p, f, r)), _ => true).ToList();
+                assert(taken.Count == 1 && taken[0] == song,
+                    $"folder-walk: only the ordinary track is taken; the nested selection is left to its own walk ({string.Join(" | ", taken)})");
+                bool Has(string p, bool f, string r) => passed.Exists(x => x.Path == p && x.Folder == f && x.Reason.StartsWith(r, StringComparison.Ordinal));
+                assert(Has(cache, true, "hidden folder") && Has(fork, false, "macOS resource file") && Has(hidden, false, "hidden file") && Has(ini, false, "system file"),
+                    $"folder-walk: each item passed over is named with its reason ({string.Join(" | ", passed.Select(x => x.Reason + ": " + x.Path))})");
+                assert(Has(locked, true, "folder could not be read"),
+                    "folder-walk: a folder that refuses listing is named and passed over, and the walk goes on");
+                assert(passed.Count == 5 && !passed.Exists(x => x.Path.EndsWith("inside.mp3", StringComparison.Ordinal) || x.Path == jazz),
+                    $"folder-walk: nothing inside a passed-over folder is listed, and a selection is never called passed over ({passed.Count})");
+                assert(Program.WalkScanFolder(jazz, selected, (_, _, _) => { }, _ => true).SequenceEqual(new[] { tune }),
+                    "folder-walk: the nested selection's own walk takes its track");
+
+                bool Throws(Func<string, bool> answers, string folder)
+                {
+                    try { Program.WalkScanFolder(folder, selected, (_, _, _) => { }, answers).ToList(); return false; }
+                    catch (UnauthorizedAccessException) { return true; }
+                }
+                assert(Throws(_ => false, music), "folder-walk: once the drive or share stops answering, a folder that cannot be read ends the walk");
+                assert(Throws(_ => true, locked), "folder-walk: a selected folder that cannot be read is never passed over");
+            }
+            catch (Exception ex) { assert(false, "folder-walk: threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                if (locked != null && deny != null)
+                {
+                    try { var acl = Directory.GetAccessControl(locked); acl.RemoveAccessRule(deny); Directory.SetAccessControl(locked, acl); } catch { }
+                }
+                try { Directory.Delete(root, true); } catch { }
+            }
         }
     }
 }

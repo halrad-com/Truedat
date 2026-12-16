@@ -48,7 +48,8 @@ null. A count not known yet is null, never 0.
 | Block | Holds |
 |---|---|
 | `analysis` | `tracks`: the library's analyzed tracks. `behindThisBuild`: how many `--refresh-chroma` would analyze again with this extractor |
-| `list` (a `--file-list` run, verb `scan-list`) | `path`, `listed`, then `analyzed`, `current`, `excluded`, `skipped`, `failed`, `notFound` and `notExamined`, which add up to `listed`. `outcomes` names the failed and missing paths, up to 1,000; `outcomesOmitted` counts the rest |
+| `list` (a `--file-list` run, verb `scan-list`) | `path`, `listed`, then `analyzed`, `current`, `excluded`, `skipped`, `failed`, `notFound` and `notExamined`, which add up to `listed`. `outcomes` names the failed, missing and skipped paths with their reasons, up to 1,000; `outcomesOmitted` counts the rest |
+| `folder` (a `--folder` run, verb `scan`) | `roots`, `found`, then the same seven counts, which add up to `found`; `found` and `notExamined` stay null when the walk did not finish. `outcomes` names failed, missing, skipped and excluded paths, failed and missing first, up to 1,000. `neverScanned` names what the walk passed over (`path`, `kind` `folder` or `file`, `reason`: hidden, system, a macOS resource file, or a folder that could not be read), up to 1,000, with `neverScannedOmitted`; `otherFiles` counts every other file by lower-case extension. Neither is part of `found` |
 
 ## What is in it
 

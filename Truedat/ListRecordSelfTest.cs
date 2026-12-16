@@ -170,6 +170,35 @@ namespace Truedat
                     && excluded.Folder.Outcomes.Exists(o => o.Outcome == "excluded" && o.Path == "excluded.flac" && o.Reason == "my rule"),
                     "folder-record: an exclusion names its rule and counts once");
 
+                // What the walk passed over is named with its reason, apart from the counts: none of it was ever a candidate,
+                // so it is not part of found. Other files are counted by extension, never named.
+                StoreResult.BeginScanWithoutStore(catalog, null, "2026-11-21T00:00:00.0000000Z");
+                StoreResult.BeginFolders(roots);
+                StoreResult.FolderPassedOver(@"D:\System Volume Information", true, "system folder");
+                StoreResult.FolderPassedOver(@"D:\Music\._track.mp3", false, "macOS resource file");
+                StoreResult.FolderOtherFile(".jpg"); StoreResult.FolderOtherFile(".JPG"); StoreResult.FolderOtherFile(".mpa"); StoreResult.FolderOtherFile("");
+                StoreResult.FolderWalked(0);
+                var walkedOnly = Raw(record).GetProperty("folder");
+                assert(walkedOnly.TryGetProperty("neverScanned", out var ns) && ns.GetArrayLength() == 2 && Num(walkedOnly, "found") == 0,
+                    "folder-record: the pending record already names what the walk passed over, and found does not count it");
+                StoreResult.FinishScan(0);
+                var nr = StoreResult.TryRead(record, out var never) ? never.Folder : null;
+                assert(nr != null && nr.NeverScanned.Count == 2 && nr.NeverScannedOmitted == 0
+                    && nr.NeverScanned.Exists(o => o.Path == @"D:\System Volume Information" && o.Kind == "folder" && o.Reason == "system folder")
+                    && nr.NeverScanned.Exists(o => o.Path == @"D:\Music\._track.mp3" && o.Kind == "file" && o.Reason == "macOS resource file"),
+                    $"folder-record: each passed-over folder and file reads back with its kind and reason ({nr?.NeverScanned.Count})");
+                assert(nr != null && nr.OtherFiles.Count == 3 && nr.OtherFiles[".jpg"] == 2 && nr.OtherFiles[".mpa"] == 1 && nr.OtherFiles["(none)"] == 1,
+                    $"folder-record: other files are counted by extension in lower case, and a file with none has its own count ({(nr == null ? "" : string.Join(", ", nr.OtherFiles.Select(kv => kv.Key + "=" + kv.Value)))})");
+
+                StoreResult.BeginScanWithoutStore(catalog, null, "2026-11-21T00:00:00.0000000Z");
+                StoreResult.BeginFolders(roots);
+                for (int i = 0; i < StoreResult.MaxListOutcomes + 2; i++) StoreResult.FolderPassedOver(i + ".mp3", false, "hidden file");
+                StoreResult.FolderWalked(0);
+                StoreResult.FinishScan(0);
+                assert(StoreResult.TryRead(record, out var capped) && capped.Folder != null
+                    && capped.Folder.NeverScanned.Count == StoreResult.MaxListOutcomes && capped.Folder.NeverScannedOmitted == 2,
+                    "folder-record: past the name limit what was passed over is still counted");
+
                 // A full skip ledger must leave room for a later worker failure.
                 StoreResult.BeginScan(store, "2026-11-21T00:00:00.0000000Z");
                 StoreResult.BeginFolders(roots);

@@ -5856,20 +5856,29 @@ namespace Truedat
                         Console.Error.WriteLine($"  WARNING: exclusion rule ignored — {flDiag}");
                 }
 
-                int walkSkipped = 0;
+                int walkSkipped = 0, walkPassedOver = 0;
                 if (folderMode)
                 {
                     global::Truedat.Store.StoreResult.BeginFolders(folderPaths);
                     var walked = new List<string>();
+                    // Hidden and system items, macOS resource files and folders that refuse listing are named in the run
+                    // record. Only a folder that could not be read is printed: it may hold music this run did not see.
+                    void PassOver(string path, bool isFolder, string why)
+                    {
+                        walkPassedOver++;
+                        global::Truedat.Store.StoreResult.FolderPassedOver(path, isFolder, why);
+                        if (why.StartsWith(UnreadableFolderReason, StringComparison.Ordinal)) Console.Error.WriteLine($"[passed over] {path} - {why}");
+                        else if (_audit) Console.Error.WriteLine($"[passed over: {why}] {path}");
+                    }
                     foreach (var folderPath in folderPaths)
                     {
                         Console.Error.WriteLine($"Walking folder: {folderPath}");
                         try
                         {
-                            foreach (var p in WalkScanFolder(folderPath, selectedRoots))
+                            foreach (var p in WalkScanFolder(folderPath, selectedRoots, PassOver))
                             {
                                 var ext = Path.GetExtension(p);
-                                if (string.IsNullOrEmpty(ext)) continue;
+                                if (string.IsNullOrEmpty(ext)) { global::Truedat.Store.StoreResult.FolderOtherFile(""); continue; }
                                 if (AudioExtensions.Contains(ext)) { walked.Add(p); continue; }
                                 // Non-audio: ledger the recognized structural types (DSD / video /
                                 // playlist-redirector) so a .mp4 / .m3u in the tree is visible rather
@@ -5883,6 +5892,7 @@ namespace Truedat
                                     AppendSkipped(flSkippedPath, p, ext, folderSkip);
                                     Console.Error.WriteLine($"[skipped {StructuralSkipConsoleTag(folderSkip)}] {p}");
                                 }
+                                else global::Truedat.Store.StoreResult.FolderOtherFile(ext);
                             }
                         }
                         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -5896,7 +5906,8 @@ namespace Truedat
                     }
                     filePaths = walked;
                     Console.Error.WriteLine($"  Found {filePaths.Count} audio file(s)" +
-                        (walkSkipped > 0 ? $" (skipped {walkSkipped} non-audio: DSD/video/playlist — see mbxmoods-skipped.csv)" : ""));
+                        (walkSkipped > 0 ? $" (skipped {walkSkipped} non-audio: DSD/video/playlist — see mbxmoods-skipped.csv)" : "") +
+                        (walkPassedOver > 0 ? $"; passed over {walkPassedOver} hidden, system or unreadable item(s)" + (_audit ? "" : " (--audit lists each)") : ""));
                 }
                 else if (fileListPaths.Count > 1)
                 {
@@ -9364,27 +9375,53 @@ namespace Truedat
             return folders;
         }
 
-        // Windows denies enumeration of legacy aliases like Public\Documents\My Music.
-        // Skip those links during recursion. A real directory that cannot be read still fails the walk.
-        // A selected subfolder gets its own walk, even when the parent was selected first.
-        internal static bool DescendIntoFolder(string path, FileAttributes attributes, HashSet<string> selectedRoots)
+        /// <summary>The reason a folder walk gives for a folder it could not list.</summary>
+        internal const string UnreadableFolderReason = "folder could not be read";
+
+        /// <summary>Why a folder walk passes over an entry and never scans it, or null to take it. Anything hidden or system
+        /// is passed over: the system folder at every drive root, the recycle bin, the junctions Windows keeps under Public,
+        /// desktop.ini, and whatever a person has hidden. So is a macOS resource file (<c>._</c> before the track's own name),
+        /// which carries the track's extension and holds no audio. A selected folder is never asked: it was chosen.</summary>
+        internal static string? PassOverReason(string name, FileAttributes attributes, bool isFolder)
         {
-            const FileAttributes mask = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
-            return (attributes & mask) != mask && !selectedRoots.Contains(global::Truedat.Store.CanonicalPath.Root(path));
+            string what = isFolder ? "folder" : "file";
+            if ((attributes & FileAttributes.System) != 0) return "system " + what;
+            if ((attributes & FileAttributes.Hidden) != 0) return "hidden " + what;
+            if (!isFolder && name.StartsWith("._", StringComparison.Ordinal)) return "macOS resource file";
+            return null;
         }
 
-        static IEnumerable<string> WalkScanFolder(string folder, HashSet<string> selectedRoots)
+        /// <summary>Every file under <paramref name="folder"/> the scan may take. A selected folder below it is left to its own
+        /// walk. What is passed over goes to <paramref name="passOver"/> (path, is a folder, reason): a hidden or system item
+        /// (<see cref="PassOverReason"/>), named once and never entered, and a folder that refuses listing while the drive or
+        /// share it sits on still answers, after which the walk goes on. The selected folder itself refusing, or any folder
+        /// refusing once its root has stopped answering (<paramref name="rootAnswers"/>, <see cref="ProbeRootReachable"/> by
+        /// default), throws: nothing more under it can be read, and a run must not take that for a finished walk.</summary>
+        internal static IEnumerable<string> WalkScanFolder(string folder, HashSet<string> selectedRoots,
+            Action<string, bool, string> passOver, Func<string, bool>? rootAnswers = null)
         {
+            rootAnswers ??= root => ProbeRootReachable(root, out _);
+            var top = new DirectoryInfo(folder);
             var pending = new Stack<DirectoryInfo>();
-            pending.Push(new DirectoryInfo(folder));
+            pending.Push(top);
             while (pending.Count > 0)
             {
-                foreach (var entry in pending.Pop().EnumerateFileSystemInfos())
+                var dir = pending.Pop();
+                FileSystemInfo[] entries;
+                try { entries = dir.GetFileSystemInfos(); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                 {
-                    if (entry is DirectoryInfo child)
-                    {
-                        if (DescendIntoFolder(child.FullName, child.Attributes, selectedRoots)) pending.Push(child);
-                    }
+                    if (ReferenceEquals(dir, top) || !rootAnswers(ReachabilityRoot(dir.FullName))) throw;
+                    passOver(dir.FullName, true, UnreadableFolderReason + ": " + (ex is UnauthorizedAccessException ? "access denied" : ex.Message));
+                    continue;
+                }
+                foreach (var entry in entries)
+                {
+                    bool isFolder = entry is DirectoryInfo;
+                    if (isFolder && selectedRoots.Contains(global::Truedat.Store.CanonicalPath.Root(entry.FullName))) continue;
+                    var why = PassOverReason(entry.Name, entry.Attributes, isFolder);
+                    if (why != null) passOver(entry.FullName, isFolder, why);
+                    else if (isFolder) pending.Push((DirectoryInfo)entry);
                     else yield return entry.FullName;
                 }
             }

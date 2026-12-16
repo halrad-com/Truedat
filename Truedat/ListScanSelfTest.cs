@@ -173,6 +173,30 @@ namespace Truedat
                     && before.SequenceEqual(File.ReadAllBytes(relCatalog)),
                     "folder-record: an empty walk replaces the previous result and leaves the catalog alone");
 
+                // Cruft is passed over and named, other files are counted by extension, and none of it starts an analysis.
+                var cruft = Directory.CreateDirectory(Path.Combine(root, "cruft")).FullName;
+                var hiddenDir = Directory.CreateDirectory(Path.Combine(cruft, ".hidden")).FullName;
+                new DirectoryInfo(hiddenDir).Attributes |= FileAttributes.Hidden;
+                File.WriteAllText(Path.Combine(hiddenDir, "inside.mp3"), "");
+                File.WriteAllText(Path.Combine(cruft, "._song.mp3"), "");
+                var ini = Path.Combine(cruft, "desktop.ini");
+                File.WriteAllText(ini, "");
+                File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
+                File.WriteAllText(Path.Combine(cruft, "cover.jpg"), "");
+                File.WriteAllText(Path.Combine(cruft, "old.mpa"), "");
+                var cruftRun = RunChild(exe, work, "--no-config --no-store --folder " + Q(cruft) + " --moods " + Q(relCatalog), out int cruftExit);
+                File.WriteAllText(Path.Combine(root, "cruft.log"), cruftRun);
+                Check(cruftExit == 0 && cruftRun.Contains("passed over 3"),
+                    $"folder-walk-cli: the run passes over three items and says so in one line (exit {cruftExit})");
+                Check(StoreResult.TryRead(record, out var cr) && cr.Folder != null && cr.Folder.Found == 0 && cr.Folder.Analyzed == 0
+                    && cr.Folder.NeverScanned.Count == 3
+                    && cr.Folder.NeverScanned.Exists(o => o.Path == hiddenDir && o.Kind == "folder" && o.Reason == "hidden folder")
+                    && cr.Folder.NeverScanned.Exists(o => o.Path == Path.Combine(cruft, "._song.mp3") && o.Reason == "macOS resource file")
+                    && cr.Folder.NeverScanned.Exists(o => o.Path == ini && o.Reason == "system file")
+                    && cr.Folder.OtherFiles.TryGetValue(".jpg", out var jpg) && jpg == 1
+                    && cr.Folder.OtherFiles.TryGetValue(".mpa", out var mpa) && mpa == 1,
+                    "folder-walk-cli: the record names what was passed over and counts the other files by extension");
+
                 var refused = RunChild(exe, work, "--no-config --no-store --folder absent --folder . --moods " + Q(relCatalog), out int refusedExit);
                 Check(refusedExit != 0 && refused.Contains("Folder not found: absent") && !refused.Contains("Walking folder:"),
                     "scan-path: an absent first folder stops the run before the second is walked");

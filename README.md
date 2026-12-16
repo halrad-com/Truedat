@@ -85,6 +85,8 @@ Repeat `--folder` to scan several folders in one run. Truedat checks every selec
 
 Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or `MyMusic`) is your Windows Music folder, and `--moods library` is the catalog beside the library (the XML named on the command line, or the one truedat finds). Each word is read that way only when no folder or file of that name exists, and the run prints the path it resolved to. A folder scan covers everything under the folder, including files that are not in your MusicBee library; exclusion rules apply as in any scan.
 
+The walk leaves out anything hidden or system, such as the `System Volume Information` folder and the recycle bin at a drive root, `desktop.ini`, and the `._` resource files a Mac leaves beside each track. A folder it is not allowed to list is passed over and named, and the scan goes on. If the folder you selected cannot be read, or its drive or share stops answering, the run stops instead.
+
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
 `--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 1 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
@@ -175,6 +177,8 @@ The store is a SQLite file, `truedat.db`, beside the catalog. It holds everythin
 A `--folder` scan keeps the `scan` verb and adds a `folder` block. It records the selected `roots` and the same seven counts. They add up to `found`, which includes recognized skips such as DSD files and playlists. Unrelated files such as cover art do not count. If the walk is interrupted, `found` and `notExamined` stay null. A finished walk with no audio reports its skips and leaves the catalog alone.
 
 `folder.outcomes` names up to 1,000 failed, missing, skipped or excluded paths with reasons. Failed and missing paths take priority. `outcomesOmitted` counts the names that did not fit.
+
+`folder.neverScanned` names what the walk passed over and will never scan, up to 1,000, each with its `path`, its `kind` (`folder` or `file`) and its `reason`: a hidden or system item, a macOS resource file, or a folder that could not be read. A passed-over folder is named once, not its contents. `neverScannedOmitted` counts what did not fit. `folder.otherFiles` counts the remaining files by extension, such as cover art, notes, or an audio format truedat does not take. None of these are part of `found`.
 
 ```cmd
 REM Fill a store from a catalog and the lists beside it; safe to repeat
