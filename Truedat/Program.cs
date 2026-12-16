@@ -1348,51 +1348,83 @@ namespace Truedat
                 Console.WriteLine();
                 Environment.ExitCode = 1;
             }
+            int width = ConfigWindowWidth();
             if (cfg.Values.Count == 0)
                 Console.WriteLine("  No settings in force - every flag uses its built-in default.");
             else
             {
                 Console.WriteLine("  In force:");
-                foreach (var s in TruedatConfig.Settings)
-                    if (cfg.Values.TryGetValue(s.Key, out var v))
-                        Console.WriteLine($"    {s.Key,-18} {v,-22} (default {s.Default})");
+                foreach (var line in ConfigListingLines(cfg.Values, width, inForce: true)) Console.WriteLine(line);
             }
             Console.WriteLine();
-            // Every key, with what it is NOW and what it would be untouched. The listing used
-            // to enumerate keys and nothing else, so "every flag uses its built-in default"
-            // named a state it then declined to show — you could read the whole screen and
-            // still not know what any of it does when left alone.
             Console.WriteLine("  Settable (a typed flag always wins over these):");
-            foreach (var line in ConfigListingLines(cfg.Values, ReportWidth)) Console.WriteLine(line);
+            foreach (var line in ConfigListingLines(cfg.Values, width)) Console.WriteLine(line);
             Console.WriteLine();
             Console.WriteLine("  truedat --config <key> <value>   set it");
             Console.WriteLine("  truedat --config reset           remove the file");
             Console.WriteLine("  truedat --no-config              ignore it for one run");
         }
 
-        /// <summary>The settable keys for bare <c>--config</c>: per key, the key and the value in force on one line, what it does and
-        /// what it accepts wrapped beneath it, every line inside <paramref name="width"/>. It was a five-column table whose rows ran past
-        /// 200 columns, so a console wrapped every row and the store/edges values read as the off-switch rows around them (operator,
-        /// 2026-10-25: "its full fucking screen and still cant fucking read it"). A value the config file sets is marked, because on
-        /// a screen of defaults the changed one is the one the operator is looking for.</summary>
-        internal static List<string> ConfigListingLines(IDictionary<string, string> values, int width)
+        // A file or pipe has no display width. Let the reader choose how to wrap it.
+        static int ConfigWindowWidth()
         {
-            string header = "    " + "key".PadRight(17) + " " + "value".PadRight(10) + " what it does";
-            var lines = new List<string> { header.Length <= width ? header : "    " + "key".PadRight(17) + " value" };
-            bool anySet = false;
+            try
+            {
+                int columns = Console.IsOutputRedirected ? 0 : Console.WindowWidth;
+                return columns > 0 ? columns : int.MaxValue;
+            }
+            catch (IOException) { return int.MaxValue; }
+        }
+
+        internal static List<string> ConfigListingLines(IDictionary<string, string> values, int width, bool inForce = false)
+        {
+            var rows = new List<(string Key, string Value, string Help)>();
+            if (!inForce) rows.Add(("key", "value", "what it does"));
             foreach (var s in TruedatConfig.Settings)
             {
                 bool set = values.TryGetValue(s.Key, out var v);
-                anySet |= set;
-                string value = set ? v + " *" : s.Default;
-                string head = "    " + s.Key.PadRight(17) + " " + value;
-                string one = "    " + s.Key.PadRight(17) + " " + value.PadRight(10) + " " + s.Help;
-                if (value.Length <= 10 && one.Length <= width) { lines.Add(one); continue; }
-                if (head.Length <= width) lines.Add(head);
-                else { lines.Add("    " + s.Key); lines.Add("        " + value); }
-                foreach (var l in WrapNote(s.Help, Math.Max(20, width - 8))) lines.Add("        " + l);
+                if (inForce)
+                {
+                    if (set) rows.Add((s.Key, v!, $"(default {s.Default})"));
+                }
+                else rows.Add((s.Key, set ? v + " *" : s.Default, s.Help));
             }
-            if (anySet) lines.Add("    * set in the config file");
+
+            var lines = new List<string>();
+            if (rows.Count == 0) return lines;
+            int valueAt = 4 + rows.Max(r => r.Key.Length) + 2;
+            int helpAt = Math.Min(valueAt + rows.Max(r => r.Value.Length) + 2,
+                Math.Max(valueAt + "value".Length + 1, width - rows.Max(r => r.Help.Length)));
+
+            foreach (var (key, value, help) in rows)
+            {
+                // Give up column padding before moving any text onto another line.
+                int pairLength = key.Length + 1 + value.Length;
+                bool fits = pairLength + 1 + help.Length <= width;
+                int pairRoom = fits ? width - 1 - help.Length : width;
+                if (pairLength <= pairRoom)
+                {
+                    string label = new string(' ', Math.Min(4, pairRoom - pairLength)) + key;
+                    string head = label.PadRight(Math.Min(valueAt, pairRoom - value.Length)) + value;
+                    if (fits)
+                    {
+                        int start = Math.Min(width - help.Length, Math.Max(head.Length + 1, helpAt));
+                        lines.Add(head.PadRight(start) + help);
+                        continue;
+                    }
+                    lines.Add(head);
+                }
+                else
+                {
+                    lines.Add(key.PadLeft(Math.Min(width, key.Length + 4)));
+                    lines.Add(value.PadLeft(Math.Min(width, value.Length + 8)));
+                }
+                if (key == "key") continue;
+                int indent = Math.Min(8, help.Length <= width ? width - help.Length : width / 4);
+                string prefix = new string(' ', indent);
+                foreach (var part in WrapNote(help, width - indent)) lines.Add(prefix + part);
+            }
+            if (!inForce && values.Count > 0) lines.Add("    * set in the config file");
             return lines;
         }
 
@@ -24785,15 +24817,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(!string.IsNullOrWhiteSpace(cs.Default),
                         $"config: '{cs.Key}' declares its built-in default");
 
-                // --config fits the window: every line inside the width, and each key's value in force on the key's own line.
-                foreach (int cw in new[] { 40, 78 })
+                // Use the available columns before splitting a setting across lines.
+                var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                int exactWidth = TruedatConfig.Settings.Max(s => s.Key.Length + s.Default.Length + s.Help.Length + 2);
+                foreach (int cw in new[] { 40, 78, 80, exactWidth - 1, exactWidth, 100, 120, 180, int.MaxValue })
                 {
-                    var cl = ConfigListingLines(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), cw);
-                    int widest = 0; foreach (var l in cl) widest = Math.Max(widest, l.Length);
-                    Assert(widest <= cw, $"config-listing: every line fits {cw} columns (widest {widest})");
-                    string storeHead = "    " + "store".PadRight(17) + " " + (cw >= 78 ? "false".PadRight(10) + " write the store every scan" : "false");
-                    Assert(cl.Contains(storeHead), $"config-listing: store's value sits on the key's own line at {cw} columns ({string.Join(" | ", cl.FindAll(l => l.Contains("store")))})");
-                    Assert(cl.Exists(l => l.StartsWith("    " + "edges".PadRight(17) + " true", StringComparison.Ordinal)), $"config-listing: edges' value sits on the key's own line at {cw} columns");
+                    var cl = ConfigListingLines(defaults, cw);
+                    Assert(cl.All(line => line.Length <= cw), $"config-listing: every line fits {cw} columns");
+                    foreach (var setting in TruedatConfig.Settings)
+                    {
+                        string row = cl.First(line => line.TrimStart().StartsWith(setting.Key + " ", StringComparison.Ordinal));
+                        Assert(row.Contains(setting.Default), $"config-listing: {setting.Key} keeps its value at {cw} columns");
+                        if (setting.Key.Length + setting.Default.Length + setting.Help.Length + 2 <= cw)
+                            Assert(row.EndsWith(setting.Help, StringComparison.Ordinal), $"config-listing: {setting.Key} fits on one line at {cw} columns");
+                    }
+                    Assert((cl.Count == TruedatConfig.Settings.Length + 1) == (cw >= exactWidth),
+                        $"config-listing: defaults wrap only when a row needs more than {cw} columns");
                 }
                 // -v environment check: the extractor reads as its build name and whether it is current; ffmpeg as its version token.
                 Assert(ExtractorBuildLabel(LatestExtractorMd5) == "output-x64.10 (current)", $"env: the current extractor is labelled current ({ExtractorBuildLabel(LatestExtractorMd5)})");
@@ -24838,8 +24877,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // code set earlier (3) stands. It used to drop to 1 for two months behind a comment saying source loss outranks it.
                 Assert(ExitAfterFailedTracks(3, sourceLost: true) == 3 && ExitAfterFailedTracks(0, sourceLost: false) == 6,
                     $"exit: source loss keeps 3 over a failure count ({ExitAfterFailedTracks(3, true)}), failures alone exit 6 ({ExitAfterFailedTracks(0, false)})");
-                var clSet = ConfigListingLines(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["store"] = "false" }, 78);
-                Assert(clSet.Contains("    " + "store".PadRight(17) + " " + "false *".PadRight(10) + " write the store every scan"), "config-listing: a value the file sets is starred");
+                var configured = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["store"] = "false",
+                    ["stage-dir"] = @"D:\Music Library\Temporary Files"
+                };
+                var clSet = ConfigListingLines(configured, 100);
+                Assert(clSet.Any(l => l.TrimStart().StartsWith("store ", StringComparison.Ordinal) && l.Contains("false *")),
+                    "config-listing: a configured value is starred");
+                string stageHelp = TruedatConfig.Settings.Single(s => s.Key == "stage-dir").Help;
+                Assert(clSet.Any(l => l.Contains(configured["stage-dir"] + " *") && l.EndsWith(stageHelp, StringComparison.Ordinal)),
+                    "config-listing: a long configured path and its description stay together when they fit");
+                Assert(ConfigListingLines(configured, 100, inForce: true).Count == configured.Count,
+                    "config-listing: each configured value and its default fit on one line");
 
                 Assert(SuggestFlag("refresh-featuers") == "refresh-features",
                     "SuggestFlag corrects a transposition typo");
