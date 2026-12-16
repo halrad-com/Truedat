@@ -1003,8 +1003,10 @@ namespace Truedat
             Console.WriteLine("                      than once, in any spelling, is processed once.");
             Console.WriteLine("                      Mutually exclusive with --analyze-file / --folder; -p sets parallelism");
             Console.WriteLine("                      NOTE: results are recorded ONLY if --moods is also given.");
-            Console.WriteLine("  --folder <dir>      Walk <dir> recursively for audio files and analyze them. The word 'music'");
-            Console.WriteLine("                      (or MyMusic) is your Windows Music folder, unless a folder of that name exists.");
+            Console.WriteLine("  --folder <dir> [--folder <dir> ...]");
+            Console.WriteLine("                      Scan the folders and their subfolders in one run, each path once.");
+            Console.WriteLine("                      'music' (or MyMusic) means your Windows Music folder unless a folder");
+            Console.WriteLine("                      of that name exists.");
             Console.WriteLine("  --paths [--json]    Report every path this run would use (catalog, sidecar, exclusions,");
             Console.WriteLine("                      playlist, logs, ledgers, staging), each present or absent, and which");
             Console.WriteLine("                      step resolved the catalog. Read-only; writes and creates nothing.");
@@ -3317,8 +3319,7 @@ namespace Truedat
             // --folder <dir> walks dir recursively for audio files (per AudioExtensions
             // allowlist) and feeds them into the same worker pool as --file-list.
             // Mutually exclusive with --file-list and --analyze-file.
-            bool folderMode = false;
-            string? folderPath = null;
+            var folderValues = new List<string>();
 
             bool hashOnlyMode = false;
             string? hashLevel = null;
@@ -3535,7 +3536,7 @@ namespace Truedat
                 else if (canonical == "merge-output" && i + 1 < args.Length) mergeOutput = args[++i];
                 else if (canonical == "analyze-file" && i + 1 < args.Length) { analyzeFileMode = true; analyzeFilePath = args[++i]; }
                 else if (canonical == "file-list" && i + 1 < args.Length) { fileListMode = true; fileListPath = args[++i]; fileListPaths.Add(fileListPath); }
-                else if (canonical == "folder" && i + 1 < args.Length) { folderMode = true; folderPath = args[++i]; }
+                else if (canonical == "folder" && i + 1 < args.Length) folderValues.Add(args[++i]);
                 else if (canonical == "hash-only") hashOnlyMode = true;
                 else if (canonical == "level" && i + 1 < args.Length) hashLevel = args[++i].ToLowerInvariant();
                 else if (canonical == "transcode" && i + 1 < args.Length) { transcodeMode = true; transcodeInput = args[++i]; }
@@ -3720,7 +3721,8 @@ namespace Truedat
             _chromaprintOn = ResolveOptIn(chromaprintAsked, noChromaprint); _chromaprintRefused = noChromaprint;
             _tagCaptureOn = ResolveOptIn(tagCaptureAsked, noTagCapture);
             if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = 1; return; }
-            if (workBudgetText != null && (analyzeFilePath != null || fileListMode || folderPath != null))
+            bool folderMode = folderValues.Count > 0;
+            if (workBudgetText != null && (analyzeFilePath != null || fileListMode || folderMode))
                 Console.Error.WriteLine("  WARNING: --budget caps the library scan; it does nothing in --analyze-file / --file-list / --folder");
             // --adopt-store is how a computer that has never run truedat gets its library, so there may be no catalog to find: the
             // place is then the one beside the library XML, named or discovered. Never the current folder by default.
@@ -3918,18 +3920,14 @@ namespace Truedat
                 Environment.ExitCode = RefuseScan(_storePath, "Error: --folder is mutually exclusive with --file-list and --analyze-file.", 1);
                 return;
             }
-            if (folderMode)
-            {
-                folderPath = ResolveFolderArgument(folderPath!, Directory.Exists, Environment.GetFolderPath, out var folderNote);
-                if (folderNote != null) Console.Error.WriteLine(folderNote);
-            }
-            // Relative paths are resolved here, once: a track is recorded under its full path.
+            // Resolve and check every selection before the walk or any worker starts.
             if (analyzeFileMode && !string.IsNullOrEmpty(analyzeFilePath)) analyzeFilePath = AbsoluteScanPath(analyzeFilePath!, Environment.CurrentDirectory);
-            if (folderMode && Directory.Exists(folderPath!)) folderPath = AbsoluteScanPath(folderPath!, Environment.CurrentDirectory);
-            if (folderMode && !Directory.Exists(folderPath!))
+            var folderPaths = ResolveScanFolders(folderValues, Directory.Exists, Environment.GetFolderPath, Console.Error.WriteLine,
+                out var selectedRoots, out var missingFolder);
+            if (missingFolder != null)
             {
-                var folderHint = PathCodepageHint(folderPath!, Directory.Exists);
-                Environment.ExitCode = RefuseScan(_storePath, $"Error: Folder not found: {folderPath}" + (folderHint != null ? " — " + folderHint : ""), 1);
+                var folderHint = PathCodepageHint(missingFolder, Directory.Exists);
+                Environment.ExitCode = RefuseScan(_storePath, $"Error: Folder not found: {missingFolder}" + (folderHint != null ? " — " + folderHint : ""), 1);
                 return;
             }
             // --folder reuses the --file-list worker code path entirely; the only
@@ -5802,7 +5800,7 @@ namespace Truedat
             }
 
             // --file-list / --folder mode: batch analysis from one of three path sources.
-            //   --folder <dir>      walk the directory recursively for audio files
+            //   --folder <dir>      walk each selected directory recursively for audio files
             //   --file-list <path>  read paths from a UTF-8 text file
             //   --file-list -       read paths from stdin (one per line, # comments)
             if (fileListMode)
@@ -5818,13 +5816,11 @@ namespace Truedat
                 List<string> filePaths;
 
                 // Phase 5.1 — skipped-CSV resolves like errors.csv would: next to the
-                // moods file if --moods is set, else under the folder for --folder mode,
+                // moods file if --moods is set, else under the first folder walked,
                 // else current dir. Folder walk and worker both append rows here.
                 string flSkippedDir = !string.IsNullOrEmpty(analyzeFileMoods)
                     ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods)) ?? ".")
-                    : (folderMode && !string.IsNullOrEmpty(folderPath)
-                        ? Path.GetFullPath(folderPath)
-                        : Environment.CurrentDirectory);
+                    : (folderMode ? folderPaths[0] : Environment.CurrentDirectory);
                 var flSkippedPath = WorkFolder.Read(flSkippedDir, "mbxmoods-skipped.csv");
 
                 // Explicit exclusions — loaded once for the whole batch (walk + workers).
@@ -5862,24 +5858,38 @@ namespace Truedat
 
                 if (folderMode)
                 {
-                    Console.Error.WriteLine($"Walking folder: {folderPath}");
                     int unsupportedCount = 0;
                     var walked = new List<string>();
-                    foreach (var p in Directory.EnumerateFiles(folderPath!, "*", SearchOption.AllDirectories))
+                    foreach (var folderPath in folderPaths)
                     {
-                        var ext = Path.GetExtension(p);
-                        if (string.IsNullOrEmpty(ext)) continue;
-                        if (AudioExtensions.Contains(ext)) { walked.Add(p); continue; }
-                        // Non-audio: ledger the recognized structural types (DSD / video /
-                        // playlist-redirector) so a .mp4 / .m3u in the tree is visible rather
-                        // than silently dropped (M7). Genuinely irrelevant files (art, text,
-                        // logs) are ignored without a row so the ledger is not flooded.
-                        var folderSkip = StructuralSkipReason(p);
-                        if (folderSkip != null)
+                        Console.Error.WriteLine($"Walking folder: {folderPath}");
+                        try
                         {
-                            unsupportedCount++;
-                            AppendSkipped(flSkippedPath, p, ext, folderSkip);
-                            Console.Error.WriteLine($"[skipped {StructuralSkipConsoleTag(folderSkip)}] {p}");
+                            foreach (var p in WalkScanFolder(folderPath, selectedRoots))
+                            {
+                                var ext = Path.GetExtension(p);
+                                if (string.IsNullOrEmpty(ext)) continue;
+                                if (AudioExtensions.Contains(ext)) { walked.Add(p); continue; }
+                                // Non-audio: ledger the recognized structural types (DSD / video /
+                                // playlist-redirector) so a .mp4 / .m3u in the tree is visible rather
+                                // than silently dropped (M7). Genuinely irrelevant files (art, text,
+                                // logs) are ignored without a row so the ledger is not flooded.
+                                var folderSkip = StructuralSkipReason(p);
+                                if (folderSkip != null)
+                                {
+                                    unsupportedCount++;
+                                    AppendSkipped(flSkippedPath, p, ext, folderSkip);
+                                    Console.Error.WriteLine($"[skipped {StructuralSkipConsoleTag(folderSkip)}] {p}");
+                                }
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            // A share can go away after preflight. Never start a partial batch.
+                            string detail = $"Could not read folder {folderPath}. {ex.Message}";
+                            global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, detail);
+                            Failure.Report(Failure.Kind.SourceUnreachable, detail);
+                            return;
                         }
                     }
                     filePaths = walked;
@@ -9313,6 +9323,57 @@ namespace Truedat
             if (string.IsNullOrEmpty(resolved)) return value;
             note = $"  Folder:     --folder {value} is your Music folder, {resolved}";
             return resolved;
+        }
+
+        /// <summary>Validate every --folder before walking any of them. Keep the first spelling of
+        /// each distinct folder in selection order, including sibling folders on a single share.</summary>
+        internal static List<string> ResolveScanFolders(IEnumerable<string> values, Func<string, bool> directoryExists,
+            Func<Environment.SpecialFolder, string> specialFolder, Action<string> report,
+            out HashSet<string> selectedRoots, out string? missing)
+        {
+            var folders = new List<string>();
+            selectedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var value in values)
+            {
+                var path = ResolveFolderArgument(value, directoryExists, specialFolder, out var note);
+                if (note != null) report(note);
+                if (!directoryExists(path))
+                {
+                    missing = path;
+                    selectedRoots.Clear();
+                    return new List<string>();
+                }
+                var full = Path.GetFullPath(path);
+                if (selectedRoots.Add(global::Truedat.Store.CanonicalPath.Root(full))) folders.Add(full);
+            }
+            missing = null;
+            return folders;
+        }
+
+        // Windows denies enumeration of legacy aliases like Public\Documents\My Music.
+        // Skip those links during recursion. A real directory that cannot be read still fails the walk.
+        // A selected subfolder gets its own walk, even when the parent was selected first.
+        internal static bool DescendIntoFolder(string path, FileAttributes attributes, HashSet<string> selectedRoots)
+        {
+            const FileAttributes mask = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
+            return (attributes & mask) != mask && !selectedRoots.Contains(global::Truedat.Store.CanonicalPath.Root(path));
+        }
+
+        static IEnumerable<string> WalkScanFolder(string folder, HashSet<string> selectedRoots)
+        {
+            var pending = new Stack<DirectoryInfo>();
+            pending.Push(new DirectoryInfo(folder));
+            while (pending.Count > 0)
+            {
+                foreach (var entry in pending.Pop().EnumerateFileSystemInfos())
+                {
+                    if (entry is DirectoryInfo child)
+                    {
+                        if (DescendIntoFolder(child.FullName, child.Attributes, selectedRoots)) pending.Push(child);
+                    }
+                    else yield return entry.FullName;
+                }
+            }
         }
 
         /// <summary>The volume/share root used to probe library reachability before a
@@ -24655,6 +24716,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(frontLines <= 25, $"help front page stays short ({frontLines} lines <= 25)");
                 Assert(front.Contains("--refresh"), "front page names --refresh");
                 Assert(front.Contains("--help all"), "front page points at --help all");
+                Assert(full.Contains("--folder <dir> [--folder <dir> ...]"), "help all tells the Hub this build accepts multiple scan folders");
                 Assert(!front.Contains("--synthesize"), "front page omits niche flags");
                 Assert(full.Contains("Maintenance:") && full.Contains("Exclusions:") && full.Contains("Advanced:"),
                     "help all carries all sections");

@@ -143,6 +143,19 @@ namespace Truedat
                 var keys = string.Join(" | ", held.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
                 Check(held.Count == 2 && held.Keys.All(Path.IsPathRooted), $"scan-path: both tracks are in the catalog under full paths, and the one named twice is one entry ({keys})");
                 Check(folder.Contains("1 cached") || folder.Contains("(1 cached"), "scan-path: the folder scan found the file the single-file scan had recorded, by the same path");
+
+                // The last folder has no audio. A last-argument-only parser would miss both tracks.
+                var extra = Directory.CreateDirectory(Path.Combine(root, "extra folder")).FullName;
+                File.WriteAllText(Path.Combine(extra, "sample.dsf"), "");
+                var batch = RunChild(exe, work, "--no-config --no-store --folder . --folder sub --folder " + Q(extra)
+                    + " --moods " + Q(relCatalog) + " -p 1", out int batchExit);
+                File.WriteAllText(Path.Combine(root, "multiple-folders.log"), batch);
+                Check(batchExit == 0 && batch.Contains("Found 2 audio file(s)") && batch.Contains("sample.dsf"),
+                    $"scan-path: a parent, its child and a sibling are one walk per path (exit {batchExit})");
+
+                var refused = RunChild(exe, work, "--no-config --no-store --folder absent --folder . --moods " + Q(relCatalog), out int refusedExit);
+                Check(refusedExit != 0 && refused.Contains("Folder not found: absent") && !refused.Contains("Walking folder:"),
+                    "scan-path: an absent first folder stops the run before the second is walked");
             }
             catch (Exception ex) { keep = true; assert(false, "list-cli: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }

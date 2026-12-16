@@ -78,7 +78,10 @@ The library scan takes its track list from the library XML, and MusicBee writes 
 ```
 truedat --folder "D:\Music" --moods "D:\MusicBee\Library\mbxmoods.json"
 truedat --folder music --moods library
+truedat --folder "D:\Music" --folder "\\server\share\Live Sets" --moods "D:\MusicBee\Library\mbxmoods.json"
 ```
+
+Repeat `--folder` to scan several folders in one run. Truedat checks every selection before walking any of them. If a folder is missing, the run stops and names it. A folder selected twice or already covered by a selected parent is scanned once. Separate folders on the same drive or share stay separate.
 
 Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or `MyMusic`) is your Windows Music folder, and `--moods library` is the catalog beside the library (the XML named on the command line, or the one truedat finds). Each word is read that way only when no folder or file of that name exists, and the run prints the path it resolved to. A folder scan covers everything under the folder, including files that are not in your MusicBee library; exclusion rules apply as in any scan.
 
@@ -248,7 +251,7 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
 
 Scanning
   -p, --parallel <N>      Parallel workers (default: all cores)
-  --folder <dir>          Scan a folder and its subfolders instead of the library XML
+  --folder <dir>          Scan a folder and its subfolders. Repeat for more folders in the same run
   --analyze-file <path>   Analyze one file (no XML needed); --json-output prints the result as JSON
   --file-list <path>      Analyze the files listed in a text file (one per line, UTF-8, # comments;
                           - reads the list from standard input)
