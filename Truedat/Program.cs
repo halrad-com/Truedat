@@ -825,8 +825,8 @@ namespace Truedat
             Console.WriteLine($"                      '-p max' uses all {Environment.ProcessorCount}, '-p N' sets exactly N)");
             Console.WriteLine("  --audit             Write all console output to truedat.log (for debugging)");
             Console.WriteLine("  --audit-verdicts    --audit plus the per-signal verdict vote trace. Verbose:");
-            Console.WriteLine("                      recomputed for every entry on every save (~137k lines on a");
-            Console.WriteLine("                      72k catalog), so it is off unless you are tuning thresholds");
+            Console.WriteLine("                      recomputed for every entry on every save (about two lines a");
+            Console.WriteLine("                      track), so it is off unless you are tuning thresholds");
             Console.WriteLine("  --preview [path]    Write the scan work plan + review candidates to preview.json");
             Console.WriteLine("                      (MBXHub review folder by default; falls back to mbxmoods-preview.json");
             Console.WriteLine("                      beside the moods file when no MBXHub instance is found). Analyzes");
@@ -888,7 +888,7 @@ namespace Truedat
             Console.WriteLine("                      losers playlist. --html <path> overrides where it lands (default");
             Console.WriteLine("                      mbxmoods-duplicates.html next to the moods file).");
             Console.WriteLine("  --merge-moods       Merge multiple mbxmoods.json files into one. A source may also be a");
-            Console.WriteLine("                      truedat STORE (a --chunk shard's truedat.db): its live entries are read");
+            Console.WriteLine("                      truedat STORE (another machine's truedat.db): its live entries are read");
             Console.WriteLine("                      across every root and merged like a catalog's. With a store in force the");
             Console.WriteLine("                      merged result is written into the store and the files republished from it,");
             Console.WriteLine("                      so --merge-output must be the catalog that store publishes.");
@@ -1017,7 +1017,7 @@ namespace Truedat
             Console.WriteLine("                      parent, then exe dir), else current directory)");
             Console.WriteLine("  --json-output       With --analyze-file / --file-list: emit the result / run summary as");
             Console.WriteLine("                      JSON on stdout");
-            Console.WriteLine("  --chunk M/N         Process shard M of N for two-machine same-library scans. Output");
+            Console.WriteLine("  --chunk M/N         Scan share M of N, to split one library across N machines. Output");
             Console.WriteLine("                      auto-suffixed with hostname: mbxmoods.<host>.json. Combine via --merge-moods.");
             Console.WriteLine("  --hash-only         Identity-only mode (no Essentia). Requires --level, --file-list, --output");
             Console.WriteLine("  --level <name>      With --hash-only: 'fingerprint' (cheap composite) or 'stream' (durable SHA-256)");
@@ -5575,8 +5575,8 @@ namespace Truedat
                         if (!string.IsNullOrEmpty(afAudioStreamSha256))
                         {
                             jw.WriteString("audioStreamSha256", afAudioStreamSha256);
-                            if (afAudioStreamSha256Source == "whole-file")
-                                jw.WriteString("audioStreamSha256Source", "whole-file");
+                            if (StreamSourceIsWritten(afAudioStreamSha256Source))
+                                jw.WriteString("audioStreamSha256Source", afAudioStreamSha256Source);
                         }
                         jw.WriteEndObject();
                     }
@@ -5731,7 +5731,7 @@ namespace Truedat
                                 Console.Error.WriteLine($"[FAIL] {Path.GetFileName(filePath)}: {shaErr}");
                                 return;
                             }
-                            streamSource = fpV1.AudioHead64kMd5Source == "invariant" ? "invariant" : "whole-file";
+                            streamSource = StreamSourceForHead(fpV1.AudioHead64kMd5Source);
                         }
 
                         // Append NDJSON manifest line. Worker pool serializes writes via
@@ -7000,7 +7000,7 @@ namespace Truedat
             // library's store. Name it here, beside the two paths it has to agree with, where the tee can see it.
             Console.WriteLine($"  Store:      {_storePath ?? "none — this scan writes the catalog only"}");
             Console.WriteLine($"  Essentia:   {essentiaExe ?? "NOT FOUND"}");
-            Console.WriteLine($"  ffmpeg:     {_ffmpegPath.Value ?? "not found (multi-channel files will be skipped)"}");
+            Console.WriteLine($"  ffmpeg:     {_ffmpegPath.Value ?? "not found (multi-channel files will fail)"}");
             { var fp = FpcalcHeaderLine(Fpcalc.Path, _chromaprintOn, _storePath != null); if (fp != null) Console.WriteLine($"  fpcalc:     {fp}"); }
             { var tg = TagCaptureHeaderLine(_tagCaptureOn, _storePath != null); if (tg != null) Console.WriteLine($"  Tags:       {tg}"); }
 
@@ -24380,6 +24380,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(never.All(e => e.StartsWith(".", StringComparison.Ordinal) && e == e.ToLowerInvariant())
                     && never.SequenceEqual(never.Distinct().OrderBy(e => e, StringComparer.Ordinal)),
                     "never-analyzed: lower case with the dot, sorted, each once");
+
+                // --hash-only names its stream hash the way a scan does.
+                Assert(StreamSourceForHead("flac-frames") == "flac-frames",
+                    "hash-only source: a FLAC hash from the first audio frame is named flac-frames, as a scan names it");
+                Assert(StreamSourceForHead("invariant") == "invariant",
+                    "hash-only source: the tag library's audio region is named invariant");
+                Assert(StreamSourceForHead("whole-file-start") == "whole-file" && StreamSourceForHead(null) == "whole-file",
+                    "hash-only source: anything else is the whole file");
+                Assert(StreamSourceIsWritten("flac-frames") && StreamSourceIsWritten("whole-file")
+                    && !StreamSourceIsWritten("invariant") && !StreamSourceIsWritten(null) && !StreamSourceIsWritten(""),
+                    "stream source: flac-frames and whole-file are written beside the hash, invariant stays implicit");
             }
 
             // --- I-4: a chunked shard evaluates library-wide but LEDGERS its own bucket -----
@@ -26288,7 +26299,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // Verdict tracing needs BOTH flags. --audit alone must stay quiet: the
                 // trace is recomputed per entry per save, and a log that buries the
-                // diagnosis under 137k lines of vote arithmetic is not a diagnostic.
+                // diagnosis under a whole catalog's vote arithmetic is not a diagnostic.
                 Assert(!ShouldTraceVerdicts(true, false),
                     "audit-verdicts: --audit alone does NOT emit the per-entry vote trace");
                 Assert(ShouldTraceVerdicts(true, true),
@@ -28272,6 +28283,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 foreach (var ext in set) if (!string.IsNullOrEmpty(ext)) all.Add(ext.ToLowerInvariant());
             return new List<string>(all);
         }
+
+        /// <summary>The <c>audioStreamSha256Source</c> for a stream hash taken over the region <c>fingerprint.v1</c> chose,
+        /// named from that region's head source: a FLAC's region starts at its first audio frame (<c>flac-frames</c>), the
+        /// tag library's audio region is <c>invariant</c>, and anything else is the whole file. A scan names the same hash
+        /// the same way, so <c>--hash-only</c> and the catalog agree on what a FLAC hash covers.</summary>
+        internal static string StreamSourceForHead(string? headSource) => headSource switch
+        {
+            "invariant" => "invariant",
+            "flac-frames" => "flac-frames",
+            _ => "whole-file",
+        };
+
+        /// <summary>Whether <c>audioStreamSha256Source</c> is written beside the hash. <c>invariant</c> is the default and
+        /// stays implicit; <c>whole-file</c> and <c>flac-frames</c> are written. The catalog, <c>--analyze-file</c> and the
+        /// <c>--hash-only</c> manifest all use this, so a reader sees the same label for the same hash in each.</summary>
+        internal static bool StreamSourceIsWritten(string? source) => source == "whole-file" || source == "flac-frames";
 
         internal static string? StructuralSkipReason(string? filePath)
         {
@@ -30717,11 +30744,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (!string.IsNullOrEmpty(entry.AudioStreamSha256))
             {
                 jw.WriteString("audioStreamSha256", entry.AudioStreamSha256);
-                // Emit the source signal for the non-default regions: "whole-file"
-                // (lower-trust fallback) and "flac-frames" (frame-anchored FLAC hash,
-                // 2026-07 algorithm — distinguishes new-style from legacy TagLib-region
-                // values during the transition). "invariant" stays implicit.
-                if (entry.AudioStreamSha256Source == "whole-file" || entry.AudioStreamSha256Source == "flac-frames")
+                // The source is written for the non-default regions: "whole-file" (lower-trust
+                // fallback) and "flac-frames" (frame-anchored FLAC hash, which tells it apart from
+                // an older TagLib-region value). "invariant" stays implicit.
+                if (StreamSourceIsWritten(entry.AudioStreamSha256Source))
                     jw.WriteString("audioStreamSha256Source", entry.AudioStreamSha256Source);
             }
             if (entry.FingerprintV1 != null)
@@ -33857,8 +33883,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (!string.IsNullOrEmpty(audioStreamSha256))
                 {
                     jw.WriteString("audioStreamSha256", audioStreamSha256);
-                    if (audioStreamSha256Source == "whole-file")
-                        jw.WriteString("audioStreamSha256Source", "whole-file");
+                    if (StreamSourceIsWritten(audioStreamSha256Source))
+                        jw.WriteString("audioStreamSha256Source", audioStreamSha256Source);
                 }
                 jw.WriteEndObject();
 
