@@ -78,9 +78,14 @@ The library scan takes its track list from the library XML, and MusicBee writes 
 ```
 truedat --folder "D:\Music" --moods "D:\MusicBee\Library\mbxmoods.json"
 truedat --folder music --moods library
+truedat --folder "D:\Music" --folder "\\server\share\Live Sets" --moods "D:\MusicBee\Library\mbxmoods.json"
 ```
 
+Repeat `--folder` to scan several folders in one run. Truedat checks every selection before walking any of them. If a folder is missing, the run stops and names it. A folder selected twice or already covered by a selected parent is scanned once. Separate folders on the same drive or share stay separate.
+
 Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or `MyMusic`) is your Windows Music folder, and `--moods library` is the catalog beside the library (the XML named on the command line, or the one truedat finds). Each word is read that way only when no folder or file of that name exists, and the run prints the path it resolved to. A folder scan covers everything under the folder, including files that are not in your MusicBee library; exclusion rules apply as in any scan.
+
+The walk leaves out anything hidden or system, such as the `System Volume Information` folder and the recycle bin at a drive root, `desktop.ini`, and the `._` resource files a Mac leaves beside each track. A folder it is not allowed to list is passed over and named, and the scan goes on. If the folder you selected cannot be read, or its drive or share stops answering, the run stops instead.
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
@@ -167,7 +172,13 @@ The store is a SQLite file, `truedat.db`, beside the catalog. It holds everythin
 
 **Where it lives.** Beside the catalog, found the same way the catalog is. When the catalog folder is a network share, the default is a local per-library path under `%LOCALAPPDATA%\truedat\`; `--store-dir <dir>` (also a config key) moves that elsewhere, and `--store <file.db>` names a store anywhere. A store on a network path is opened with exclusive locking and is not recommended. `--paths` shows which store a run would use.
 
-**`store-result.json`** records each run's outcome (`completed`, `failed`, `interrupted`). Every scan writes it, with or without a store; with none, `store` and `export` are null. A `--file-list` scan adds a `list` block: how many paths were listed and how many were analyzed, already current, excluded, skipped, failed, not found or not reached.
+**`store-result.json`** records each run's outcome (`completed`, `failed`, `interrupted`). A scan writes this record when it has a store or a catalog destination. With a catalog alone, `store` and `export` are null. A `--file-list` scan adds a `list` block: how many paths were listed and how many were analyzed, already current, excluded, skipped, failed, not found or not reached.
+
+A `--folder` scan keeps the `scan` verb and adds a `folder` block. It records the selected `roots` and the same seven counts. They add up to `found`, which includes recognized skips such as DSD files and playlists. Unrelated files such as cover art do not count. If the walk is interrupted, `found` and `notExamined` stay null. A finished walk with no audio reports its skips and leaves the catalog alone.
+
+`folder.outcomes` names up to 1,000 failed, missing, skipped or excluded paths with reasons. Failed and missing paths take priority. `outcomesOmitted` counts the names that did not fit.
+
+`folder.neverScanned` names what the walk passed over and will never scan, up to 1,000, each with its `path`, its `kind` (`folder` or `file`) and its `reason`: a hidden or system item, a macOS resource file, or a folder that could not be read. A passed-over folder is named once, not its contents. `neverScannedOmitted` counts what did not fit. `folder.otherFiles` counts the remaining files by extension, such as cover art, notes, or an audio format truedat does not take. None of these are part of `found`.
 
 ```cmd
 REM Fill a store from a catalog and the lists beside it; safe to repeat
@@ -248,7 +259,7 @@ truedat.exe <path-to-iTunes-Music-Library.xml> [options]
 
 Scanning
   -p, --parallel <N>      Parallel workers (default: all cores)
-  --folder <dir>          Scan a folder and its subfolders instead of the library XML
+  --folder <dir>          Scan a folder and its subfolders. Repeat for more folders in the same run
   --analyze-file <path>   Analyze one file (no XML needed); --json-output prints the result as JSON
   --file-list <path>      Analyze the files listed in a text file (one per line, UTF-8, # comments;
                           - reads the list from standard input)
