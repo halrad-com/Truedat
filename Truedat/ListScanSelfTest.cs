@@ -200,6 +200,14 @@ namespace Truedat
                 var refused = RunChild(exe, work, "--no-config --no-store --folder absent --folder . --moods " + Q(relCatalog), out int refusedExit);
                 Check(refusedExit != 0 && refused.Contains("Folder not found: absent") && !refused.Contains("Walking folder:"),
                     "scan-path: an absent first folder stops the run before the second is walked");
+
+                var paths = RunChild(exe, work, "--no-config --paths --json --moods " + Q(relCatalog), out int pathsExit);
+                var published = new List<string>();
+                using (var doc = System.Text.Json.JsonDocument.Parse(paths))
+                    foreach (var e in doc.RootElement.GetProperty("analysis").GetProperty("neverAnalyzed").EnumerateArray())
+                        published.Add(e.GetString() ?? "");
+                Check(pathsExit == 0 && published.SequenceEqual(Program.NeverAnalyzedExtensions()),
+                    $"paths-json: analysis.neverAnalyzed lists the extensions a scan refuses by name (exit {pathsExit}, {published.Count} listed)");
             }
             catch (Exception ex) { keep = true; assert(false, "list-cli: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }

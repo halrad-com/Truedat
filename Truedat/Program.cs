@@ -24368,6 +24368,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(StructuralSkipReason("") == null, "structural skip: empty path is not flagged");
                 Assert(StructuralSkipReason("C:\\music\\VIDEO.MP4") == "video file extension",
                     "structural skip: matching is case-insensitive (.MP4 behaves like .mp4)");
+
+                // --paths --json publishes this list so a caller never hands over a file truedat will refuse.
+                var never = NeverAnalyzedExtensions();
+                Assert(never.Contains(".dsf") && never.Contains(".mp4") && never.Contains(".m3u"),
+                    "never-analyzed: DSD, video and playlist extensions are listed");
+                Assert(never.All(e => StructuralSkipReason("C:\\music\\x" + e) != null),
+                    "never-analyzed: every listed extension is one a scan refuses by its name");
+                Assert(!never.Any(e => AudioExtensions.Contains(e)),
+                    "never-analyzed: no extension a folder scan takes as audio is listed");
+                Assert(never.All(e => e.StartsWith(".", StringComparison.Ordinal) && e == e.ToLowerInvariant())
+                    && never.SequenceEqual(never.Distinct().OrderBy(e => e, StringComparer.Ordinal)),
+                    "never-analyzed: lower case with the dot, sorted, each once");
             }
 
             // --- I-4: a chunked shard evaluates library-wide but LEDGERS its own bucket -----
@@ -24939,8 +24951,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(cl.All(line => line.Length <= cw), $"config-listing: every line fits {cw} columns");
                     foreach (var setting in TruedatConfig.Settings)
                     {
-                        string row = cl.First(line => line.TrimStart().StartsWith(setting.Key + " ", StringComparison.Ordinal));
-                        Assert(row.Contains(setting.Default), $"config-listing: {setting.Key} keeps its value at {cw} columns");
+                        // A setting's row is its key followed by its value. A wrapped description can also start with a
+                        // key's name (file-md5's "store the whole-file MD5" begins with "store "), so the key alone is not enough.
+                        string? row = cl.FirstOrDefault(line =>
+                        {
+                            string t = line.TrimStart();
+                            return t.StartsWith(setting.Key + " ", StringComparison.Ordinal)
+                                && t.Substring(setting.Key.Length).TrimStart().StartsWith(setting.Default, StringComparison.Ordinal);
+                        });
+                        Assert(row != null, $"config-listing: {setting.Key} keeps its value at {cw} columns");
+                        if (row == null) continue;
                         if (setting.Key.Length + setting.Default.Length + setting.Help.Length + 2 <= cw)
                             Assert(row.EndsWith(setting.Help, StringComparison.Ordinal), $"config-listing: {setting.Key} fits on one line at {cw} columns");
                     }

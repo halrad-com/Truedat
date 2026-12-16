@@ -116,6 +116,14 @@ local tidy-up:
   `list` block whose counts (`analyzed`, `current`, `excluded`, `skipped`, `failed`, `notFound`, `notExamined`) add up to
   `listed`; a count not known yet is null. The field names are the hub's. Every site in the list scan that decides a
   listed path's fate tells `StoreResult.List` — a new skip or failure site that does not will show up as `notExamined`.
+  A `--folder` run keeps verb `scan` and has a `folder` block: `roots`, `found` and the same seven counts adding up to
+  `found` (`found` and `notExamined` null until the walk finishes), `outcomes` (failed and missing first, up to 1,000),
+  `neverScanned` (what the walk passed over: `path`, `kind`, `reason`; up to 1,000, then `neverScannedOmitted`) and
+  `otherFiles` (other files by extension). The walk passes over hidden and system items and `._` files, and names a
+  folder it cannot list and goes on; the selected folder unreadable, or its root gone, still ends the run with exit 3.
+  The hub learns that a build takes several `--folder` values from the help line `--folder <dir> [--folder <dir> ...]`
+  in `--help all` (pinned by a self-test): rewording it sends the hub back to one folder a run.
+  `--paths --json` publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name (`NeverAnalyzedExtensions`).
   A `--defer-publish` run (one `--analyze-file`, 2026-12-12, at MBXGO's ask) says `export.performed` false with the message
   `publication-deferred`: the files are behind on purpose and the next run publishes; over a catalog with no origin it
   publishes instead, since the next scan's value-by-value comparison would refuse.

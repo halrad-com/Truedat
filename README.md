@@ -58,6 +58,8 @@ The catalog commands (`--stats`, `--prune-excluded`, `--list-speech`, `--list-sm
 
 **`truedat --paths`** prints every path a run would use (catalog, sidecar, exclusion file, playlist, logs, lists, staging, store), whether each exists, and which step found the catalog. It writes nothing. Run it first when something looks wrong.
 
+`truedat --paths --json` prints the same as JSON. It also lists the file types truedat never analyzes, under `analysis.neverAnalyzed` (DSD, video and playlist files, such as `.dsf`, `.mp4` and `.m3u`). A program that hands files to truedat can leave those out.
+
 ## What It Does
 
 Truedat reads an iTunes Music Library XML file (or a `--folder`, a `--file-list`, or one `--analyze-file`) and runs each track through Essentia and its own analyses, in parallel across cores. Everything is cache-aware, so a re-run touches only what changed.
