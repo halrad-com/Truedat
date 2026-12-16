@@ -17,7 +17,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
 
-## System.Text.Json (Bundled)
+## System.Text.Json (built into truedat.exe)
 
 Copyright (c) .NET Foundation and Contributors
 
@@ -35,12 +35,24 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
 
-## Essentia (Dependency)
+## TagLib# (built into truedat.exe)
 
-Truedat uses the Essentia tool essentia_streaming_extractor_music.exe as an
-external dependency. This repository includes build scripts for custom x64
-Essentia builds in essentia-build/. Essentia is licensed under AGPL-3.0 by the
-Music Technology Group, Universitat Pompeu Fabra.
+Truedat reads audio tags and file properties with TagLib#, which is built into
+truedat.exe.
+
+    TagLib#
+    Copyright (c) the TagLib# contributors
+    https://github.com/mono/taglib-sharp
+    Licensed under LGPL-2.1
+
+License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+## Essentia
+
+Truedat runs essentia_streaming_extractor_music.exe, which ships beside
+truedat.exe. It is built from Essentia with the scripts in essentia-build/.
+Essentia is licensed under AGPL-3.0 by the Music Technology Group,
+Universitat Pompeu Fabra.
 
     Essentia
     Copyright (c) Music Technology Group, Universitat Pompeu Fabra
@@ -57,17 +69,45 @@ If you use Essentia in academic work, please cite:
     ESSENTIA: an Audio Analysis Library for Music Information Retrieval.
     International Society for Music Information Retrieval Conference (ISMIR'13).
 
-## FFmpeg (Optional Dependency)
+## TempoCNN model
 
-Truedat can optionally use FFmpeg (ffmpeg.exe, ffprobe.exe) for multi-channel
-audio downmixing and audio stream probing (--details mode). FFmpeg is a
-separate download, not built or distributed by this project.
+The extractor contains the weights of the TempoCNN model deeptemp-k16-3
+(Schreiber and Müller, "A Single-Step Approach to Musical Tempo Estimation
+Using a Convolutional Neural Network", ISMIR 2018), taken from the model
+Essentia publishes at https://essentia.upf.edu/models/.
+
+The authors' repository, https://github.com/hendriks73/tempo-cnn, states that
+its source code and models can be licensed under AGPL-3.0. Essentia's models
+page states that the models created by the MTG are licensed under
+CC BY-NC-SA 4.0.
+
+## FFmpeg
+
+ffmpeg.exe and ffprobe.exe ship beside truedat.exe. Truedat uses them to
+downmix multi-channel audio, to decode files the extractor cannot, for the
+bit-depth and high-frequency checks, and for --transcode. They are the
+unmodified Windows builds from gyan.dev. Truedat runs them as separate
+programs and does not link to them.
 
     FFmpeg
     Copyright (c) 2000-2026 the FFmpeg developers
     https://ffmpeg.org/
-    Licensed under GPL-3.0+ (when built with --enable-gpl)
+    Licensed under GPL-3.0+ (built with --enable-gpl)
 
 Download: https://www.gyan.dev/ffmpeg/builds/
 Source: https://ffmpeg.org/
 License: https://www.gnu.org/licenses/gpl-3.0.html
+
+## Chromaprint (fpcalc)
+
+fpcalc.exe ships beside truedat.exe. Truedat runs it only with --chromaprint,
+to keep a fingerprint of each file in the store. It is the unmodified Windows
+build from the Chromaprint project. Truedat runs it as a separate program and
+does not link to it. Chromaprint's own source is MIT; the fpcalc binary links
+FFmpeg's libraries, so the binary as a whole is LGPL-2.1.
+
+    Chromaprint
+    https://acoustid.org/chromaprint
+
+Source: https://github.com/acoustid/chromaprint
+License: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
