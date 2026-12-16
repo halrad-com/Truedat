@@ -76,6 +76,22 @@ namespace Truedat.Store
                     $"{label}: the run recorded itself against the library's store, not a machine's");
                 assert(machineStore ? FileSha(machine) == machineHash : !File.Exists(machine),
                     $"{label}: {(machineStore ? "the machine store is left as it was" : "no machine store is made")}");
+                // Both files are missing, so the walk finds entries that need a person: its own code, and a record that says it completed.
+                bool recRead = StoreResult.TryRead(StoreResult.PathFor(store), out var rec);
+                assert(exit == Program.VerifyFoundExit && recRead && rec.Outcome == StoreResult.OutcomeCompleted && rec.ExitCode == Program.VerifyFoundExit,
+                    $"{label}: missing files end with exit {Program.VerifyFoundExit} and a completed record (exit {exit}, outcome {(recRead ? rec.Outcome : "unread")}, code {(recRead ? rec.ExitCode : (int?)null)})");
+                if (!machineStore && !chunkFirst)
+                {
+                    // A review list it cannot read is a refusal: nothing is written, exit 2.
+                    var ledger = Path.Combine(dir, "mbxmoods-review.json");
+                    File.WriteAllText(ledger, "{ not json");
+                    int refused = RunChild(assert, label + " unreadable review list", dir, args, ref keepFixture, out string refusedOut);
+                    var after = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    Program.LoadExistingMoodsForStore(catalog, after);
+                    assert(refused == 2 && after.Count == 2 && File.ReadAllText(ledger) == "{ not json",
+                        $"{label}: an unreadable review list is a refusal, exit 2; the catalog keeps both tracks and the list is left as it was (exit {refused}, {after.Count} tracks)"
+                        + (refused == 2 ? "" : ": " + refusedOut.Substring(0, Math.Min(refusedOut.Length, 400))));
+                }
             }
             finally { if (!keepFixture) try { Directory.Delete(dir, true); } catch { } }
         }

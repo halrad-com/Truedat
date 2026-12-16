@@ -843,6 +843,7 @@ namespace Truedat
             Console.WriteLine("Maintenance:");
             Console.WriteLine("  --verify            Recompute audioStreamSha256 for each entry, report drift / missing.");
             Console.WriteLine("                      Read-only. Use --moods <path> to verify a specific file.");
+            Console.WriteLine("                      Exits 8 when it finds drift, a missing file or a file it cannot read.");
             Console.WriteLine("  --backfill          With --verify: fill in missing fields for entries whose audio bytes are");
             Console.WriteLine("                      unchanged. Drifted entries are flagged, not modified. No Essentia re-run.");
             Console.WriteLine("                      Default fills BOTH tiers: identity (audioStreamSha256, fileMd5 with");
@@ -10740,6 +10741,10 @@ namespace Truedat
         internal static List<KeyValuePair<string, TrackEntry>> VerifyOrder(List<KeyValuePair<string, TrackEntry>> work)
             => work.Select((kv, i) => (kv, i)).OrderByDescending(x => x.kv.Value?.FingerprintV1?.FileSize ?? -1).ThenBy(x => x.i).Select(x => x.kv).ToList();
 
+        /// <summary>--verify finished its walk and found entries that need a person: audio that changed, a file that is gone, or a
+        /// file it could not read. Not a failure: the walk ran, and a backfill wrote what it filled.</summary>
+        internal const int VerifyFoundExit = 8;
+
         static int RunVerify(string moodsPath, int parallelism, bool backfill, BackfillLevel level,
             int chunkIndex = 0, int chunkTotal = 0)
         {
@@ -10854,7 +10859,7 @@ namespace Truedat
                     Console.WriteLine($"  {verifyLedgerPath}");
                     Console.WriteLine("Fix or remove it, then re-run. Nothing was written.");
                     KeepAwakeRelease();
-                    return 1;
+                    return Failure.ExitFor(Failure.Kind.Refused);
                 }
             }
 
@@ -11133,7 +11138,7 @@ namespace Truedat
                 catch (Exception ex)
                 {
                     Console.WriteLine($"ERROR: could not save moods file: {ex.Message}");
-                    return 1;
+                    return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.Crash);
                 }
             }
             // After the catalog save, so a record is only persisted for a run whose result
@@ -11309,9 +11314,8 @@ namespace Truedat
                 }
             }
 
-            // Exit non-zero on any condition that needs human attention.
-            // Backfill is a successful outcome -> doesn't fail the exit code.
-            return (drift > 0 || missing > 0 || errored > 0) ? 1 : 0;
+            // Entries that need a person get their own code; what a backfill filled is not one of them.
+            return (drift > 0 || missing > 0 || errored > 0) ? VerifyFoundExit : 0;
         }
 
         /// <summary>Per-entry backfill. Identity tier: TagLib + cheap file IO (Tier A
@@ -13961,8 +13965,9 @@ namespace Truedat
             if (edgeError != null)
                 return Fail($"Error: {flag} wrote the tracks to the store and published them, but the edges of the source stores could not be copied ({edgeError}); none of them were. Run the merge again to copy them.", 7);
             Console.WriteLine($"  store: {flag} — {changed.Count} entr{(changed.Count == 1 ? "y" : "ies")} written, {removed.Count} retired{(moved > 0 ? $", root moved ({moved} locations)" : "")}; published at generation {rep2.Generation}");
-            global::Truedat.Store.StoreResult.Write(store, rec, verbExit, verbExit == 0 ? global::Truedat.Store.StoreResult.OutcomeCompleted : global::Truedat.Store.StoreResult.OutcomeFailed,
-                verbExit == 0 ? null : $"{flag} exited {verbExit}; whatever it changed was written to the store and published");
+            bool completed = VerbCompleted(hubVerb, verbExit);
+            global::Truedat.Store.StoreResult.Write(store, rec, verbExit, completed ? global::Truedat.Store.StoreResult.OutcomeCompleted : global::Truedat.Store.StoreResult.OutcomeFailed,
+                completed ? null : $"{flag} exited {verbExit}; whatever it changed was written to the store and published");
             return verbExit;
         }
 
@@ -21841,6 +21846,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(ShardSuffixOf(@"C:\Lib\truedat.PC1.db") == ".PC1" && ShardSuffixOf(@"C:\Lib\mbxmoods.PC1.json") == ".PC1"
                         && ShardSuffixOf(@"C:\Lib\truedat.db") == "" && ShardSuffixOf(@"C:\Lib\mbxmoods.json") == "" && ShardSuffixOf(@"C:\Lib\other.db") == "",
                         "shard names: a merge source's shard part is read from its file name, store or catalog");
+                    Assert(VerbCompleted("backfill", 0) && VerbCompleted("backfill", VerifyFoundExit) && !VerbCompleted("backfill", 1)
+                        && !VerbCompleted("merge-moods", VerifyFoundExit) && VerbCompleted("merge-moods", 0),
+                        "verify exit: a backfill that ran and found entries that need a person is recorded as completed; nothing else is");
                     Assert(ShardSuffixFor(chunked: true, verify: false, "PC1") == ".PC1" && ShardSuffixFor(chunked: true, verify: true, "PC1") == ""
                         && ShardSuffixFor(chunked: false, verify: false, "PC1") == "",
                         "shard names: only a --chunk library scan is named for the machine; --verify --chunk keeps the library's names");
@@ -28675,6 +28683,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         internal static bool ShouldAdoptExistingStore(bool noStore, bool storeAsked, bool storeVerb, bool storeFileExists, bool configStoreOff = false)
             => !noStore && !configStoreOff && !storeAsked && !storeVerb && storeFileExists;
+
+        /// <summary>Whether a store-backed verb's run completed: exit 0, or a --verify --backfill walk that ran and found entries that
+        /// need a person (<see cref="VerifyFoundExit"/>).</summary>
+        internal static bool VerbCompleted(string hubVerb, int verbExit)
+            => verbExit == 0 || (hubVerb == "backfill" && verbExit == VerifyFoundExit);
 
         /// <summary>The suffix that names a run's store, edges file and run record: the machine's name for a --chunk library scan, and
         /// nothing for every other run, --verify --chunk included, which works on the library's own files.</summary>

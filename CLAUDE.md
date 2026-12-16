@@ -151,7 +151,9 @@ MBXHub runs truedat as an external tool. Everything below is a contract with it;
 the hub's maintainers first.
 
 - **Exit codes:** 0 worked; 1 a bug in truedat; 2 refused; 3 source unreachable; 4 out of disk space; 5 could not write
-  (another truedat on the library, a file held open, access denied); 6 tracks failed; 7 store unusable; 130 Ctrl+C.
+  (another truedat on the library, a file held open, access denied); 6 tracks failed; 7 store unusable; 8 `--verify`
+  found entries that need a person (`VerifyFoundExit`; not a failure, and a store-backed backfill records it as
+  completed); 130 Ctrl+C.
   A missing file in a list scan is a skip (exit 0, in `mbxmoods-skipped.csv`), not a failure.
 - **Every failure writes one sentence** into `store-result.json` messages under an id starting `failure:` (`DiskFull.Family`).
   The hub admits the family by that prefix. A full disk is recognized by `DiskFull.Is` (Windows 112 / 39, SQLITE_FULL 13)
