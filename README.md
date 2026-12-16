@@ -172,7 +172,7 @@ The store is a SQLite file, `truedat.db`, beside the catalog. It holds everythin
 
 **Where it lives.** Beside the catalog, found the same way the catalog is. When the catalog folder is a network share, the default is a local per-library path under `%LOCALAPPDATA%\truedat\`; `--store-dir <dir>` (also a config key) moves that elsewhere, and `--store <file.db>` names a store anywhere. A store on a network path is opened with exclusive locking and is not recommended. `--paths` shows which store a run would use.
 
-**`store-result.json`** records each run's outcome (`completed`, `failed`, `interrupted`). Every scan writes it, with or without a store; with none, `store` and `export` are null. A `--file-list` scan adds a `list` block: how many paths were listed and how many were analyzed, already current, excluded, skipped, failed, not found or not reached.
+**`store-result.json`** records each run's outcome (`completed`, `failed`, `interrupted`). A scan writes this record when it has a store or a catalog destination. With a catalog alone, `store` and `export` are null. A `--file-list` scan adds a `list` block: how many paths were listed and how many were analyzed, already current, excluded, skipped, failed, not found or not reached.
 
 A `--folder` scan keeps the `scan` verb and adds a `folder` block. It records the selected `roots` and the same seven counts. They add up to `found`, which includes recognized skips such as DSD files and playlists. Unrelated files such as cover art do not count. If the walk is interrupted, `found` and `notExamined` stay null. A finished walk with no audio reports its skips and leaves the catalog alone.
 
