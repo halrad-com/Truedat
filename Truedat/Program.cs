@@ -1022,7 +1022,7 @@ namespace Truedat
             Console.WriteLine("                      with a store. Combine via --merge-moods.");
             Console.WriteLine("  --hash-only         Identity-only mode (no Essentia). Requires --level, --file-list, --output");
             Console.WriteLine("  --level <name>      With --hash-only: 'fingerprint' (cheap composite) or 'stream' (durable SHA-256)");
-            Console.WriteLine("  --output <path>     --hash-only mode: append identity envelopes as NDJSON to <path> (offline manifest)");
+            Console.WriteLine("  --output <path>     --hash-only mode: write identity envelopes as NDJSON to <path>, replacing it");
             Console.WriteLine("  --max-duration <s>  Max track length in seconds for Essentia analysis (default 48000 = 800 min,");
             Console.WriteLine("                      the large-buffer extractor's ChordsDetection ceiling; pass 12000 if running");
             Console.WriteLine("                      the old small-buffer .1 extractor — see essentia-build/OUTPUT-BUILDS.md)");
@@ -3558,8 +3558,6 @@ namespace Truedat
                 else if (canonical == "chunk" && i + 1 < args.Length && TryParseChunk(args[i + 1], out var cIdx, out var cTot))
                 {
                     chunkIndex = cIdx; chunkTotal = cTot; i++;
-                    // Named once, before the store is resolved: the shard's store, edges file and run record carry the machine's name.
-                    global::Truedat.Store.StoreLocation.ShardSuffix = "." + SanitizeForFilename(Environment.MachineName);
                 }
                 else if (canonical == "self-test") selfTest = true;
                 else if (canonical == "no-stage") _stageOpts.NoStage = true;
@@ -3785,6 +3783,18 @@ namespace Truedat
                 Environment.ExitCode = 2;
                 return;
             }
+            // --chunk splits a library scan. --folder scans the folders it is given and has nothing to split, so the pair is refused here,
+            // before any file is read or any store is resolved.
+            if (chunkTotal > 0 && folderMode)
+            {
+                Console.Error.WriteLine("Error: --chunk splits a library scan across machines; --folder scans the folders it is given and cannot be split. " +
+                                        "Nothing was read and nothing was written.");
+                Environment.ExitCode = 2;
+                return;
+            }
+            // Decided once every argument is read, before the store is resolved: a --chunk library scan keeps its own store, edges file
+            // and run record, named for the machine. --verify --chunk slices the walk over the library's own catalog and store.
+            global::Truedat.Store.StoreLocation.ShardSuffix = ShardSuffixFor(chunkTotal > 0, verifyMode, Environment.MachineName);
             bool storeVerb = storeImportMode || storeExportPath != null || storeRoundtripCatalog != null || storeInfoMode || browseMode || tagMatrixPath != null || storeSummaryMode || storeVacuumMode || edgesExportMode;
             // Store and edges are ON by default (operator 2026-10-18), but this block only RESOLVES a store the command line or the
             // config file asked for, or adopts one that exists. Making one when there is none happens at each scan's entry
@@ -3959,7 +3969,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
-                // --output <path> is the only sink — appends NDJSON identity envelopes.
+                // --output <path> is the only sink: NDJSON identity envelopes, replacing the file.
                 if (string.IsNullOrEmpty(hashOutputPath))
                 {
                     Console.Error.WriteLine("Error: --hash-only requires --output <path>.");
@@ -21831,6 +21841,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(ShardSuffixOf(@"C:\Lib\truedat.PC1.db") == ".PC1" && ShardSuffixOf(@"C:\Lib\mbxmoods.PC1.json") == ".PC1"
                         && ShardSuffixOf(@"C:\Lib\truedat.db") == "" && ShardSuffixOf(@"C:\Lib\mbxmoods.json") == "" && ShardSuffixOf(@"C:\Lib\other.db") == "",
                         "shard names: a merge source's shard part is read from its file name, store or catalog");
+                    Assert(ShardSuffixFor(chunked: true, verify: false, "PC1") == ".PC1" && ShardSuffixFor(chunked: true, verify: true, "PC1") == ""
+                        && ShardSuffixFor(chunked: false, verify: false, "PC1") == "",
+                        "shard names: only a --chunk library scan is named for the machine; --verify --chunk keeps the library's names");
                     Assert(ShouldMergeCreateStore(storeInForce: true, storeFileExists: false, storeFromConfig: false, catalogHasEntries: false),
                         "merge store: a store named for a new library is made by the merge that fills it");
                     Assert(!ShouldMergeCreateStore(storeInForce: true, storeFileExists: false, storeFromConfig: true, catalogHasEntries: false),
@@ -28662,6 +28675,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         internal static bool ShouldAdoptExistingStore(bool noStore, bool storeAsked, bool storeVerb, bool storeFileExists, bool configStoreOff = false)
             => !noStore && !configStoreOff && !storeAsked && !storeVerb && storeFileExists;
+
+        /// <summary>The suffix that names a run's store, edges file and run record: the machine's name for a --chunk library scan, and
+        /// nothing for every other run, --verify --chunk included, which works on the library's own files.</summary>
+        internal static string ShardSuffixFor(bool chunked, bool verify, string machineName)
+            => chunked && !verify ? "." + SanitizeForFilename(machineName) : "";
 
         /// <summary>A merge makes the store it writes to only when that store was named on the command line, no such file exists, and the
         /// merge's catalog holds nothing: a new library assembled from shard stores. A store the config file turns on is never made by a

@@ -34,9 +34,10 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   create a store. A new store over an existing catalog is seeded from it (`ImportCommand`, no audio read) and the catalog
   is published from it; nothing is analyzed again. If SQLite is unavailable or the seed fails, the scan runs without a
   store and says so; a failed seed deletes its half-built files. `--no-store` / `--no-edges` or config `store false` /
-  `edges false` turn it off. Never in a per-file mode without `--moods`. A `--chunk` scan uses its own store:
-  `StoreLocation.ShardSuffix` names it `truedat.<host>.db`, and its edges file and run record carry the same suffix, so a
-  shard never writes the library's files.
+  `edges false` turn it off. Never in a per-file mode without `--moods`. A `--chunk` library scan uses its own store:
+  `StoreLocation.ShardSuffix` (`ShardSuffixFor`, set once every argument is read) names it `truedat.<host>.db`, and its
+  edges file and run record carry the same suffix, so a shard never writes the library's files. `--verify --chunk`
+  keeps the library's names; `--folder --chunk` is refused (exit 2).
 - **A store keeps the mood data by default; everything else is opt-in.** The fingerprint (`--chromaprint`) and the tag
   capture (`--tag-capture`: `tag_fact`, `tag_item`, `tag_found`) are off unless asked for (`Program.ResolveOptIn`; gates
   in `AttachStoreFacts`, `ReadTagsInto`, `TagsReadIndexForScan` and the backfill tiers). `--no-chromaprint` /

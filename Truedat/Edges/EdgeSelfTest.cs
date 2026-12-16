@@ -456,6 +456,22 @@ namespace Truedat.Edges
                     V(2, "edge.row", null, null, tailBlob, tailBlob.Length, "edge-row/v1");
                     assert(Truedat.Store.SchemaMigrator.ReadVersion(db) == 3 && db.ExecScalar("SELECT count(*) FROM value WHERE field = 'edge.row';") == "2", "v3 fixture: schema 3, two packed edge.row values");
                 }
+                // A merge that takes this v3 store as a source brings its edge across, read through an upgraded copy; the source is untouched.
+                {
+                    var v3Source = System.IO.Path.Combine(dir, "v3-source.db");
+                    System.IO.File.Copy(store, v3Source);
+                    var target = System.IO.Path.Combine(dir, "merge-target.db");
+                    using (Truedat.Store.OpenStore.Open(target, true, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { }
+                    string Sha(string f) { using var h = System.Security.Cryptography.SHA256.Create(); using var fs = System.IO.File.OpenRead(f); return BitConverter.ToString(h.ComputeHash(fs)); }
+                    string before = Sha(v3Source);
+                    var reports = Truedat.Store.EdgeMerge.CopyFrom(target, new[] { v3Source });
+                    using (var tdb = Truedat.Store.SqliteDb.OpenReadOnly(target))
+                        assert(reports.Count == 1 && reports[0].Tracks == 1 && !reports[0].NoEdgeTable
+                               && tdb.ExecScalar("SELECT count(*) || '/' || count(arrays) FROM edge WHERE content_hash = '" + Sha1 + "';") == "2/2",
+                            $"merge from a v3 store: its packed edge arrives as two edge rows with their arrays ({reports.FirstOrDefault()?.Tracks} tracks, {tdb.ExecScalar("SELECT count(*) || '/' || count(arrays) FROM edge;")})");
+                    assert(Sha(v3Source) == before && System.IO.Directory.GetFiles(dir, "v3-source.db.bak*").Length == 0,
+                        "merge from a v3 store: the source is not changed and no backup is made beside it");
+                }
                 using (var os = Truedat.Store.OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 {
                     var db = os.Db;

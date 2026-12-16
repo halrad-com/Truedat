@@ -312,7 +312,9 @@ runs. Don't write to the store with another tool.
   carries: a missing or null field never clears a stored value. From another store come descriptions, file facts and edges, not
   its conflicts or run history. Edges are matched by audio hash; a row this store already holds stays as it is, and a copied row
   points at no log line. A track with no audio hash keeps its edges in its own store. To join `--chunk` stores into a new library,
-  name the new store with `--store`: when it does not exist and the merge's catalog is empty, the merge makes it.
+  name the new store with `--store`: when it does not exist and the merge's catalog is empty, the merge makes it. A merge keeps
+  only what its sources hold, so a destination that already has tracks must be one of the sources. An older store is read
+  through a copy upgraded to the current schema; the source is not changed.
 - **`--adopt-store <store or its folder>`** takes the finished store of another computer that scanned the same music, so this one
   need not analyze it again. `--remap "E:\music=D:\music"` names their library folder and the one here, once per library folder;
   every file moves with it, the ones never analyzed included. Their store is only read, and must not be in use by a truedat or

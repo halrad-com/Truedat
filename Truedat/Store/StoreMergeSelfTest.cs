@@ -15,6 +15,132 @@ namespace Truedat.Store
             foreach (var shape in new[] { "omitted", "null", "value" }) TestContentPresence(assert, shape);
             TestNoHashHistogram(assert);
             TestEdgesFromShardStores(assert);
+            foreach (bool machineStore in new[] { false, true })
+                foreach (bool chunkFirst in new[] { false, true })
+                    TestChunkedVerifyUsesLibraryStore(assert, machineStore, chunkFirst);
+            TestFolderRefusesChunk(assert);
+        }
+
+        /// <summary>--verify --chunk slices the walk over the library's own catalog and store. It never takes a machine's store, so
+        /// it neither refuses for want of one nor publishes a machine's share over the library's catalog, whichever order the
+        /// arguments come in, and a machine store beside the library is left as it was.</summary>
+        static void TestChunkedVerifyUsesLibraryStore(Action<bool, string> assert, bool machineStore, bool chunkFirst)
+        {
+            string label = $"verify chunk ({(machineStore ? "a newer machine store beside it" : "no machine store")}, --chunk {(chunkFirst ? "first" : "last")})";
+            var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "verify-chunk-" + Guid.NewGuid().ToString("N"));
+            var music = Path.Combine(dir, "music");
+            Directory.CreateDirectory(music);
+            bool keepFixture = false;
+            try
+            {
+                var store = Path.Combine(dir, "truedat.db");
+                var catalog = Path.Combine(dir, "mbxmoods.json");
+                string host = "." + Program.SanitizeForFilename(Environment.MachineName);
+                var machine = Path.Combine(dir, "truedat" + host + ".db");
+                var modified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+                TrackEntry Entry(char sha, string title) => new TrackEntry
+                {
+                    AudioStreamSha256 = new string(sha, 64), AudioStreamSha256Source = "whole-file", LastModified = modified,
+                    Features = new TrackFeatures { Artist = "Artist", Title = title, Bpm = 120 },
+                };
+                string a = Path.Combine(music, "a.flac"), b = Path.Combine(music, "b.flac");
+                using (StoreLog.Quiet())
+                    ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [a] = Entry('a', "A"), [b] = Entry('b', "B") },
+                        music, "primary", true, "essentia", "selftest-verify", "fixture", null, null);
+                var pub = StoreScan.Publish(store, catalog, out _, force: true);
+                assert(pub == null, $"{label}: the library's catalog is published from its store ({pub?.Message})");
+                string? machineHash = null;
+                if (machineStore)
+                {
+                    using (StoreLog.Quiet())
+                        ImportCommand.ExecuteEntries(machine, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [a] = Entry('a', "A from one machine") },
+                            music, "primary", true, "essentia", "selftest-verify", "fixture", null, null);
+                    using (var os = OpenStore.Open(machine, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                        for (int g = 0; g < 5; g++) { using var tx = os.Db.BeginTransaction(); os.Dal.AdvanceGeneration(); tx.Complete(); }
+                    machineHash = FileSha(machine);
+                }
+
+                string Q(string x) => "\"" + x + "\"";
+                string args = chunkFirst
+                    ? "--no-config --chunk 1/2 --store --moods " + Q(catalog) + " --verify --backfill"
+                    : "--no-config --store --moods " + Q(catalog) + " --verify --backfill --chunk 1/2";
+                int exit = RunChild(assert, label, dir, args, ref keepFixture, out string output);
+                if (exit == int.MinValue) return;
+
+                var held = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                Program.LoadExistingMoodsForStore(catalog, held);
+                assert(held.Count == 2 && held.ContainsKey(a) && held.ContainsKey(b) && held[a].Features?.Title == "A",
+                    $"{label}: the library's catalog keeps both tracks as the library's store holds them (exit {exit}, {held.Count} tracks, A titled {(held.TryGetValue(a, out var e) ? e.Features?.Title : "none")})"
+                    + (held.Count == 2 ? "" : ": " + output.Substring(0, Math.Min(output.Length, 600))));
+                assert(File.Exists(StoreResult.PathFor(store)) && !File.Exists(Path.Combine(dir, "store-result" + host + ".json")),
+                    $"{label}: the run recorded itself against the library's store, not a machine's");
+                assert(machineStore ? FileSha(machine) == machineHash : !File.Exists(machine),
+                    $"{label}: {(machineStore ? "the machine store is left as it was" : "no machine store is made")}");
+            }
+            finally { if (!keepFixture) try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>--folder scans the folders it is given and has no share to split, so --chunk with it is refused before anything is read
+        /// or written, whichever order the arguments come in.</summary>
+        static void TestFolderRefusesChunk(Action<bool, string> assert)
+        {
+            foreach (bool chunkFirst in new[] { false, true })
+            {
+                string label = $"folder chunk (--chunk {(chunkFirst ? "first" : "last")})";
+                var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "folder-chunk-" + Guid.NewGuid().ToString("N"));
+                var music = Path.Combine(dir, "music");
+                Directory.CreateDirectory(music);
+                File.WriteAllText(Path.Combine(music, "a.flac"), "not audio");
+                bool keepFixture = false;
+                try
+                {
+                    string Q(string x) => "\"" + x + "\"";
+                    var catalog = Path.Combine(dir, "mbxmoods.json");
+                    string args = chunkFirst
+                        ? "--no-config --chunk 1/2 --store --folder " + Q(music) + " --moods " + Q(catalog)
+                        : "--no-config --store --folder " + Q(music) + " --moods " + Q(catalog) + " --chunk 1/2";
+                    int exit = RunChild(assert, label, dir, args, ref keepFixture, out string output);
+                    if (exit == int.MinValue) continue;
+                    var top = Directory.GetFileSystemEntries(dir).Select(Path.GetFileName).OrderBy(x => x).ToList();
+                    var inMusic = Directory.GetFileSystemEntries(music).Select(Path.GetFileName).ToList();
+                    assert(exit == 2 && output.Contains("--chunk") && top.SequenceEqual(new[] { "music" }) && inMusic.SequenceEqual(new[] { "a.flac" }),
+                        $"{label}: refused with exit 2 before anything was written (exit {exit}; files: {string.Join(", ", top)}; music: {string.Join(", ", inMusic)})"
+                        + (exit == 2 ? "" : ": " + output.Substring(0, Math.Min(output.Length, 400))));
+                }
+                finally { if (!keepFixture) try { Directory.Delete(dir, true); } catch { } }
+            }
+        }
+
+        static string FileSha(string path)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            using var f = File.OpenRead(path);
+            return BitConverter.ToString(sha.ComputeHash(f));
+        }
+
+        /// <summary>Runs this build with <paramref name="args"/> in <paramref name="dir"/>. Returns its exit code, or int.MinValue when it did
+        /// not finish in time (the fixture is then kept).</summary>
+        static int RunChild(Action<bool, string> assert, string label, string dir, string args, ref bool keepFixture, out string output)
+        {
+            output = "";
+            var start = new ProcessStartInfo
+            {
+                FileName = typeof(Program).Assembly.Location, WorkingDirectory = dir, Arguments = args,
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            };
+            using (var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the test child."))
+            {
+                var stdout = child.StandardOutput.ReadToEndAsync();
+                var stderr = child.StandardError.ReadToEndAsync();
+                if (!child.WaitForExit(60000))
+                {
+                    keepFixture = true; // Do not terminate a process or remove a fixture it may still be using.
+                    assert(false, $"{label}: child did not exit within 60 seconds; fixture kept at {dir}");
+                    return int.MinValue;
+                }
+                output = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
+                return child.ExitCode;
+            }
         }
 
         /// <summary>Two shard stores, each holding its own tracks and their edges, merged into the library's store: every edge keyed by an

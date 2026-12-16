@@ -21,7 +21,7 @@ Mapped-drive detection is per-root memoized in `_networkDriveCache` (ConcurrentD
 
 ## Hash-only mode (offline NDJSON manifest)
 
-`--hash-only --level fingerprint|stream --file-list <paths.txt> --output <manifest.ndjson>` runs identity-only passes without Essentia and appends one envelope per file to an NDJSON manifest. Used by the determinism rig at `tools/verify-audiosha-determinism.ps1`.
+`--hash-only --level fingerprint|stream --file-list <paths.txt> --output <manifest.ndjson>` runs identity-only passes without Essentia and writes one envelope per file to an NDJSON manifest. Each run replaces the manifest (`FileMode.Create`). Used by the determinism rig at `tools/verify-audiosha-determinism.ps1`.
 
 Envelope shape is defined by `BuildIdentityOnlyEnvelope` in `Program.cs`. It has no external consumers — when the rig and the format need to evolve, evolve them together.
 

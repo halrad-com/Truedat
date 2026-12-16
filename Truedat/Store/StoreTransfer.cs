@@ -381,7 +381,12 @@ namespace Truedat.Store
         /// exactly the shard's share. Read in one snapshot; the source is opened read-only and never migrated.
         /// An OLDER store is read through a migrated working copy: this build's mapper reads only the current column types,
         /// and a v2 REAL read as a scaled integer turned bpm 120.5 into 12 (2026-10-20).</summary>
-        internal static Dictionary<string, TrackEntry> ReadEntries(string storePath)
+        internal static Dictionary<string, TrackEntry> ReadEntries(string storePath) => ReadAtCurrentSchema(storePath, ReadCurrent);
+
+        /// <summary>Runs <paramref name="read"/> on a store at this build's schema: the store itself when it is current, otherwise a working
+        /// copy migrated to the current schema and removed afterwards. Every pass that reads a merge source goes through here, so the track
+        /// pass and the edge pass see the same tables. A store from a newer schema, or a file that is not a store, is refused.</summary>
+        internal static T ReadAtCurrentSchema<T>(string storePath, Func<string, T> read)
         {
             // Every open of the source is read-only: the writing open switches a file to WAL mode, which changed a source kept in
             // DELETE mode (MBXGO review DB2). The older-schema copy is migrated on its own, never the source.
@@ -390,7 +395,7 @@ namespace Truedat.Store
             if (schema <= 0) throw new StoreException($"not a truedat store: {storePath}");
             if (schema > StoreSchema.CurrentVersion)
                 throw new StoreException($"{storePath} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}.");
-            if (schema == StoreSchema.CurrentVersion) return ReadCurrent(storePath);
+            if (schema == StoreSchema.CurrentVersion) return read(storePath);
 
             var work = Path.Combine(Path.GetTempPath(), ".truedat-merge-" + Guid.NewGuid().ToString("N"));
             try
@@ -398,7 +403,7 @@ namespace Truedat.Store
                 var copy = VacuumInto(storePath, Path.Combine(work, "source.db"), readOnlySource: true).Path;
                 StoreLog.Info($"merge source {storePath} is schema v{schema}: reading a copy migrated to v{StoreSchema.CurrentVersion}; the source is not changed");
                 using (OpenStore.Open(copy, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { }   // migrates the copy, backup first
-                return ReadCurrent(copy);
+                return read(copy);
             }
             finally { try { Directory.Delete(work, true); } catch (Exception ex) { StoreLog.Warn($"could not remove the working copy {work}: {ex.Message}"); } }
         }

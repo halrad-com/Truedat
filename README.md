@@ -390,7 +390,7 @@ A first scan of a large library takes a long time. The scan is built for that:
   - Copy the files to one machine and join them: `truedat --merge-moods --merge-source mbxmoods.PC1.json --merge-source mbxmoods.PC2.json --merge-source mbxmoods.PC3.json --merge-output mbxmoods.json`.
   - Or join the stores, which also brings the edges: `truedat --store --merge-moods --merge-source truedat.PC1.db --merge-source truedat.PC2.db --merge-source truedat.PC3.db --merge-output mbxmoods.json`. This makes `truedat.db` beside `mbxmoods.json`.
 
-  Each track goes to one machine by its path, so the machines' library files do not have to match. Each machine's run history stays on that machine.
+  Give every machine the same list of tracks; the order does not matter. Each track goes to one machine by its path, so a track that only one machine lists is skipped when it belongs to another. Join into a new folder the first time: a merge keeps only what its sources hold, so a catalog or store already in the destination loses any track that none of the sources has. Each machine's run history stays on that machine.
 
 ```cmd
 REM First run, and again after an interruption: it picks up where it left off
@@ -411,9 +411,9 @@ truedat.exe --analyze-file "C:\Music\song.mp3" --json-output
 REM A list of files, saved into a catalog
 truedat.exe --file-list files.txt --moods C:\Music\mbxmoods.json -p 4
 
-REM Identity only, appended to an NDJSON file
-truedat.exe --hash-only --level fingerprint --file-list files.txt --output manifest.ndjson -p 32
-truedat.exe --hash-only --level stream --file-list files.txt --output manifest.ndjson -p 8
+REM Identity only, written to an NDJSON file (each run replaces the file)
+truedat.exe --hash-only --level fingerprint --file-list files.txt --output fingerprint.ndjson -p 32
+truedat.exe --hash-only --level stream --file-list files.txt --output stream.ndjson -p 8
 
 REM Verify, then fill what is missing
 truedat.exe --verify --moods C:\Music\mbxmoods.json
