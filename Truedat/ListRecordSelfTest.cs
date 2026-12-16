@@ -146,6 +146,55 @@ namespace Truedat
                 assert(over && !r6.NoStore && r6.Store.Path.Length > 0, "list-record: a store made after the scan began takes the record over — it is the store's from then on");
                 StoreResult.ResetScanForTest();
 
+                // A folder remains a scan. An interrupted walk cannot say how many paths were left.
+                var roots = new[] { @"D:\Music", @"D:\Video" };
+                StoreResult.BeginScanWithoutStore(catalog, null, "2026-11-21T00:00:00.0000000Z");
+                StoreResult.BeginFolders(roots);
+                StoreResult.List?.Skipped(@"D:\Music\track.dsf", "DSD");
+                StoreResult.NoteScanOutcome(StoreResult.OutcomeInterrupted, "lost the source");
+                StoreResult.FinishScan(3);
+                var interrupted = Raw(record);
+                assert(interrupted.GetProperty("verb").GetString() == "scan" && !interrupted.TryGetProperty("list", out _)
+                    && interrupted.GetProperty("outcome").GetString() == "interrupted" && Num(interrupted, "exitCode") == 3
+                    && interrupted.TryGetProperty("folder", out var partial) && IsNull(partial, "found")
+                    && IsNull(partial, "notExamined") && Num(partial, "skipped") == 1,
+                    "folder-record: source loss during the walk keeps the known skip and leaves the total unknown");
+
+                StoreResult.BeginScanWithoutStore(catalog, null, "2026-11-21T00:00:00.0000000Z");
+                StoreResult.BeginFolders(roots);
+                StoreResult.FolderWalked(1);
+                StoreResult.List?.Excluded("excluded.flac", "my rule");
+                StoreResult.FinishScan(0);
+                assert(StoreResult.TryRead(record, out var excluded) && excluded.Folder != null
+                    && excluded.Folder.Excluded == 1 && excluded.Folder.Skipped == 0 && excluded.Folder.OutcomesOmitted == 0
+                    && excluded.Folder.Outcomes.Exists(o => o.Outcome == "excluded" && o.Path == "excluded.flac" && o.Reason == "my rule"),
+                    "folder-record: an exclusion names its rule and counts once");
+
+                // A full skip ledger must leave room for a later worker failure.
+                StoreResult.BeginScan(store, "2026-11-21T00:00:00.0000000Z");
+                StoreResult.BeginFolders(roots);
+                for (int i = 0; i < StoreResult.MaxListOutcomes; i++) StoreResult.List?.Skipped(i + ".dsf", "DSD");
+                StoreResult.FolderWalked(StoreResult.MaxListOutcomes + 6);
+                var pending = Raw(record).GetProperty("folder");
+                assert(Num(pending, "found") == StoreResult.MaxListOutcomes + 6 && IsNull(pending, "analyzed"),
+                    "folder-record: the pending record knows the size of the walk before the workers finish");
+                StoreResult.List?.Analyzed(); StoreResult.List?.Current();
+                StoreResult.List?.Excluded("excluded.flac", "my rule");
+                StoreResult.List?.NotFound("gone.flac", "file not found");
+                StoreResult.List?.Failed("bad.flac", "decode failed");
+                StoreResult.FinishStoppedScan(store, new ScanSinkReport(), false, null, 130, "stopped by the operator");
+                bool readFolder = StoreResult.TryRead(record, out var stoppedFolder);
+                var f = stoppedFolder.Folder;
+                assert(readFolder && !stoppedFolder.NoStore && stoppedFolder.List == null && stoppedFolder.ExitCode == 130
+                    && f != null && f.Roots.SequenceEqual(roots) && f.Found == StoreResult.MaxListOutcomes + 6
+                    && f.Analyzed == 1 && f.Current == 1 && f.Excluded == 1 && f.NotFound == 1 && f.Failed == 1
+                    && f.Skipped == StoreResult.MaxListOutcomes && f.NotExamined == 1,
+                    "folder-record: stopping after the walk accounts for each path once across both roots");
+                assert(f != null && f.Outcomes.Count == StoreResult.MaxListOutcomes && f.OutcomesOmitted == 3
+                    && f.Outcomes.Exists(o => o.Path == "bad.flac" && o.Outcome == "failed" && o.Reason == "decode failed")
+                    && f.Outcomes.Exists(o => o.Path == "gone.flac" && o.Outcome == "notFound"),
+                    "folder-record: failures and missing files survive a walk that filled the skip limit");
+
                 // ---- no catalog, no record: there is nowhere a reader would look
                 StoreResult.BeginScanWithoutStore("", null, "2026-11-21T00:00:00.0000000Z");
                 assert(StoreResult.FinishScan(0) == null, "list-record: a run with no catalog target begins no record");

@@ -5856,9 +5856,10 @@ namespace Truedat
                         Console.Error.WriteLine($"  WARNING: exclusion rule ignored — {flDiag}");
                 }
 
+                int walkSkipped = 0;
                 if (folderMode)
                 {
-                    int unsupportedCount = 0;
+                    global::Truedat.Store.StoreResult.BeginFolders(folderPaths);
                     var walked = new List<string>();
                     foreach (var folderPath in folderPaths)
                     {
@@ -5877,7 +5878,8 @@ namespace Truedat
                                 var folderSkip = StructuralSkipReason(p);
                                 if (folderSkip != null)
                                 {
-                                    unsupportedCount++;
+                                    walkSkipped++;
+                                    global::Truedat.Store.StoreResult.List?.Skipped(p, folderSkip);
                                     AppendSkipped(flSkippedPath, p, ext, folderSkip);
                                     Console.Error.WriteLine($"[skipped {StructuralSkipConsoleTag(folderSkip)}] {p}");
                                 }
@@ -5894,7 +5896,7 @@ namespace Truedat
                     }
                     filePaths = walked;
                     Console.Error.WriteLine($"  Found {filePaths.Count} audio file(s)" +
-                        (unsupportedCount > 0 ? $" (skipped {unsupportedCount} non-audio: DSD/video/playlist — see mbxmoods-skipped.csv)" : ""));
+                        (walkSkipped > 0 ? $" (skipped {walkSkipped} non-audio: DSD/video/playlist — see mbxmoods-skipped.csv)" : ""));
                 }
                 else if (fileListPaths.Count > 1)
                 {
@@ -5987,7 +5989,29 @@ namespace Truedat
                 if (listedAgain > 0)
                     Console.Error.WriteLine($"  {listedAgain:N0} path(s) were listed more than once; each is processed once");
 
-                if (filePaths.Count == 0)
+                var flProcessed = 0;
+                var flAnalyzed = 0;
+                var flCachedByMtime = 0;
+                var flCachedByHeadPath = 0;  // tier 1.5: same path, mtime drifted, head-64k says tags-only
+                var flCachedByShaPath = 0;
+                var flCachedByShaCross = 0;
+                var flFailed = 0;
+                var flRetryRecovered = 0;   // failed the first attempt, succeeded on the in-scan retry
+                var flDsdSkipped = 0;
+                var flSmfmAdded = 0;
+                var flErrors = new ConcurrentBag<string>();
+
+                if (folderMode)
+                {
+                    global::Truedat.Store.StoreResult.FolderWalked((long)filePaths.Count + walkSkipped);
+                    // A completed walk can legitimately have no work. Leave the existing catalog untouched.
+                    if (filePaths.Count == 0)
+                    {
+                        WriteBatchSummary(0, 0);
+                        return;
+                    }
+                }
+                else if (filePaths.Count == 0)
                 {
                     Console.Error.WriteLine("Error: No paths to process.");
                     Environment.ExitCode = 1;
@@ -5995,7 +6019,6 @@ namespace Truedat
                 }
 
                 Console.Error.WriteLine($"Processing {filePaths.Count} files (parallelism: {parallelism})");
-                // A list scan's record accounts for the paths it was given. A --folder walk is not a list: its record is a plain scan's.
                 if (!folderMode)
                     global::Truedat.Store.StoreResult.BeginList(fileListPaths.Count > 1 ? string.Join("|", fileListPaths) : (fileListPath ?? ""), filePaths.Count);
                 _scanWorkPaths = filePaths.ToArray();   // the store's root hint: the whole list, never just what is analysed so far
@@ -6012,18 +6035,6 @@ namespace Truedat
                     return;
                 }
                 if (EdgesPreflight(flEssentiaExe, analyzeFileMoods != null) is string flEdgesRefusal) { Console.Error.WriteLine(flEdgesRefusal); global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, flEdgesRefusal); Environment.ExitCode = 1; return; }
-
-                var flProcessed = 0;
-                var flAnalyzed = 0;
-                var flCachedByMtime = 0;
-                var flCachedByHeadPath = 0;  // tier 1.5: same path, mtime drifted, head-64k says tags-only
-                var flCachedByShaPath = 0;
-                var flCachedByShaCross = 0;
-                var flFailed = 0;
-                var flRetryRecovered = 0;   // failed the first attempt, succeeded on the in-scan retry
-                var flDsdSkipped = 0;
-                var flSmfmAdded = 0;
-                var flErrors = new ConcurrentBag<string>();
 
                 // Review ledger for the per-file modes. The old error-list skip existed only
                 // on the XML scan path, which is exactly why backfill re-attempted two
@@ -6261,7 +6272,7 @@ namespace Truedat
                         {
                             AppendSkipped(flSkippedPath, filePath, GetExtensionSafe(filePath), $"excluded (rule: {flExclReason})");
                             Console.Error.WriteLine($"[skipped excluded: {flExclReason}] {Path.GetFileName(filePath)}");
-                            Interlocked.Increment(ref flDsdSkipped); global::Truedat.Store.StoreResult.List?.Excluded();   // reuse the skip counter fl already reports
+                            Interlocked.Increment(ref flDsdSkipped); global::Truedat.Store.StoreResult.List?.Excluded(filePath, flExclReason);   // reuse the skip counter fl already reports
                             return;
                         }
 
@@ -6696,22 +6707,23 @@ namespace Truedat
 
                 int flCachedTotal = flCachedByMtime + flCachedByHeadPath + flCachedByShaPath + flCachedByShaCross;
 
-                // Summary JSON on stdout
-                if (jsonOutput || flFailed > 0)
+                // Walk skips belong to the result, never to progress against the worker queue.
+                void WriteBatchSummary(int cachedTotal, double elapsedSeconds)
                 {
+                    if (!jsonOutput && flFailed == 0) return;
                     var summary = new
                     {
                         processed = flProcessed,
                         analyzed = flAnalyzed,
-                        cached = flCachedTotal,
+                        cached = cachedTotal,
                         cachedByMtime = flCachedByMtime,
                         cachedByHeadPath = flCachedByHeadPath,
                         cachedByShaPath = flCachedByShaPath,
                         cachedByShaCross = flCachedByShaCross,
                         failed = flFailed,
-                        skipped = flDsdSkipped,
+                        skipped = flDsdSkipped + walkSkipped,
                         smfmAdded = flSmfmAdded,
-                        elapsed = flSw.Elapsed.TotalSeconds,
+                        elapsed = elapsedSeconds,
                         errors = flErrors.ToArray()
                     };
                     var summaryJson = System.Text.Json.JsonSerializer.Serialize(summary,
@@ -6719,8 +6731,10 @@ namespace Truedat
                     flConsole.ResultWriter.WriteLine(summaryJson);
                 }
 
+                WriteBatchSummary(flCachedTotal, flSw.Elapsed.TotalSeconds);
+
                 foreach (var line in ThisCommand()) Console.Error.WriteLine(line);
-                Console.Error.WriteLine($"Done: {flProcessed} processed ({flCachedTotal} cached, {flAnalyzed} analyzed), {flFailed} failed{(flRetryRecovered > 0 ? $" ({flRetryRecovered} more recovered on retry)" : "")}, {flDsdSkipped} skipped{(flSmfmAdded > 0 ? $", {flSmfmAdded} SMFM-added" : "")} in {flSw.Elapsed.TotalSeconds:F1}s");
+                Console.Error.WriteLine($"Done: {flProcessed} processed ({flCachedTotal} cached, {flAnalyzed} analyzed), {flFailed} failed{(flRetryRecovered > 0 ? $" ({flRetryRecovered} more recovered on retry)" : "")}, {flDsdSkipped + walkSkipped} skipped{(flSmfmAdded > 0 ? $", {flSmfmAdded} SMFM-added" : "")} in {flSw.Elapsed.TotalSeconds:F1}s");
                 EmitStagingSummary();
                 EmitDirStatSummary();
                 FlushRunLedger(flLedgerPath);

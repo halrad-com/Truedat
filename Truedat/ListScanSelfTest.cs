@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using Truedat.Store;
 
 namespace Truedat
 {
@@ -152,6 +153,25 @@ namespace Truedat
                 File.WriteAllText(Path.Combine(root, "multiple-folders.log"), batch);
                 Check(batchExit == 0 && batch.Contains("Found 2 audio file(s)") && batch.Contains("sample.dsf"),
                     $"scan-path: a parent, its child and a sibling are one walk per path (exit {batchExit})");
+
+                var record = Path.Combine(root, "rel", StoreResultFile.FileName);
+                Check(StoreResult.TryRead(record, out var multi) && multi.Verb == "scan" && multi.List == null
+                    && multi.Folder != null && multi.Folder.Roots.Length == 3 && multi.Folder.Found == 3
+                    && multi.Folder.Current == 2 && multi.Folder.Skipped == 1 && multi.Folder.NotExamined == 0
+                    && multi.Folder.Outcomes.Exists(o => o.Path == Path.Combine(extra, "sample.dsf") && o.Outcome == "skipped" && o.Reason.Length > 0),
+                    "folder-record: two cached tracks and one named walk skip across overlapping selections");
+
+                var before = File.ReadAllBytes(relCatalog);
+                RunChild(exe, work, "--no-config --no-store --folder " + Q(extra) + " --moods " + Q(relCatalog), out int skipExit);
+                Check(skipExit == 0 && StoreResult.TryRead(record, out var skips) && skips.Folder != null
+                    && skips.Folder.Found == 1 && skips.Folder.Skipped == 1 && skips.Folder.Analyzed == 0,
+                    "folder-record: a walk with only a DSD file records its skip without starting an analysis");
+                var empty = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
+                RunChild(exe, work, "--no-config --no-store --folder " + Q(empty) + " --moods " + Q(relCatalog), out int emptyExit);
+                Check(emptyExit == 0 && StoreResult.TryRead(record, out var none) && none.Folder != null
+                    && none.Folder.Found == 0 && none.Folder.Skipped == 0 && none.Folder.Outcomes.Count == 0
+                    && before.SequenceEqual(File.ReadAllBytes(relCatalog)),
+                    "folder-record: an empty walk replaces the previous result and leaves the catalog alone");
 
                 var refused = RunChild(exe, work, "--no-config --no-store --folder absent --folder . --moods " + Q(relCatalog), out int refusedExit);
                 Check(refusedExit != 0 && refused.Contains("Folder not found: absent") && !refused.Contains("Walking folder:"),

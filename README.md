@@ -172,6 +172,10 @@ The store is a SQLite file, `truedat.db`, beside the catalog. It holds everythin
 
 **`store-result.json`** records each run's outcome (`completed`, `failed`, `interrupted`). Every scan writes it, with or without a store; with none, `store` and `export` are null. A `--file-list` scan adds a `list` block: how many paths were listed and how many were analyzed, already current, excluded, skipped, failed, not found or not reached.
 
+A `--folder` scan keeps the `scan` verb and adds a `folder` block. It records the selected `roots` and the same seven counts. They add up to `found`, which includes recognized skips such as DSD files and playlists. Unrelated files such as cover art do not count. If the walk is interrupted, `found` and `notExamined` stay null. A finished walk with no audio reports its skips and leaves the catalog alone.
+
+`folder.outcomes` names up to 1,000 failed, missing, skipped or excluded paths with reasons. Failed and missing paths take priority. `outcomesOmitted` counts the names that did not fit.
+
 ```cmd
 REM Fill a store from a catalog and the lists beside it; safe to repeat
 truedat.exe --store-import "D:\MusicBee\Library\mbxmoods.json" --store "D:\truedat\truedat.db"

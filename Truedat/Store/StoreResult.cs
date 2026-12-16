@@ -51,6 +51,9 @@ namespace Truedat.Store
         public bool NoStore;
         /// <summary>A list scan's account of the paths it was given; null for every other verb.</summary>
         public StoreResultList? List;
+        /// <summary>Only a --folder run. Its verb stays scan so existing readers still recognize the result.</summary>
+        public StoreResultFolder? Folder;
+        public StoreResultPaths? Paths => (StoreResultPaths?)List ?? Folder;
         /// <summary>Scans only: how many tracks the library holds, and how many of them --refresh-chroma would analyze again with the
         /// extractor beside truedat. Null = not known, never 0 (restfulbee 054; operator 2026-12-12: the hub showed nothing).</summary>
         public long? AnalysisTracks, AnalysisBehind;
@@ -61,37 +64,65 @@ namespace Truedat.Store
 
     /// <summary>What became of the paths a list scan (<c>--file-list</c>) was given. Every listed path is in exactly one count,
     /// so the seven add up to <see cref="Listed"/>. A count not known yet is null (a pending record knows only how many were listed).</summary>
-    internal sealed class StoreResultList
+    internal sealed class StoreResultList : StoreResultPaths
     {
         /// <summary>The list as it was named on the command line (several lists joined with <c>|</c>; <c>-</c> for standard input).
         /// A record of what was asked, not a handle: the caller may remove its list after the run.</summary>
         public string Path = "";
         /// <summary>Distinct paths after a path listed more than once is counted once.</summary>
         public long? Listed;
+        public override long? Total => Listed;
+    }
+
+    internal sealed class StoreResultFolder : StoreResultPaths
+    {
+        public string[] Roots = Array.Empty<string>();
+        /// <summary>Distinct worker paths plus recognized walk skips. Unknown until all roots have been walked.</summary>
+        public long? Found;
+        public override long? Total => Found;
+    }
+
+    internal abstract class StoreResultPaths
+    {
+        public abstract long? Total { get; }
         public long? Analyzed, Current, Excluded, Failed, NotFound;
         /// <summary>Not attempted for a reason that is not an exclusion rule: not an audio file, or held by a review record.</summary>
         public long? Skipped;
         /// <summary>Never reached — the run stopped, or the source went away, before this path's turn.</summary>
         public long? NotExamined;
-        /// <summary>The failed and not-found paths by name, up to <see cref="StoreResult.MaxListOutcomes"/>.</summary>
+        /// <summary>The named outcomes, up to <see cref="StoreResult.MaxListOutcomes"/>.</summary>
         public List<StoreResultListOutcome> Outcomes = new List<StoreResultListOutcome>();
-        /// <summary>How many failed or not-found paths are counted but not named in <see cref="Outcomes"/>.</summary>
+        /// <summary>How many outcomes exceeded the name limit in <see cref="Outcomes"/>.</summary>
         public long OutcomesOmitted;
     }
 
-    /// <summary><c>outcome</c> is the same word as the count it belongs to: <c>failed</c> or <c>notFound</c>.</summary>
+    /// <summary><c>outcome</c> is the same word as the count it belongs to.</summary>
     internal sealed class StoreResultListOutcome { public string Path = "", Outcome = "", Reason = ""; }
 
-    /// <summary>The list scan's counters, written to from the scan's worker threads.</summary>
+    /// <summary>Counters shared by the folder walk and the scan workers.</summary>
     internal sealed class ListTally
     {
         long _analyzed, _current, _excluded, _skipped, _failed, _notFound;
         int _named;
         readonly ConcurrentQueue<StoreResultListOutcome> _outcomes = new ConcurrentQueue<StoreResultListOutcome>();
 
+        // The walk sees every structural skip before the first worker can report a failure.
+        // Keep those names separately so they only take the space left by failures and missing files.
+        readonly ConcurrentQueue<StoreResultListOutcome>? _folderSkips;
+        int _skipNames;
+
+        internal ListTally(bool folder = false)
+        {
+            if (folder) _folderSkips = new ConcurrentQueue<StoreResultListOutcome>();
+        }
+
         public void Analyzed() => Interlocked.Increment(ref _analyzed);
         public void Current() => Interlocked.Increment(ref _current);
-        public void Excluded() => Interlocked.Increment(ref _excluded);
+        public void Excluded(string path = "", string reason = "")
+        {
+            Interlocked.Increment(ref _excluded);
+            if (_folderSkips != null) Name(path, "excluded", reason);
+        }
         /// <summary>A skip names itself, like a failure does: the count alone left a hub able to say "148 skipped"
         /// and nothing else, so a person could not tell DSD from a file held by a review record (operator, 2026-12-15).</summary>
         public void Skipped(string path, string reason) { Interlocked.Increment(ref _skipped); Name(path, "skipped", reason); }
@@ -100,32 +131,36 @@ namespace Truedat.Store
 
         void Name(string path, string outcome, string? reason)
         {
-            if (Interlocked.Increment(ref _named) > StoreResult.MaxListOutcomes) return;
+            var skips = outcome == "skipped" || outcome == "excluded" ? _folderSkips : null;
+            int position = skips == null ? Interlocked.Increment(ref _named) : Interlocked.Increment(ref _skipNames);
+            if (position > StoreResult.MaxListOutcomes) return;
             var line = (reason ?? "").Replace((char)13, ' ').Replace((char)10, ' ').Trim();
-            _outcomes.Enqueue(new StoreResultListOutcome { Path = path ?? "", Outcome = outcome, Reason = line });
+            (skips ?? _outcomes).Enqueue(new StoreResultListOutcome { Path = path ?? "", Outcome = outcome, Reason = line });
         }
 
-        /// <summary>The counts as they stand, into the record's list block. A listed path no count holds was never reached.</summary>
-        internal void ApplyTo(StoreResultList list)
+        /// <summary>Only a complete walk tells us how many paths were never reached.</summary>
+        internal void ApplyTo(StoreResultPaths list)
         {
             list.Analyzed = Interlocked.Read(ref _analyzed); list.Current = Interlocked.Read(ref _current);
             list.Excluded = Interlocked.Read(ref _excluded); list.Skipped = Interlocked.Read(ref _skipped);
             list.Failed = Interlocked.Read(ref _failed); list.NotFound = Interlocked.Read(ref _notFound);
             long reached = list.Analyzed.Value + list.Current.Value + list.Excluded.Value + list.Skipped.Value + list.Failed.Value + list.NotFound.Value;
-            list.NotExamined = Math.Max(0, (list.Listed ?? reached) - reached);
+            list.NotExamined = list.Total.HasValue ? Math.Max(0, list.Total.Value - reached) : (long?)null;
             list.Outcomes = _outcomes.ToList();
-            // Skips are named too, so they count towards what a record could not name (operator, 2026-12-15).
-            list.OutcomesOmitted = Math.Max(0, list.Failed.Value + list.NotFound.Value + list.Skipped.Value - list.Outcomes.Count);
+            if (_folderSkips != null) list.Outcomes.AddRange(_folderSkips.Take(StoreResult.MaxListOutcomes - list.Outcomes.Count));
+            long named = list.Failed.Value + list.NotFound.Value + list.Skipped.Value;
+            if (_folderSkips != null) named += list.Excluded.Value;
+            list.OutcomesOmitted = Math.Max(0, named - list.Outcomes.Count);
         }
     }
 
     internal static partial class StoreResult
     {
         internal const string VerbScanList = "scan-list";
-        /// <summary>The most failed / not-found paths a record names; the counts are always complete.</summary>
+        /// <summary>The most paths a record names. Counts are independent of this limit.</summary>
         internal const int MaxListOutcomes = 1000;
         static ListTally? _listTally;
-        /// <summary>The list scan's tally while its record is pending; null in every other run, so a caller counts with <c>List?.</c>.</summary>
+        /// <summary>The shared file-list and folder tally while a record is pending.</summary>
         internal static ListTally? List => _listTally;
 
         /// <summary>A scan with NO store in force has begun: its record is kept where the store's would be (the one place a reader
@@ -154,19 +189,43 @@ namespace Truedat.Store
         /// were listed. The other counts stay null until the run ends (the agreed rule: a count not known yet is null).</summary>
         internal static void BeginList(string listPath, long listed)
         {
-            var rec = _scan; var at = _scanStore ?? _scanRecordAt;
-            if (rec == null || at == null) return;
+            var rec = _scan;
+            if (rec == null) return;
             rec.Verb = VerbScanList;
             rec.List = new StoreResultList { Path = listPath ?? "", Listed = listed };
             _listTally = new ListTally();
-            if (_scanStoreFailure == null) Write(at, rec, null, OutcomeInterrupted, ProvisionalReason);
+            WritePendingPaths();
+        }
+
+        internal static void BeginFolders(IEnumerable<string> roots)
+        {
+            if (_scan == null) return;
+            _scan.Folder = new StoreResultFolder { Roots = roots.ToArray() };
+            _listTally = new ListTally(folder: true);
+            WritePendingPaths();
+        }
+
+        internal static void FolderWalked(long found)
+        {
+            var folder = _scan?.Folder;
+            if (folder == null) return;
+            folder.Found = found;
+            WritePendingPaths();
+        }
+
+        static void WritePendingPaths()
+        {
+            var at = _scanStore ?? _scanRecordAt;
+            if (_scan != null && at != null && _scanStoreFailure == null) Write(at, _scan, null, OutcomeInterrupted, ProvisionalReason);
         }
 
         /// <summary>The scan holds the whole library and is over: what the record says of its analyses. Nothing when no record is pending.</summary>
         internal static void NoteAnalysis(long tracks, long behind) { if (_scan != null) { _scan.AnalysisTracks = tracks; _scan.AnalysisBehind = behind; } }
 
-        /// <summary>The run is ending: the list block takes the counts as they stand.</summary>
-        static void ApplyList(StoreResultFile rec) { if (rec.List != null) _listTally?.ApplyTo(rec.List); }
+        static void ApplyPaths(StoreResultFile rec)
+        {
+            if (rec.Paths is StoreResultPaths paths) _listTally?.ApplyTo(paths);
+        }
     }
 
     internal sealed class StoreResultStore
@@ -381,7 +440,7 @@ namespace Truedat.Store
         {
             var rec = _scan; var store = _scanStore ?? _scanRecordAt;
             if (rec == null || store == null) return null;
-            ApplyList(rec);
+            ApplyPaths(rec);
             string outcome, reason;
             if (_scanStoreFailure != null) { outcome = OutcomeFailed; reason = _scanStoreFailure; }
             else if (_scanOutcome != null) { outcome = _scanOutcome; reason = _scanReason ?? ""; }
@@ -432,7 +491,7 @@ namespace Truedat.Store
             if (rec != null && rec.NoStore && _scanRecordAt != null) return SealStoppedWithoutStore(rec, exitCode, reason);
             if (storePath == null || rec == null || fullStore == null) return null;
             RefreshScanFacts(rec, fullStore, r, edgesOn);
-            ApplyList(rec);
+            ApplyPaths(rec);
             if (rec.Export.Companion == null && companionPath != null && File.Exists(companionPath)) rec.Export.Companion = Describe(companionPath);
             var path = SealStopped(rec, fullStore, exitCode, reason);
             ResetScanForTest();
@@ -448,7 +507,7 @@ namespace Truedat.Store
             var rec = _scan; var fullStore = _scanStore;
             if (rec != null && rec.NoStore && _scanRecordAt != null) return SealStoppedWithoutStore(rec, exitCode, reason);
             if (rec == null || fullStore == null) return null;
-            ApplyList(rec);
+            ApplyPaths(rec);
             // The final store flush may have been SKIPPED (a persistent checkpoint failure) so no flush refreshed the record: the committed
             // generation and the scan-wide tally are read now, the export block kept as the last publication left it (codex Cli.Persistent).
             RefreshScanFacts(rec, fullStore, ScanSink.Total, Program._stageOpts.Edges);
@@ -461,7 +520,7 @@ namespace Truedat.Store
         /// the list's counts as they stand and the stop's outcome, and is cleared so the boundary cannot rewrite it completed.</summary>
         static string? SealStoppedWithoutStore(StoreResultFile rec, int? exitCode, string reason)
         {
-            ApplyList(rec);
+            ApplyPaths(rec);
             var path = SealStopped(rec, _scanRecordAt!, exitCode, reason);
             ResetScanForTest();
             return path;
@@ -599,12 +658,24 @@ namespace Truedat.Store
                         WriteCount(w, "tracks", r.AnalysisTracks); WriteCount(w, "behindThisBuild", r.AnalysisBehind);
                         w.WriteEndObject();
                     }
-                    if (r.List != null)
+                    if (r.Paths is StoreResultPaths l)
                     {
-                        var l = r.List;
-                        w.WriteStartObject("list");
-                        w.WriteString("path", l.Path);
-                        WriteCount(w, "listed", l.Listed); WriteCount(w, "analyzed", l.Analyzed); WriteCount(w, "current", l.Current);
+                        if (l is StoreResultFolder folder)
+                        {
+                            w.WriteStartObject("folder");
+                            w.WriteStartArray("roots");
+                            foreach (var root in folder.Roots) w.WriteStringValue(root);
+                            w.WriteEndArray();
+                            WriteCount(w, "found", folder.Found);
+                        }
+                        else
+                        {
+                            var list = (StoreResultList)l;
+                            w.WriteStartObject("list");
+                            w.WriteString("path", list.Path);
+                            WriteCount(w, "listed", list.Listed);
+                        }
+                        WriteCount(w, "analyzed", l.Analyzed); WriteCount(w, "current", l.Current);
                         WriteCount(w, "excluded", l.Excluded); WriteCount(w, "failed", l.Failed); WriteCount(w, "notFound", l.NotFound);
                         WriteCount(w, "skipped", l.Skipped); WriteCount(w, "notExamined", l.NotExamined);
                         w.WriteStartArray("outcomes");
@@ -700,15 +771,21 @@ namespace Truedat.Store
                 r.NoStore = root.TryGetProperty("store", out var ns) && ns.ValueKind == JsonValueKind.Null;
                 if (root.TryGetProperty("analysis", out var an) && an.ValueKind == JsonValueKind.Object) { r.AnalysisTracks = NL(an, "tracks"); r.AnalysisBehind = NL(an, "behindThisBuild"); }
                 if (root.TryGetProperty("list", out var li) && li.ValueKind == JsonValueKind.Object)
+                    r.List = new StoreResultList { Path = Str(li, "path"), Listed = NL(li, "listed") };
+                else if (root.TryGetProperty("folder", out li) && li.ValueKind == JsonValueKind.Object)
                 {
-                    r.List = new StoreResultList
-                    {
-                        Path = Str(li, "path"), Listed = NL(li, "listed"), Analyzed = NL(li, "analyzed"), Current = NL(li, "current"), Excluded = NL(li, "excluded"),
-                        Failed = NL(li, "failed"), NotFound = NL(li, "notFound"), Skipped = NL(li, "skipped"), NotExamined = NL(li, "notExamined"), OutcomesOmitted = L(li, "outcomesOmitted"),
-                    };
+                    r.Folder = new StoreResultFolder { Found = NL(li, "found") };
+                    if (li.TryGetProperty("roots", out var roots) && roots.ValueKind == JsonValueKind.Array)
+                        r.Folder.Roots = roots.EnumerateArray().Select(item => item.GetString() ?? "").ToArray();
+                }
+                if (r.Paths is StoreResultPaths paths)
+                {
+                    paths.Analyzed = NL(li, "analyzed"); paths.Current = NL(li, "current"); paths.Excluded = NL(li, "excluded");
+                    paths.Failed = NL(li, "failed"); paths.NotFound = NL(li, "notFound"); paths.Skipped = NL(li, "skipped");
+                    paths.NotExamined = NL(li, "notExamined"); paths.OutcomesOmitted = L(li, "outcomesOmitted");
                     if (li.TryGetProperty("outcomes", out var os) && os.ValueKind == JsonValueKind.Array)
                         foreach (var o in os.EnumerateArray())
-                            r.List.Outcomes.Add(new StoreResultListOutcome { Path = Str(o, "path"), Outcome = Str(o, "outcome"), Reason = Str(o, "reason") });
+                            paths.Outcomes.Add(new StoreResultListOutcome { Path = Str(o, "path"), Outcome = Str(o, "outcome"), Reason = Str(o, "reason") });
                 }
                 if (root.TryGetProperty("export", out var e) && e.ValueKind == JsonValueKind.Object)
                 {
