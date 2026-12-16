@@ -3,8 +3,6 @@ name: truedat-chunk-verify-backup
 description: Chunked scanning across machines, --verify and --backfill tiers with coverage receipts, catalog backups, --snapshot and --restore. Read before touching --chunk, --verify or CatalogArchive.
 ---
 
-<!-- Moved verbatim from the root CLAUDE.md on 2026-10-22 (Claude Code doctor, check 4) so it loads only when relevant. The root file keeps the universal rules and a pointer here. -->
-
 ## Chunked scanning across machines
 
 `--chunk M/N` uses hash-mod assignment: `(PathComparer.GetHashCode(path) & 0x7FFFFFFF) % N == M-1`, in **one** helper — `ChunkOwns` — used by both the work filter and the ledger scope, so what a shard does and what it records cannot diverge. `PathComparer`'s hash is FNV-1a, deterministic across processes and machines, separator-normalized, case-folded. Same path → same bucket on every box, **regardless of XML differences**. Asymmetric libraries are tolerated. Output filenames auto-suffix with hostname to prevent shard collisions when machines write to a shared library directory. Combine with `--merge-moods`.
@@ -31,7 +29,7 @@ present exactly once, all against one catalog state, folds XOR-ing to the catalo
 fold is what makes it a proof rather than a tally: a skipped shard leaves a residue, a
 double-counted shard cancels itself. It attests to the **process**, not the audio.
 
-**`--verify` is the deliberate exception (2026-08-16)** — there, `--chunk` is what makes an
+**`--verify` is the deliberate exception** — there, `--chunk` is what makes an
 interrupted pass restartable rather than a way to spread work across machines. A large
 library over WiFi is a many-hour walk, and one-shot means a NAS blip costs all of it. Each
 shard verifies its `ChunkOwns` slice and writes its own
@@ -77,20 +75,18 @@ stream ↔ `FileStream`), O(1) memory like `SaveResults`; net48 ships `ZipArchiv
 so **zero new dependencies** (only a framework `<Reference Include="System.IO.Compression" />` —
 `GZipStream` lives in `System.dll` and already worked, but the ZIP container types don't).
 
-- **The live `mbxmoods.json` stays PLAIN JSON — and as of 2026-08-21 that is a hard constraint,
-  not a sequencing gate.** MBXHub boots its mood cache from a byte-offset index into the live
-  catalog (`CatalogSpanIndex`), keeping ~20 bytes per track and seeking one record on demand.
-  A DEFLATE stream has no addressable byte N, so compressing the live file does not slow that
-  index down, it removes it. The BACKLOG stretch therefore is not "gated on restfulbee,
-  consumer-first" — that phrasing asked whether the hub *could read* a compressed catalog (it
-  could), which is the wrong question. Taking the stretch means first replacing the span index
-  with something that survives compression. This half is backups + snapshots only, which
+- **The live `mbxmoods.json` stays PLAIN JSON — a hard constraint.** MBXHub boots its mood
+  cache from a byte-offset index into the live catalog (`CatalogSpanIndex`), keeping ~20 bytes
+  per track and seeking one record on demand. A DEFLATE stream has no addressable byte N, so
+  compressing the live file does not slow that index down, it removes it. Whether the hub could
+  read a compressed catalog is the wrong question; compressing the live file means first
+  replacing the span index with something that survives compression. This half is backups + snapshots only, which
   nothing seeks into. Do not compress the live file here.
 - **Backups (automatic).** The four mutating modes (`--fixup`, `--remap`, `--merge-moods`,
   `--migrate`) call `BackupCatalogCompressed` instead of `File.Copy`: it writes
-  `mbxmoods.json.bak.<ts>.zip` and rotates to keep the newest `--keep-backups N` (default 1 since
-  2026-11-06, **rotation never truncation** — `0` keeps all; same ruling as `mbxmoods-skipped.csv`).
-  Fail-safe (operator 2026-11-06, "never overwritten with a corrupted file ... a zero or 2k file"): `WriteZipBackup` refuses
+  `mbxmoods.json.bak.<ts>.zip` and rotates to keep the newest `--keep-backups N` (default 1,
+  **rotation never truncation** — `0` keeps all; the same rule as `mbxmoods-skipped.csv`).
+  Fail-safe: a backup is never replaced by a damaged or truncated one. `WriteZipBackup` refuses
   a JSON entry that is not a whole document (`BackupRefusedException`, the verb stops before rewriting), reads the zip back
   and compares SHA-256 per entry, and moves into place without overwrite; rotation keeps the newest N **plus** the newest N
   at least half the largest backup's catalog bytes, and never deletes or counts a backup it cannot read; `--restore` keeps
@@ -113,4 +109,4 @@ so **zero new dependencies** (only a framework `<Reference Include="System.IO.Co
   cwd via `ResolveMoodsCatalog`).
 
 Deliberately NOT built: delta/diff archives, zstd/brotli (not in net48), and the compressed
-live catalog (needs restfulbee coordination — see BACKLOG).
+live catalog (needs a change on the hub's side first — see BACKLOG).

@@ -3,8 +3,6 @@ name: truedat-exclusions
 description: Scan exclusions — mbxmoods-exclude.json, exclusion playlists, the merge discipline, the speech-evidence taxonomy (no podcast detector), --preview and --check-filenames. Read before touching exclusions, speech heuristics or the preview surface.
 ---
 
-<!-- Moved verbatim from the root CLAUDE.md on 2026-10-22 (Claude Code doctor, check 4) so it loads only when relevant. The root file keeps the universal rules and a pointer here. -->
-
 ## Scan exclusions
 
 `mbxmoods-exclude.json` beside the moods file is the **only** authority over what a scan
@@ -14,7 +12,7 @@ fragment matches under any root, which is what makes rules portable across mirro
 libraries), `genre` (exact, case-insensitive, trimmed — deliberately **not** substring) and
 `file` — each `exclude` or `include`, with **`include` always winning** regardless of order.
 
-A `file` rule's optional `audioStreamSha256` is **report-only, never matching** (I-2, 2026-07-26).
+A `file` rule's optional `audioStreamSha256` is **report-only, never matching**.
 Matching stays exact normalized path equality; the sha exists so that when the path is gone,
 `PreviewPlanner.BuildRuleStats` can report `PreviewRuleStat.State` as `moved-or-deleted` and name
 the catalog paths still holding that content in `Candidates` (emitted as `state` / `candidates[]`
@@ -23,7 +21,7 @@ Absent-from-disk but still-in-catalog is a third state, `path-unreachable` — t
 case; calling it "moved" would condemn every live rule on a mirror box, which is the same
 inversion C-1 fixed. Do **not** make the sha match: one `audioStreamSha256` covers every copy of
 the audio (it is what `--duplicates` groups on), so re-matching would silently widen a rule the
-operator wrote narrowly. Candidate resolution deliberately does **not** use `BuildHashIndex` —
+user wrote narrowly. Candidate resolution deliberately does **not** use `BuildHashIndex` —
 that index is first-wins on duplicate shas, so it would name an arbitrary copy; `BuildRuleStats`
 scans the catalog once and lists all matches, sorted.
 
@@ -32,9 +30,9 @@ video / stream URL / non-audio / DSD / over `--max-duration`) are "cannot analyz
 `include`; everything else is policy, decided solely by `ExclusionSet.IsExcluded` —
 `include` > `exclude` > keep. A speech label, a genre string, an embedded file marker: none
 of it filters anything by itself any more. The only way a track is kept out of analysis for
-a policy reason is a rule the operator wrote into `mbxmoods-exclude.json`.
+a policy reason is a rule the user wrote into `mbxmoods-exclude.json`.
 
-**Exclusion playlists (2026-07-30):** a playlist named `mbxmoods-exclude` (`.m3u8` then
+**Exclusion playlists:** a playlist named `mbxmoods-exclude` (`.m3u8` then
 `.m3u`) is discovered beside the XML/moods file or in its `Playlists\` subfolder (or named
 explicitly via `--exclude-playlist`, which wins) and layered onto the loaded set per run via
 `ExclusionSet.Combine` — base set first, so an `include` rule in the JSON file still beats a
@@ -49,7 +47,7 @@ key `path` (genre uses `value`, folder uses `pattern`) — a `value`-keyed file 
 parses as invalid.
 
 A **missing** file excludes nothing (not an error). A **present but unparseable** file makes
-truedat exit 1 rather than scan — analyzing everything while the operator believes rules are
+truedat exit 1 rather than scan — analyzing everything while the user believes rules are
 in force is the silent failure the whole design exists to remove. Invalid individual rules are
 skipped, counted and diagnosed (tolerant-reader convention). A rule never prunes a catalog
 entry **as a side effect** — scanning and pruning are separate acts, and only the dedicated
@@ -62,7 +60,7 @@ merges (with backup) and is the **single** implementation of the merge semantics
 expected to invoke it rather than write the file itself.
 
 The merge is the one write in the system over an artefact that **cannot be regenerated** — it is
-pure operator judgement — so it gets the strongest discipline: `ExclusionStore.Write` stages to
+pure human judgment — so it gets the strongest discipline: `ExclusionStore.Write` stages to
 `mbxmoods-exclude.json.tmp` in the **same directory** (`TempWritePath`; `File.Replace` is
 same-volume) and swaps via `Program.AtomicReplace`, matching `SaveResults` / `--migrate` /
 `--merge-moods`; the tmp is deleted on failure so a half-written sibling never sits beside the
@@ -76,7 +74,7 @@ Because every refusal path returns before touching the file and the write is ato
 message is `The exclusion file was not modified.` — the old `Nothing was written.` was false both
 for a mid-write failure and for the `apply-result.json` the same run does write.
 
-The `Episode Date` podcast heuristic is **deleted** (2026-07-24) and must not return:
+There is no `Episode Date` podcast heuristic, and it must not return:
 MusicBee maps ID3v2.4 `TDRL` (a *release* date) into that key, so it rides on ordinary music.
 Explicit labels only — `Podcast=true` or `Genre=Podcast` — and even those are evidence now,
 not a filter (see below).
@@ -101,11 +99,10 @@ speech-labelled, speech-likely, or otherwise. `speechLikely` is advisory only; *
 is its downstream consumer**, via the read side of `mbxmoods.json`. Inside truedat, only the
 read-only review surfaces (`--list-speech`, the `--stats` speech count) recompute and
 report it — neither one skips a file or removes an entry. `--include-podcasts` and
-`ITunesTrack.ExclusionIncluded` are retired outright (hard cut, 2026-07-25) — the file
+`ITunesTrack.ExclusionIncluded` are gone — the file
 `mbxmoods-exclude.json` is the only override, via its own `include` rules.
 
-**Taxonomy — the class is SPEECH, and there will be no podcast detector** (operator ruling,
-2026-07-25). Audiobook, comedy, lecture, news, interview and talk-dominant are ONE GENUS: speech.
+**Taxonomy — the class is SPEECH, and there will be no podcast detector.** Audiobook, comedy, lecture, news, interview and talk-dominant are ONE GENUS: speech.
 "Podcast" is never a class — it is the name of a particular piece of *evidence* (the `Genre=Podcast`
 or `Podcast=true` label, a `PCST` marker) or an external key, and those literals keep their real
 names precisely because they belong to other systems. Identification therefore has three sources
@@ -117,13 +114,11 @@ and marker. That archive class is the entire reason the acoustic verdict exists.
 and nothing more; podcast-vs-audiobook-vs-lecture is *provenance* — was this distributed as an
 episodic feed — and provenance is not present in the audio. A file that lost its feed registration
 lost that fact permanently, and no signal processing recovers it. Species-level questions are
-answered by folder layout, genre and feed registration, i.e. by operator-written rules. Proposing
+answered by folder layout, genre and feed registration, i.e. by rules the user writes. Proposing
 an audio-derived podcast classifier means proposing to assert something the evidence cannot
 support, which is the same category error the whole Heuristics → Evidence arc removed.
-This has been walked back **twice** now (the `Episode Date` vote in 2026-07-24, then the
-label/marker skip + the two `--migrate` purges + `--include-podcasts` in this phase) —
-a third heuristic-decides-something attempt should have to argue against this paragraph in
-writing, not rediscover why the first two didn't work.
+A heuristic that decides something (a vote on a tag, a label-based skip, a purge on a verdict)
+has to argue against this paragraph in writing before it is built.
 
 `--check-filenames` (`RunCheckFilenames`) deliberately does **not** apply `_exclusions` —
 it reports filesystem problems (over-length paths, zero-byte files) that are worth

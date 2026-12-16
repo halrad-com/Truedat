@@ -3,8 +3,6 @@ name: truedat-catalog-discovery
 description: Which catalog or library a bare command means — the shared LibrarySearchDirs ladder, marker-based library discovery, the cwd-catalog guard for rewriting verbs. Read before touching ResolveMoodsCatalog or ResolveITunesXml.
 ---
 
-<!-- Moved verbatim from the root CLAUDE.md on 2026-10-22 (Claude Code doctor, check 4) so it loads only when relevant. The root file keeps the universal rules and a pointer here. -->
-
 ## Which catalog a bare command means
 
 Two resolvers, and they must agree on probe order. `ResolveITunesXml` finds the library for a
@@ -21,10 +19,8 @@ instance must resolve to that instance, never to the user's default one — that
 by a test on ladder position, not just membership.
 
 **Libraries are not all called `Library` — that is only the DEFAULT library's name.** MusicBee
-names the folder after the library, so every name-based rung above misses a renamed or rebuilt one
-(field report, 2026-08-21..23: the live library was `<root>\Remote`, its 106 MB XML sat in plain sight two
-rungs from the exe, and discovery reported it missing — read by the operator as "MusicBee is not
-writing the XML"). So `NamedLibraryDirs` stops guessing the name and looks for the **marker**:
+names the folder after the library, so every name-based rung above misses a renamed or rebuilt one,
+and discovery reports an XML missing that sits two folders away. So `NamedLibraryDirs` stops guessing the name and looks for the **marker**:
 `MusicBeeLibrarySettings.ini`, which MusicBee drops in every library folder. Scan is bounded twice over: depth
 (`LibraryScanMaxDepth`, 2) under each ancestor level, and total directories examined
 (`LibraryScanMaxDirs`, 400). Depth alone is NOT enough — the ancestor walk reaches a volume
@@ -58,7 +54,7 @@ mirror, and with the hub not running. `--apply-exclusions` is a third caller and
 through the same discovery. If a fourth surface ever needs to answer "which library did they
 mean", it joins them; it does not invent a fourth answer.
 
-The `\Library` arm and the upward walk exist because **operators run truedat from MusicBee's hub
+The `\Library` arm and the upward walk exist because **people run truedat from MusicBee's hub
 data folder**, `<root>\AppData\MBXHub\`, where the library is two levels up and across at
 `<root>\Library`. That is the exact inverse of `ResolveReviewDir`, which maps a library to its hub
 folder; the two encode the same MusicBee layout read in opposite directions, so if that layout ever
@@ -66,11 +62,9 @@ changes they both change together. The walk is bounded on purpose — an unbound
 finds *someone's* library — and nearest-first, so a catalog in the folder you are running from
 always wins over one further up.
 
-They diverged once and it shipped: the scan auto-discovered while every catalog verb went
-straight to `<cwd>\mbxmoods.json`, so on the recommended layout `truedat` worked and
-`truedat --stats` reported the catalog missing — and, because `ExclusionStore.Resolve` derives
-the exclusion file from the catalog path, the operator's rules went missing with it. Field-reported
-2026-08-15. `ProbeCatalogBesideExe` takes the exe directory as a parameter precisely so the
+If the scan and the catalog verbs resolve differently, `truedat` works while `truedat --stats`
+reports the catalog missing — and, because `ExclusionStore.Resolve` derives the exclusion file
+from the catalog path, the user's rules go missing with it. `ProbeCatalogBesideExe` takes the exe directory as a parameter precisely so the
 self-test drives a real temp layout rather than wherever the test binary lives; probing for the
 CATALOG rather than deriving it from a discovered XML is deliberate, because these modes are
 documented to run on a metadata mirror, which has a catalog and no library XML.
@@ -80,7 +74,7 @@ catalog (`--compact`, `--prettify`, `--restore`, `--prune-excluded`) calls `IsBa
 **refuses** when nothing anchors the target — no `--moods`, no positional, and nothing discovered
 beside the exe — naming the path it would have hit. It acts on whatever file happens to be in the
 directory you are standing in, with no existence check and no evidence it is a real catalog: a bare
-reformat run from the repo root once found the checked-in test fixture, rewrote it, and left a
-`.bak.zip` and a `.mbxs` behind (2026-08-13, caught only by the build's dirty-stamp). Note the
+reformat run from the repo root would rewrite the checked-in test fixture and leave a `.bak.zip`
+and a `.mbxs` behind. Note the
 guard keys on *discovery came up empty*, not *no arguments were given* — keying it on the arguments
-alone would refuse a correct drop-in install, which is a different way of failing the same operator.
+alone would refuse a correct drop-in install, which is a different way of failing the same user.
