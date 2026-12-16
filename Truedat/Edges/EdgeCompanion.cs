@@ -20,7 +20,8 @@ namespace Truedat.Edges
     /// unless both edges folded.</summary>
     internal static class EdgeCompanion
     {
-        internal const string FileName = "mbxedges.v1.json";
+        /// <summary>mbxedges.v1.json; mbxedges.v1.PC1.json in a <c>--chunk</c> run on machine PC1 (<see cref="Store.StoreLocation.ShardSuffix"/>).</summary>
+        internal static string FileName => "mbxedges.v1" + Store.StoreLocation.ShardSuffix + ".json";
         internal const string Contract = "mbxedges.v1";
         static readonly string[] SpectralOrder =
         {

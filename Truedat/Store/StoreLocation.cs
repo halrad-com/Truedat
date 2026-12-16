@@ -12,7 +12,13 @@ namespace Truedat.Store
     /// at open, and opened with exclusive locking (see <see cref="OpenStore"/>).</summary>
     internal static class StoreLocation
     {
-        internal const string FileName = "truedat.db";
+        /// <summary>The machine's part of a <c>--chunk</c> run's file names, dot included (".PC1"); empty for every other run. A shard keeps
+        /// its own store, edges file and run record beside the library, named like its catalog (mbxmoods.PC1.json), so shards writing to
+        /// one shared folder never write over each other or over the files of the library they will be merged into.</summary>
+        internal static string ShardSuffix = "";
+
+        /// <summary>truedat.db; truedat.PC1.db in a <c>--chunk</c> run on machine PC1.</summary>
+        internal static string FileName => "truedat" + ShardSuffix + ".db";
 
         /// <summary>16 lowercase hex of FNV-1a 64 over the catalog directory, case-folded with the trailing
         /// separator trimmed — same shape as the exclusion ruleId: derived, never stored.</summary>

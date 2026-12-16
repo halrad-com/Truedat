@@ -168,7 +168,7 @@ Scans the library for file names that cause trouble and reports:
 
 The store is a SQLite file, `truedat.db`, beside the catalog. It holds everything `mbxmoods.json` holds and more: one audio description per recording, one row of file facts per copy, a record of every run and failure, edges, what each file's tags declare, each file's length by source, and an optional Chromaprint fingerprint. It uses the SQLite that ships with Windows 10 and 11 — nothing to install.
 
-**Off by default.** A scan makes or uses a store when you ask: `--store`, `--store-dir`, or `truedat --config store true`. A store that already exists at the default location is used without asking. When a library already has a catalog, the store is filled from it first (no audio is read), so it never holds only the tracks one run analyzed. `--no-store` / `--no-edges` turn it off for one run. Only a scan makes a store; read and maintenance commands never do, nor does a `--chunk` shard or a per-file mode without `--moods`. If SQLite is not available or the first fill fails, the scan runs without a store and says why.
+**Off by default.** A scan makes or uses a store when you ask: `--store`, `--store-dir`, or `truedat --config store true`. A store that already exists at the default location is used without asking. When a library already has a catalog, the store is filled from it first (no audio is read), so it never holds only the tracks one run analyzed. `--no-store` / `--no-edges` turn it off for one run. Only a scan makes a store; read and maintenance commands never do, nor does a per-file mode without `--moods`. A `--chunk` scan makes its own store, named for the machine. If SQLite is not available or the first fill fails, the scan runs without a store and says why.
 
 **With a store in use, the store is the authority.** A scan records every change into it and writes `mbxmoods.json`, the `.mbxs` sidecar and `mbxedges.v1.json` from it together, at its five-minute saves and at the end. The catalog-changing commands (`--fixup`, `--remap`, `--verify --backfill`, `--migrate`, `--strip-smfm`, `--prune-entry`, `--prune-excluded`, `--merge-moods`, `--restore`) do the same. A store and a catalog that disagree stop the run and name the command that settles it. Whether MBXHub reads the store or the files is a setting, `truedat.readStore`, under Truedat in MBXHub's settings.
 
@@ -276,9 +276,10 @@ Scanning
   --budget <time>         Library scan: after 90s / 30m / 2h / 1h30m, finish the tracks in hand, save and exit
   --max-duration <secs>   Longest track Essentia is given (default 48000 = 800 min). Longer tracks are
                           skipped and listed in mbxmoods-skipped.csv, not counted as failures.
-  --chunk M/N             Split a scan across machines (output mbxmoods.<hostname>.json; combine with
-                          --merge-moods). With --verify it makes a long verify restartable, one slice at a
-                          time; with --backfill run the slices one after another.
+  --chunk M/N             Split a scan across machines (output mbxmoods.<hostname>.json, and
+                          truedat.<hostname>.db with a store; combine with --merge-moods). With
+                          --verify it makes a long verify restartable, one slice at a time; with
+                          --backfill run the slices one after another.
   --no-stage              Read network and non-ASCII sources directly instead of staging a local copy
   --stage-dir <path>      Where staged copies, downmixes and Essentia's temporary output go
                           (default %TEMP%\.truedat-stage)
@@ -385,10 +386,11 @@ A first scan of a large library takes a long time. The scan is built for that:
 - **Failures** — a failed track is tried once more in the same scan, then recorded in `mbxmoods-errors.csv` and skipped until `--retry-errors`.
 - **Several machines** — split one large library across two or more machines. `--chunk M/N` means "this is machine M of N". With three machines:
   - Run `truedat --chunk 1/3` on the first, `truedat --chunk 2/3` on the second and `truedat --chunk 3/3` on the third.
-  - Each machine analyzes its share and writes it to `mbxmoods.<machine name>.json`.
+  - Each machine analyzes its share and writes it to `mbxmoods.<machine name>.json`. With a store it also writes `truedat.<machine name>.db`.
   - Copy the files to one machine and join them: `truedat --merge-moods --merge-source mbxmoods.PC1.json --merge-source mbxmoods.PC2.json --merge-source mbxmoods.PC3.json --merge-output mbxmoods.json`.
+  - Or join the stores, which also brings the edges: `truedat --store --merge-moods --merge-source truedat.PC1.db --merge-source truedat.PC2.db --merge-source truedat.PC3.db --merge-output mbxmoods.json`. This makes `truedat.db` beside `mbxmoods.json`.
 
-  Each track goes to one machine by its path, so the machines' library files do not have to match. A split scan does not use a store; if your config turns one on, add `--no-store`. A `--merge-source` can also be another machine's `truedat.db`. The merge takes its track data, not its edges or history.
+  Each track goes to one machine by its path, so the machines' library files do not have to match. Each machine's run history stays on that machine.
 
 ```cmd
 REM First run, and again after an interruption: it picks up where it left off

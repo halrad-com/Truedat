@@ -14,6 +14,114 @@ namespace Truedat.Store
         {
             foreach (var shape in new[] { "omitted", "null", "value" }) TestContentPresence(assert, shape);
             TestNoHashHistogram(assert);
+            TestEdgesFromShardStores(assert);
+        }
+
+        /// <summary>Two shard stores, each holding its own tracks and their edges, merged into the library's store: every edge keyed by an
+        /// audio hash arrives exactly as the shard held it, an edge keyed by a shard's own entity id stays behind, a row the library
+        /// already holds stands, and the copied rows point at no log line.</summary>
+        static void TestEdgesFromShardStores(Action<bool, string> assert)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "merge-edges-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            bool keepFixture = false;
+            try
+            {
+                var store = Path.Combine(dir, "truedat.db");
+                var catalog = Path.Combine(dir, "mbxmoods.json");
+                var pc1 = Path.Combine(dir, "truedat.PC1.db");
+                var pc2 = Path.Combine(dir, "truedat.PC2.db");
+                var modified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+                string Sha(char c) => new string(c, 64);
+                TrackEntry Entry(char sha, string title) => new TrackEntry
+                {
+                    AudioStreamSha256 = Sha(sha), AudioStreamSha256Source = "flac-frames", LastModified = modified,
+                    Features = new TrackFeatures { Artist = "Artist", Title = title, Bpm = 120 },
+                };
+                void Seed(string path, Dictionary<string, TrackEntry> entries)
+                {
+                    using (StoreLog.Quiet())
+                        ImportCommand.ExecuteEntries(path, entries, @"D:\music", "primary", true, "essentia", "selftest-merge", "fixture", null, null);
+                }
+                // One edge (head and tail), its two segments and its whole-track values, with a log line behind it as a scan leaves it.
+                void Edge(string path, string key, string version, double bpm)
+                {
+                    using var os = OpenStore.Open(path, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                    using var tx = os.Db.BeginTransaction();
+                    os.Dal.EnsureProducer("edges", version, "analysis", needsAudio: true);
+                    os.Dal.ExecBound("INSERT INTO run(producer_key, producer_version, content_hash, started_utc, outcome) VALUES ('edges', ?, ?, '2026-05-01T00:00:00Z', 'ok');", version, key);
+                    long run = os.Db.LastInsertRowId;
+                    foreach (var kind in new[] { "head", "tail" })
+                    {
+                        os.Dal.ExecBound("INSERT INTO edge(content_hash, content_hash_kind, producer_version, kind, run_id, status, start_ms, end_ms, key_name, bpm, hpcp, updated_utc) " +
+                                         "VALUES (?, 'content_hash:test', ?, ?, ?, 'ok', 0, 30000, 'C', ?, ?, '2026-05-01T00:00:00Z');",
+                                         key, version, kind, run, bpm, new byte[] { 1, 2, 3, (byte)kind.Length });
+                        os.Dal.UpsertSegment(key, "content_hash:test", version, kind, 0, 0, 30000);
+                    }
+                    os.Dal.UpsertValue(key, "content_hash:test", 0, "edges.status", "edges", version, run, null, "ok", null, null, null, null);
+                    tx.Complete();
+                }
+                // A track too short for edge windows: the fold records its status and length, and no head or tail.
+                void TooShort(string path, string key, string version)
+                {
+                    using var os = OpenStore.Open(path, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+                    using var tx = os.Db.BeginTransaction();
+                    os.Dal.EnsureProducer("edges", version, "analysis", needsAudio: true);
+                    os.Dal.UpsertValue(key, "content_hash:test", 0, "edges.status", "edges", version, null, null, "unavailable", null, null, null, null);
+                    tx.Complete();
+                }
+                const string V = "edges@v3;e30;p10";
+                Seed(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\held.flac"] = Entry('h', "Held") });
+                Edge(store, Sha('h'), V, 100);
+                Seed(pc1, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\a.flac"] = Entry('a', "A"), [@"D:\music\held.flac"] = Entry('h', "Held") });
+                Edge(pc1, Sha('a'), V, 111);
+                Edge(pc1, Sha('h'), V, 999);   // the library already holds this edge: its own row must stand
+                Seed(pc2, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\b.flac"] = Entry('b', "B"), [@"D:\music\c.flac"] = Entry('c', "C") });
+                Edge(pc2, Sha('b'), V, 122);
+                TooShort(pc2, Sha('c'), V);
+                Edge(pc2, "entity:only-in-pc2", V, 133);   // keyed by PC2's own entity id: means nothing in another store
+
+                string Rows(string path, string where)
+                {
+                    using var db = SqliteDb.OpenReadOnly(path);
+                    using var st = db.Prepare("SELECT group_concat(r, '|') FROM (SELECT content_hash || ',' || producer_version || ',' || kind || ',' || status || ',' || " +
+                                              "start_ms || ',' || end_ms || ',' || key_name || ',' || bpm || ',' || hex(hpcp) AS r FROM edge WHERE " + where + " ORDER BY 1);");
+                    return st.Step() ? st.GetString(0) ?? "" : "";
+                }
+                string shardRowsA = Rows(pc1, $"content_hash = '{Sha('a')}'"), shardRowsB = Rows(pc2, $"content_hash = '{Sha('b')}'");
+                string heldBefore = Rows(store, $"content_hash = '{Sha('h')}'");
+                long generation;
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) generation = os.Dal.Generation();
+
+                if (!RunMerge(assert, "merge edges", dir, store, catalog, ref keepFixture, pc1, pc2)) return;
+
+                assert(Rows(store, $"content_hash = '{Sha('a')}'") == shardRowsA && shardRowsA.Length > 0,
+                    "merge edges: the first shard's edges arrive exactly as it held them");
+                assert(Rows(store, $"content_hash = '{Sha('b')}'") == shardRowsB && shardRowsB.Length > 0,
+                    "merge edges: the second shard's edges arrive exactly as it held them");
+                assert(Rows(store, $"content_hash = '{Sha('h')}'") == heldBefore,
+                    "merge edges: an edge the library already holds keeps the library's row");
+                assert(Rows(store, "content_hash LIKE 'entity:%'") == "",
+                    "merge edges: an edge keyed by a shard's own entity id is not copied");
+                using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                {
+                    long copiedRun = os.Dal.ScalarLong($"SELECT count(*) FROM edge WHERE content_hash IN ('{Sha('a')}', '{Sha('b')}') AND run_id IS NOT NULL;");
+                    long copied = os.Dal.ScalarLong($"SELECT count(*) FROM edge WHERE content_hash IN ('{Sha('a')}', '{Sha('b')}');");
+                    long segments = os.Dal.ScalarLong($"SELECT count(*) FROM segment WHERE content_hash IN ('{Sha('a')}', '{Sha('b')}') AND set_key = ?;", V);
+                    long status = os.Dal.ScalarLong($"SELECT count(*) FROM value WHERE content_hash IN ('{Sha('a')}', '{Sha('b')}') AND field = 'edges.status' AND run_id IS NULL;");
+                    assert(copied == 4 && copiedRun == 0, $"merge edges: four edge rows copied, none pointing at a log line (got {copied}, {copiedRun} with a run)");
+                    assert(segments == 4 && status == 2, $"merge edges: their segments and whole-track values come with them (segments {segments}, status rows {status})");
+                    assert(os.Dal.ScalarLong($"SELECT count(*) FROM value WHERE content_hash = '{Sha('c')}' AND field = 'edges.status' AND txt = 'unavailable';") == 1,
+                        "merge edges: a track too short for edge windows brings its status");
+                    assert(os.Dal.Generation() > generation, $"merge edges: the merge advances the generation ({generation} -> {os.Dal.Generation()})");
+                    assert(os.Dal.ScalarLong("SELECT count(*) FROM pragma_foreign_key_check;") == 0, "merge edges: the store's references all resolve after the copy");
+                }
+                var companion = Path.Combine(dir, global::Truedat.Edges.EdgeCompanion.FileName);
+                string companionText = File.Exists(companion) ? File.ReadAllText(companion) : "";
+                assert(companionText.Contains(Sha('a')) && companionText.Contains(Sha('b')),
+                    "merge edges: the published edges file carries the shards' edges");
+            }
+            finally { if (!keepFixture) try { Directory.Delete(dir, true); } catch { } }
         }
 
         static void TestContentPresence(Action<bool, string> assert, string shape)

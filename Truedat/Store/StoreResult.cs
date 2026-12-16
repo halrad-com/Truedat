@@ -20,7 +20,9 @@ namespace Truedat.Store
     {
         internal const string KindValue = "store-result";
         internal const int SchemaVersionValue = 1;
-        internal const string FileName = "store-result.json";
+        /// <summary>store-result.json; store-result.PC1.json in a <c>--chunk</c> run on machine PC1 (<see cref="StoreLocation.ShardSuffix"/>),
+        /// so a shard never writes over the library's record.</summary>
+        internal static string FileName => "store-result" + StoreLocation.ShardSuffix + ".json";
 
         /// <summary>scan | store-import | store-export | edges-export | fixup | remap | migrate | merge-moods | backfill | strip | prune | restore.</summary>
         public string Verb = "";

@@ -1018,7 +1018,8 @@ namespace Truedat
             Console.WriteLine("  --json-output       With --analyze-file / --file-list: emit the result / run summary as");
             Console.WriteLine("                      JSON on stdout");
             Console.WriteLine("  --chunk M/N         Scan share M of N, to split one library across N machines. Output");
-            Console.WriteLine("                      auto-suffixed with hostname: mbxmoods.<host>.json. Combine via --merge-moods.");
+            Console.WriteLine("                      files carry the machine's name: mbxmoods.<host>.json, and truedat.<host>.db");
+            Console.WriteLine("                      with a store. Combine via --merge-moods.");
             Console.WriteLine("  --hash-only         Identity-only mode (no Essentia). Requires --level, --file-list, --output");
             Console.WriteLine("  --level <name>      With --hash-only: 'fingerprint' (cheap composite) or 'stream' (durable SHA-256)");
             Console.WriteLine("  --output <path>     --hash-only mode: append identity envelopes as NDJSON to <path> (offline manifest)");
@@ -3555,7 +3556,11 @@ namespace Truedat
                 else if (canonical == "output" && i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
                     hashOutputPath = args[++i];
                 else if (canonical == "chunk" && i + 1 < args.Length && TryParseChunk(args[i + 1], out var cIdx, out var cTot))
-                    { chunkIndex = cIdx; chunkTotal = cTot; i++; }
+                {
+                    chunkIndex = cIdx; chunkTotal = cTot; i++;
+                    // Named once, before the store is resolved: the shard's store, edges file and run record carry the machine's name.
+                    global::Truedat.Store.StoreLocation.ShardSuffix = "." + SanitizeForFilename(Environment.MachineName);
+                }
                 else if (canonical == "self-test") selfTest = true;
                 else if (canonical == "no-stage") _stageOpts.NoStage = true;
                 else if (canonical == "edges") _stageOpts.Edges = true;
@@ -5122,7 +5127,36 @@ namespace Truedat
                 // is published first, the merge runs unchanged, and its result is written into the store exactly, then
                 // republished. The merge output must therefore BE the catalog the store publishes; merging into some
                 // other file would leave the store holding one thing and that file another.
+                // A store not named by path was resolved in the arg block against a guessed catalog. The merge output is the catalog it
+                // serves, so the store is the one beside it (or where --store-dir puts it), never one beside the folder the command ran in.
+                if (_storePath != null)
+                {
+                    string? mergeStore = null;
+                    try { mergeStore = global::Truedat.Store.StoreLocation.Resolve(null, _storeDirOpt, mergeOutput!, out _); } catch { }
+                    if (ShouldRederiveStore(_storeExplicit, _storePath, mergeStore))
+                    {
+                        _storePath = mergeStore;
+                        ApplyStoreLocation(mergeStore!, mergeOutput);
+                    }
+                }
                 if (!TakeLibrary("--merge-moods", mergeOutput, _storePath)) return;
+                // Merging shard stores into a new library: the store named on the command line does not exist yet and the catalog holds
+                // nothing, so the merge is what fills it. A store asked for only by the config file is never made by a verb.
+                if (ShouldMergeCreateStore(_storePath != null, _storePath != null && File.Exists(_storePath), _storeFromConfig,
+                        global::Truedat.CatalogArchive.CatalogFiles(mergeOutput!).Any(f => new FileInfo(f).Length > 0)))
+                {
+                    try
+                    {
+                        using (global::Truedat.Store.OpenStore.Open(_storePath, create: true, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) { }
+                        Console.WriteLine($"  Store:      none yet — this merge creates {_storePath}");
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"Error: the store {_storePath} could not be created ({CheckpointCause.Describe(ex)}). Nothing was merged.");
+                        Environment.ExitCode = 7;
+                        return;
+                    }
+                }
                 if (_storePath != null)
                     Environment.ExitCode = RunStoreBackedVerb("merge-moods", "--merge-moods", Path.GetFullPath(mergeOutput!),
                         () => RunMergeMoods(mergeSources, mergeOutput!));
@@ -6862,14 +6896,6 @@ namespace Truedat
                     && !TakeLibrary(libraryScan ? WriterLock.AScan : migrateMode ? "--migrate" : "--fixup", LibraryCatalogPath(lockXml, chunkTotal, out _), _storePath)) return;
             }
             if (libraryScan && !StartOverRequested) global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
-            // T18e (Q4): shards on different machines would each publish the catalog from their own store, and combining stores is the
-            // portable merge (T10), not built — refuse rather than publish one shard's share as the whole library.
-            if (libraryScan && chunkTotal > 0 && _storePath != null)
-            {
-                Environment.ExitCode = RefuseScan(_storePath, "Error: --chunk with a store in force: each shard would publish the catalog from its own store, " +
-                    "and combining stores is not supported yet. Run the shards without the store (--no-store) and merge them with --merge-moods, or scan without --chunk.", 2);
-                return;
-            }
             xmlPath = ResolveITunesXml(xmlPath);
 
             if (!File.Exists(xmlPath))
@@ -11746,11 +11772,16 @@ namespace Truedat
         /// RunMergeMoods, read and cleared by RunStoreBackedVerb; single-threaded verbs only.</summary>
         static Dictionary<string, TrackEntry>? _mergeStoreSourceEntries;
 
+        /// <summary>The --merge-moods sources that are STORES, in source order. With a store in force their edges are copied into it after
+        /// the track data (<see cref="global::Truedat.Store.EdgeMerge"/>). Set by RunMergeMoods, read and cleared by RunStoreBackedVerb.</summary>
+        static List<string>? _mergeStoreSources;
+
         static int RunMergeMoods(List<string> sources, string outputPath)
         {
             Console.WriteLine("=== Merge Moods ===");
             Console.WriteLine();
             _mergeStoreSourceEntries = null;
+            _mergeStoreSources = null;
 
             // Merge reads N catalogs and writes one, so its cost sits on the load side — and
             // with shard files on a share, on how fast those arrive. Each source is timed by
@@ -11790,6 +11821,7 @@ namespace Truedat
                         return 1;
                     }
                     foreach (var kv in storeEntries) (_mergeStoreSourceEntries ??= new Dictionary<string, TrackEntry>(PathComparer.Instance))[kv.Key] = kv.Value;
+                    (_mergeStoreSources ??= new List<string>()).Add(Path.GetFullPath(source));
                     tracks = new JsonObject();
                     foreach (var kv in storeEntries)
                     {
@@ -11878,6 +11910,16 @@ namespace Truedat
             return 0;
         }
 
+        /// <summary>The shard part of a merge source's file name, dot included: ".PC1" for mbxmoods.PC1.json or truedat.PC1.db, "" for
+        /// mbxmoods.json, truedat.db or any other name.</summary>
+        internal static string ShardSuffixOf(string source)
+        {
+            var stem = Path.GetFileNameWithoutExtension(source);
+            foreach (var prefix in new[] { "mbxmoods", "truedat" })
+                if (stem.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase)) return stem.Substring(prefix.Length);
+            return "";
+        }
+
         /// <summary>
         /// Fold each shard's review ledger into one beside the merged catalog.
         ///
@@ -11904,10 +11946,9 @@ namespace Truedat
                 {
                     var dir = Path.GetDirectoryName(Path.GetFullPath(source)) ?? ".";
                     // A shard's ledger sits beside its catalog carrying the same suffix, so it
-                    // is derived from the catalog's own name rather than guessed.
-                    var stem = Path.GetFileNameWithoutExtension(source);
-                    var suffix = stem.StartsWith("mbxmoods", StringComparison.OrdinalIgnoreCase)
-                        ? stem.Substring("mbxmoods".Length) : "";
+                    // is derived from the source's own name rather than guessed: mbxmoods.PC1.json
+                    // and a shard store truedat.PC1.db both lead to mbxmoods-review.PC1.json.
+                    var suffix = ShardSuffixOf(source);
                     var candidate = Path.Combine(dir, "mbxmoods-review" + suffix + ".json");
                     if (!File.Exists(candidate)) continue;
                     var shard = ReviewLedger.Load(candidate, out var shardErr);
@@ -13761,8 +13802,11 @@ namespace Truedat
 
             // (2) the verb reads the store's state. With publication off the verb still needs a FILE to run on: files left from before
             // are kept once (a .retired zip) and removed, the store's state is written as a working copy, and (5) removes it again.
+            // A merge into a store that holds nothing yet (a new library assembled from shard stores) has no state to publish first: the
+            // store has no library roots until the merge's tracks arrive.
+            bool emptyMergeTarget = hubVerb == "merge-moods" && before.IsEmpty;
             if (global::Truedat.Store.StoreScan.PublishOff) global::Truedat.Store.StoreScan.RetirePublishedFiles(catalogPath, archive: true);
-            var pubEx = global::Truedat.Store.StoreScan.Publish(store, catalogPath, out _, force: true);
+            var pubEx = emptyMergeTarget ? null : global::Truedat.Store.StoreScan.Publish(store, catalogPath, out _, force: true);
             if (pubEx != null) return Fail($"Error: {flag} could not publish the store's state before running ({CheckpointCause.Describe(pubEx)}); nothing was changed.", 1);
 
             // (3) The explicit remap records which original path won each output key while its existing later-wins loop runs.
@@ -13786,6 +13830,7 @@ namespace Truedat
             // A merge that FAILED wrote no catalog and supplies nothing — its half-read source entries are dropped (codex 2026-10-24: they were
             // kept, and the cut-field comparison below then applied an unfinished merge's histogram over the destination's).
             var mergeSource = verbExit == 0 ? _mergeStoreSourceEntries : null; _mergeStoreSourceEntries = null;
+            var edgeSources = merge && verbExit == 0 ? _mergeStoreSources : null; _mergeStoreSources = null;
             var mergeBySha = new Dictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
             if (mergeSource != null) foreach (var kv in mergeSource) if (!string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) mergeBySha[kv.Value.AudioStreamSha256!] = kv.Value;
             // codex rescan 2026-10-23 R2/R3. The published file lacks the policy-cut fields, so the verb's result never carries them and
@@ -13863,6 +13908,25 @@ namespace Truedat
             }
             catch (Exception ex) { storeError = CheckpointCause.Describe(ex); }
 
+            // (4b) a merge from other stores brings their edges too. Edge rows are keyed by audio hash, so they append as they are; the
+            // track data above is already in the store, so a failure here is reported as the edges alone.
+            string? edgeError = null; long edgesCopied = 0;
+            if (storeError == null && edgeSources != null && edgeSources.Count > 0)
+            {
+                try
+                {
+                    foreach (var r in global::Truedat.Store.EdgeMerge.CopyFrom(store, edgeSources))
+                    {
+                        edgesCopied += r.Tracks;
+                        Console.WriteLine($"  edges: {r.Tracks:N0} tracks copied from {Path.GetFileName(r.Source)}" +
+                            (r.AlreadyHeld > 0 ? $", {r.AlreadyHeld:N0} already here" : "") +
+                            (r.NoAudioHash > 0 ? $", {r.NoAudioHash:N0} left behind (they have no audio hash)" : "") +
+                            (r.NoEdgeTable ? " (it holds no edges)" : ""));
+                    }
+                }
+                catch (Exception ex) { edgeError = CheckpointCause.Describe(ex); }
+            }
+
             // (5) the files from the store, always — or, with publication off, the working copy removed (this run wrote it; no archive)
             if (global::Truedat.Store.StoreScan.PublishOff)
                 try { global::Truedat.Store.StoreScan.RetirePublishedFiles(catalogPath, archive: false); } catch (Exception ex) { LogNote($"  NOTE: the working copy beside the store was not removed ({ex.Message})"); }
@@ -13877,12 +13941,15 @@ namespace Truedat
             rec.Store.SchemaVersion = rep2.StoreSchema > 0 ? rep2.StoreSchema : (int?)null;
             rec.Store.Generation = pub2 == null ? rep2.Generation : (long?)null;
             rec.Detail = new Dictionary<string, long> { ["retired"] = removed.Count, ["written"] = changed.Count, ["rootMoved"] = moved, ["generationBefore"] = generationBefore };
+            if (edgeSources != null) rec.Detail["edgesCopied"] = edgesCopied;
 
             if (storeError != null)
                 return Fail($"Error: {flag} could not write its change to the store ({storeError}); the store is unchanged and the files were re-published from it" +
                             (pub2 != null ? $" — but that publication ALSO failed ({CheckpointCause.Describe(pub2)}): the catalog on disk may show the verb's change; " + global::Truedat.Store.StoreScan.ScanPublishes : "") + ".", 1);
             if (pub2 != null)
                 return Fail($"Error: {flag} wrote its change to the store but publishing the files failed ({CheckpointCause.Describe(pub2)}); the store is ahead of the files; {ScanPublishesNote}.", 1);
+            if (edgeError != null)
+                return Fail($"Error: {flag} wrote the tracks to the store and published them, but the edges of the source stores could not be copied ({edgeError}); none of them were. Run the merge again to copy them.", 7);
             Console.WriteLine($"  store: {flag} — {changed.Count} entr{(changed.Count == 1 ? "y" : "ies")} written, {removed.Count} retired{(moved > 0 ? $", root moved ({moved} locations)" : "")}; published at generation {rep2.Generation}");
             global::Truedat.Store.StoreResult.Write(store, rec, verbExit, verbExit == 0 ? global::Truedat.Store.StoreResult.OutcomeCompleted : global::Truedat.Store.StoreResult.OutcomeFailed,
                 verbExit == 0 ? null : $"{flag} exited {verbExit}; whatever it changed was written to the store and published");
@@ -21732,18 +21799,48 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // The default (operator 2026-10-18): a SCAN with no store makes one, so a fresh install
                 // analyses its library once with edges instead of twice. Every way to say no is a no.
-                Assert(ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: false, chunked: false, hasCatalogTarget: true),
+                Assert(ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: false, hasCatalogTarget: true),
                     "default store: a scan with no store makes one");
-                Assert(!ShouldCreateDefaultStore(storeFileExists: true, noStoreTyped: false, configStoreOff: false, chunked: false, hasCatalogTarget: true),
+                Assert(!ShouldCreateDefaultStore(storeFileExists: true, noStoreTyped: false, configStoreOff: false, hasCatalogTarget: true),
                     "default store: a store already on disk is used, never made again");
-                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: true, configStoreOff: false, chunked: false, hasCatalogTarget: true),
+                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: true, configStoreOff: false, hasCatalogTarget: true),
                     "default store: --no-store wins");
-                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: true, chunked: false, hasCatalogTarget: true),
+                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: true, hasCatalogTarget: true),
                     "default store: config store=false is a standing no");
-                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: false, chunked: true, hasCatalogTarget: true),
-                    "default store: a --chunk shard never makes one (shards would each publish from their own store)");
-                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: false, chunked: false, hasCatalogTarget: false),
+                Assert(!ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: false, hasCatalogTarget: false),
                     "default store: a per-file mode with no --moods target has nothing to put in one");
+
+                // A --chunk shard keeps its own store, edges file and run record, named for its machine like its catalog.
+                {
+                    var savedSuffix = global::Truedat.Store.StoreLocation.ShardSuffix;
+                    try
+                    {
+                        global::Truedat.Store.StoreLocation.ShardSuffix = ".PC1";
+                        Assert(global::Truedat.Store.StoreLocation.FileName == "truedat.PC1.db"
+                            && global::Truedat.Edges.EdgeCompanion.FileName == "mbxedges.v1.PC1.json"
+                            && global::Truedat.Store.StoreResultFile.FileName == "store-result.PC1.json",
+                            "shard names: a --chunk run's store, edges file and record carry the machine's name");
+                        Assert(global::Truedat.Store.StoreLocation.Resolve(null, null, @"C:\Lib\mbxmoods.PC1.json", out _, @"C:\Local") == @"C:\Lib\truedat.PC1.db",
+                            "shard names: the shard's store sits beside the library, named for the machine");
+                    }
+                    finally { global::Truedat.Store.StoreLocation.ShardSuffix = savedSuffix; }
+                    Assert(global::Truedat.Store.StoreLocation.FileName == "truedat.db"
+                        && global::Truedat.Edges.EdgeCompanion.FileName == "mbxedges.v1.json"
+                        && global::Truedat.Store.StoreResultFile.FileName == "store-result.json",
+                        "shard names: every other run keeps the library's own names");
+                    Assert(ShardSuffixOf(@"C:\Lib\truedat.PC1.db") == ".PC1" && ShardSuffixOf(@"C:\Lib\mbxmoods.PC1.json") == ".PC1"
+                        && ShardSuffixOf(@"C:\Lib\truedat.db") == "" && ShardSuffixOf(@"C:\Lib\mbxmoods.json") == "" && ShardSuffixOf(@"C:\Lib\other.db") == "",
+                        "shard names: a merge source's shard part is read from its file name, store or catalog");
+                    Assert(ShouldMergeCreateStore(storeInForce: true, storeFileExists: false, storeFromConfig: false, catalogHasEntries: false),
+                        "merge store: a store named for a new library is made by the merge that fills it");
+                    Assert(!ShouldMergeCreateStore(storeInForce: true, storeFileExists: false, storeFromConfig: true, catalogHasEntries: false),
+                        "merge store: a store the config file turns on is never made by a verb");
+                    Assert(!ShouldMergeCreateStore(storeInForce: true, storeFileExists: false, storeFromConfig: false, catalogHasEntries: true),
+                        "merge store: a catalog with entries is seeded by a scan, not replaced by a merge");
+                    Assert(!ShouldMergeCreateStore(storeInForce: true, storeFileExists: true, storeFromConfig: false, catalogHasEntries: false)
+                        && !ShouldMergeCreateStore(storeInForce: false, storeFileExists: false, storeFromConfig: false, catalogHasEntries: false),
+                        "merge store: an existing store is used as it is, and no store in force makes none");
+                }
                 Assert(!ShouldAdoptExistingStore(noStore: true, storeAsked: false, storeVerb: false, storeFileExists: true),
                     "adopt: --no-store still wins over an existing store");
                 Assert(!ShouldAdoptExistingStore(noStore: false, storeAsked: true, storeVerb: false, storeFileExists: true),
@@ -28566,16 +28663,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static bool ShouldAdoptExistingStore(bool noStore, bool storeAsked, bool storeVerb, bool storeFileExists, bool configStoreOff = false)
             => !noStore && !configStoreOff && !storeAsked && !storeVerb && storeFileExists;
 
+        /// <summary>A merge makes the store it writes to only when that store was named on the command line, no such file exists, and the
+        /// merge's catalog holds nothing: a new library assembled from shard stores. A store the config file turns on is never made by a
+        /// verb, and a catalog with entries is seeded into a store by a scan (no audio read), never replaced by a merge.</summary>
+        internal static bool ShouldMergeCreateStore(bool storeInForce, bool storeFileExists, bool storeFromConfig, bool catalogHasEntries)
+            => storeInForce && !storeFileExists && !storeFromConfig && !catalogHasEntries;
+
         /// <summary>A scan with no store makes one (operator, 2026-10-18: "make it the default… if there is no store").
         /// Off by default made a fresh install analyse its library twice: edges can only be folded while the extractor
         /// is running on the audio, so a library scanned without them needs a full re-analysis to get them later — for
         /// work that costs about 0.2 s per track the first time. The 2026-10-13 ruling that took the store off was about
         /// a store that measured ~15x the catalog; that was the main artifact and untyped columns, both gone, and the
         /// store is about 2x the catalog now. Asked only at a SCAN's entry (library, --file-list/--folder,
-        /// --analyze-file), so no read or maintenance verb can create one. --no-store, config `store false`, a --chunk
-        /// shard and a per-file mode with no --moods catalog all keep it off.</summary>
-        internal static bool ShouldCreateDefaultStore(bool storeFileExists, bool noStoreTyped, bool configStoreOff, bool chunked, bool hasCatalogTarget)
-            => !storeFileExists && !noStoreTyped && !configStoreOff && !chunked && hasCatalogTarget;
+        /// --analyze-file), so no read or maintenance verb can create one. --no-store, config `store false` and a per-file
+        /// mode with no --moods catalog all keep it off. A --chunk shard makes its own (truedat.PC1.db).</summary>
+        internal static bool ShouldCreateDefaultStore(bool storeFileExists, bool noStoreTyped, bool configStoreOff, bool hasCatalogTarget)
+            => !storeFileExists && !noStoreTyped && !configStoreOff && hasCatalogTarget;
 
         /// <summary>A store whose location was DERIVED (not named with <c>--store &lt;path&gt;</c>) was derived in the arg block
         /// from a GUESSED catalog, because the library is not discovered until the scan sets up. Re-derive it once the scan's
@@ -28904,6 +29007,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         static SeedResult EnsureDefaultStore(string? catalogPath, bool chunked, bool audit)
         {
             if (catalogPath == null) return SeedResult.NoStore;
+            // A shard's store serves the shard's catalog (mbxmoods.PC1.json), not the library catalog the arg block resolved against.
+            if (chunked && _storePath != null) ApplyStoreLocation(_storePath, catalogPath);
             // The store asked for by a flag or the config file was resolved in the arg block; otherwise the default location.
             // Either way the question is the same — is there a store FILE yet — so a typed --store or config `store true`
             // on a library that has a catalog seeds too, instead of refusing until --store-import has been run by hand.
@@ -28935,8 +29040,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // Adoption is decided in that same arg block, against that same guessed catalog, so a store sitting beside the REAL
             // catalog was never adopted: the scan ran store-less and its advisor recommended --store-import with a 196 MB store
             // in the folder it was writing to (the same field report, earlier that day). ShouldCreateDefaultStore only CREATES, so an existing store falls
-            // straight through it — adopt here, where the catalog is known. A --chunk shard stays store-less by design.
-            if (_storePath == null && !chunked
+            // straight through it — adopt here, where the catalog is known. A --chunk shard adopts its own store (truedat.PC1.db,
+            // StoreLocation.ShardSuffix), never the library's.
+            if (_storePath == null
                 && ShouldAdoptExistingStore(_noStoreTyped, storeAsked: false, storeVerb: false,
                                             storeFileExists: File.Exists(derived), ConfigSaysOff("store")))
             {
@@ -28947,7 +29053,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return SeedResult.StoreInForce;
             }
 
-            if (_storePath == null || !ShouldCreateDefaultStore(File.Exists(storePath), _noStoreTyped, ConfigSaysOff("store"), chunked, hasCatalogTarget: true))
+            if (_storePath == null || !ShouldCreateDefaultStore(File.Exists(storePath), _noStoreTyped, ConfigSaysOff("store"), hasCatalogTarget: true))
                 return SeedResult.NoStore;
 
             var probe = global::Truedat.Store.SqliteProbe.Probe();

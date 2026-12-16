@@ -260,6 +260,8 @@ namespace Truedat.Store
         }
 
         internal bool IsNull(int col) => SqliteNative.sqlite3_column_type(_stmt, col) == SqliteNative.SQLITE_NULL;
+        /// <summary>The storage class of this row's value in a column: one of SqliteNative's SQLITE_INTEGER .. SQLITE_NULL.</summary>
+        internal int ColumnType(int col) => SqliteNative.sqlite3_column_type(_stmt, col);
         internal long GetInt64(int col) => SqliteNative.sqlite3_column_int64(_stmt, col);
         internal double GetDouble(int col) => SqliteNative.sqlite3_column_double(_stmt, col);
         /// <summary>null for SQL NULL. Read by SQLite's byte count in one copy (as MBXU's SqliteStatement does), not byte by byte to

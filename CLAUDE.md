@@ -33,7 +33,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   create a store. A new store over an existing catalog is seeded from it (`ImportCommand`, no audio read) and the catalog
   is published from it; nothing is analyzed again. If SQLite is unavailable or the seed fails, the scan runs without a
   store and says so; a failed seed deletes its half-built files. `--no-store` / `--no-edges` or config `store false` /
-  `edges false` turn it off. Never under `--chunk`, or a per-file mode without `--moods`.
+  `edges false` turn it off. Never in a per-file mode without `--moods`. A `--chunk` scan uses its own store:
+  `StoreLocation.ShardSuffix` names it `truedat.<host>.db`, and its edges file and run record carry the same suffix, so a
+  shard never writes the library's files.
 - **A store keeps the mood data by default; everything else is opt-in.** The fingerprint (`--chromaprint`) and the tag
   capture (`--tag-capture`: `tag_fact`, `tag_item`, `tag_found`) are off unless asked for (`Program.ResolveOptIn`; gates
   in `AttachStoreFacts`, `ReadTagsInto`, `TagsReadIndexForScan` and the backfill tiers). `--no-chromaprint` /
@@ -53,6 +55,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   schema before replacing anything, snapshots the one it replaces, and publishes at a new generation.
 - **`--merge-moods`** reads a store `--merge-source` across every root. A later source wins a path only with what it
   carries: absent or `null` never clears a value, a supplied zero or empty string does, a failed merge supplies nothing.
+  A store source also gives its edges (`Store/EdgeMerge.cs`): appended by audio hash, a row already held stands,
+  copied rows have no run, `entity:` rows stay behind. A merge makes its store only when it was named on the command
+  line, does not exist and the catalog is empty (`ShouldMergeCreateStore`).
 - **`--adopt-store <their store>`** (`Store/AdoptStore.cs`) restores from another computer's live store: copy as a file
   without opening SQLite on it (refuse while a writer holds it or its log is not empty), `--remap` the library folders in
   the staged copy, and refuse unless half of a sample of the files is on this computer. All before replacing anything.
@@ -161,7 +166,8 @@ the hub's maintainers first.
   - `analysis` has `tracks` and `behindThisBuild` (`Program.AnalysisCounts`), null when not known.
   - A `--defer-publish` run says `export.performed` false with message `publication-deferred`.
   - Every record has `workFolder`, absent until the run settles its library; it is the catalog folder.
-  - Not written: a run with no catalog target, and a `--chunk` shard with no store.
+  - Not written: a run with no catalog target, and a `--chunk` shard with no store. A shard with a store writes
+    `store-result.<host>.json`.
 - **The hub checks `--help all` for the line `--folder <dir> [--folder <dir> ...]`** to know a build takes several
   folders (pinned by a self-test). Rewording it sends the hub back to one folder a run.
 - **`--paths --json`** publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
