@@ -95,6 +95,28 @@ These items do not change the next-sprint queue above, and none is approved to b
   faithful, but then every reader must know the rule, which is the argument for publishing
   it. **A field added later takes its spellings from the tagger's own published
   documentation, never from what one library happens to hold.**
+- **Song breaks inside a one-file live recording** (study first; **not approved to build**).
+  A session or concert kept as one file often carries a set list in its Comment with song
+  names and no times. The hub shows a set list only when every line has a start time, so
+  these files get no badge, no song list and no per-song seek. Wanted: start times found
+  from the audio. This is a new measurement, not an extension of the silent-file check: the
+  gap between live songs is usually applause, talk or tuning, and songs that roll together
+  have no gap at all.
+  **Start with a study of known patterns.** Files whose Comment already carries timed lines
+  give real break positions. Look at the audio around each one (loudness, applause or
+  speech, spectral spread, key and tempo on each side), sort the breaks by kind (applause,
+  talk, straight segue), and compare against non-breaks inside songs such as quiet bridges.
+  Choose a method from what the patterns show.
+  Constraints already settled: the method listens to the one recording only. Studio
+  versions, other performances and expected song lengths are not references, because live
+  takes vary in length, tempo, key and arrangement. The Comment's song count is a check and
+  never a quota: when the breaks found match the songs listed, pair them; when they do not,
+  report what was found and claim no more, since forcing the count mislabels every later
+  song. Rolled-together songs may stay one group. A wrong result must be correctable by
+  hand. The one-file full concert is the hard case.
+  Open: who supplies the song count (the hub passes it, or the Comment is read here), where
+  the times are stored and how the hub reads them, and whether a pretrained sound
+  classifier (a new dependency) is needed or existing measurements are enough.
 
 ## Extractor length limit by build (parked)
 
