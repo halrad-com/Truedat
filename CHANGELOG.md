@@ -6,6 +6,18 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV3] — 2026-12-17
+
+### Changed
+
+- A scan split across computers with `--chunk` keeps a store on each one, named for the computer: `truedat.<host>.db`. `truedat --merge-moods` joins those stores, edges included, so nothing is analyzed again after the merge.
+- `truedat --verify` exits 8 when it finds files that changed, are missing or can't be read.
+
+### Fixed
+
+- `truedat --verify --chunk` checks against the library's own store. `--folder` with `--chunk` is refused.
+- `--hash-only` and `--analyze-file` label a FLAC hash `flac-frames`.
+
 ## [0.5.5.5-EV2] — 2026-12-16
 
 ### Changed
