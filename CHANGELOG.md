@@ -1,4 +1,4 @@
-﻿# Changelog
+# Changelog
 
 All notable changes to Truedat. Format loosely follows [Keep a Changelog](https://keepachangelog.com);
 Truedat ships as stage tags on `main` — `DV` (design validation), `EV` (engineering
@@ -10,7 +10,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ### Changed
 
-- A scan split across computers with `--chunk` keeps a store on each one, named for the computer: `truedat.<host>.db`. `truedat --merge-moods` joins those stores, edges included, so nothing is analyzed again after the merge.
+- Store support for multi-machine scans. A scan split across computers with `--chunk` keeps a store on each one, named for the computer: `truedat.<host>.db`. `truedat --merge-moods` joins those stores, edges included, so nothing is analyzed again after the merge.
 - `truedat --verify` exits 8 when it finds files that changed, are missing or can't be read.
 
 ### Fixed
