@@ -17585,12 +17585,26 @@ namespace Truedat
             foreach (var group in groups)
             {
                 int style = candidates.TryGetValue(group, out var folder) ? Math.Sign(votes[folder]) : 0;
+                // Kept on the group so every writer can show WHICH copy the numbering demoted. The
+                // evidence is the folder's other entries, which no row on the page carries, so
+                // without this the badge would move for a reason the reviewer cannot see.
+                group.NamingStyle = style;
                 group.Keeper = PickKeeper(group.Paths, p => tracks.TryGetValue(p, out var e) ? e : null, style);
             }
         }
 
-        /// <summary>Quality, authenticity, SMFM and size precede folder naming.
-        /// Shorter path and ordinal order settle remaining ties.</summary>
+        /// <summary>True when this copy is numbered unlike the rest of its folder, in a group the
+        /// folder's other names voted on. The mark describes the COPY, not the outcome: a higher
+        /// rank can still win, and the numbering is no less true when it does. False wherever the
+        /// folder gave no direction, so nothing claims a reason that did not apply.</summary>
+        internal static bool OtherNumbering(DupGroup g, string path)
+            => g.NamingStyle != 0 && Math.Sign(NumberedName(path)) != g.NamingStyle;
+
+        /// <summary>Pick the recommended keeper in a duplicate group: lossless codec >
+        /// <see cref="IsFakeHires"/> > <see cref="IsPaddedDepth"/> > bitDepth > sampleRate > bitrate
+        /// > HasSmfm > fileSize > folder numbering > shortest path, ordinal compare as the
+        /// deterministic final tie-break. Members missing a field rank below members that have it
+        /// (missing == 0). Pure annotation — truedat never acts on it.</summary>
         internal static string PickKeeper(IReadOnlyList<string> paths, Func<string, TrackEntry?> lookup, int style = 0)
         {
             string best = paths[0];
@@ -17821,7 +17835,8 @@ namespace Truedat
                         {
                             tracks.TryGetValue(p, out var de);
                             var smfmTag = de?.Features?.HasSmfm == true ? " [smfm]" : "";
-                            Console.WriteLine($"      {(string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase) ? "keep " : "     ")}{Linkify(p)}{smfmTag}");
+                            var namingTag = OtherNumbering(g, p) ? " [other numbering]" : "";
+                            Console.WriteLine($"      {(string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase) ? "keep " : "     ")}{Linkify(p)}{smfmTag}{namingTag}");
                         }
                         shown++;
                     }
@@ -18295,6 +18310,7 @@ namespace Truedat
                 Col("smfm", "smfm", "text");
                 Col("fakeHires", "hi-res", "text");
                 Col("paddedDepth", "depth", "text");
+                Col("otherNumbering", "naming", "text");
                 w.WriteEndArray();
             }
 
@@ -18355,6 +18371,7 @@ namespace Truedat
                         jw.WriteString("smfm", e?.Features?.HasSmfm == true ? "smfm" : "");
                         jw.WriteString("fakeHires", IsFakeHires(e) ? "upsampled" : "");
                         jw.WriteString("paddedDepth", IsPaddedDepth(e) ? "padded" : "");
+                        jw.WriteString("otherNumbering", OtherNumbering(g, p) ? "other numbering" : "");
                         jw.WriteEndObject();
                     }
                 }
@@ -18426,6 +18443,7 @@ namespace Truedat
                     jw.WriteBoolean("smfm", e?.Features?.HasSmfm == true);
                     jw.WriteBoolean("fakeHires", IsFakeHires(e));
                     jw.WriteBoolean("paddedDepth", IsPaddedDepth(e));
+                    jw.WriteBoolean("otherNumbering", OtherNumbering(g, p));
                     if (string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase)) jw.WriteBoolean("keeper", true);
                     jw.WriteEndObject();
                 }
@@ -18497,6 +18515,7 @@ namespace Truedat
                             jw.WriteBoolean("smfm", e?.Features?.HasSmfm == true);
                             jw.WriteBoolean("fakeHires", IsFakeHires(e));
                             jw.WriteBoolean("paddedDepth", IsPaddedDepth(e));
+                            jw.WriteBoolean("otherNumbering", OtherNumbering(g, p));
                             jw.WriteEndObject();
                         }
                         jw.WriteEndArray();
@@ -18701,11 +18720,16 @@ function depthCell(m){
        :(m.fakeHires?'upsampled: claims hi-res but no ultrasonic energy':'');
   return `<td class='num ${bad?'fake':''}' title='${tip}'>${m.bitDepth||''}${label}</td>`;
 }
+// The path cell carries the naming mark, because the numbering is a statement about THIS name:
+// the copy is numbered unlike the other tracks in its folder, and that can decide the keeper.
+function namingNote(m){
+  return m.otherNumbering?` <span class='fnote' title='numbered unlike the other tracks in this folder'>other numbering</span>`:'';
+}
 function memberRow(g,m){
   const k=m.path===keeperOf(g);
   return `<tr class='${k?'keep':''}'>`
     +`<td><label><input type='radio' name='k${g.id}' ${k?'checked':''} data-g='${g.id}' data-p='${esc(m.path)}'> keep</label></td>`
-    +`<td class='path'><button class='play' data-u='${esc(folderUrl(m.path))}' title='play'>&#9654;</button> <a class='flink' href='${esc(folderUrl(folderOf(m.path)))}' title='open containing folder'>${esc(m.path)}</a></td>`
+    +`<td class='path'><button class='play' data-u='${esc(folderUrl(m.path))}' title='play'>&#9654;</button> <a class='flink' href='${esc(folderUrl(folderOf(m.path)))}' title='open containing folder'>${esc(m.path)}</a>${namingNote(m)}</td>`
     +`<td>${esc(m.title)}</td><td>${esc(m.artist)}</td><td>${esc(m.album)}</td>`
     +`<td>${esc(m.codec)}</td>`
     +`<td class='num'>${m.bitrate||''}</td><td class='num'>${m.sampleRate||''}</td>`+depthCell(m)
@@ -18724,7 +18748,7 @@ function pairSide(m,more){
   if(!m) return `<td class='muted' colspan='7'>&mdash;</td>`;
   // more = other copies of this track in the same folder: the row shows one file per folder, so name the rest here
   const extra=more&&more.length?` <span class='fnote' title='${esc(more.map(x=>fileOf(x.path)).join(String.fromCharCode(10)))}'>+${more.length} more copy here${more.length>1?' (each)':''}</span>`:'';
-  return `<td class='path'><button class='play' data-u='${esc(folderUrl(m.path))}' title='play'>&#9654;</button> <a class='flink' href='${esc(folderUrl(folderOf(m.path)))}' title='${esc(m.path)}'>${esc(fileOf(m.path))}</a>${extra}</td>`
+  return `<td class='path'><button class='play' data-u='${esc(folderUrl(m.path))}' title='play'>&#9654;</button> <a class='flink' href='${esc(folderUrl(folderOf(m.path)))}' title='${esc(m.path)}'>${esc(fileOf(m.path))}</a>${namingNote(m)}${extra}</td>`
     +`<td>${esc(m.codec)}</td><td class='num'>${m.bitrate||''}</td>`+depthCell(m)
     +`<td class='num'>${bytes(m.fileSize)}</td><td class='num'>${dur(m.durationMs)}</td><td class='smfm'>${m.smfm?'smfm':''}</td>`;
 }
@@ -18867,6 +18891,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string Key = "";
             public List<string> Paths = new List<string>();
             public string Keeper = "";
+            /// <summary>Which track numbering this group's folder uses, for a group whose copies
+            /// differ only in that: positive for track-only names, negative for disc-prefixed ones,
+            /// 0 when the folder gave no direction (no such pair, or its names did not agree).</summary>
+            public int NamingStyle;
         }
 
         /// <summary>
@@ -21486,6 +21514,34 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 album.Remove("album/06 Song.mp3");
                 AddCopy("other/02 Song.mp3", "pair");
                 Assert(PairKeeper() == "other/02 Song.mp3", "keeper: cross-folder ranking unchanged");
+
+                // The naming rank must be visible on the copy it demotes: --losers-m3u turns the
+                // non-keepers into the list a person acts on, so a demotion decided by files that
+                // are not in the group is the one thing this surface may not do silently.
+                album.Clear();
+                AddCopy("album/02 Song.mp3", "pair");
+                AddCopy("album/01-02 Song.mp3", "pair");
+                AddCopy("album/1-03 Song.mp3", "first");
+                AddCopy("album/01-04 Song.mp3", "second");
+                var marked = BuildDuplicateGroups(album).Groups.Single();
+                Assert(OtherNumbering(marked, "album/02 Song.mp3"),
+                    "naming: the demoted copy is marked as numbered unlike its folder");
+                Assert(!OtherNumbering(marked, "album/01-02 Song.mp3"),
+                    "naming: the copy matching the folder is not marked");
+
+                // A higher rank winning does not make the numbering untrue, so the mark stays on
+                // the copy it describes even when that copy is the keeper.
+                album["album/02 Song.mp3"].FingerprintV1!.Bitrate = 320;
+                var outranked = BuildDuplicateGroups(album).Groups.Single();
+                Assert(outranked.Keeper == "album/02 Song.mp3" && OtherNumbering(outranked, "album/02 Song.mp3"),
+                    "naming: the mark describes the copy, not the outcome");
+
+                // Nothing may claim a rank that never fired.
+                album.Remove("album/1-03 Song.mp3");
+                album.Remove("album/01-04 Song.mp3");
+                var abstained = BuildDuplicateGroups(album).Groups.Single();
+                Assert(abstained.Paths.All(p => !OtherNumbering(abstained, p)),
+                    "naming: no neighbors to vote means no copy is marked");
             }
 
             // The review page's best copy per folder (2026-12-07): where an album keeps a folder that does not hold a group's
