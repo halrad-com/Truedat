@@ -118,6 +118,31 @@ These items do not change the next-sprint queue above, and none is approved to b
   the times are stored and how the hub reads them, and whether a pretrained sound
   classifier (a new dependency) is needed or existing measurements are enough.
 
+- **Retiring a config key without breaking existing files** (option plan; **not approved to
+  build**). `no-smfm` and `smfm` both exist because the default moved: the suppressor came first,
+  when SMFM was read on every scan, and the positive switch arrived when the read was parked dark.
+  A suppressor cannot turn something on, so the pair was unavoidable at the time. What `no-smfm`
+  still does is thin: override a config that sets `smfm true` for one run. The CLI flag earns its
+  place; the settable key barely does.
+  The config loader has no concept for retiring a key. `TruedatConfig.ReadInto` has two outcomes
+  per key — known, or an error that refuses the whole run — so simply deleting `no-smfm` from the
+  settings table would make every config file carrying it fail to load. There is no
+  accepted-but-translated tier and no accepted-but-ignored tier. The nearest precedent is one layer
+  up, in the catalog: the superseded `audioMd5` / `chromaprint` / `chromaprintDuration` keys are
+  ignored on read and stripped by `--migrate`.
+  The option: read `no-smfm: true` as `smfm: false`, drop the key from the settings table, and let
+  an old file keep loading through the translation. It is a net deletion —
+  `DropConfigArgsOverriddenBy` exists only because the parser cannot make a typed `--smfm` beat a
+  config `no-smfm`, and once the config contributes `smfm false` it emits no argument at all, so
+  the typed flag wins on its own and that helper and its self-test go away.
+  Two rules to settle first. A file carrying both keys must resolve to off, which needs an explicit
+  precedence in the translation rather than whichever key the file lists last. And the translation
+  belongs in memory, not on disk: the loader's refusal path already rules that a config is never
+  repaired or rewritten, and a load-time rewrite would write to the file on every run.
+  Open: whether to hard-code the one translation in the reader (about six lines) or add a general
+  retired-key tier to the settings table, which costs a field and a hook and covers the next
+  `no-X` key folded the same way. Today the facility would have exactly one user.
+
 ## Extractor length limit by build (parked)
 
 Truedat detects which extractor build it runs. The scan header names it, and an older or
