@@ -1007,6 +1007,8 @@ namespace Truedat.Store
 
             foreach (var csv in global::Truedat.WorkFolder.Files(dir, "mbxmoods-verify*.csv"))
             {
+                // A metadata match never establishes audio integrity, regardless of CSV format.
+                if (string.Equals(Path.GetFileName(csv), QuickVerify.ReportName, StringComparison.OrdinalIgnoreCase)) continue;
                 var checkedUtc = Mtime(csv);
                 var csvElsewhere = Moved(csv);
                 foreach (var row in LedgerImport.ReadVerify(csv))

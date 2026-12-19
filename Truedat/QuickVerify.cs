@@ -10,145 +10,154 @@ namespace Truedat
     // One instance per pass. Only filesystem metadata is read, never tags or audio.
     internal sealed class QuickVerify
     {
+        internal const string ReportName = "mbxmoods-verify-quick.csv";
         internal const string Matched = "matched", Updated = "updated", Missing = "missing",
-            Unavailable = "unavailable", Unknown = "unknown";
-        readonly Dictionary<string, bool> roots = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            Unavailable = "unavailable", Unknown = "unknown", Error = "error";
+        static readonly string[] Order = { Matched, Updated, Missing, Unavailable, Unknown, Error };
+        readonly Dictionary<string, string> roots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, string> details = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        static bool FileError(Exception ex) => ex is IOException || ex is UnauthorizedAccessException ||
+            ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException;
+
+        bool Offline(string root, string path, bool refresh = false)
+        {
+            if (refresh || !roots.TryGetValue(root, out var reason))
+                roots[root] = reason = Program.ProbeRootReachable(root, out var error) ? "" : error;
+            if (reason.Length == 0) return false;
+            details[path] = reason;
+            return true;
+        }
 
         internal string Check(string path, DateTime modified, long size)
         {
+            string root = "";
             try
             {
-                string root = Program.ReachabilityRoot(path);
+                root = Program.ReachabilityRoot(path);
                 if (root.Length == 0) return Unknown;
-                if (!roots.TryGetValue(root, out bool up))
-                    roots[root] = up = Program.ProbeRootReachable(root, out _);
-                if (!up) return Unavailable;
+                if (Offline(root, path)) return Unavailable;
                 var file = new FileInfo(path);
-                try
-                {
-                    long length = file.Length; // Exists would hide permissions and I/O errors.
-                    var time = file.LastWriteTimeUtc;
-                    bool knownTime = modified.Year > 1601;
-                    if (size > 0 && size != length) return Updated;
-                    if (knownTime && modified.ToUniversalTime().Ticks / TimeSpan.TicksPerSecond !=
-                        time.Ticks / TimeSpan.TicksPerSecond) return Updated;
-                    return knownTime && size > 0 ? Matched : Unknown;
-                }
-                catch (IOException ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
-                {
-                    // A share can vanish between the first probe and a later file.
-                    roots[root] = Program.ProbeRootReachable(root, out _);
-                    return roots[root] ? Missing : Unavailable;
-                }
+                long length = file.Length; // Exists would hide permissions and I/O errors.
+                bool knownTime = modified.Year > 1601;
+                if (size > 0 && size != length) return Updated;
+                if (knownTime && Program.TruncateToSeconds(modified) != Program.TruncateToSeconds(file.LastWriteTimeUtc))
+                    return Updated;
+                return knownTime && size > 0 ? Matched : Unknown;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
+            catch (Exception ex) when (FileError(ex))
             {
-                return Unavailable;
+                // A share can disappear during a pass. Only a failed root probe means offline.
+                if (root.Length > 0 && Offline(root, path, refresh: true)) return Unavailable;
+                if (ex is FileNotFoundException || ex is DirectoryNotFoundException) return Missing;
+                details[path] = ex.Message;
+                return Error;
             }
         }
 
-        // Stream just the two recorded values. Scan loaders can substitute the current
-        // timestamp for an absent one, which would manufacture a match here.
-        internal static int Run(string catalog)
+        internal static void Summary(IEnumerable<string> states)
         {
-            string? tmp = null;
+            var counts = states.ToLookup(s => s);
+            foreach (string state in Order)
+                if (counts.Contains(state)) Console.WriteLine($"  {state}: {counts[state].Count()}");
+        }
+
+        // A recorded size is useful even without a valid audio fingerprint. Never create
+        // a partial fingerprint to supply it to the ranking or feature comparison code.
+        internal static long RecordedSize(JsonElement row)
+            => row.TryGetProperty("fingerprint.v1", out var fp) && fp.ValueKind == JsonValueKind.Object &&
+               fp.TryGetProperty("fileSize", out var length) && length.ValueKind == JsonValueKind.Number &&
+               length.TryGetInt64(out var bytes) ? bytes : 0;
+
+        Dictionary<string, string> ReadCatalog(string catalog)
+        {
+            var files = File.Exists(catalog) ? new List<KeyValuePair<int, string>> {
+                new KeyValuePair<int, string>(1, catalog) } : Program.EnumerateCatalogParts(catalog);
+            if (files.Count == 0) throw new FileNotFoundException("Catalog not found: " + catalog);
+            var states = new Dictionary<string, string>(PathComparer.Instance);
+            long? total = null;
+            int next = 1;
+            foreach (var part in files)
+            {
+                if (part.Key != next++) throw new InvalidDataException("Missing catalog part.");
+                using var stream = File.OpenRead(part.Value);
+                var fields = new Dictionary<string, string?>();
+                var current = new Dictionary<string, string>(PathComparer.Instance);
+                if (!Program.StreamCatalog(stream, (name, row) =>
+                {
+                    if (row.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid track in " + part.Value);
+                    string path = PathHelper.NormalizeSeparators(name);
+                    Program.TryRecordedTime(row, out var stamp);
+                    current[path] = Check(path, stamp, RecordedSize(row));
+                }, fields, onTracksStart: current.Clear)) throw new InvalidDataException("Missing tracks in " + part.Value);
+                if (Count("trackCount") is long n && n != current.Count)
+                    throw new InvalidDataException("Wrong track count in " + part.Value);
+                if (Count("totalTrackCount") is long declared)
+                {
+                    if (total.HasValue && total != declared) throw new InvalidDataException("Conflicting catalog totals.");
+                    total = declared;
+                }
+                foreach (var pair in current) states[pair.Key] = pair.Value;
+
+                long? Count(string key) => fields.ContainsKey(key)
+                    ? Program.RootCount(fields, key) ?? throw new InvalidDataException("Invalid " + key + " in " + part.Value)
+                    : (long?)null;
+            }
+            if (total.HasValue && total.Value != states.Count) throw new InvalidDataException("Incomplete catalog.");
+            return states;
+        }
+
+        internal static int Run(string catalog, bool audit)
+        {
+            var check = new QuickVerify();
+            Dictionary<string, string> states;
+            try { states = check.ReadCatalog(catalog); }
+            catch (Exception ex) when (FileError(ex) || ex is InvalidDataException || ex is JsonException || ex is FormatException)
+            {
+                Failure.Report(Failure.Kind.Refused, "Cannot check the catalog. " + ex.Message);
+                return Failure.ExitFor(Failure.Kind.Refused);
+            }
+
+            string dir = Path.GetDirectoryName(catalog)!;
+            string report = Path.Combine(dir, ReportName);
+            string tmp = report + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var console = Console.Out;
             try
             {
-                var files = File.Exists(catalog) ? new List<KeyValuePair<int, string>> {
-                    new KeyValuePair<int, string>(1, catalog) } : Program.EnumerateCatalogParts(catalog);
-                if (files.Count == 0) throw new FileNotFoundException("Catalog not found: " + catalog);
-                var checks = new QuickVerify();
-                var states = new Dictionary<string, string>(PathComparer.Instance);
-                long? total = null;
-                int next = 1;
-                foreach (var part in files)
-                {
-                    if (part.Key != next++) throw new InvalidDataException("Missing catalog part.");
-                    using var stream = File.OpenRead(part.Value);
-                    var fields = new Dictionary<string, string?>();
-                    var current = new Dictionary<string, string>(PathComparer.Instance);
-                    if (!Program.StreamCatalog(stream, (name, row) =>
-                    {
-                        string path = PathHelper.NormalizeSeparators(name);
-                        DateTime stamp = default;
-                        long bytes = 0;
-                        if (row.TryGetProperty("lastModified", out var date) && date.ValueKind == JsonValueKind.String)
-                            date.TryGetDateTime(out stamp);
-                        if (row.TryGetProperty("fingerprint.v1", out var fp) && fp.ValueKind == JsonValueKind.Object &&
-                            fp.TryGetProperty("fileSize", out var length) && length.ValueKind == JsonValueKind.Number)
-                            length.TryGetInt64(out bytes);
-                        current[path] = checks.Check(path, stamp, bytes);
-                    }, fields, onTracksStart: current.Clear)) throw new InvalidDataException("Missing tracks in " + part.Value);
-                    if (fields.TryGetValue("totalTrackCount", out var count) && long.TryParse(count, out var n)) total = n;
-                    foreach (var pair in current) states[pair.Key] = pair.Value;
-                }
-                if (total.HasValue && total.Value != states.Count) throw new InvalidDataException("Incomplete catalog.");
-                var report = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(catalog))!, "mbxmoods-verify-quick.csv");
-                tmp = report + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                using var log = audit ? new TeeWriter(console, Path.Combine(dir, "truedat.log")) : null;
+                if (log != null) Console.SetOut(log);
+                Console.WriteLine("Moods file: " + catalog);
+                Console.WriteLine($"Quick verify (size and modification time only): {states.Count} entries");
+                Summary(states.Values);
                 using (var writer = new StreamWriter(tmp, false, Encoding.UTF8))
                 {
-                    writer.WriteLine("status,path");
+                    writer.WriteLine("status,path,detail");
                     foreach (var pair in states.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
-                        writer.WriteLine(pair.Value.ToUpperInvariant() + "," + Program.CsvEscape(pair.Key));
+                    {
+                        check.details.TryGetValue(pair.Key, out var reason);
+                        writer.WriteLine(pair.Value.ToUpperInvariant() + "," + Program.CsvEscape(pair.Key) + "," +
+                            Program.CsvEscape(reason ?? ""));
+                    }
                 }
                 Program.AtomicReplace(tmp, report);
-                tmp = null;
-                Console.WriteLine($"Quick verify (size and UTC timestamp only): {states.Count} entries");
-                foreach (var group in states.Values.GroupBy(s => s)) Console.WriteLine($"  {group.Key}: {group.Count()}");
                 Console.WriteLine("Report: " + report);
-                if (states.ContainsValue(Unavailable)) return 3;
-                return states.Values.Any(s => s != Matched) ? 8 : 0;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (FileError(ex))
             {
-                Console.Error.WriteLine("Quick verify failed: " + ex.Message);
-                return 1;
+                if (File.Exists(tmp)) try { File.Delete(tmp); } catch (Exception cleanup) when (FileError(cleanup))
+                    { Console.Error.WriteLine("Could not remove temporary report: " + cleanup.Message); }
+                var kind = Failure.KindOf(ex) ?? Failure.Kind.CannotWrite;
+                Failure.Report(kind, "Could not write quick verification output in " + dir + ". " + ex.Message);
+                return Failure.ExitFor(kind);
             }
-            finally
-            {
-                if (tmp != null) try { File.Delete(tmp); } catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
-            }
-        }
+            finally { Console.SetOut(console); }
 
-        internal static void SelfTest(Action<bool, string> assert)
-        {
-            string folder = Path.Combine(SelfTestTemp.Root, "quick-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(folder);
-            string path = Path.Combine(folder, "test,track.mp3");
-            string catalog = Path.Combine(folder, "mbxmoods.json");
-            string report = Path.Combine(folder, "mbxmoods-verify-quick.csv");
-            var check = new QuickVerify();
-            try
+            if (states.ContainsValue(Unavailable))
             {
-                File.WriteAllBytes(path, new byte[] { 1, 2 });
-                var stamp = File.GetLastWriteTimeUtc(path);
-                assert(check.Check(path, stamp, 2) == Matched, "quick: matching metadata");
-                assert(check.Check(path, stamp, 3) == Updated, "quick: size changed");
-                assert(check.Check(path, stamp.AddSeconds(-1), 2) == Updated, "quick: timestamp changed");
-                assert(check.Check(path, default, 2) == Unknown && check.Check(path, stamp, 0) == Unknown,
-                    "quick: missing baseline never certifies a match");
-                var track = new Dictionary<string, object> {
-                    ["lastModified"] = stamp, ["fingerprint.v1"] = new { fileSize = 2 }
-                };
-                string json = JsonSerializer.Serialize(new { tracks = new Dictionary<string, object> { [path] = track } });
-                File.WriteAllText(catalog, json);
-                assert(Run(catalog) == 0 && File.ReadAllLines(report).Last() == "MATCHED," + Program.CsvEscape(path),
-                    "quick: XML-free report matches a file and quotes its path");
-                File.Delete(path);
-                assert(Run(catalog) == 8 && File.ReadAllLines(report).Last().StartsWith("MISSING,") &&
-                    File.ReadAllText(catalog) == json && !File.Exists(Path.Combine(folder, "mbxmoods-verify.csv")),
-                    "quick: missing file replaces only the quick report and leaves the catalog untouched");
-                check.roots[Program.ReachabilityRoot(path)] = false;
-                assert(check.Check(path, default, 0) == Unavailable, "quick: disconnected root is not missing");
+                Failure.Report(Failure.Kind.SourceUnreachable, "A library root did not respond. Reconnect it and run --verify --quick again.");
+                return Failure.ExitFor(Failure.Kind.SourceUnreachable);
             }
-            finally
-            {
-                File.Delete(report);
-                File.Delete(catalog);
-                File.Delete(path);
-                Directory.Delete(folder);
-            }
+            return states.Values.Any(s => s != Matched) ? Program.VerifyFoundExit : 0;
         }
     }
 }

@@ -46,6 +46,8 @@ being single-writer by design).
 
 ## Verify mode
 
+`--verify --quick` streams recorded size and modification time. It checks the filesystem without opening audio. The report is `mbxmoods-verify-quick.csv` (status, path, detail), excluded from ledger import. It writes no coverage receipt and refuses backfill or chunking. Use `Program.TryRecordedTime` and `TruncateToSeconds` for the scan's comparison. A failed root probe means UNAVAILABLE (exit 3). A single path error on a reachable root is ERROR. Findings (updated, missing, unknown or error) yield `VerifyFoundExit` (8), all matches 0. Catalog refusal is 2, a full disk 4 and other write failures 5. Quick and full verification share `ResolveMoodsCatalog`. Keep the re-probe on file errors so an offline share cannot look like deleted files.
+
 `--verify` (read-only) walks `mbxmoods.json`, recomputes `audioStreamSha256` per entry, and writes `mbxmoods-verify.csv` (status: OK / DRIFT / MISSING / NO_HASH / ERROR). Exit 8 (`VerifyFoundExit`) on any drift / missing / error, so a script can tell it from a failure; with a store, `--verify --backfill` that ends with 8 is recorded as completed (`VerbCompleted`). An unreadable review list is a refusal (exit 2). Pure diagnostic — no auto-repair (the right action depends on cause: tag edit → rescan, re-encode → reanalyze, file gone → drop).
 
 `--verify --backfill` extends the same walker to populate missing fields in-place. Two tiers, both gated by the SHA drift check (drifted entries become `REANALYZE_NEEDED` and are NOT modified):

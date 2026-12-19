@@ -147,6 +147,14 @@ is the pattern). Lost digits come back only by analyzing the audio again.
 
 ## What MBXHub depends on
 
+- **Quick verification.** `--verify --quick` reports file metadata in `mbxmoods-verify-quick.csv` beside the catalog.
+  Exit 3 means a library root was unavailable. Exit 8 means the pass finished with findings, including individual
+  file errors. Neither the report nor its matches are evidence for audio verification or coverage.
+- **Duplicate review.** Each `kind:dupes` manifest row has `fileState` (matched, updated, missing, unavailable,
+  error, unknown). Exactly one matched row is recommended if any match exists. Otherwise no row is a keeper.
+  Deploy with a Hub that checks fileState before restoring picks or building playlists. Older readers can fall
+  back to the first row when none qualifies.
+
 MBXHub runs truedat as an external tool. Everything below is a contract with it; changing any of it needs a heads-up to
 the hub's maintainers first.
 

@@ -2188,6 +2188,11 @@ namespace Truedat.Store
             {
                 "status\tpath\tdetail\tbackfilledFields", $"OK\t{root}\\Tool\\a.flac\t\t", $"DRIFT\t{root}\\Tool\\b.mp3\tsha changed\t",
             });
+            // Even a quick report with the full ledger's delimiter is never audio evidence.
+            File.WriteAllLines(Path.Combine(dir, "mbxmoods-verify-quick.csv"), new[]
+            {
+                "status\tpath\tdetail\tbackfilledFields", $"MATCHED\t{root}\\Tool\\a.flac\t\t",
+            });
             File.WriteAllText(Path.Combine(dir, "mbxmoods-verify.receipt.json"),
                 "{\"schemaVersion\":1,\"kind\":\"verify-coverage-receipt\",\"catalog\":{\"path\":\"x\",\"trackCount\":6,\"digest\":\"00\"},\"shard\":{\"index\":1,\"total\":1,\"host\":\"HOST-A\"},\"coverage\":{\"entries\":6,\"digest\":\"00\"}}");
             var ledger = new ReviewLedger();
@@ -2222,6 +2227,7 @@ namespace Truedat.Store
                 assert(r.EntitiesCreated == 4 && r.MatchedHash == 1 && r.CreatedNoSha == 1, $"entities: 4 created with a sha, 1 matched by sha (d2), 1 created without ({r.EntitiesCreated}/{r.MatchedHash}/{r.CreatedNoSha})");
                 assert(r.Locations == 6 && r.Conflicts == 1, $"6 locations, 1 sha collision conflict ({r.Locations}/{r.Conflicts})");
                 assert(r.LegacySha == 1 && r.LegacyShaUnrecoverable == 3, $"1 legacy-sha FLAC (taglib-region kind), 3 flac-frames FLACs whose old sha is unrecoverable ({r.LegacySha}/{r.LegacyShaUnrecoverable})");
+                assert(r.VerifyRows == 2, "quick: metadata reports never import as audio verification");
                 assert(r.ErrorsRows == 1 && r.SkippedRows == 2 && r.ReviewRows == 1 && r.VerifyRows == 2 && r.ReceiptRows == 1, $"ledgers: errors {r.ErrorsRows}, skipped {r.SkippedRows}, review {r.ReviewRows}, verify {r.VerifyRows}, receipts {r.ReceiptRows}");
                 var rt0 = ExportCommand.Roundtrip(store, catalog, null);
                 assert(rt0.Equal, $"#1 a cataloged path that is also in skipped.csv keeps its lastModified: round-trip stays EQUAL ({rt0.Same}/{rt0.CatalogEntries}, different {rt0.Different}, first {rt0.FirstDifferentPath})");

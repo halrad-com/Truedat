@@ -54,7 +54,7 @@ Output: `mbxmoods.json`, next to the XML file.
 
 **Auto-discovery.** With no XML argument truedat looks for the library nearest-first: the exe's parent directory (put the truedat folder under your library folder and it just works), the exe's own directory, the `Library\` subfolder of each, successive parent directories and their `Library\` subfolders, the instance's `AppData\` subfolders, and finally `%APPDATA%\MusicBee`. It is a fixed list of places, not a recursive search; when nothing is found the error lists where it looked.
 
-The catalog commands (`--stats`, `--prune-excluded`, `--list-speech`, `--list-smfm`, `--list-missing-smfm`, `--list-formats`, `--snapshot`, `--compact` / `--prettify`, `--restore`, `--verify-coverage`) find `mbxmoods.json` the same way, and the exclusion file follows the catalog. So a bare `truedat --stats` means the same library a bare `truedat` scan does.
+The catalog commands (`--stats`, `--prune-excluded`, `--list-speech`, `--list-smfm`, `--list-missing-smfm`, `--list-formats`, `--snapshot`, `--compact` / `--prettify`, `--restore`, `--verify`, `--verify --quick`, `--verify-coverage`) find `mbxmoods.json` the same way, and the exclusion file follows the catalog. So a bare `truedat --stats` means the same library a bare `truedat` scan does.
 
 **`truedat --paths`** prints every path a run would use (catalog, sidecar, exclusion file, playlist, logs, lists, staging, store), whether each exists, and which step found the catalog. It writes nothing. Run it first when something looks wrong.
 
@@ -93,9 +93,20 @@ The walk leaves out anything hidden or system, such as the `System Volume Inform
 
 Run `truedat --verify --quick --moods "path/to/mbxmoods.json"` to compare catalog paths with disk without a library XML file. The check reads file size and UTC modification time to the second. It never opens the audio, updates the catalog, or writes a full verification receipt. Use plain `--verify` to check audio content, including changes that preserve both attributes.
 
-The separate `mbxmoods-verify-quick.csv` beside the catalog lists each path as MATCHED, UPDATED (size or time differs), MISSING, UNAVAILABLE (offline or unreadable), or UNKNOWN (insufficient metadata). Exit codes are 0 for all matched, 8 for differences or unknowns, 3 for unavailable paths, and 1 for a failed check. Use quick verification on its own without backfill or chunking.
+The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path and error detail. `--audit` logs the selected catalog and counts. Quick verification cannot run with backfill or chunking. It uses the same catalog discovery and whole-second timestamps as a scan.
 
-Duplicate Finder checks its candidates the same way. Only matched copies can be keepers or enter removal playlists. A group with no matched copies has no keeper. Review flagged paths, refresh the catalog, and rerun the search after changes. Reports reflect the filesystem at search time.
+| Status | Meaning and next step |
+| --- | --- |
+| MATCHED | Size and time agree. Use `--verify` if you need an audio integrity check. |
+| UPDATED | Size or time changed. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
+| MISSING | The root responded but the file was absent. Check for moves before using `--fixup` to reconcile confirmed deletions. |
+| UNAVAILABLE | Reconnect the drive or share and repeat the check. |
+| ERROR | Check the report detail for a path or permissions problem, correct it and retry. |
+| UNKNOWN | The recorded size or time is incomplete. Check the entry with `--verify` before trusting it. |
+
+Exit 0 means all entries matched. Exit 8 means findings need review, including individual file errors. An unreachable root takes precedence with exit 3. An invalid or incomplete catalog is refused with exit 2. Output failures return 4 for a full disk or 5 for other write failures. Exit 1 indicates an unexpected program error.
+
+`--duplicates` checks its candidates the same way. Only matched copies can be keepers or enter removal playlists. A group with no matched copies has no keeper. Reports reflect the filesystem at search time. Run `--duplicates` again after addressing any flagged files.
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
@@ -293,7 +304,7 @@ Scanning
                           (default %TEMP%\.truedat-stage)
   --progress <path>       Write what the scan is doing to <path>, as JSON, for a caller with no console
   --control <path>        Read pause, continue or stop from <path> (see Started by another program)
-  --no-quick-cache        Always take the full audio-hash check for a file whose date changed
+  --no-quick-cache        Always take the full audio-hash check for a file whose size or time changed
   --no-bitusage           Do not measure bitUsage
   --no-hf-analysis        Do not measure hfEnergyRatio / hfSpectralStructure
   --smfm / --no-smfm      Read Sony SMFM tags (off by default; config key smfm). --no-smfm wins, and is
@@ -307,6 +318,7 @@ Scanning
 
 Checking and repairing a catalog
   --verify                Recompute audioStreamSha256 per entry and report (writes mbxmoods-verify.csv)
+  --verify --quick        Check file metadata only (writes mbxmoods-verify-quick.csv)
   --verify --backfill     Also fill missing fields where the audio is unchanged; no Essentia run
   --backfill-level <name> all (default) | identity | features | fingerprint
   --fixup                 Check and repair paths in mbxmoods.json without analyzing. Stops, changing
@@ -345,7 +357,7 @@ Reports (read-only)
   --list-formats [path]   What the library is made of, by codec, and which folders hold each
                           (writes mbxmoods-formats.csv)
   --duplicates [path]     Duplicate audio: exact groups (same audioStreamSha256) and probable cross-encode
-                          candidates, each with a recommended keeper. Writes mbxmoods-duplicates.csv + .json.
+                          candidates. Only matched copies can be keepers. Writes mbxmoods-duplicates.csv + .json.
   --losers-m3u [path]     With --duplicates: the non-keepers as a playlist to review in MusicBee
   --html [path]           With --duplicates: a self-contained review page
   --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
@@ -654,7 +666,7 @@ under an id beginning `failure:` — and prints the same sentence.
 | 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
 | 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. |
 | 7 | The library's store could not be used. The message says how to rebuild it. |
-| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. |
+| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. |
 | 130 | Ctrl+C. The analyses that had finished are saved. |
 
 A bug in truedat ends the run with the .NET runtime's own exit code, not one of these. The details go into `truedat.log` beside the catalog.
