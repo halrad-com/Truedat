@@ -841,6 +841,7 @@ namespace Truedat
             Console.WriteLine("                      launches; no effect on redirected/scheduled runs.");
             Console.WriteLine();
             Console.WriteLine("Maintenance:");
+            Console.WriteLine("  --verify --quick    Compare catalog size and UTC mtime only. No audio reads or backfill.");
             Console.WriteLine("  --verify            Recompute audioStreamSha256 for each entry, report drift / missing.");
             Console.WriteLine("                      Read-only. Use --moods <path> to verify a specific file.");
             Console.WriteLine("                      Exits 8 when it finds drift, a missing file or a file it cannot read.");
@@ -1205,7 +1206,7 @@ namespace Truedat
         /// help mentions a flag this list lacks.</summary>
         internal static readonly string[] KnownFlags = new[]
         {
-            "?", "h", "help", "fixup", "remap", "verify", "stats", "stats-detail",
+            "?", "h", "help", "fixup", "remap", "verify", "quick", "stats", "stats-detail",
             "list-review", "review-ignore", "review-unignore",
             "list-speech", "list-missing-smfm", "list-smfm", "list-formats", "strip-smfm", "prune-excluded", "prune-entry", "verify-coverage", "backfill", "backfill-level",
             "retry-errors", "migrate", "analyze", "audit", "audit-verdicts", "check-filenames",
@@ -3209,7 +3210,7 @@ namespace Truedat
             bool fixupMode = false;
             var remapPairs = new List<string>();   // every --remap typed: --adopt-store moves each of that store's library folders
             string? remapPrefix = null;  // --remap "<old>=<new>" with --fixup: wholesale prefix swap, no XML lookup
-            bool verifyMode = false;
+            bool verifyMode = false, quickVerify = false;
             bool statsMode = false;   // --stats: read-only catalog summary over mbxmoods.json
             // The store. --store <db> names the store explicitly; --store-import loads the catalog
             // resolved like --stats (positional / --moods / discovery) plus its ledgers into it.
@@ -3406,6 +3407,7 @@ namespace Truedat
                 else if (canonical == "fixup") fixupMode = true;
                 else if (canonical == "remap" && i + 1 < args.Length) remapPairs.Add(remapPrefix = args[++i]);
                 else if (canonical == "verify") verifyMode = true;
+                else if (canonical == "quick") quickVerify = true;
                 else if (canonical == "stats") statsMode = true;
                 else if (canonical == "store") storePath = ArgValueFollows(args, i, _argsFromConfig.Length) ? args[++i] : "";
                 else if (canonical == "store-dir" && i + 1 < args.Length) storeDir = args[++i];
@@ -3686,6 +3688,12 @@ namespace Truedat
                 }
             }
 
+            if (quickVerify && (!verifyMode || verifyBackfill || chunkTotal > 0 || duplicatesMode || verifyCoverageMode))
+            {
+                Console.Error.WriteLine("Use --quick with --verify alone, without --backfill, --chunk, --duplicates or --verify-coverage.");
+                Environment.ExitCode = 2;
+                return;
+            }
             _audit = auditLog;
             // The store's log follows --audit for every verb, not only those that set it themselves: under --verify --backfill
             // and a scan's tag read its lines were never written.
@@ -4122,6 +4130,13 @@ namespace Truedat
             // or defaults to mbxmoods.json next to the XML if given, else cwd.
             if (verifyMode)
             {
+                if (quickVerify)
+                {
+                    string? catalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var refusal);
+                    if (catalog == null) { Console.Error.WriteLine(refusal); Environment.ExitCode = 1; return; }
+                    Environment.ExitCode = QuickVerify.Run(catalog);
+                    return;
+                }
                 string? verifyPath = analyzeFileMoods;
                 if (string.IsNullOrEmpty(verifyPath))
                 {
@@ -9329,7 +9344,7 @@ namespace Truedat
                 return;
             }
             var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-            LoadExistingMoods(moodsPath, tracks);
+            LoadExistingMoods(moodsPath, tracks, preserveMissingTime: true);
             RunDuplicates(moodsPath, tracks);
         }
 
@@ -17788,7 +17803,7 @@ namespace Truedat
         /// Both tiers split into "same folder" (usually accidental — e.g. tagging
         /// software renamed a file and orphaned the old copy, "01 Track" vs "1-01 Track")
         /// and "different folders" (usually intentional — one track legitimately on two
-        /// albums). Each group carries a recommended keeper (<see cref="PickKeeper"/>),
+        /// albums). Each group with a matched copy carries a recommended keeper (<see cref="PickKeeper"/>),
         /// marked with "keep " in the console dump. No judgement is applied and nothing
         /// is modified; the console + CSV just give the info to decide. Entries with no
         /// audioStreamSha256 can't join the exact tier; entries missing mfcc/bpm/key/
@@ -17797,6 +17812,23 @@ namespace Truedat
         /// reporter is unchanged.</summary>
         internal static int RunDuplicatesForStore(string moodsPath, IDictionary<string, TrackEntry> tracks) => RunDuplicates(moodsPath, tracks);
 
+        // Keep every catalog row visible but never rank a stale file, even when it used
+        // to be the highest-quality copy. An empty keeper means no safe choice.
+        static void CheckDuplicateFiles(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks,
+            Func<string, DateTime, long, string> check)
+        {
+            foreach (var group in groups)
+            {
+                foreach (var path in group.Paths)
+                {
+                    var entry = tracks[path];
+                    group.FileStates[path] = check(path, entry.LastModified, entry.FingerprintV1?.FileSize ?? 0);
+                }
+                var eligible = group.Paths.Where(group.Eligible).ToList();
+                group.Keeper = eligible.Count == 0 ? "" : PickKeeper(eligible, p => tracks[p], group.NamingStyle);
+            }
+        }
+
         static int RunDuplicates(string moodsPath, IDictionary<string, TrackEntry> tracks)
         {
             Console.WriteLine("=== Duplicate Audio ===");
@@ -17804,6 +17836,10 @@ namespace Truedat
             Console.WriteLine();
 
             var (groups, noHash, noFeatures) = BuildDuplicateGroups(tracks);
+            var check = new QuickVerify();
+            CheckDuplicateFiles(groups, tracks, check.Check);
+            foreach (var status in groups.SelectMany(g => g.FileStates.Values).GroupBy(s => s))
+                Console.WriteLine($"  Quick check: {status.Count()} {status.Key}");
 
             if (groups.Count == 0)
             {
@@ -17815,8 +17851,8 @@ namespace Truedat
             {
                 int exactCount = groups.Count(g => g.Tier == "exact");
                 int probableCount = groups.Count - exactCount;
-                int redundant = groups.Sum(g => g.Paths.Count - 1);
-                Console.WriteLine($"  {exactCount:N0} exact groups + {probableCount:N0} probable groups, {redundant:N0} redundant copies");
+                int redundant = groups.Sum(g => Math.Max(0, g.Paths.Count(g.Eligible) - 1));
+                Console.WriteLine($"  {exactCount:N0} exact groups + {probableCount:N0} probable groups, {redundant:N0} eligible extra copies");
                 if (noHash > 0) Console.WriteLine($"  ({noHash:N0} entries had no audioStreamSha256 and couldn't join the exact tier)");
                 if (noFeatures > 0) Console.WriteLine($"  ({noFeatures:N0} entries lacked mfcc/bpm/key/duration and couldn't join the probable tier)");
 
@@ -17836,7 +17872,7 @@ namespace Truedat
                             tracks.TryGetValue(p, out var de);
                             var smfmTag = de?.Features?.HasSmfm == true ? " [smfm]" : "";
                             var namingTag = OtherNumbering(g, p) ? " [other numbering]" : "";
-                            Console.WriteLine($"      {(string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase) ? "keep " : "     ")}{Linkify(p)}{smfmTag}{namingTag}");
+                            Console.WriteLine($"      {(string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase) ? "keep " : "     ")}{Linkify(p)}{smfmTag}{namingTag} [{g.StateOf(p)}]");
                         }
                         shown++;
                     }
@@ -17856,14 +17892,14 @@ namespace Truedat
             string Csv(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
             try
             {
-                var lines = new List<string> { "group,tier,scope,hash,path,artist,title,keeper" };
+                var lines = new List<string> { "group,tier,scope,hash,path,artist,title,keeper,fileState" };
                 foreach (var g in groups)
                 {
                     foreach (var p in g.Paths)
                     {
                         tracks.TryGetValue(p, out var e);
                         bool keep = string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase);
-                        lines.Add($"{g.Id},{g.Tier},{g.Scope},{Csv(g.Key)},{Csv(p)},{Csv(e?.Features?.Artist)},{Csv(e?.Features?.Title)},{(keep ? "true" : "")}");
+                        lines.Add($"{g.Id},{g.Tier},{g.Scope},{Csv(g.Key)},{Csv(p)},{Csv(e?.Features?.Artist)},{Csv(e?.Features?.Title)},{(keep ? "true" : "")},{g.StateOf(p)}");
                     }
                 }
                 File.WriteAllLines(csvPath, lines, Encoding.UTF8);
@@ -17904,7 +17940,7 @@ namespace Truedat
                         var m3u = new List<string> { "#EXTM3U" };
                         foreach (var g in groups)
                             foreach (var p in g.Paths)
-                                if (!string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase))
+                                if (g.Keeper.Length > 0 && g.Eligible(p) && !string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase))
                                     m3u.Add(p);
                         File.WriteAllLines(m3uPath, m3u, new UTF8Encoding(false));
                         Console.WriteLine($"  Losers playlist: {m3uPath} ({m3u.Count - 1} files) — review/delete inside MusicBee so library entries aren't orphaned");
@@ -18333,7 +18369,7 @@ namespace Truedat
             jw.WriteString("tool", "truedat --duplicates");
             jw.WriteString("moodsFile", Path.GetFullPath(moodsPath));
             jw.WriteString("reviewHtml", "dupes.html");  // interactive "mark + build playlist" page co-emitted beside this manifest
-            jw.WriteString("note", "Catalog is only as fresh as truedat's last scan. Display only - marking a keeper here does nothing downstream; the interactive page (source.reviewHtml) is where you act.");
+            jw.WriteString("note", "File states compare catalog size and modification time at search time. Only matched copies qualify. Refresh the catalog and repeat the search after changes.");
             jw.WriteEndObject();
             jw.WriteStartArray("classes");
             foreach (var d in defs)
@@ -18357,6 +18393,7 @@ namespace Truedat
                         var fp = e?.FingerprintV1;
                         jw.WriteStartObject();
                         jw.WriteNumber("group", g.Id);
+                        jw.WriteString("fileState", g.StateOf(p));
                         jw.WriteBoolean("keeper", string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase));
                         jw.WriteString("path", p);
                         jw.WriteString("title", e?.Features?.Title ?? "");
@@ -18444,6 +18481,7 @@ namespace Truedat
                     jw.WriteBoolean("fakeHires", IsFakeHires(e));
                     jw.WriteBoolean("paddedDepth", IsPaddedDepth(e));
                     jw.WriteBoolean("otherNumbering", OtherNumbering(g, p));
+                    jw.WriteString("fileState", g.StateOf(p));
                     if (string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase)) jw.WriteBoolean("keeper", true);
                     jw.WriteEndObject();
                 }
@@ -18490,7 +18528,7 @@ namespace Truedat
                         // Per folder, the copy the keeper ranking prefers among that folder's copies. When an album keeps a
                         // folder that does not hold the group's recommended keeper, the page keeps this one there, not
                         // whichever copy sorts first by name. The folder identity is the page's own folderKey.
-                        var bestInFolder = new HashSet<string>(g.Paths
+                        var bestInFolder = new HashSet<string>(g.Paths.Where(g.Eligible)
                             .GroupBy(DupPageFolderKey, StringComparer.Ordinal)
                             .Select(f => f.Contains(g.Keeper) ? g.Keeper :
                                 PickKeeper(f.ToList(), p => tracks.TryGetValue(p, out var t) ? t : null)),
@@ -18502,6 +18540,7 @@ namespace Truedat
                             var fp = e?.FingerprintV1;
                             jw.WriteStartObject();
                             jw.WriteString("path", p);
+                            jw.WriteString("fileState", g.StateOf(p));
                             jw.WriteBoolean("bestInFolder", bestInFolder.Contains(p));
                             jw.WriteString("title", e?.Features?.Title ?? "");
                             jw.WriteString("artist", e?.Features?.Artist ?? "");
@@ -18614,11 +18653,30 @@ namespace Truedat
 </header>
 <main>
   <p class='hint'><b>Album</b> mode rolls every duplicated track of an album into one card — pick the copy to keep once (biggest space wins on top); <b>Track</b> mode lists the scattered one-off dupes. Byte-identical (exact) dupes start <b>included</b> at the recommended keeper; cross-encode (probable) matches start off — they need eyes. <b>Accept all recommended</b> clears the easy pile in one click. Then <b>Build losers playlist</b> for an .m3u8 of the non-keepers — open it in MusicBee to remove. Nothing here touches your files.</p>
+  <details id='flagged' hidden open><summary>File check — excluded from removal</summary>
+    <p>Refresh the catalog and search again. Only matched files can be selected.</p>
+    <ul id='flaggedRows'></ul>
+  </details>
   <div id='list'></div>
 </main>
 <script id='data' type='application/json'>__DATA__</script>
 <script>
 const D=JSON.parse(document.getElementById('data').textContent);
+// Remove unsafe rows before restoring picks or calculating album sides, savings and playlists.
+D.groups=D.groups.filter(g=>{
+  const safe=g.members.filter(m=>m.fileState==='matched');
+  if(safe.length!==g.members.length){
+    document.getElementById('flagged').hidden=false;
+    g.members.forEach(m=>{
+      if(m.fileState==='matched'&&safe.length>1)return;
+      const item=document.createElement('li');
+      item.textContent='Group '+g.id+' · '+(m.fileState==='matched'?'ONLY MATCHED COPY':m.fileState.toUpperCase())+' · '+m.path;
+      document.getElementById('flaggedRows').appendChild(item);
+    });
+  }
+  g.members=safe;
+  return safe.length>1;
+});
 // v2: choices are keyed by each group's members (GK), never by its number - group numbers are assigned in order on each
 // run, so a number saved from an earlier report names a different group now. Choices saved under numbers are dropped.
 const KEY='truedat-dupes:v2:'+(D.moodsFile||'');
@@ -18891,6 +18949,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string Key = "";
             public List<string> Paths = new List<string>();
             public string Keeper = "";
+            public readonly Dictionary<string, string> FileStates = new Dictionary<string, string>(PathComparer.Instance);
+            public string StateOf(string path) => FileStates.TryGetValue(path, out var state) ? state : QuickVerify.Matched;
+            public bool Eligible(string path) => StateOf(path) == QuickVerify.Matched;
             /// <summary>Which track numbering this group's folder uses, for a group whose copies
             /// differ only in that: positive for track-only names, negative for disc-prefixed ones,
             /// 0 when the folder gave no direction (no such pair, or its names did not agree).</summary>
@@ -19756,6 +19817,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // another truedat is running now — a self-test's fixtures are in the same folder); at the end it removes the folder if empty.
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
+            QuickVerify.SelfTest(Assert);
 
             WorkFolder.BeginOnFirstUse = null;
             WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from the EV6.2 folder
@@ -21453,6 +21515,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             Console.WriteLine();
             Console.WriteLine("Duplicate keeper self-test");
+            {
+                var copies = new Dictionary<string, TrackEntry> {
+                    ["first"] = new TrackEntry { AudioStreamSha256 = "same" },
+                    ["other"] = new TrackEntry { AudioStreamSha256 = "same" },
+                    ["third"] = new TrackEntry { AudioStreamSha256 = "same" }
+                };
+                var checkedGroups = BuildDuplicateGroups(copies).Groups;
+                var onlyGroup = checkedGroups.Single();
+                CheckDuplicateFiles(checkedGroups, copies, (p, t, n) => p == "first" ? QuickVerify.Missing :
+                    p == "other" ? QuickVerify.Updated : QuickVerify.Matched);
+                Assert(onlyGroup.Keeper == "third" && onlyGroup.Paths.Count(onlyGroup.Eligible) == 1,
+                    "duplicates: missing and updated copies cannot displace the sole match");
+                CheckDuplicateFiles(checkedGroups, copies, (p, t, n) => QuickVerify.Unavailable);
+                Assert(onlyGroup.Keeper == "" && !onlyGroup.Paths.Any(onlyGroup.Eligible),
+                    "duplicates: all unavailable means no keeper and no extras");
+            }
             TrackEntry MakeKp(string codec, int bitDepth, int sampleRate, int bitrate, long fileSize) => new TrackEntry
             {
                 Features = new TrackFeatures(),
@@ -31115,7 +31193,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// memory-efficient than Newtonsoft's JObject tree. All data is extracted
         /// into allTracks before the document is disposed.
         /// </summary>
-        static int LoadExistingMoods(string path, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false)
+        static int LoadExistingMoods(string path, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false, bool preserveMissingTime = false)
         {
             // Single catalog present -> today's path (unchanged). INVARIANT: a catalog is EITHER a
             // single mbxmoods.json OR the numbered parts, so a present single file wins outright.
@@ -31128,7 +31206,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     RefuseIfTooLargeToRead(path, fs.Length);
                     // One entry at a time, staged: nothing reaches allTracks unless the whole file reads.
                     var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                    bool sawTracks = StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), new Dictionary<string, string?>(), onTracksStart: staged.Clear);
+                    bool sawTracks = StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved, preserveMissingTime), new Dictionary<string, string?>(), onTracksStart: staged.Clear);
                     if (!sawTracks) return 0;
                     foreach (var kv in staged) allTracks[kv.Key] = kv.Value;
                     return allTracks.Count;
@@ -31171,7 +31249,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // No single file -> stitch numbered parts (mbxmoods.json.1, .2, …), if any.
             var parts = EnumerateCatalogParts(path);
             if (parts.Count == 0) return 0;
-            return LoadMoodsParts(parts, allTracks, recordCopyObserved);
+            return LoadMoodsParts(parts, allTracks, recordCopyObserved, preserveMissingTime);
         }
 
         /// <summary>
@@ -31192,14 +31270,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// parsed document or from <see cref="StreamCatalog"/>. False when the entry is skipped (no usable lastModified).</summary>
         internal static bool MergeOneTrackForTest(string name, JsonElement track, ConcurrentDictionary<string, TrackEntry> allTracks) => MergeOneTrack(name, track, allTracks, true);
 
-        static bool MergeOneTrack(string name, JsonElement track, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved)
+        static bool MergeOneTrack(string name, JsonElement track, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved, bool preserveMissingTime = false)
         {
             {
                 var filePath = PathHelper.NormalizeSeparators(name);
 
                 DateTime lastMod;
                 var lastModStr = GetStr(track, "lastModified");
-                if (string.IsNullOrEmpty(lastModStr))
+                if (preserveMissingTime)
+                {
+                    // A quick check needs the recorded baseline, never a value read from disk now.
+                    DateTime.TryParse(lastModStr, null, System.Globalization.DateTimeStyles.RoundtripKind, out lastMod);
+                }
+                else if (string.IsNullOrEmpty(lastModStr))
                 {
                     try { lastMod = File.GetLastWriteTimeUtc(filePath); }
                     catch { return false; }
@@ -31217,7 +31300,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     FileMd5 = GetStr(track, "fileMd5") is var md5Str && md5Str.Length > 0 ? md5Str : null,
                     AudioStreamSha256 = GetStr(track, "audioStreamSha256") is var shaStr && shaStr.Length > 0 ? shaStr : null,
                     AudioStreamSha256Source = GetStr(track, "audioStreamSha256Source") is var shaSrc && shaSrc.Length > 0 ? shaSrc : null,
-                    FingerprintV1 = ParseFingerprintV1FromJson(track),
+                    FingerprintV1 = ParseFingerprintV1FromJson(track, allowMetadataOnly: preserveMissingTime),
                 };
                 if (recordCopyObserved)
                 {
@@ -31340,7 +31423,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// indices contiguous 1..K and Σ(part trackCount) == totalTrackCount — and WARNS (never
         /// throws) when the set is incomplete, loading whatever is present.
         /// </summary>
-        static int LoadMoodsParts(List<KeyValuePair<int, string>> parts, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false)
+        static int LoadMoodsParts(List<KeyValuePair<int, string>> parts, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false, bool preserveMissingTime = false)
         {
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             long summedTrackCount = 0;
@@ -31357,7 +31440,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // One entry at a time, staged per part: a damaged part adds nothing, as it did when the part was parsed whole.
                     var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                     var numbers = new Dictionary<string, string?>();
-                    StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved), numbers, onTracksStart: staged.Clear);
+                    StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved, preserveMissingTime), numbers, onTracksStart: staged.Clear);
                     seen.Add(kv.Key);
                     // In the order the document read took them: a count that is not a whole 64-bit number fails the part here, its
                     // entries unmerged, after it was counted as seen (GO review F2).
@@ -34200,14 +34283,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>Parse a FingerprintV1 back from mbxmoods.json round-trip. Returns null
         /// when the "fingerprint.v1" property is missing or malformed; LoadExistingMoods
         /// uses this so re-runs preserve identity fields without recomputing.</summary>
-        static FingerprintV1? ParseFingerprintV1FromJson(JsonElement track)
+        static FingerprintV1? ParseFingerprintV1FromJson(JsonElement track, bool allowMetadataOnly = false)
         {
             if (!track.TryGetProperty("fingerprint.v1", out var fp) || fp.ValueKind != JsonValueKind.Object)
                 return null;
             try
             {
                 var head = GetStr(fp, "audioHead64kMd5");
-                if (string.IsNullOrEmpty(head)) return null;  // primary key missing -> not a valid fingerprint
+                if (!allowMetadataOnly && string.IsNullOrEmpty(head)) return null;  // duplicate reports can still compare size without a cache key
                 var src  = GetStr(fp, "audioHead64kMd5Source");
                 var codecRaw = GetStr(fp, "codecRaw");
                 var encoder = GetStr(fp, "encoder");

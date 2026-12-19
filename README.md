@@ -89,6 +89,14 @@ Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or
 
 The walk leaves out anything hidden or system, such as the `System Volume Information` folder and the recycle bin at a drive root, `desktop.ini`, and the `._` resource files a Mac leaves beside each track. A folder it is not allowed to list is passed over and named, and the scan goes on. If the folder you selected cannot be read, or its drive or share stops answering, the run stops instead.
 
+### Quick file check (`--verify --quick`)
+
+Run `truedat --verify --quick --moods "path/to/mbxmoods.json"` to compare catalog paths with disk without a library XML file. The check reads file size and UTC modification time to the second. It never opens the audio, updates the catalog, or writes a full verification receipt. Use plain `--verify` to check audio content, including changes that preserve both attributes.
+
+The separate `mbxmoods-verify-quick.csv` beside the catalog lists each path as MATCHED, UPDATED (size or time differs), MISSING, UNAVAILABLE (offline or unreadable), or UNKNOWN (insufficient metadata). Exit codes are 0 for all matched, 8 for differences or unknowns, 3 for unavailable paths, and 1 for a failed check. Use quick verification on its own without backfill or chunking.
+
+Duplicate Finder checks its candidates the same way. Only matched copies can be keepers or enter removal playlists. A group with no matched copies has no keeper. Review flagged paths, refresh the catalog, and rerun the search after changes. Reports reflect the filesystem at search time.
+
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
 `--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 8 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
