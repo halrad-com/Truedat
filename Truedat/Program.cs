@@ -17537,16 +17537,65 @@ namespace Truedat
             return sb.ToString();
         }
 
-        /// <summary>Pick the recommended keeper in a duplicate group (spec §2):
-        /// lossless codec > bitDepth > sampleRate > bitrate > fileSize > shortest path,
-        /// ordinal compare as the deterministic final tie-break. Members missing a
-        /// field rank below members that have it (missing == 0). Pure annotation —
-        /// truedat never acts on it.</summary>
-        internal static string PickKeeper(IReadOnlyList<string> paths, Func<string, TrackEntry?> lookup)
+        // Signed track number: positive for "03 - Title", negative for "1-03 Title".
+        // Require a separator after the number so years and longer numeric titles abstain.
+        static int NumberedName(string path)
+        {
+            var name = path.Substring(Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\')) + 1);
+            var match = System.Text.RegularExpressions.Regex.Match(name,
+                @"^(?:(?<disc>[1-9]|0[1-9]|[1-9][0-9])-)?(?<track>[0-9]{2})(?=\s|[._]|-(?![0-9]))");
+            if (!match.Success) return 0;
+            int track = int.Parse(match.Groups["track"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            return match.Groups["disc"].Success ? -track : track;
+        }
+
+        // Use catalog paths only. Exact and probable groups are disjoint, so a recording
+        // gets one vote per folder, even when several copies use the same spelling.
+        static void RankDuplicateGroups(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks)
+        {
+            var candidates = new Dictionary<DupGroup, string>();
+            foreach (var group in groups.Where(g => g.Scope == "same-folder"))
+            {
+                var numbers = group.Paths.Select(NumberedName).Distinct().ToArray();
+                if (numbers.Length == 2 && numbers[0] == -numbers[1])
+                    candidates[group] = DupPageFolderKey(group.Paths[0]);
+            }
+
+            var votes = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var folder in candidates.Values) votes[folder] = 0;
+            if (votes.Count != 0)
+            {
+                var grouped = new HashSet<string>(groups.SelectMany(g => g.Paths), StringComparer.Ordinal);
+                foreach (var path in tracks.Keys)
+                {
+                    if (grouped.Contains(path)) continue;
+                    var folder = DupPageFolderKey(path);
+                    if (votes.ContainsKey(folder)) votes[folder] += Math.Sign(NumberedName(path));
+                }
+                foreach (var group in groups)
+                foreach (var copies in group.Paths.GroupBy(DupPageFolderKey))
+                {
+                    if (!votes.ContainsKey(copies.Key)) continue;
+                    var styles = copies.Select(p => Math.Sign(NumberedName(p))).Distinct().ToArray();
+                    // Mixed groups (including the candidates themselves) abstain.
+                    if (styles.Length == 1) votes[copies.Key] += styles[0];
+                }
+            }
+
+            foreach (var group in groups)
+            {
+                int style = candidates.TryGetValue(group, out var folder) ? Math.Sign(votes[folder]) : 0;
+                group.Keeper = PickKeeper(group.Paths, p => tracks.TryGetValue(p, out var e) ? e : null, style);
+            }
+        }
+
+        /// <summary>Quality, authenticity, SMFM and size precede folder naming.
+        /// Shorter path and ordinal order settle remaining ties.</summary>
+        internal static string PickKeeper(IReadOnlyList<string> paths, Func<string, TrackEntry?> lookup, int style = 0)
         {
             string best = paths[0];
             for (int i = 1; i < paths.Count; i++)
-                if (CompareKeeper(paths[i], best, lookup) > 0) best = paths[i];
+                if (CompareKeeper(paths[i], best, lookup, style) > 0) best = paths[i];
             return best;
         }
 
@@ -17608,7 +17657,7 @@ namespace Truedat
         }
 
         /// <summary>Positive when pa outranks pb as keeper.</summary>
-        static int CompareKeeper(string pa, string pb, Func<string, TrackEntry?> lookup)
+        static int CompareKeeper(string pa, string pb, Func<string, TrackEntry?> lookup, int style)
         {
             var ea = lookup(pa);
             var eb = lookup(pb);
@@ -17639,6 +17688,11 @@ namespace Truedat
             if (c != 0) return c;
             c = (a?.FileSize ?? 0L).CompareTo(b?.FileSize ?? 0L);
             if (c != 0) return c;
+            if (style != 0)
+            {
+                c = (Math.Sign(NumberedName(pa)) == style).CompareTo(Math.Sign(NumberedName(pb)) == style);
+                if (c != 0) return c;
+            }
             c = pb.Length.CompareTo(pa.Length);            // shorter path wins
             if (c != 0) return c;
             return string.CompareOrdinal(pb, pa);          // deterministic
@@ -17693,7 +17747,6 @@ namespace Truedat
                     Scope = same ? "same-folder" : "cross-folder",
                     Key = tier == "exact" ? key.Substring(0, Math.Min(16, key.Length)) : key,
                     Paths = ordered,
-                    Keeper = PickKeeper(ordered, p => tracks.TryGetValue(p, out var e) ? e : null),
                 };
             }
             var groups = exactGroups.Select(g => Build("exact", g.Key, g.Value))
@@ -17702,6 +17755,7 @@ namespace Truedat
                 .ThenBy(g => g.Scope == "same-folder" ? 0 : 1)
                 .ThenBy(g => g.Paths[0], StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            RankDuplicateGroups(groups, tracks);
             // Sequential 1-based id, assigned once here so the CSV writer and the JSON
             // writer (WriteDuplicatesJson) reference the same group numbering instead of
             // keeping two independent counters over the same ordered list.
@@ -18420,7 +18474,8 @@ namespace Truedat
                         // whichever copy sorts first by name. The folder identity is the page's own folderKey.
                         var bestInFolder = new HashSet<string>(g.Paths
                             .GroupBy(DupPageFolderKey, StringComparer.Ordinal)
-                            .Select(f => PickKeeper(f.ToList(), p => tracks.TryGetValue(p, out var t) ? t : null)),
+                            .Select(f => f.Contains(g.Keeper) ? g.Keeper :
+                                PickKeeper(f.ToList(), p => tracks.TryGetValue(p, out var t) ? t : null)),
                             StringComparer.Ordinal);
                         jw.WriteStartArray("members");
                         foreach (var p in g.Paths)
@@ -21386,6 +21441,52 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Assert(PickKeeper(new[] { "C:\\m\\a.mp3", "C:\\m\\a.flac" }, kpLookup) == "C:\\m\\a.flac", "keeper: lossless beats lossy");
             Assert(PickKeeper(new[] { "C:\\m\\a.flac", "C:\\m\\hi.flac" }, kpLookup) == "C:\\m\\hi.flac", "keeper: higher bitDepth wins among lossless");
             Assert(PickKeeper(new[] { "C:\\m\\deep\\sub\\a.flac", "C:\\m\\a.flac" }, kpLookup) == "C:\\m\\a.flac", "keeper: equal quality -> shortest path wins");
+
+            {
+                var album = new Dictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
+                void AddCopy(string path, string hash, int rate = 192)
+                {
+                    var entry = MakeKp("mp3", 0, 44100, rate, 1000);
+                    entry.AudioStreamSha256 = hash;
+                    album.Add(path, entry);
+                }
+                foreach (string n in new[] { "02", "08", "11", "14" })
+                {
+                    AddCopy($"album/{n} - Song.mp3", n);
+                    AddCopy($"album/1-{n} Song.mp3", n);
+                }
+                AddCopy("album/03 Song.mp3", "single");
+                AddCopy("album/04 Song.mp3", "other");
+                AddCopy("album/01-05 Song.mp3", "repeat");
+                AddCopy("album/01-05 Copy.mp3", "repeat");
+                AddCopy("album/01-05 Another.mp3", "repeat");
+                var ranked = BuildDuplicateGroups(album).Groups.Where(g => g.Key != "repeat").ToList();
+                Assert(ranked.Count == 4 && ranked.All(g => g.Keeper == $"album/{g.Key} - Song.mp3"),
+                    "keeper: independent tracks outvote multiple copies of one recording across both ordinal outcomes");
+
+                album.Clear();
+                AddCopy("album/11 - Song.mp3", "pair");
+                AddCopy("album/1-11 Song.mp3", "pair");
+                string PairKeeper() => BuildDuplicateGroups(album).Groups.Single().Keeper;
+                Assert(PairKeeper() == "album/1-11 Song.mp3", "keeper: no neighbors preserves ordinal order");
+                AddCopy("album/01-02 Song.mp3", "first");
+                AddCopy("album/03 Song.mp3", "second");
+                Assert(PairKeeper() == "album/1-11 Song.mp3", "keeper: split vote preserves ordinal order");
+                album.Clear();
+                AddCopy("album/02 Song.mp3", "pair");
+                AddCopy("album/01-02 Song.mp3", "pair");
+                AddCopy("album/1-03 Song.mp3", "first");
+                AddCopy("album/01-04 Song.mp3", "second");
+                Assert(PairKeeper() == "album/01-02 Song.mp3", "keeper: disc majority beats shorter path");
+                album["album/02 Song.mp3"].FingerprintV1!.Bitrate = 320;
+                Assert(PairKeeper() == "album/02 Song.mp3", "keeper: better audio outranks naming");
+                album.Remove("album/02 Song.mp3");
+                AddCopy("album/06 Song.mp3", "pair");
+                Assert(PairKeeper() == "album/06 Song.mp3", "keeper: mismatched numbers preserve shortest path");
+                album.Remove("album/06 Song.mp3");
+                AddCopy("other/02 Song.mp3", "pair");
+                Assert(PairKeeper() == "other/02 Song.mp3", "keeper: cross-folder ranking unchanged");
+            }
 
             // The review page's best copy per folder (2026-12-07): where an album keeps a folder that does not hold a group's
             // recommended keeper, the page keeps the copy PickKeeper prefers among that folder's copies — the writer marks it —
