@@ -53,7 +53,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   `smfmScores` (`LibraryFeatures.CatalogHoldsSmfm`). `--no-smfm` and the config key `no-smfm` are its override and win
   over everything (`Program._smfmExcluded`). Edge arrays are not part of this: they stay per run. A per-file scan reads
   an unchanged file's tags only where the store lacks them (`PerFileHitReadsTags`), and opens it for SMFM only then or
-  under `--refresh-smfm` (`PerFileHitReadsSmfm`), as a library scan does.
+  under `--refresh-smfm` (`PerFileHitReadsSmfm`), as a library scan does. A store-backed `--verify --backfill` takes
+  the same answer for the captures it can make (`Program.ContinueForBackfill`: tag readings, fingerprints, SMFM): one
+  that is on is read by the walk, one that is off is passed over. A backfill makes no edges.
 - **`--purge <capture> [--dry-run]` is the only way to remove a capture** (`chromaprint`, `tags`, `edges`, `edge-arrays`,
   `smfm`; `Store/PurgeCommand.cs`). What a capture owns comes from `StoreSize.Map`, the same table `--store-info`'s
   size-by-feature block reads; a new table must be placed in a feature or the self-test fails. The capture's runs and

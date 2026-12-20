@@ -138,6 +138,8 @@ With the option enabled, `provisionalRank` starts at 1 per group. `provisionalRe
 - `features` — slow (about 30 s of ffmpeg decode per applicable track): `bitUsage` on lossless 24-bit files, `hfEnergyRatio` + `hfSpectralStructure` above 44.1 kHz. Skipped without ffmpeg.
 - `fingerprint` — the Chromaprint fingerprint, for files the store has none for. Needs a store and `fpcalc.exe`; kept in the store, not the catalog. Asking for this level computes them whether or not `--chromaprint` is set.
 
+With a store, a backfill keeps up what the library already holds, as a scan does, with no flag. When the store holds tag readings, it reads every file's tags again. When the store holds SMFM, it reads every file's SMFM. When the store holds fingerprints, it computes the ones that are missing. Tags and SMFM are read by the `identity` tier, and the fingerprints by `all` or `fingerprint`. A capture the store does not hold is passed over unless you give its flag. `--no-tag-capture`, `--no-chromaprint` and `--no-smfm` (or the config key `no-smfm`) each skip theirs. A backfill makes no edges; those come from a scan.
+
 FLAC entries hashed by builds before mid-2026 are recognized and upgraded in place under `--backfill`. A FLAC whose tags were rewritten before that upgrade is re-keyed during a normal scan, or by `--verify --backfill --accept-flac-tag-drift`.
 
 ### The store's log (`--log-max-mb`)
@@ -488,7 +490,7 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 **Optional tools**, beside `truedat.exe` or on PATH:
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
-- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. truedat sends it nowhere.
+- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files, and `--verify --backfill` computes the ones still missing. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. truedat sends it nowhere.
 
 ### Started by another program (`--progress`, `--control`)
 

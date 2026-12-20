@@ -4167,6 +4167,7 @@ namespace Truedat
                 if (verifyBackfill && !TakeLibrary("--verify --backfill", verifyPath, _storePath)) return;
                 if (_storePath != null && verifyBackfill)
                 {
+                    ContinueForBackfill(_storePath);
                     int walkExit = 0;
                     Environment.ExitCode = RunStoreBackedVerb("backfill", "--verify --backfill", verifyPath!,
                         () => walkExit = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));   // store-v3 T06
@@ -29619,6 +29620,30 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static void ContinueWhatTheLibraryHolds(string? storePath, bool configEdgesOff, string? catalogPath = null)
         {
             var held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            ContinueCaptures(held, catalogPath);
+            if (!held.Store) return;
+            // Softly, as from the config file: an extractor that cannot give edges skips them with a note instead of refusing the scan.
+            if (!_stageOpts.Edges && global::Truedat.Store.LibraryFeatures.KeepsEdges(true, held.Edges, _noEdgesTyped, configEdgesOff))
+            {
+                _stageOpts.Edges = true; _edgesFromConfig = true;
+                global::Truedat.Store.StoreLog.Info(held.Edges ? "edges: on for the store, which holds edges" : "edges: on with the store");
+            }
+        }
+
+        /// <summary>A backfill keeps up what the library's store holds, as a scan does: the tag readings, fingerprints and SMFM
+        /// that are on for the library are read by the walk, and one that is off is passed over. Edges are not part of it; they
+        /// come from an analysis.</summary>
+        internal static void ContinueForBackfill(string? storePath)
+        {
+            var held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            if (held.Store) ContinueCaptures(held, null);
+        }
+
+        /// <summary>The captures a library holds come on: SMFM, and with a store its tag readings and fingerprints. One answer
+        /// for a scan and a backfill. A --no- flag given on this run keeps its capture off, and so does the config key
+        /// <c>no-smfm</c> for SMFM.</summary>
+        static void ContinueCaptures(global::Truedat.Store.LibraryFeatures.Held held, string? catalogPath)
+        {
             // SMFM is in the catalog too, so it does not wait for a store: the store answers when there is one, the catalog when not.
             if (_noSmfm && !_smfmExcluded && (held.Store ? held.Smfm : global::Truedat.Store.LibraryFeatures.CatalogHoldsSmfm(catalogPath)))
             {
@@ -29635,12 +29660,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 _chromaprintOn = true;
                 global::Truedat.Store.StoreLog.Info("fingerprints: computed for the store, which holds fingerprints");
-            }
-            // Softly, as from the config file: an extractor that cannot give edges skips them with a note instead of refusing the scan.
-            if (!_stageOpts.Edges && global::Truedat.Store.LibraryFeatures.KeepsEdges(true, held.Edges, _noEdgesTyped, configEdgesOff))
-            {
-                _stageOpts.Edges = true; _edgesFromConfig = true;
-                global::Truedat.Store.StoreLog.Info(held.Edges ? "edges: on for the store, which holds edges" : "edges: on with the store");
             }
         }
 

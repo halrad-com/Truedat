@@ -360,7 +360,7 @@ namespace Truedat
         }
 
         /// <summary>The FLAC with an SMFM APPLICATION block added as its last metadata block, audio untouched.</summary>
-        static byte[] WithSmfm(byte[] flac, byte[] payload)
+        internal static byte[] WithSmfm(byte[] flac, byte[] payload)
         {
             var o = new List<byte>(flac.Take(4));
             int p = 4;

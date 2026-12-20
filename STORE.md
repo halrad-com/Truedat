@@ -161,7 +161,8 @@ do. `truedat --paths --json` gives the same under `features`.
 | `--smfm` | the whole Sony SMFM payload (the decoded values go in `mbxmoods.json`) | `--no-smfm` |
 | `--edge-arrays` | the edges' series and vectors | `--no-edge-arrays` |
 
-To fill them for files already analyzed: `--verify --backfill` with the option on, or `--refresh-smfm` for SMFM. Edge arrays
+To fill them for files already analyzed: `--verify --backfill`, with the option on or with a store that already holds some, or
+`--refresh-smfm` for SMFM. Edge arrays
 come only from an analysis.
 
 ### What each one costs, and removing it
@@ -225,7 +226,8 @@ truedat --verify --backfill --backfill-level identity --tag-capture
 
 The walk reads each file in full to check its audio hash, then opens its tags. Nothing is decoded or analyzed. On a library already
 analyzed it writes the new reading and says `Tags: what N file(s) declare was updated in the store`. It is the link to the files
-that costs, not the CPU.
+that costs, not the CPU. Once the store holds tag readings the flag is not needed: every `--verify --backfill` that runs the
+`identity` tier reads the tags again. `--no-tag-capture` skips them for one run.
 
 What a store cannot tell you today is which build read a copy's tags: `track_copy.tags_read_utc` says when, and
 `tags_read_run_id` names the run — and so, through `run.tool_version`, the build — only for a read a scan did. A backfill
@@ -238,7 +240,8 @@ length in seconds is `num`. An AcoustID lookup wants text: URL-safe base64 of `v
 0.5.5.5-EV1 hold that text in `txt` and the length in a second row, `chromaprint.durationSec`, until the next library scan. If `txt`
 is not NULL, use it as it is.
 It covers the first 120 seconds (`fpcalc -length 120`, the call MusicBrainz Picard makes). `producer_version` gives the tool's
-version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off.
+version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off, and a plain
+`--verify --backfill` computes them when the store already holds fingerprints.
 
 ### SMFM
 

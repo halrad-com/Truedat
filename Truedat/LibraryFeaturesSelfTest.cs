@@ -21,6 +21,8 @@ namespace Truedat
             TestRead(assert);
             TestCatalog(assert);
             TestContinue(assert);
+            TestBackfill(assert);
+            TestBackfillCli(assert);
             TestList(assert);
             TestJson(assert);
             TestPerFileHit(assert);
@@ -258,6 +260,138 @@ namespace Truedat
                 Program._noSmfm = noSmfm; Program._smfmExcluded = smfmExcluded;
                 try { Directory.Delete(dir, true); } catch { }
             }
+        }
+
+        /// <summary>A backfill follows the same on and off as a scan, for the captures it can make.</summary>
+        static void TestBackfill(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            bool tags = Program._tagCaptureOn, tagsNo = Program._tagCaptureRefused, fp = Program._chromaprintOn, fpNo = Program._chromaprintRefused;
+            bool edges = Program._stageOpts.Edges, edgesSoft = Program._edgesFromConfig;
+            bool noSmfm = Program._noSmfm, smfmExcluded = Program._smfmExcluded;
+            void Reset(bool noTags = false, bool noFp = false, bool excludeSmfm = false)
+            {
+                Program._noSmfm = true; Program._smfmExcluded = excludeSmfm;
+                Program._tagCaptureOn = false; Program._tagCaptureRefused = noTags;
+                Program._chromaprintOn = false; Program._chromaprintRefused = noFp;
+                Program._stageOpts.Edges = false; Program._edgesFromConfig = false;
+            }
+            try
+            {
+                var store = SeedBare(dir);
+                Reset();
+                Program.ContinueForBackfill(store);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && Program._noSmfm,
+                    "features backfill: a capture the store does not hold is off, and the backfill passes it over");
+
+                AddTags(store); AddFingerprint(store); AddEdges(store, dir);
+                Exec(store, "UPDATE track_copy SET smfmScores = x'0100000002000000' WHERE location_id = (SELECT min(location_id) FROM track_copy);");
+                Reset();
+                Program.ContinueForBackfill(store);
+                assert(Program._tagCaptureOn, "features backfill: a store that holds tag readings has tags read with no flag");
+                assert(Program._chromaprintOn, "features backfill: a store that holds fingerprints has the missing ones computed with no flag");
+                assert(!Program._noSmfm, "features backfill: a store that holds SMFM has SMFM read with no flag");
+                assert(!Program._stageOpts.Edges && !Program._edgesFromConfig, "features backfill: edges are not turned on, because a backfill makes none");
+
+                Reset(noTags: true, noFp: true);
+                Program.ContinueForBackfill(store);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn, "features backfill: --no-tag-capture and --no-chromaprint each skip one run");
+                Reset(excludeSmfm: true);
+                Program.ContinueForBackfill(store);
+                assert(Program._noSmfm && Program._tagCaptureOn, "features backfill: --no-smfm, or the config key no-smfm, keeps SMFM off for a store that holds it, and nothing else");
+
+                Reset();
+                Program.ContinueForBackfill(null);
+                Program.ContinueForBackfill(Path.Combine(dir, "absent.db"));
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && Program._noSmfm, "features backfill: with no store, nothing is turned on");
+            }
+            catch (Exception ex) { assert(false, "features backfill: " + ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                Program._tagCaptureOn = tags; Program._tagCaptureRefused = tagsNo; Program._chromaprintOn = fp; Program._chromaprintRefused = fpNo;
+                Program._stageOpts.Edges = edges; Program._edgesFromConfig = edgesSoft;
+                Program._noSmfm = noSmfm; Program._smfmExcluded = smfmExcluded;
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        /// <summary>Through the real command line: a backfill of a library whose store holds tag readings, SMFM and fingerprints
+        /// reads them with no flag, reads none for a store that holds none, and each --no- flag skips its capture.</summary>
+        static void TestBackfillCli(Action<bool, string> assert)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var exeDir = Path.GetDirectoryName(exe) ?? ".";
+            var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
+            if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
+            {
+                Console.WriteLine("  NOT RUN  features backfill through the command line: needs essentia_streaming_extractor_music.exe and ffmpeg.exe beside the test binary");
+                return;
+            }
+            bool fpcalc = File.Exists(Path.Combine(exeDir, Fpcalc.ExeName));
+            var root = NewDir();
+            bool keep = false;
+            try
+            {
+                var music = Directory.CreateDirectory(Path.Combine(root, "music")).FullName;
+                var stage = Directory.CreateDirectory(Path.Combine(root, "stage")).FullName;
+                var catalog = Path.Combine(root, "mbxmoods.json"); var store = Path.Combine(root, "truedat.db");
+                var tone = Path.Combine(music, "tone.flac");
+                string Q(string v) => "\"" + v + "\"";
+                void Flac(string name, int hz, string artist)
+                    => SmfmCaptureSelfTest.Child(ffmpeg, music, $"-v error -f lavfi -i sine=frequency={hz}:duration=25 -ac 2 -ar 44100 -metadata artist={artist} -y {name}", out _, out _);
+                // The same audio each time, with this step's artist and SMFM block, and the file's time as it first was.
+                DateTime? stamp = null;
+                void Tone(string artist, byte[]? smfm)
+                {
+                    Flac("tone.flac", 440, artist);
+                    if (smfm != null) File.WriteAllBytes(tone, SmfmCaptureSelfTest.WithSmfm(File.ReadAllBytes(tone), smfm));
+                    if (stamp == null) stamp = File.GetLastWriteTimeUtc(tone); else File.SetLastWriteTimeUtc(tone, stamp.Value);
+                }
+                var said = new List<string>();
+                string common = "--no-config --moods " + Q(catalog) + " --store " + Q(store) + " --stage-dir " + Q(stage) + " -p 1 ";
+                int Run(string args) { said.Add("> " + args + "\n" + SmfmCaptureSelfTest.Child(exe, root, common + args, out int code, out _)); return code; }
+                string One(string sql) { using var db = SqliteDb.OpenReadOnly(store); return db.ExecScalar(sql) ?? ""; }
+                bool Has(string artist) => One($"SELECT count(*) FROM tag_fact WHERE name = 'artist' AND value = '{artist}';") != "0";
+                string Smfm() => One("SELECT coalesce(max(bytes), 0) FROM smfm_copy;");
+                string Prints() => One($"SELECT count(*) FROM value WHERE producer_key = '{ChromaprintStore.ProducerKey}';");
+                void Check(bool ok, string what)
+                {
+                    if (!ok && !keep) { keep = true; File.WriteAllText(Path.Combine(root, "runs.log"), string.Join("\n", said)); }
+                    assert(ok, "features backfill cli: " + what + (ok ? "" : "  [fixture kept: " + root + "]"));
+                }
+                byte[] a = SmfmCaptureSelfTest.Payload(), b = SmfmCaptureSelfTest.Payload(tail: new byte[] { 2, 2 }), c = SmfmCaptureSelfTest.Payload(tail: new byte[] { 3, 3, 3 });
+                string scan = "--folder " + Q(music), backfill = "--verify --backfill";
+
+                Tone("Zero", null);
+                int scanned = Run(scan);
+                Tone("One", a);
+                int none = Run(backfill);
+                Check(scanned == 0 && none == 0 && One("SELECT count(*) FROM tag_fact;") == "0" && Smfm() == "0" && Prints() == "0",
+                    $"a backfill of a library whose store holds no capture reads none (exits {scanned}/{none}, tag facts {One("SELECT count(*) FROM tag_fact;")}, smfm {Smfm()}, fingerprints {Prints()})");
+
+                Flac("b.flac", 660, "Bee");
+                int asked = Run(scan + " --tag-capture --smfm --refresh-smfm" + (fpcalc ? " --chromaprint" : ""));
+                Check(asked == 0 && Has("One") && Has("Bee") && Smfm() == a.Length.ToString() && (!fpcalc || Prints() != "0"),
+                    $"a scan asked for the captures fills the store (exit {asked}, One {Has("One")}, Bee {Has("Bee")}, smfm {Smfm()} of {a.Length}, fingerprints {Prints()})");
+                Flac("c.flac", 880, "Cee");
+                int skipped = Run(scan + " --no-chromaprint");
+                string before = Prints();
+
+                Tone("Two", b);
+                int kept = Run(backfill);
+                Check(skipped == 0 && kept == 0 && Has("Two") && !Has("One"),
+                    $"a backfill reads the tags with no flag when the store holds tag readings (exits {skipped}/{kept}, Two {Has("Two")}, One {Has("One")})");
+                Check(Smfm() == b.Length.ToString(), $"a backfill reads SMFM with no flag when the store holds SMFM ({Smfm()} of {b.Length})");
+                if (fpcalc) Check(Prints() == "3", $"a backfill computes the fingerprints the store lacks with no flag when it holds some ({before} before, {Prints()} after, 3 files)");
+                else Console.WriteLine("  NOT RUN  features backfill cli: fingerprints need " + Fpcalc.ExeName + " beside the test binary");
+
+                Tone("Three", c);
+                int off = Run(backfill + " --no-tag-capture --no-smfm --no-chromaprint");
+                Check(off == 0 && Has("Two") && !Has("Three") && Smfm() == b.Length.ToString(),
+                    $"--no-tag-capture and --no-smfm each keep a backfill from reading theirs (exit {off}, Two {Has("Two")}, Three {Has("Three")}, smfm {Smfm()} of {b.Length})");
+            }
+            catch (Exception ex) { keep = true; assert(false, "features backfill cli: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
+            finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
         }
 
         static LibraryFeatures.Feature? Find(List<LibraryFeatures.Feature> l, string key) => l.FirstOrDefault(f => f.Key == key);
