@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace Diffycat;
 
@@ -21,14 +23,41 @@ internal static class Inventory
     [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateDirectory(string path, IntPtr security);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path, uint length, uint flags);
+
+    // Compare the locations Windows opened as well as the supplied names (mapped drives and short names).
+    private static string ResolvedDirectory(string path)
+    {
+        using var handle = CreateFileW(path, 0, 7, IntPtr.Zero, 3, 0x02000000 /* directory */, IntPtr.Zero);
+        var resolved = new StringBuilder(32768);
+        uint length = handle.IsInvalid ? 0 : GetFinalPathNameByHandleW(handle, resolved, (uint)resolved.Capacity, 0);
+        if (length == 0 || length >= resolved.Capacity)
+            throw new InvalidDataException("Could not verify the output is outside the source.");
+        return resolved.ToString();
+    }
+
     public static void Reserve(string root, string output)
     {
         static string Prefix(string path) => Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
+        root = Format.OrdinaryPath(root);
+        output = Format.OrdinaryPath(output);
         string a = Prefix(root), b = Prefix(output);
         var parent = Directory.GetParent(output);
         if (a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase)
-            || parent == null || HasLink(parent) || Path.Exists(output)
-            || !CreateDirectory(output, IntPtr.Zero))
+            || parent == null || HasLink(parent) || Path.Exists(output))
+            throw new InvalidDataException("Use a fresh, disjoint output folder under an existing ordinary directory.");
+        bool accessible;
+        try { accessible = !HasLink(new DirectoryInfo(root)); }
+        catch (Exception ex) when (ReadError(ex)) { accessible = false; }
+        if (accessible && Prefix(ResolvedDirectory(parent.FullName)).StartsWith(Prefix(ResolvedDirectory(root)),
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The output directory resolves inside the music library.");
+        if (!CreateDirectory(output, IntPtr.Zero))
             throw new InvalidDataException("Use a fresh, disjoint output folder under an existing ordinary directory.");
     }
 
@@ -70,9 +99,23 @@ internal static class Inventory
         if (process.ExitCode is not (0 or 1) || !File.Exists(hashes))
             throw new InvalidDataException($"Truedat did not return a stream manifest (exit {process.ExitCode}).");
         if (process.ExitCode == 1) Console.Error.WriteLine("WARN Truedat reported failures. Checking each requested file.");
-        string[] failed = File.Exists(errors)
-            ? File.ReadLines(errors).Skip(1).Select(line => line.Split('\t', 2)[0]).ToArray() : [];
-        return new(File.ReadLines(hashes), failed);
+        return new(File.ReadLines(hashes), ReadErrors(errors));
+    }
+
+    internal static string[] ReadErrors(string path)
+    {
+        if (!File.Exists(path)) return [];
+        using var reader = File.OpenText(path);
+        if (reader.ReadLine() != "path\terror") throw new InvalidDataException("Invalid Truedat error table header.");
+        var failed = new List<string>();
+        while (reader.ReadLine() is string line)
+        {
+            var columns = line.Split('\t', 2);
+            if (columns.Length != 2 || columns.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidDataException("Invalid Truedat error table row.");
+            failed.Add(columns[0]);
+        }
+        return failed.ToArray();
     }
 
     public static Snapshot Capture(string id, string root, string build, Func<string[], Batch> hash,
@@ -179,6 +222,9 @@ internal static class Inventory
                 var identity = root.GetProperty("identity");
                 string? sha = identity.TryGetProperty("audioStreamSha256", out var value) ? value.GetString() : null;
                 string? source = identity.TryGetProperty("audioStreamSha256Source", out var src) ? src.GetString() : "invariant";
+                if (identity.TryGetProperty("fingerprint.v1", out var fp) &&
+                    fp.TryGetProperty("audioHead64kMd5Source", out var head) && head.GetString() != source)
+                    source = null;
                 long size = root.GetProperty("metadata").GetProperty("fileSize").GetInt64();
                 files[path] = size != row.SizeBytes ? row with { Reason = "changed" }
                     : !Format.Compatible(path, source, sha) ? row with { Reason = "invalidStreamEvidence" }

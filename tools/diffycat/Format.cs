@@ -56,8 +56,18 @@ internal static class Format
     public static string Json<T>(T document) => JsonSerializer.Serialize(document, Options).ReplaceLineEndings("\n");
     public static Snapshot Read(string path) => Parse(File.ReadAllText(path, new System.Text.UTF8Encoding(false, true)));
 
+    public static string OrdinaryPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal)
+            || full.StartsWith(@"\??\", StringComparison.Ordinal) || full.AsSpan(2).Contains(':'))
+            throw new InvalidDataException("Use an ordinary path without device syntax or alternate streams.");
+        return full;
+    }
+
     public static void Write<T>(string path, T document)
     {
+        path = OrdinaryPath(path);
         var bytes = System.Text.Encoding.UTF8.GetBytes(Json(document));
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         file.Write(bytes);

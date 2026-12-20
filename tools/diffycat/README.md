@@ -25,11 +25,11 @@ dotnet run -- self-test inventory
 dotnet run -- inventory --id desktop --root D:\Music --truedat ..\..\dist\truedat\truedat.exe --out C:\Reports\run1 --machine Desktop --root-label Music
 ```
 
-The parent output directory must already exist. Keep it outside all source trees, on a regular local path with no links or drive aliases. The final two labels are optional as a pair and default to the computer and root folder names. Reuse the same ID across captures. The comparator cannot tell when two IDs represent the same or nested roots. Check for overlap before interpreting duplicates.
+The parent output directory must already exist. Keep it outside all source trees, on a regular local path with no links or drive aliases. Capture checks both the supplied names and the resolved directories before creating output. Use ordinary filesystem paths. Device paths and alternate data streams are rejected for capture destinations and report output. The final two labels are optional as a pair and default to the computer and root folder names. Reuse the same ID across captures. The comparator cannot tell when two IDs represent the same or nested roots. Check for overlap before interpreting duplicates.
 
 The inventory includes hidden and system files. A skipped link or inaccessible subtree goes in the issue list. An inaccessible file stays in the rows. For supported nonempty files the harness runs Truedat's stream hash pass once and checks each result by exact source path, reported size and a second file stat. One failed hash can make Truedat exit 1. Valid results survive. A missing, repeated, changed, whole-file or unrecognized result stays unknown.
 
-Only transfer `inventory.json` for comparison. The file list, error table, logs and raw hash manifest can reveal absolute paths and computer names. They stay in the new output directory. Inventory capture needs Windows and .NET 8 on each source machine.
+An explicit error takes precedence over a success line. Contradictory fingerprint and stream sources withhold verification. A malformed error table or manifest stops capture. Only transfer `inventory.json` for comparison. The file list, error table, logs and raw hash manifest can reveal absolute paths and computer names. They stay in the new output directory. Inventory capture needs Windows and .NET 8 on each source machine.
 
 The [conflict example](fixtures/edge-comparison.json) includes case collisions, different audio, unreadable and empty copies, artwork of unequal size, a second encoding and repeated padding tracks. Two placements in a folder can legitimately contain the same stream. Count distinct groups when evaluating a possible folder match.
 

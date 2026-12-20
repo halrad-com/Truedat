@@ -47,9 +47,10 @@ internal static class InventoryTests
             "link.flac" => FileAttributes.ReparsePoint,
             _ => File.GetAttributes(path)
         };
-        string Line(string name, string? source = null, long size = 2)
+        string Line(string name, string? source = null, long size = 2, string? head = null)
         {
-            var identity = new Dictionary<string, string> { ["audioStreamSha256"] = new string('a', 64) };
+            var identity = new Dictionary<string, object> { ["audioStreamSha256"] = new string('a', 64) };
+            if (head != null) identity.Add("fingerprint.v1", new { audioHead64kMd5Source = head });
             if (source != null) identity.Add("audioStreamSha256Source", source);
             return JsonSerializer.Serialize(new { path = At(name), metadata = new { fileSize = size },
                 identity, provenance = new { level = "stream", tool = "truedat-hash" } });
@@ -79,5 +80,33 @@ internal static class InventoryTests
         Check(rows["track.dsf"].Reason == "unsupported" && rows["failed.mp3"].Reason == "hashFailed", "Hidden media");
         Reject(() => Read(_ => new(["{"], [])), "truncated hash envelope");
         Reject(() => Read(_ => new([Line("foreign.mp3")], [])), "unexpected file");
+        var failures = new List<string>();
+        void MustReject(Action action, string name)
+        {
+            try { action(); failures.Add(name); }
+            catch (InvalidDataException) { }
+        }
+
+        string errors = Path.Combine(target, "errors.csv");
+        File.WriteAllText(errors, $"path\terror\n{At("good.mp3")}\tread failure\n");
+        var conflict = Read(_ => new([Line("good.mp3")], Inventory.ReadErrors(errors)));
+        Check(conflict.Rows.Single(r => r.Path == "good.mp3").Reason == "hashFailed", "Success overrode a failure");
+        foreach (string bad in new[] { "file.mp3\tfailure", "path\terror\nmissing-column", "path\terror\nfile.mp3\t" })
+        {
+            File.WriteAllText(errors, bad);
+            MustReject(() => Inventory.ReadErrors(errors), "malformed errors table");
+        }
+        var contradictory = Read(_ => new([Line("good.mp3", head: "whole-file-start")], []));
+        if (contradictory.Rows.Single(r => r.Path == "good.mp3").State != "unknown")
+            failures.Add("contradictory fingerprint provenance");
+
+        string source = Path.Combine(target, "source.json");
+        Format.Write(source, empty);
+        MustReject(() => Format.Write(source + ":report.json", empty), "alternate data stream");
+        MustReject(() => Inventory.Reserve(@"\\?\" + root, At("inside")), "source alias containing output");
+        MustReject(() => Inventory.Reserve(root, @"\\?\" + At("second")), "output alias inside source");
+        Check(failures.Count == 0, "Accepted " + string.Join(", ", failures));
+        Check(!Directory.Exists(At("inside")) && !Directory.Exists(At("second")), "Created output inside a library");
+        Check(!File.Exists(source + ":report.json") && File.ReadAllText(source) == Format.Json(empty), "Changed input");
     }
 }
