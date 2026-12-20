@@ -1,0 +1,207 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+
+namespace Diffycat;
+
+internal record Batch(IEnumerable<string> Lines, string[] Errors);
+
+internal static class Inventory
+{
+    private const string Version = "0.1.0";
+
+    private static bool ReadError(Exception ex) => ex is IOException or UnauthorizedAccessException;
+    private static string Reason(Exception ex) => ex is UnauthorizedAccessException ? "accessDenied" : "readError";
+
+    // Inspect ancestors from the volume down so a link is never traversed to inspect its target.
+    private static bool HasLink(DirectoryInfo? directory) => directory != null &&
+        (HasLink(directory.Parent) || File.GetAttributes(directory.FullName).HasFlag(FileAttributes.ReparsePoint));
+
+    // On Windows, unlike Directory.CreateDirectory, this fails atomically if the directory exists.
+    [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateDirectory(string path, IntPtr security);
+
+    public static void Reserve(string root, string output)
+    {
+        static string Prefix(string path) => Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
+        string a = Prefix(root), b = Prefix(output);
+        var parent = Directory.GetParent(output);
+        if (a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase)
+            || parent == null || HasLink(parent) || Path.Exists(output)
+            || !CreateDirectory(output, IntPtr.Zero))
+            throw new InvalidDataException("Use a fresh, disjoint output folder under an existing ordinary directory.");
+    }
+
+    public static void Run(string id, string root, string exe, string output, string? machine, string? label)
+    {
+        root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
+        exe = Path.GetFullPath(exe);
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(machine ?? id) || string.IsNullOrWhiteSpace(label ?? id))
+            throw new InvalidDataException("Supply a stable library ID and nonempty labels.");
+        using var tool = File.OpenRead(exe);
+        string build = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(tool)).ToLowerInvariant();
+        Reserve(root, output);
+        var inventory = Capture(id, root, build, paths => RunTruedat(exe, paths, output), File.GetAttributes, machine, label);
+        Format.Write(Path.Combine(output, "inventory.json"), inventory);
+        var counts = inventory.Rows.GroupBy(r => r.State).Select(g => $"{g.Count()} {g.Key}");
+        Console.Error.WriteLine($"INFO {inventory.Rows.Length} observed. {string.Join(", ", counts)}");
+        if (inventory.Library.Coverage != "complete" || inventory.Rows.Any(r => r.State == "unknown"))
+            Console.Error.WriteLine($"WARN Coverage {inventory.Library.Coverage}, {inventory.Library.Issues.Length} issues. Absence cannot be inferred.");
+    }
+
+    private static Batch RunTruedat(string exe, string[] paths, string output)
+    {
+        string list = Path.Combine(output, "files.txt");
+        string hashes = Path.Combine(output, "streams.ndjson");
+        string errors = Path.Combine(output, "mbxhub-hash-only-errors.csv");
+        File.WriteAllLines(list, paths);
+        var options = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = output, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            ArgumentList = { "--hash-only", "--level", "stream", "--file-list", list, "--output", hashes }
+        };
+        using var process = Process.Start(options) ?? throw new IOException("Could not start Truedat.");
+        using var stdout = File.Create(Path.Combine(output, "stdout.log"));
+        using var stderr = File.Create(Path.Combine(output, "stderr.log"));
+        Task.WaitAll(process.StandardOutput.BaseStream.CopyToAsync(stdout), process.StandardError.BaseStream.CopyToAsync(stderr));
+        process.WaitForExit();
+        if (process.ExitCode is not (0 or 1) || !File.Exists(hashes))
+            throw new InvalidDataException($"Truedat did not return a stream manifest (exit {process.ExitCode}).");
+        if (process.ExitCode == 1) Console.Error.WriteLine("WARN Truedat reported failures. Checking each requested file.");
+        string[] failed = File.Exists(errors)
+            ? File.ReadLines(errors).Skip(1).Select(line => line.Split('\t', 2)[0]).ToArray() : [];
+        return new(File.ReadLines(hashes), failed);
+    }
+
+    public static Snapshot Capture(string id, string root, string build, Func<string[], Batch> hash,
+        Func<string, FileAttributes>? stat = null, string? machine = null, string? label = null)
+    {
+        stat ??= File.GetAttributes;
+        var start = DateTime.UtcNow;
+        var issues = new List<Issue>();
+        var files = new Dictionary<string, Observation>(StringComparer.Ordinal);
+        var pending = new Stack<DirectoryInfo>();
+        var folder = new DirectoryInfo(root);
+        bool unavailable = false;
+        void Issue(string scope, string reason)
+        {
+            issues.Add(new(scope, reason));
+            Log.Debug($"Skipped {scope} ({reason})");
+        }
+        try
+        {
+            if (HasLink(folder)) { unavailable = true; Issue(".", "reparsePoint"); }
+            else pending.Push(folder);
+        }
+        catch (Exception ex) when (ReadError(ex)) { unavailable = true; Issue(".", Reason(ex)); }
+
+        while (pending.TryPop(out var current))
+        {
+            string scope = Path.GetRelativePath(root, current.FullName);
+            try
+            {
+                foreach (var entry in current.EnumerateFileSystemInfos())
+                {
+                    string full = entry.FullName, path = Path.GetRelativePath(root, full);
+                    try
+                    {
+                        if (stat(full).HasFlag(FileAttributes.ReparsePoint)) { Issue(path, "reparsePoint"); continue; }
+                        if (entry is DirectoryInfo child) { pending.Push(child); continue; }
+
+                        var file = (FileInfo)entry;
+                        string? reason = null;
+                        string state;
+                        if (file.Length == 0) state = "zeroLength";
+                        else if (Format.IsCompanion(path)) state = "companion";
+                        else
+                        {
+                            state = "unknown";
+                            if (!Format.IsAudio(path)) reason = "unsupported";
+                            else if (full.Trim() != full) reason = "unsafeListEntry";
+                            else reason = "missingResult";
+                        }
+                        files.Add(full, new(path, state, file.Length, file.LastWriteTimeUtc, Reason: reason));
+                    }
+                    catch (Exception ex) when (ReadError(ex))
+                    {
+                        if (entry is DirectoryInfo) Issue(path, Reason(ex));
+                        else files.Add(full, new(path, "unknown", null, null, Reason: Reason(ex)));
+                    }
+                }
+            }
+            catch (Exception ex) when (ReadError(ex))
+            {
+                if (scope == "." && files.Count == 0 && pending.Count == 0) unavailable = true;
+                Issue(scope, Reason(ex));
+            }
+        }
+
+        string[] paths = files.Where(kv => kv.Value.Reason == "missingResult").Select(kv => kv.Key).ToArray();
+        if (paths.Length != 0) Reconcile(files, paths, hash(paths));
+        string coverage = unavailable ? "unavailable" : issues.Count == 0 ? "complete" : "partial";
+        var capture = new CaptureInfo("fresh-stream", Version, build, Format.Extensions);
+        var library = new Library(id, machine ?? Environment.MachineName, label ?? folder.Name, start, coverage,
+            files.Count, issues.OrderBy(i => i.Scope, StringComparer.Ordinal).ToArray(), capture);
+        var result = new Snapshot("diffycat.inventory", 1, library, files.Values.OrderBy(r => r.Path, StringComparer.Ordinal).ToArray());
+        Format.Validate(result);
+        foreach (var row in result.Rows) Log.Debug($"{row.Path} {row.State} {row.Reason ?? row.Source}");
+        return result;
+    }
+
+    private static void Reconcile(Dictionary<string, Observation> files, string[] candidates, Batch batch)
+    {
+        var requested = candidates.ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var failed = batch.Errors.ToHashSet(StringComparer.Ordinal);
+        if (!failed.IsSubsetOf(requested)) throw new InvalidDataException("Unrequested file in hash errors.");
+        foreach (string path in failed) files[path] = files[path] with { Reason = "hashFailed" };
+        foreach (string line in batch.Lines)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(line);
+                var root = doc.RootElement;
+                Format.CheckNames(root);
+                string? path = root.GetProperty("path").GetString();
+                if (path == null || !requested.Contains(path)) throw new InvalidDataException("Unrequested hash result.");
+                if (failed.Contains(path)) continue;
+                var row = files[path];
+                if (!seen.Add(path))
+                {
+                    files[path] = new(row.Path, "unknown", row.SizeBytes, row.ModifiedUtc, Reason: "duplicateResult");
+                    continue;
+                }
+                var origin = root.GetProperty("provenance");
+                if (origin.GetProperty("tool").GetString() != "truedat-hash" || origin.GetProperty("level").GetString() != "stream")
+                    throw new InvalidDataException("Expected a Truedat stream manifest.");
+                var identity = root.GetProperty("identity");
+                string? sha = identity.TryGetProperty("audioStreamSha256", out var value) ? value.GetString() : null;
+                string? source = identity.TryGetProperty("audioStreamSha256Source", out var src) ? src.GetString() : "invariant";
+                long size = root.GetProperty("metadata").GetProperty("fileSize").GetInt64();
+                files[path] = size != row.SizeBytes ? row with { Reason = "changed" }
+                    : !Format.Compatible(path, source, sha) ? row with { Reason = "invalidStreamEvidence" }
+                    : row with { State = "verified", Sha256 = sha!.ToLowerInvariant(), Source = source, Reason = null };
+            }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+            {
+                throw new InvalidDataException("Malformed stream manifest.", ex);
+            }
+        }
+
+        foreach (string path in candidates)
+        {
+            var row = files[path];
+            string reason = "changed";
+            try
+            {
+                var file = new FileInfo(path);
+                if (!file.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                    file.Length == row.SizeBytes && file.LastWriteTimeUtc == row.ModifiedUtc) continue;
+            }
+            catch (Exception ex) when (ReadError(ex)) { reason = Reason(ex); }
+            files[path] = new(row.Path, "unknown", row.SizeBytes, row.ModifiedUtc, Reason: reason);
+        }
+    }
+}

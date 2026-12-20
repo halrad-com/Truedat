@@ -9,7 +9,29 @@
       "capturedUtc": "2026-12-01T12:00:00Z",
       "coverage": "complete",
       "count": 4,
-      "issues": []
+      "issues": [],
+      "capture": {
+        "method": "fresh-stream",
+        "harnessVersion": "0.1.0",
+        "truedatSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "audioExtensions": [
+          ".aac",
+          ".aif",
+          ".aiff",
+          ".ape",
+          ".flac",
+          ".m4a",
+          ".m4b",
+          ".mp3",
+          ".mpc",
+          ".oga",
+          ".ogg",
+          ".opus",
+          ".wav",
+          ".wma",
+          ".wv"
+        ]
+      }
     },
     {
       "id": "desktop",
@@ -18,7 +40,29 @@
       "capturedUtc": "2026-12-01T12:00:00Z",
       "coverage": "complete",
       "count": 3,
-      "issues": []
+      "issues": [],
+      "capture": {
+        "method": "fresh-stream",
+        "harnessVersion": "0.1.0",
+        "truedatSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "audioExtensions": [
+          ".aac",
+          ".aif",
+          ".aiff",
+          ".ape",
+          ".flac",
+          ".m4a",
+          ".m4b",
+          ".mp3",
+          ".mpc",
+          ".oga",
+          ".ogg",
+          ".opus",
+          ".wav",
+          ".wma",
+          ".wv"
+        ]
+      }
     },
     {
       "id": "laptop",
@@ -27,7 +71,29 @@
       "capturedUtc": "2026-12-01T12:00:00Z",
       "coverage": "complete",
       "count": 3,
-      "issues": []
+      "issues": [],
+      "capture": {
+        "method": "fresh-stream",
+        "harnessVersion": "0.1.0",
+        "truedatSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "audioExtensions": [
+          ".aac",
+          ".aif",
+          ".aiff",
+          ".ape",
+          ".flac",
+          ".m4a",
+          ".m4b",
+          ".mp3",
+          ".mpc",
+          ".oga",
+          ".ogg",
+          ".opus",
+          ".wav",
+          ".wma",
+          ".wv"
+        ]
+      }
     }
   ],
   "rows": [

@@ -4,12 +4,14 @@ using System.Text.Json.Serialization;
 namespace Diffycat;
 
 internal record Issue([property: JsonRequired] string Scope, [property: JsonRequired] string Reason);
+internal record CaptureInfo([property: JsonRequired] string Method, [property: JsonRequired] string HarnessVersion,
+    [property: JsonRequired] string TruedatSha256, [property: JsonRequired] string[] AudioExtensions);
 
 internal record Library(
     [property: JsonRequired] string Id, [property: JsonRequired] string Machine,
     [property: JsonRequired] string Root, [property: JsonRequired] DateTime CapturedUtc,
     [property: JsonRequired] string Coverage, [property: JsonRequired] int Count,
-    [property: JsonRequired] Issue[] Issues);
+    [property: JsonRequired] Issue[] Issues, [property: JsonRequired] CaptureInfo Capture);
 
 internal record Observation(
     [property: JsonRequired] string Path, [property: JsonRequired] string State,
@@ -82,8 +84,18 @@ internal static class Format
     };
 
     public static bool IsAudio(string path) => Audio.Contains(Path.GetExtension(path));
+    public static string[] Extensions => Audio.Order(StringComparer.Ordinal).ToArray();
+    private static readonly HashSet<string> Companions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".pdf", ".txt", ".md", ".log", ".ini",
+        ".nfo", ".cue", ".lrc", ".m3u", ".m3u8", ".pls", ".sfv", ".md5", ".xml", ".json", ".db"
+    };
+    public static bool IsCompanion(string path) => Companions.Contains(Path.GetExtension(path));
+    public static string Digest(ReadOnlySpan<byte> bytes) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+    public static bool IsDigest(string? sha) => sha is { Length: 64 } && sha.All(char.IsAsciiHexDigit);
     public static bool Compatible(string path, string? source, string? sha) =>
-        IsAudio(path) && sha is { Length: 64 } && sha.All(char.IsAsciiHexDigit)
+        IsAudio(path) && IsDigest(sha)
         && source == (path.EndsWith(".flac", StringComparison.OrdinalIgnoreCase) ? "flac-frames" : "invariant");
 
     private static bool Label(string? value) => !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
@@ -97,6 +109,9 @@ internal static class Format
         if (input.Kind != "diffycat.inventory" || input.Version != 1 || lib is null ||
             !Label(lib.Id) || !Label(lib.Root) || !Label(lib.Machine) || !Utc(lib.CapturedUtc) ||
             input.Rows is null || lib.Count != input.Rows.Length || lib.Issues is null ||
+            lib.Capture is not { Method: "fresh-stream", AudioExtensions: not null } ||
+            !Label(lib.Capture.HarnessVersion) || !IsDigest(lib.Capture.TruedatSha256) ||
+            !lib.Capture.AudioExtensions.Order(StringComparer.Ordinal).SequenceEqual(Extensions) ||
             lib.Coverage is not ("complete" or "partial" or "unavailable") ||
             (lib.Coverage == "complete") != (lib.Issues.Length == 0) ||
             (lib.Coverage == "unavailable" && lib.Count != 0) ||
@@ -115,7 +130,7 @@ internal static class Format
             {
                 "verified" => item.SizeBytes > 0 && Compatible(item.Path, item.Source, item.Sha256),
                 "zeroLength" => item.SizeBytes == 0,
-                "companion" => item.SizeBytes > 0 && !IsAudio(item.Path),
+                "companion" => item.SizeBytes > 0 && IsCompanion(item.Path),
                 "unknown" => Label(item.Reason),
                 _ => false
             };

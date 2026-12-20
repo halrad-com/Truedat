@@ -6,6 +6,13 @@ try
     var watch = Stopwatch.StartNew();
     switch (args)
     {
+        case ["inventory", "--id", var id, "--root", var root, "--truedat", var exe, "--out", var directory, .. var labels]
+            when labels is [] or ["--machine", _, "--root-label", _]:
+            Inventory.Run(id, root, exe, directory, labels.Length == 0 ? null : labels[1], labels.Length == 0 ? null : labels[3]);
+            break;
+        case ["self-test", "inventory"]:
+            InventoryTests.Run();
+            break;
         case ["self-test", "compare"]:
             ComparisonTests.Run();
             break;
@@ -15,7 +22,8 @@ try
             Comparison.Summarize(report);
             break;
         default:
-            Console.Error.WriteLine("Usage: compare --out <report.json> <a.json> <b.json> [more...] | self-test compare");
+            Console.Error.WriteLine("Usage: compare --out <report.json> <a.json> <b.json> [more...] | self-test compare|inventory");
+            Console.Error.WriteLine("       inventory --id <id> --root <folder> --truedat <exe> --out <new-folder> [--machine <label> --root-label <label>]");
             return 2;
     }
     Console.Error.WriteLine($"INFO Elapsed {watch.ElapsedMilliseconds} ms.");
