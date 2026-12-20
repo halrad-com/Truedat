@@ -16,10 +16,15 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - `truedat --duplicates` checks each copy's file before recommending a keeper. Only copies whose file matches the catalog can be keepers or go in the removal playlist. The reports give the reason for each pick in `decisionReason`.
 - `truedat --duplicates --provisional-rank` ranks every copy for comparison, without changing keeper picks or playlists.
 - When copies tie on quality, `--duplicates` keeps the one whose folder numbering matches, such as `01` and `01-01`.
+- `--verify --backfill` keeps up what the library's store holds, as a scan does: tags, SMFM and missing fingerprints, with no flag. `--no-tag-capture`, `--no-chromaprint`, `--no-smfm` and config `no-smfm` skip theirs.
+- `--verify --backfill` wants its catalog named with `--moods` or found beside the installed exe; otherwise it is refused.
+- A `--folder` that is not there now ends the run with exit 3 when its drive or share does not answer, and exit 2 when the folder is simply not on it. It was exit 1.
+- `--verify` and `--verify --quick` return exit 3 for a catalog on a drive or share that does not answer.
 
 ### Fixed
 
 - With tag capture on, `--folder` and `--file-list` scans read an unchanged file's tags only when the store has none for it. Before, they read every file's tags on every scan.
+- `--paths` lists edges as on when `--edges` is typed, even with config `edges false`.
 
 ## [0.5.5.5-EV3] — 2026-12-17
 
