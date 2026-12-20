@@ -24,8 +24,11 @@ namespace Truedat
                 Child(invalid, out int refused);
                 assert(refused == 2, "quick: incompatible options refused " + invalid);
             }
-            Child(quick, out int code);
+            string said = Child(quick, out int code);
             assert(code == 2 && !File.Exists(report), "quick: missing catalog refused");
+            assert(said.Contains("--moods <path>"), "quick: a catalog that is not there says how to name one");
+            said = Child("--verify", out code);
+            assert(code == 2 && said.Contains("--moods <path>"), "quick: so does the full check");
             string first = At("first,track.mp3"), second = At("second.mp3");
             File.WriteAllBytes(first, new byte[] { 1, 2 });
             File.WriteAllBytes(second, new byte[] { 3, 4 });
@@ -52,6 +55,7 @@ namespace Truedat
                 "quick: numbered parts and zoneless times, prints the resolved catalog");
             assert(File.Exists(At("truedat.log")) && File.ReadAllText(At("truedat.log")).Contains("matched: 2"),
                 "quick: audit records counts");
+            assert(output.Contains("Log:") && output.Contains(At("truedat.log")), "quick: an audit run names its log");
             if (File.Exists(report))
             {
                 using (File.Open(report, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -86,6 +90,12 @@ namespace Truedat
                 Child(quick, out code);
                 assert(code == 3 && File.ReadAllLines(report).Last().StartsWith("UNAVAILABLE,"),
                     "quick: unreachable root exits source-unreachable");
+                string away = "--no-config --no-store --moods " + Q(offline + @"lib\mbxmoods.json") + " ";
+                string exe = typeof(Program).Assembly.Location;
+                ListRecordSelfTest.RunChild(exe, dir, away + quick, out int quickAway);
+                ListRecordSelfTest.RunChild(exe, dir, away + "--verify", out int fullAway);
+                assert(quickAway == 3 && fullAway == 3,
+                    $"quick: a catalog on a drive that does not answer is source unreachable for both checks (quick {quickAway}, full {fullAway})");
             }
 
             // Give the updated copy a usable fingerprint. The other has only a recorded size.
@@ -98,6 +108,14 @@ namespace Truedat
             output = Child(dup, out code);
             assert(code == 0 && output.Contains("[updated]") && !output.Contains("[matched]"),
                 "quick: only exceptions are marked on duplicate console rows");
+            assert(output.Contains("Files checked against the catalog"), "quick: the duplicate report says what its file counts are");
+            // S5: a row whose file could not be checked says why.
+            assert(Program.FileStateTag(QuickVerify.Matched, null) == "" && Program.FileStateTag(QuickVerify.Missing, null) == " [missing]"
+                && Program.FileStateTag(QuickVerify.Updated, "") == " [updated]",
+                "quick: a matched copy carries no mark, and a state with no reason is the state alone");
+            assert(Program.FileStateTag(QuickVerify.Error, "Access to the path is denied.") == " [error: Access to the path is denied.]"
+                && Program.FileStateTag(QuickVerify.Unavailable, "The device is not ready.") == " [unavailable: The device is not ready.]",
+                "quick: a copy that could not be checked shows why on its duplicate row");
             assert(File.ReadAllLines(At("mbxmoods-duplicates.csv")).Any(line => line.Contains(",updated,updated,")),
                 "quick: duplicate CSV includes file state");
             using (var doc = JsonDocument.Parse(File.ReadAllText(manifest)))
@@ -174,6 +192,72 @@ namespace Truedat
             assert(code == 0 && ranked.EnumerateArray().All(m => m.TryGetProperty("provisionalRank", out _) &&
                 !m.TryGetProperty("keeper", out _)) && File.ReadAllLines(playlist).Length == 1,
                 "duplicates: an offline group can be ranked without any keeper or removal candidates");
+            TestScanRefreshesSize(assert);
+        }
+
+        /// <summary>Through each kind of scan: a file whose size changed while its time was kept is not taken as unchanged, and
+        /// the scan records the size it has now.</summary>
+        static void TestScanRefreshesSize(Action<bool, string> assert)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
+            { Console.WriteLine("  NOT RUN  quick: a size change through a scan: needs essentia_streaming_extractor_music.exe beside the test binary"); return; }
+            var root = Path.Combine(SelfTestTemp.Root, "quick-scan-" + Guid.NewGuid().ToString("N"));
+            bool keep = false;
+            try
+            {
+                var lib = Directory.CreateDirectory(Path.Combine(root, "Library")).FullName;
+                var music = Directory.CreateDirectory(Path.Combine(root, "music")).FullName;
+                var stage = Directory.CreateDirectory(Path.Combine(root, "stage")).FullName;
+                var track = Path.Combine(music, "tone.wav");
+                DeferPublishSelfTest.Tone(track, 440);
+                var catalog = Path.Combine(lib, Program.MoodsFileName);
+                var xml = Path.Combine(lib, "iTunes Music Library.xml");
+                File.WriteAllText(xml,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>Tracks</key>\n\t<dict>\n"
+                    + "\t\t<key>1</key>\n\t\t<dict>\n\t\t\t<key>Track ID</key><integer>1</integer>\n\t\t\t<key>Name</key><string>tone</string>\n"
+                    + "\t\t\t<key>Artist</key><string>Fixture</string>\n\t\t\t<key>Total Time</key><integer>40000</integer>\n"
+                    + "\t\t\t<key>Location</key><string>" + new Uri(track).AbsoluteUri + "</string>\n\t\t</dict>\n\t</dict>\n</dict>\n</plist>\n");
+                string Q(string v) => "\"" + v + "\"";
+                string common = "--no-config --no-store --stage-dir " + Q(stage) + " -p 1 ";
+                string Scan(string how) => SmfmCaptureSelfTest.Child(exe, lib, common + how, out _, out _);
+                long Recorded()
+                {
+                    var held = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    Program.LoadExistingMoodsForStore(catalog, held);
+                    return held.Values.FirstOrDefault()?.FingerprintV1?.FileSize ?? -1;
+                }
+                // A chunk a player skips, added after the audio, with the file's time put back: what a tag editor that keeps times does.
+                void Grow()
+                {
+                    var stamp = File.GetLastWriteTimeUtc(track);
+                    using (var f = new FileStream(track, FileMode.Open, FileAccess.ReadWrite))
+                    {
+                        var pad = new byte[8 + 64];
+                        pad[0] = (byte)'J'; pad[1] = (byte)'U'; pad[2] = (byte)'N'; pad[3] = (byte)'K'; pad[4] = 64;
+                        f.Seek(0, SeekOrigin.End);
+                        f.Write(pad, 0, pad.Length);
+                        int riff = (int)(f.Length - 8);
+                        f.Seek(4, SeekOrigin.Begin);
+                        f.Write(BitConverter.GetBytes(riff), 0, 4);
+                    }
+                    File.SetLastWriteTimeUtc(track, stamp);
+                }
+                void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "quick: " + what + (ok ? "" : "  [fixture kept: " + root + "]")); }
+
+                string one = "--analyze-file " + Q(track) + " --moods " + Q(catalog);
+                var first = Scan(one);
+                Check(Recorded() == new FileInfo(track).Length, $"a first analysis records the file's size ({Recorded()}; {first.Trim()})");
+                foreach (var kind in new[] { new[] { "a one-file run", one }, new[] { "a folder scan", "--folder " + Q(music) + " --moods " + Q(catalog) }, new[] { "a library scan", Q(xml) } })
+                {
+                    Grow();
+                    long now = new FileInfo(track).Length;
+                    var told = Scan(kind[1]);
+                    Check(Recorded() == now, $"{kind[0]} of a file that grew with its time kept records the size it has now ({Recorded()} of {now}; {told.Trim()})");
+                }
+            }
+            catch (Exception ex) { keep = true; assert(false, "quick: the scans over a size change threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { if (!keep) try { Directory.Delete(root, true); } catch { } }
         }
     }
 }

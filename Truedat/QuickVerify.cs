@@ -29,6 +29,9 @@ namespace Truedat
             return true;
         }
 
+        /// <summary>Why the last check of a path could not read it or reach it, or null.</summary>
+        internal string? DetailOf(string path) => details.TryGetValue(path, out var why) ? why : null;
+
         internal string Check(string path, DateTime modified, long size)
         {
             string root = "";
@@ -114,8 +117,7 @@ namespace Truedat
             try { states = check.ReadCatalog(catalog); }
             catch (Exception ex) when (FileError(ex) || ex is InvalidDataException || ex is JsonException || ex is FormatException)
             {
-                Failure.Report(Failure.Kind.Refused, "Cannot check the catalog. " + ex.Message);
-                return Failure.ExitFor(Failure.Kind.Refused);
+                return Program.ReportCatalogNotRead(catalog, ex);
             }
 
             string dir = Path.GetDirectoryName(catalog)!;
@@ -124,8 +126,9 @@ namespace Truedat
             var console = Console.Out;
             try
             {
-                using var log = audit ? new TeeWriter(console, Path.Combine(dir, "truedat.log")) : null;
-                if (log != null) Console.SetOut(log);
+                string? logPath = audit ? Path.Combine(dir, "truedat.log") : null;
+                using var log = logPath != null ? new TeeWriter(console, logPath) : null;
+                if (log != null) { Console.SetOut(log); Program._tee = log; }
                 Console.WriteLine("Moods file: " + catalog);
                 Console.WriteLine($"Quick verify (size and modification time only): {states.Count} entries");
                 Summary(states.Values);
@@ -141,6 +144,7 @@ namespace Truedat
                 }
                 Program.AtomicReplace(tmp, report);
                 Console.WriteLine("Report: " + report);
+                if (logPath != null) Console.WriteLine("Log:    " + logPath);
             }
             catch (Exception ex) when (FileError(ex))
             {
@@ -150,7 +154,7 @@ namespace Truedat
                 Failure.Report(kind, "Could not write quick verification output in " + dir + ". " + ex.Message);
                 return Failure.ExitFor(kind);
             }
-            finally { Console.SetOut(console); }
+            finally { Program._tee = null; Console.SetOut(console); }
 
             if (states.ContainsValue(Unavailable))
             {

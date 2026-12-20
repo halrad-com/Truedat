@@ -70,7 +70,7 @@ CATALOG rather than deriving it from a discovered XML is deliberate, because the
 documented to run on a metadata mirror, which has a catalog and no library XML.
 
 The cwd fallback survives only for modes that cannot destroy anything. A mode that REWRITES the
-catalog (`--compact`, `--prettify`, `--restore`, `--prune-excluded`) calls `IsBareCwdCatalog` and
+catalog (`--compact`, `--prettify`, `--restore`, `--prune-excluded`, `--verify --backfill`) calls `IsBareCwdCatalog` and
 **refuses** when nothing anchors the target — no `--moods`, no positional, and nothing discovered
 beside the exe — naming the path it would have hit. It acts on whatever file happens to be in the
 directory you are standing in, with no existence check and no evidence it is a real catalog: a bare

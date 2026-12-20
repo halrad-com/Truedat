@@ -1684,7 +1684,7 @@ namespace Truedat
         // Lets ComputeTruedatVerdict route its per-entry signal traces to the log FILE
         // only (TeeWriter.FileOnly) — at per-entry-per-save volume they'd flood the
         // console, and Console.Error wasn't tee'd so the detail never reached the log.
-        static TeeWriter? _tee;
+        internal static TeeWriter? _tee;
 
         /// <summary>A note for the LOG, never the console: something that happened, was handled, and leaves the operator nothing
         /// to do — a sweep skipped, a cache file that could not be deleted, work the next run retries by itself. Under
@@ -4144,7 +4144,7 @@ namespace Truedat
                 string verifyPath;
                 try
                 {
-                    var resolved = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var refusal);
+                    var resolved = ResolveVerifyCatalog(analyzeFileMoods, xmlPath, verifyBackfill, out var refusal);
                     if (resolved == null) { Failure.Report(Failure.Kind.Refused, refusal ?? "No catalog resolved."); return; }
                     verifyPath = Path.GetFullPath(resolved);
                 }
@@ -4161,7 +4161,7 @@ namespace Truedat
                 }
                 if (!File.Exists(verifyPath))
                 {
-                    Failure.Report(Failure.Kind.Refused, "Catalog not found: " + verifyPath, "Pass --moods <path>.");
+                    Environment.ExitCode = ReportCatalogNotRead(verifyPath);
                     return;
                 }
                 if (verifyBackfill && !TakeLibrary("--verify --backfill", verifyPath, _storePath)) return;
@@ -15461,6 +15461,38 @@ namespace Truedat
             return Path.Combine(Environment.CurrentDirectory, MoodsFileName);
         }
 
+        /// <summary>A check could not read its catalog. Source unreachable when the drive or share it sits on does not answer;
+        /// otherwise a refusal, which for a catalog that is not there says how to name one. Returns the exit code.</summary>
+        internal static int ReportCatalogNotRead(string catalog, Exception? asked = null)
+        {
+            string rootWhy = "";
+            bool reading = asked == null || asked is IOException || asked is UnauthorizedAccessException;
+            var kind = reading
+                ? AbsentKind(catalog, root => { bool up = ProbeRootReachable(root, out var why); if (!up) rootWhy = why; return up; })
+                : Failure.Kind.Refused;
+            bool notThere = asked == null || asked is FileNotFoundException || asked is DirectoryNotFoundException;
+            string sentence = kind == Failure.Kind.SourceUnreachable ? ($"Could not reach the catalog {catalog}. " + rootWhy).TrimEnd()
+                : notThere ? $"Catalog not found: {catalog}. Pass --moods <path>."
+                : "Cannot check the catalog. " + asked!.Message;
+            global::Truedat.Store.StoreLog.Debug($"catalog not read ({kind}): {catalog}; {asked?.GetType().Name ?? "not there"}");
+            Failure.Report(kind, sentence);
+            return Failure.ExitFor(kind);
+        }
+
+        /// <summary>The catalog a <c>--verify</c> form acts on. The two checks only read, so they find it as every reading verb
+        /// does. The backfill rewrites it, so like the other rewriting verbs it is refused when nothing anchors the catalog
+        /// (<see cref="IsBareCwdCatalog"/>) and never takes a library found by its marker.</summary>
+        internal static string? ResolveVerifyCatalog(string? moods, string? libraryXml, bool backfill, out string? refusal, string? exeDirForTest = null)
+        {
+            if (!backfill) return ResolveMoodsCatalog(moods, libraryXml, out refusal, exeDirForTest: exeDirForTest);
+            if (IsBareCwdCatalog(moods, libraryXml, ProbeCatalogBesideExe(exeDirForTest ?? AppContext.BaseDirectory, includeMarkerScan: false)))
+            {
+                refusal = BareCwdRefusal("--verify --backfill", Path.Combine(Environment.CurrentDirectory, MoodsFileName));
+                return null;
+            }
+            return ResolveMoodsCatalog(moods, libraryXml, out refusal, includeMarkerScan: false, exeDirForTest: exeDirForTest);
+        }
+
         /// <summary>The locks this run holds on its library (<see cref="WriterLock"/>), by guarded file, until it ends.</summary>
         static readonly Dictionary<string, WriterLock> _writerLocks = new Dictionary<string, WriterLock>(StringComparer.OrdinalIgnoreCase);
 
@@ -17934,6 +17966,11 @@ namespace Truedat
             }
         }
 
+        /// <summary>What a duplicate row says about its file when the file did not match the catalog: the state, and the reason
+        /// when the check gave one (a drive that did not answer, a file that could not be read).</summary>
+        internal static string FileStateTag(string state, string? detail)
+            => state == QuickVerify.Matched ? "" : string.IsNullOrEmpty(detail) ? $" [{state}]" : $" [{state}: {detail}]";
+
         static void WriteRankingPolicy(Utf8JsonWriter w, bool provisionalRank)
         {
             w.WriteString("rankingPolicy", DuplicateRanking.Policy);
@@ -17949,6 +17986,7 @@ namespace Truedat
             var (groups, noHash, noFeatures) = BuildDuplicateGroups(tracks);
             var check = new QuickVerify();
             CheckDuplicateFiles(groups, tracks, check.Check, provisionalRank);
+            if (groups.Count > 0) Console.WriteLine("Files checked against the catalog (size and modification time only):");
             QuickVerify.Summary(groups.SelectMany(g => g.Paths.Select(g.StateOf)));
             Console.WriteLine($"  Keeper policy {DuplicateRanking.Policy} uses matched copies only.");
             if (provisionalRank) Console.WriteLine("  Provisional ranks compare catalog entries only. They never affect keepers or playlists.");
@@ -17984,7 +18022,7 @@ namespace Truedat
                             tracks.TryGetValue(p, out var de);
                             var smfmTag = de?.Features?.HasSmfm == true ? " [smfm]" : "";
                             var namingTag = OtherNumbering(g, p) ? " [other numbering]" : "";
-                            var fileTag = g.Eligible(p) ? "" : $" [{g.StateOf(p)}]";
+                            var fileTag = FileStateTag(g.StateOf(p), check.DetailOf(p));
                             var row = g.Decision(p);
                             var why = g.Eligible(p) ? $" [{DecisionText(g, p)}]" : "";
                             var rank = row.ProvisionalRank.HasValue ?
@@ -25912,10 +25950,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "namedlib: a mutating verb writes the SAME catalog its anchor check approved");
                     Assert(wouldWrite != remoteCatalog,
                         "namedlib: a mutating verb does not reach the marker-scanned library's catalog");
+                    // The backfill rewrites the catalog, so it resolves as the other rewriting verbs do. The two checks only read.
+                    Assert(ResolveVerifyCatalog(null, null, backfill: true, out var bfRefusal, toolDir) == appDataCatalog && bfRefusal == null,
+                        "namedlib: --verify --backfill takes the anchored catalog, never the marker-scanned library's");
+                    Assert(ResolveVerifyCatalog(null, null, backfill: false, out _, toolDir) == remoteCatalog,
+                        "namedlib: a --verify that only reads still finds the library by its marker");
 
                     File.Delete(appDataCatalog);
                     Directory.Delete(Path.Combine(root, "AppData"), true);
                     ResetNamedLibraryCacheForTest();
+                    Assert(ResolveVerifyCatalog(null, null, backfill: true, out var bareRefusal, toolDir) == null
+                        && bareRefusal != null && bareRefusal.Contains("--verify --backfill"),
+                        "namedlib: a bare --verify --backfill with nothing anchoring its catalog is refused, by name");
+                    Assert(ResolveVerifyCatalog(remoteCatalog, null, backfill: true, out var namedRefusal, toolDir) == remoteCatalog && namedRefusal == null,
+                        "namedlib: a --verify --backfill whose catalog is named acts on that one");
 
                     // A SIBLING INSTANCE must never be adopted, however fresh it is. The ancestor
                     // budget overshoots a shallow instance root, so <base> here stands in for the

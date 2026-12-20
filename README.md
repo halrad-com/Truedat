@@ -93,7 +93,7 @@ The walk leaves out anything hidden or system, such as the `System Volume Inform
 
 Run `truedat --verify --quick --moods "path/to/mbxmoods.json"` to compare catalog paths with disk without a library XML file. The check reads file size and UTC modification time to the second. It never opens the audio, updates the catalog, or writes a full verification receipt. Use plain `--verify` to check audio content, including changes that preserve both attributes.
 
-The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path and error detail. `--audit` logs the selected catalog and counts. Quick verification cannot run with backfill or chunking. It uses the same catalog discovery and whole-second timestamps as a scan.
+The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path and error detail. `--audit` writes the selected catalog and the counts to `truedat.log` beside the catalog, starting that file over. Quick verification cannot run with backfill or chunking. It uses the same catalog discovery and whole-second timestamps as a scan.
 
 | Status | Meaning and next step |
 | --- | --- |
@@ -104,7 +104,7 @@ The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path
 | ERROR | Check the report detail for a path or permissions problem, correct it and retry. |
 | UNKNOWN | The recorded size or time is incomplete. Check the entry with `--verify` before trusting it. |
 
-Exit 0 means all entries matched. Exit 8 means findings need review, including individual file errors. An unreachable root takes precedence with exit 3. An invalid or incomplete catalog is refused with exit 2. Output failures return 4 for a full disk or 5 for other write failures. Exit 1 indicates an unexpected program error.
+Exit 0 means all entries matched. Exit 8 means findings need review, including individual file errors. An unreachable root takes precedence with exit 3, and a catalog on a drive or share that does not answer is exit 3 too. An invalid or incomplete catalog, or one that is not there, is refused with exit 2. Output failures return 4 for a full disk or 5 for other write failures. Exit 1 indicates an unexpected program error.
 
 ### Reviewing duplicates on a copied catalog
 
@@ -130,7 +130,7 @@ With the option enabled, `provisionalRank` starts at 1 per group. `provisionalRe
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
-`--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 8 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
+`--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 8 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. Because it rewrites the catalog, it wants the catalog named with `--moods` or found beside the installed exe; with neither, it is refused rather than act on a catalog in the folder you happen to be in. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
 
 `--backfill-level` picks the tier (default `all`):
 

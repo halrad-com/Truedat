@@ -10,7 +10,7 @@ namespace Truedat
     /// leaves the published files as they are, for the next run to bring level (operator 2026-12-12, at MBXGO's ask).</summary>
     internal static class DeferPublishSelfTest
     {
-        static void Tone(string path, double hz)
+        internal static void Tone(string path, double hz)
         {
             const int rate = 44100, n = rate * 40;
             using var w = new BinaryWriter(File.Create(path));
