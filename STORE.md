@@ -205,14 +205,15 @@ A release can change what a tag means — a name with a slash in it, an old ID3v
 built keeps what it was told the first time: tags are read for a file the store has no reading for, or whose file has changed, so an
 ordinary scan does not read them again.
 
-To read every file's tags again, without reading any audio:
+To read every file's tags again, without analyzing any audio:
 
 ```
 truedat --verify --backfill --backfill-level identity --tag-capture
 ```
 
-The identity tier opens each file's tags and nothing else: on a library already analyzed it writes the new reading and says
-`Tags: what N file(s) declare was updated in the store`. It is the link to the files that costs, not the CPU.
+The walk reads each file in full to check its audio hash, then opens its tags. Nothing is decoded or analyzed. On a library already
+analyzed it writes the new reading and says `Tags: what N file(s) declare was updated in the store`. It is the link to the files
+that costs, not the CPU.
 
 What a store cannot tell you today is which build read a copy's tags: `track_copy.tags_read_utc` says when, and
 `tags_read_run_id` names the run — and so, through `run.tool_version`, the build — only for a read a scan did. A backfill
