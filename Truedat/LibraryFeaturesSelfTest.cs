@@ -320,6 +320,23 @@ namespace Truedat
             assert(Find(fresh, "edges") is LibraryFeatures.Feature fe && fe.Enabled && fe.Why == "default", "features list: edges come with a new store by default (" + Line(Find(fresh, "edges")) + ")");
             assert(Find(fresh, "tag-capture") is LibraryFeatures.Feature ft && ft.Enabled && ft.Why == "asked", "features list: tags asked with a new store are on (" + Line(Find(fresh, "tag-capture")) + ")");
 
+            // A typed --edges, or the install's config asking for edges, is part of the answer like any other flag.
+            var edgesAsked = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true }, EdgesConfigOff = true, EdgesAsked = true });
+            assert(Find(edgesAsked, "edges") is LibraryFeatures.Feature ea && ea.Enabled && ea.Why == "asked" && ea.Held == false,
+                "features list: --edges turns edges on for a store that holds none, over config edges false (" + Line(Find(edgesAsked, "edges")) + ")");
+            var edgesAskedSkipped = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true }, EdgesAsked = true, NoEdges = true });
+            assert(Find(edgesAskedSkipped, "edges") is LibraryFeatures.Feature es && !es.Enabled && es.Why == "skipped",
+                "features list: --no-edges wins over --edges (" + Line(Find(edgesAskedSkipped, "edges")) + ")");
+            var edgesAskedNoStore = LibraryFeatures.List(new LibraryFeatures.Inputs { EdgesAsked = true });
+            assert(Find(edgesAskedNoStore, "edges") is LibraryFeatures.Feature en && !en.Enabled && en.Why == "needs-store",
+                "features list: --edges with no store still needs the store (" + Line(Find(edgesAskedNoStore, "edges")) + ")");
+            var edgesAskedHeld = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true, Edges = true }, EdgesAsked = true });
+            assert(Find(edgesAskedHeld, "edges") is LibraryFeatures.Feature eh && eh.Enabled && eh.Why == "library",
+                "features list: edges the store holds are on because the library holds them, asked or not (" + Line(Find(edgesAskedHeld, "edges")) + ")");
+            var edgesAskedNew = LibraryFeatures.List(new LibraryFeatures.Inputs { StoreAsked = true, EdgesAsked = true });
+            assert(Find(edgesAskedNew, "edges") is LibraryFeatures.Feature ew && ew.Enabled && ew.Why == "asked",
+                "features list: --edges with a new store is asked for, not the default (" + Line(Find(edgesAskedNew, "edges")) + ")");
+
             var skipped = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true, Edges = true }, NoStore = true });
             assert(Find(skipped, "store") is LibraryFeatures.Feature ss && !ss.Enabled && ss.Why == "skipped" && ss.Held == true
                 && Find(skipped, "edges") is LibraryFeatures.Feature se && !se.Enabled && se.Why == "needs-store" && se.Held == true,

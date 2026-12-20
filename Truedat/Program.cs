@@ -3741,6 +3741,7 @@ namespace Truedat
                 // like one of truedat's mbxmoods-* reports, and --list-formats moved the catalog it had just read. Read at call time, so a
                 // --moods value resolved below (--moods library) counts.
                 WorkFolder.BeginOnFirstUse = dir => { BeginWork(SelectedCatalogIn(dir, analyzeFileMoods)); ShowWork(Console.Error); };
+            bool edgesAsked = _stageOpts.Edges;   // a typed --edges or the install's config, before --no-edges and before a store brings them
             if (noEdges) { _stageOpts.Edges = false; _edgesFromConfig = false; }
             global::Truedat.Edges.EdgeStore.CaptureArraysDefault = edgeArrays && !noEdgeArrays;   // the persistence gate only — the fold is unchanged (DBA review F6)
             _chromaprintOn = ResolveOptIn(chromaprintAsked, noChromaprint); _chromaprintRefused = noChromaprint;
@@ -4402,7 +4403,7 @@ namespace Truedat
                 var features = FeaturesFor(pathEntries.Find(e => e.Key == "store")?.Path, pathsCatalog,
                     new global::Truedat.Store.LibraryFeatures.Inputs
                     {
-                        StoreAsked = storePath != null, NoStore = noStore, EdgesConfigOff = ConfigSaysOff("edges"), NoEdges = noEdges,
+                        StoreAsked = storePath != null, NoStore = noStore, EdgesAsked = edgesAsked, EdgesConfigOff = ConfigSaysOff("edges"), NoEdges = noEdges,
                         TagsAsked = tagCaptureAsked, NoTags = noTagCapture, FingerprintsAsked = chromaprintAsked, NoFingerprints = noChromaprint,
                         SmfmAsked = smfmOn || _refreshSmfm, NoSmfm = _smfmExcluded,
                     });

@@ -131,7 +131,8 @@ namespace Truedat.Store
         {
             public Held Held;
             public bool StoreAsked, NoStore;
-            public bool EdgesConfigOff, NoEdges;
+            /// <summary><c>EdgesAsked</c> is a typed <c>--edges</c> or the install's config asking for edges.</summary>
+            public bool EdgesAsked, EdgesConfigOff, NoEdges;
             public bool TagsAsked, NoTags;
             public bool FingerprintsAsked, NoFingerprints;
             /// <summary><c>NoSmfm</c> is <c>--no-smfm</c> or the config key <c>no-smfm</c>. <c>CatalogSmfm</c> is whether the catalog
@@ -157,8 +158,9 @@ namespace Truedat.Store
             var edges = new Feature
             {
                 Key = "edges", Held = i.Held.Store ? i.Held.Edges : (bool?)null,
-                Enabled = KeepsEdges(storeOn, i.Held.Edges, i.NoEdges, i.EdgesConfigOff),
-                Why = !storeOn ? "needs-store" : i.NoEdges ? "skipped" : i.Held.Edges ? "library" : i.EdgesConfigOff ? "off" : "default",
+                Enabled = KeepsEdges(storeOn, i.Held.Edges, i.NoEdges, i.EdgesConfigOff && !i.EdgesAsked),
+                Why = !storeOn ? "needs-store" : i.NoEdges ? "skipped" : i.Held.Edges ? "library" : i.EdgesAsked ? "asked"
+                    : i.EdgesConfigOff ? "off" : "default",
                 Possible = i.SqliteMissing == null && i.EdgesMissing == null, WhyNot = i.SqliteMissing ?? i.EdgesMissing,
                 TurnOn = "--edges", TurnOff = "--purge edges",
             };
