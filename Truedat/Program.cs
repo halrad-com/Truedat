@@ -3744,7 +3744,7 @@ namespace Truedat
             if (noEdges) { _stageOpts.Edges = false; _edgesFromConfig = false; }
             global::Truedat.Edges.EdgeStore.CaptureArraysDefault = edgeArrays && !noEdgeArrays;   // the persistence gate only — the fold is unchanged (DBA review F6)
             _chromaprintOn = ResolveOptIn(chromaprintAsked, noChromaprint); _chromaprintRefused = noChromaprint;
-            _tagCaptureOn = ResolveOptIn(tagCaptureAsked, noTagCapture);
+            _tagCaptureOn = ResolveOptIn(tagCaptureAsked, noTagCapture); _tagCaptureRefused = noTagCapture;
             if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = 1; return; }
             bool folderMode = folderValues.Count > 0;
             if (workBudgetText != null && (analyzeFilePath != null || fileListMode || folderMode))
@@ -3825,13 +3825,13 @@ namespace Truedat
             // one: the documented upgrade (--store-import, then --store --edges --refresh) otherwise leaves
             // a populated store that the next plain `truedat` would not open, and with store-authoritative
             // scans the catalog and the store then diverge silently.
-            if (ShouldAdoptExistingStore(noStore, storePath != null, storeVerb, storeFileExists: false, ConfigSaysOff("store")) || storePath == null)
+            if (storePath == null)
             {
                 var probeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _);
                 if (probeCatalog != null)
                 {
                     var probe = global::Truedat.Store.StoreLocation.Resolve(null, storeDir, probeCatalog, out _);
-                    if (ShouldAdoptExistingStore(noStore, storePath != null, storeVerb, probe != null && File.Exists(probe), ConfigSaysOff("store")))
+                    if (ShouldAdoptExistingStore(noStore, storePath != null, storeVerb, probe != null && File.Exists(probe)))
                     {
                         storePath = "";
                         if (ShouldAdoptEdgesWithStore(true, noEdges, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
@@ -4399,6 +4399,12 @@ namespace Truedat
 
                 var discoveredXml = ResolveITunesXml(xmlPath);
                 var pathEntries = CollectPaths(pathsCatalog!, File.Exists(discoveredXml) ? discoveredXml : null, string.IsNullOrEmpty(storePath) ? null : storePath, storeDir);
+                var features = FeaturesFor(pathEntries.Find(e => e.Key == "store")?.Path, Path.GetDirectoryName(Path.GetFullPath(pathsCatalog!)),
+                    new global::Truedat.Store.LibraryFeatures.Inputs
+                    {
+                        StoreAsked = storePath != null, NoStore = noStore, EdgesConfigOff = ConfigSaysOff("edges"), NoEdges = noEdges,
+                        TagsAsked = tagCaptureAsked, NoTags = noTagCapture, FingerprintsAsked = chromaprintAsked, NoFingerprints = noChromaprint,
+                    });
 
                 if (jsonOutput)
                 {
@@ -4426,7 +4432,8 @@ namespace Truedat
                         if (i > 0) sb.Append(',');
                         sb.Append(JsonSerializer.Serialize(never[i]));
                     }
-                    sb.Append("]}}");
+                    // What this library holds, what its next scan keeps up, and what this computer can do.
+                    sb.Append("]},\"features\":").Append(global::Truedat.Store.LibraryFeatures.Json(features)).Append('}');
                     Console.WriteLine(sb.ToString());
                 }
                 else
@@ -4441,6 +4448,9 @@ namespace Truedat
                             + (string.IsNullOrEmpty(e.Note) ? "" : Environment.NewLine
                                + $"  {new string(' ', width)}           ({e.Note})"));
                     }
+                    Console.WriteLine();
+                    Console.WriteLine("Features (a scan keeps up what the library's store holds):");
+                    foreach (var f in features) Console.WriteLine("  " + FeatureLine(f));
                 }
                 Environment.ExitCode = 0;
                 return;
@@ -6420,7 +6430,7 @@ namespace Truedat
                                     var flMtimeSmfmTag = _refreshSmfm && ApplySmfmInPlace(flMtimeEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                     if (flMtimeSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                     flMoodsTracks[fullPath] = flMtimeEntry;
-                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flMtimeEntry);   // T18
+                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flMtimeEntry, unchanged: true);   // T18
                                     ClearReviewRecord(filePath);
                                     Cached();
                                     Interlocked.Increment(ref flCachedByMtime);
@@ -11501,7 +11511,7 @@ namespace Truedat
         /// off unless its flag or config key turns it on: the Chromaprint fingerprint (--chromaprint), and what the files' tags
         /// declare with the inventory of their items (--tag-capture). Off stops the capture and the work it costs; it never
         /// removes what a store already holds.</summary>
-        internal static bool _chromaprintOn, _tagCaptureOn, _chromaprintRefused;
+        internal static bool _chromaprintOn, _tagCaptureOn, _chromaprintRefused, _tagCaptureRefused;
 
         /// <summary>An opt-in is on when it was asked for (flag or config key) and its --no- flag was not given this run.</summary>
         internal static bool ResolveOptIn(bool asked, bool refused) => asked && !refused;
@@ -13525,7 +13535,7 @@ namespace Truedat
         /// `store` and `edges`, operator 2026-10-12). A file-set default must never make a plain command refuse, so these soften
         /// two gates: a read verb on an instance whose store does not exist yet answers from the catalog, and a per-file mode
         /// without --moods skips the edges with a warning instead of refusing.</summary>
-        static bool _storeFromConfig, _edgesFromConfig;
+        internal static bool _storeFromConfig, _edgesFromConfig;
 
         /// <summary>Self-test seam for <see cref="RunEdgesExport"/>: runs after the companion is on disk and before the record
         /// is written, so a test can commit to the same store in between and prove the record carries the generation the
@@ -15781,6 +15791,40 @@ namespace Truedat
         internal static bool IsReadingRun(bool stats, bool storeInfo, bool listReview, bool paths, bool preview, bool help,
                                           bool storeSummary, bool verifyCoverage, bool selfTest, bool noLibrary)
             => stats || storeInfo || listReview || paths || preview || help || storeSummary || verifyCoverage || selfTest || noLibrary;
+
+        /// <summary>The features of one library for the --paths report: what its store holds, what its next scan keeps up given
+        /// this command line and the install's config, and what this computer can do.</summary>
+        internal static List<global::Truedat.Store.LibraryFeatures.Feature> FeaturesFor(string? storePath, string? catalogDir, global::Truedat.Store.LibraryFeatures.Inputs inputs)
+        {
+            inputs.Held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            var sqlite = global::Truedat.Store.SqliteProbe.Probe();
+            if (!sqlite.Ok) inputs.SqliteMissing = sqlite.Message ?? "SQLite is not available on this computer.";
+            var extractor = FindTool("essentia_streaming_extractor_music.exe", AppDomain.CurrentDomain.BaseDirectory, catalogDir ?? "", Environment.CurrentDirectory);
+            if (extractor == null) inputs.EdgesMissing = "The extractor (essentia_streaming_extractor_music.exe) was not found.";
+            else
+            {
+                var build = ExtractorBuildId(extractor);
+                if (!global::Truedat.Edges.EdgeProducer.SupportsFrames(build))
+                    inputs.EdgesMissing = $"Edges need extractor build {(global::Truedat.Edges.EdgeProducer.SupportedBuildsText)}; this one is {build}.";
+            }
+            if (Fpcalc.Path == null) inputs.FingerprintToolMissing = "fpcalc.exe was not found.";
+            return global::Truedat.Store.LibraryFeatures.List(inputs);
+        }
+
+        /// <summary>One feature as a line of the --paths text report.</summary>
+        internal static string FeatureLine(global::Truedat.Store.LibraryFeatures.Feature f)
+        {
+            string held = f.Held == null ? "        " : f.Held.Value ? "held    " : "not held";
+            string why = f.Why == "library" ? "the library holds it"
+                : f.Why == "asked" ? "asked for"
+                : f.Why == "default" ? "comes with the store"
+                : f.Why == "skipped" ? "skipped for this run"
+                : f.Why == "needs-store" ? "needs the store"
+                : "turn on with " + f.TurnOn;
+            return $"{f.Key.PadRight(11)}  {held}  {(f.Enabled ? "on " : "off")}  {why}"
+                + (f.Possible ? "" : "; cannot run here: " + f.WhyNot)
+                + (f.Held == true && f.TurnOff != null ? $" (remove with {f.TurnOff})" : "");
+        }
 
         /// <summary>One row of the --paths report: what it is, where it resolved, whether it is
         /// there, and a short note when the file itself can say something useful.</summary>
@@ -19908,6 +19952,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TagCompactSelfTest.Run(Assert);
             StoreSizeSelfTest.Run(Assert);
             PurgeSelfTest.Run(Assert);
+            LibraryFeaturesSelfTest.Run(Assert);                       // a scan keeps up what the library's store holds
             AdoptStoreSelfTest.Run(Assert);
             SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
@@ -22165,11 +22210,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: false), "adopt: edges come on with an adopted store");
                 Assert(!ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: true), "adopt: --no-edges still wins");
                 Assert(!ShouldAdoptEdgesWithStore(storeAdopted: false, noEdges: false), "adopt: no adopted store means edges stay as they were");
-                // Codex review 2026-10-20 #7: the config file's `store false` / `edges false` render no argument, so adoption never saw
-                // them and a plain scan used the store with edges over the operator's standing no.
-                Assert(!ShouldAdoptExistingStore(noStore: false, storeAsked: false, storeVerb: false, storeFileExists: true, configStoreOff: true),
-                    "adopt: config store=false is a standing --no-store, an existing store is left alone");
-                Assert(!ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: false, configEdgesOff: true), "adopt: config edges=false is a standing --no-edges");
+                // The config file's `edges false` renders no argument, so the adoption is told of it. It is the default for a store that
+                // holds no edges; one that holds them gets edges all the same (LibraryFeaturesSelfTest).
+                Assert(!ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: false, configEdgesOff: true), "adopt: config edges=false keeps the adoption from turning edges on");
                 // Field report, 2026-10-26: a stub library two rungs from the exe held a stale catalog and no library XML, so
                 // ProbeCatalogBesideExe stopped there while ResolveITunesXml fell through to the marker scan and found the live
                 // library. The store was derived from the stub's catalog in the arg block and that value then outranked the
@@ -28950,16 +28993,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>The run's typed --no-store, kept for the advisor (the config key is already folded into the args).</summary>
         static bool _noStoreTyped;
         /// <summary>The run's typed --no-edges and --store-dir, kept for the scan-time default below.</summary>
-        static bool _noEdgesTyped;
+        internal static bool _noEdgesTyped;
         static string? _storeDirOpt;
         /// <summary>True when the command line NAMED a store location (<c>--store &lt;path&gt;</c>). A bare <c>--store</c>, the
         /// config key and an adoption all leave it false: they asked for a store without saying where, so the location was
         /// DERIVED and <see cref="EnsureDefaultStore"/> may re-derive it once the scan's real catalog is known.</summary>
         static bool _storeExplicit;
 
-        /// <summary>Adopt a store already at the resolved location when nothing on the command line asked for or refused one. The config
-        /// file's standing `store false` refuses too (<paramref name="configStoreOff"/>): a false boolean renders no argument, so until
-        /// 2026-10-20 it reached only the default-creation rule and an existing store was adopted over it (codex review #7).</summary>
         /// <summary>A per-file run (--analyze-file, --file-list, --folder) that adopted an existing store and names no catalog takes
         /// the catalog the store was found beside: the store is written after the catalog entry, so a store with no catalog target
         /// records nothing. --hash-only writes no catalog entry and is left alone.</summary>
@@ -28971,8 +29011,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 ? $"Error: {path} is a folder, not a list of paths. Scan it with --folder \"{path.TrimEnd('\\', '/')}\", or give --file-list a text file with one path per line, or - to read them from stdin."
                 : $"Error: File list not found: {path}";
 
-        internal static bool ShouldAdoptExistingStore(bool noStore, bool storeAsked, bool storeVerb, bool storeFileExists, bool configStoreOff = false)
-            => !noStore && !configStoreOff && !storeAsked && !storeVerb && storeFileExists;
+        /// <summary>A store already at the resolved location is used when nothing on the command line asked for or refused one. The
+        /// config file's <c>store false</c> does not refuse it: that key is the default for a library with no store, and a store
+        /// that is there is the library's own data. <c>--no-store</c> is the one-run way past it.</summary>
+        internal static bool ShouldAdoptExistingStore(bool noStore, bool storeAsked, bool storeVerb, bool storeFileExists)
+            => !noStore && !storeAsked && !storeVerb && storeFileExists;
 
         /// <summary>Whether a store-backed verb's run completed: exit 0, or a --verify --backfill walk that ran and found entries that
         /// need a person (<see cref="VerifyFoundExit"/>).</summary>
@@ -29113,7 +29156,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             string? derived = null;
             try { derived = global::Truedat.Store.StoreLocation.Resolve(null, _storeDirOpt, moodsPath, out _); } catch { }
             var (store, storeInForce) = ResetCommand.StoreAfterReset(_storePath, _storeExplicit, derived,
-                derived != null && File.Exists(derived), _noStoreTyped, ConfigSaysOff("store"));
+                derived != null && File.Exists(derived), _noStoreTyped);
 
             // 4. The review list: --clear carries the operator's ignore decisions into a fresh one, so it must be able to read
             //    them. A list it cannot read is refused, not taken — that would lose the decisions it exists to keep.
@@ -29327,6 +29370,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         static SeedResult EnsureDefaultStore(string? catalogPath, bool chunked, bool audit)
         {
+            var seed = SettleDefaultStore(catalogPath, chunked, audit);
+            lock (_perFileTagsReadLock) { _perFileTagsReadAt = null; _perFileTagsReadLoaded = false; }
+            // Whichever way the store came to be in use (named, found, made just now), the scan keeps up what it holds.
+            if (seed != SeedResult.Refused && catalogPath != null) ContinueWhatTheLibraryHolds(_storePath, ConfigSaysOff("edges"));
+            return seed;
+        }
+
+        static SeedResult SettleDefaultStore(string? catalogPath, bool chunked, bool audit)
+        {
             if (catalogPath == null) return SeedResult.NoStore;
             // A shard's store serves the shard's catalog (mbxmoods.PC1.json), not the library catalog the arg block resolved against.
             if (chunked && _storePath != null) ApplyStoreLocation(_storePath, catalogPath);
@@ -29364,8 +29416,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // straight through it — adopt here, where the catalog is known. A --chunk shard adopts its own store (truedat.PC1.db,
             // StoreLocation.ShardSuffix), never the library's.
             if (_storePath == null
-                && ShouldAdoptExistingStore(_noStoreTyped, storeAsked: false, storeVerb: false,
-                                            storeFileExists: File.Exists(derived), ConfigSaysOff("store")))
+                && ShouldAdoptExistingStore(_noStoreTyped, storeAsked: false, storeVerb: false, storeFileExists: File.Exists(derived)))
             {
                 _storePath = derived;
                 if (ShouldAdoptEdgesWithStore(true, _noEdgesTyped, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
@@ -29461,6 +29512,30 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // S2 C7: the companion file lives beside the catalog the store was resolved against; written after a flush that
             // added edge rows, and by --edges-export (its explicit path wins).
             if (storeCatalog != null) _edgesCompanionPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(storeCatalog)) ?? ".", global::Truedat.Edges.EdgeCompanion.FileName);
+        }
+
+        /// <summary>What the library's store holds comes on for this scan: tag readings and fingerprints it already has, and
+        /// edges (<see cref="global::Truedat.Store.LibraryFeatures"/>). A --no- flag given on this run keeps its capture off.</summary>
+        internal static void ContinueWhatTheLibraryHolds(string? storePath, bool configEdgesOff)
+        {
+            var held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            if (!held.Store) return;
+            if (!_tagCaptureOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Tags, _tagCaptureRefused))
+            {
+                _tagCaptureOn = true;
+                global::Truedat.Store.StoreLog.Info("tags: read for the store, which holds tag readings");
+            }
+            if (!_chromaprintOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Fingerprints, _chromaprintRefused))
+            {
+                _chromaprintOn = true;
+                global::Truedat.Store.StoreLog.Info("fingerprints: computed for the store, which holds fingerprints");
+            }
+            // Softly, as from the config file: an extractor that cannot give edges skips them with a note instead of refusing the scan.
+            if (!_stageOpts.Edges && global::Truedat.Store.LibraryFeatures.KeepsEdges(true, held.Edges, _noEdgesTyped, configEdgesOff))
+            {
+                _stageOpts.Edges = true; _edgesFromConfig = true;
+                global::Truedat.Store.StoreLog.Info(held.Edges ? "edges: on for the store, which holds edges" : "edges: on with the store");
+            }
         }
 
         /// <summary>Edges follow an adopted store: a store built by the documented upgrade holds edge
@@ -30910,17 +30985,38 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// export call this so the JSON they produce is the writer's, byte for byte.</summary>
         internal static void WriteTrackEntryForStore(Utf8JsonWriter jw, string path, TrackEntry entry) => WriteTrackEntry(jw, path, entry);
 
+        /// <summary>When the store last read each copy's tags, for a per-file scan: loaded on the first cache hit, null while the tag
+        /// capture is off. Forgotten at each scan's entry.</summary>
+        static Dictionary<string, DateTime>? _perFileTagsReadAt;
+        static bool _perFileTagsReadLoaded;
+        static readonly object _perFileTagsReadLock = new object();
+
+        static Dictionary<string, DateTime>? PerFileTagsReadAt()
+        {
+            lock (_perFileTagsReadLock)
+            {
+                if (!_perFileTagsReadLoaded) { _perFileTagsReadAt = TagsReadIndexForScan(_storePath); _perFileTagsReadLoaded = true; }
+                return _perFileTagsReadAt;
+            }
+        }
+
+        /// <summary>Whether a per-file scan's cache hit reads the file's tags for the store. A hit that changed the entry always does. An
+        /// unchanged file is read only where the store lacks its tags (<see cref="global::Truedat.Store.TagsReadIndex.NeedsRead"/>), as in
+        /// a library scan.</summary>
+        internal static bool PerFileHitReadsTags(bool unchanged, Dictionary<string, DateTime>? readAt, string path, Func<string, FileStat> stat)
+            => !unchanged || global::Truedat.Store.TagsReadIndex.NeedsRead(readAt, path, stat);
+
         /// <summary>The per-file scan modes' (--analyze-file, --file-list, --folder) hand-off to the store sink. They have no iTunes
         /// XML, so the entry's trackId is the default 0 that nobody observed: it is declared unobserved here, at the one hand-off, so
         /// the store keeps the XML id an iTunes-XML scan stored (keeper 099). Every other copy fact these modes read stays observed.</summary>
         /// <summary>T18: a per-file mode's cache-hit rebuild, recorded into the store as copy facts (never as a measurement).</summary>
-        internal static void RecordPerFileCacheHit(string key, TrackEntry entry)
+        internal static void RecordPerFileCacheHit(string key, TrackEntry entry, bool unchanged = false)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
             if (_storePath != null)
             {
                 string file = key.Length >= 260 ? ExtendedLengthPath(key) : key;
-                ReadTagsInto(entry, file);
+                if (PerFileHitReadsTags(unchanged, unchanged ? PerFileTagsReadAt() : null, key, _dirStats.Stat)) ReadTagsInto(entry, file);
                 ReadSmfmInto(entry, file);   // the store's SMFM blocks too, as a library scan's cache hit reads them (review 2026-12-11 N3)
             }
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);

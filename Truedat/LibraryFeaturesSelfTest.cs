@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Truedat.Store;
+
+namespace Truedat
+{
+    /// <summary>
+    /// A scan keeps up what the library's store holds: an existing store is used, and the edges, tag readings and fingerprints
+    /// it holds are added to with no flag. A --no- flag skips one run, --purge is the only lasting off, and the listing says
+    /// for each feature whether the library holds it, whether the next scan keeps it up, and whether this computer can.
+    /// </summary>
+    internal static class LibraryFeaturesSelfTest
+    {
+        internal static void Run(Action<bool, string> assert)
+        {
+            Console.WriteLine("Library features: a scan keeps up what the library holds");
+            TestRules(assert);
+            TestRead(assert);
+            TestContinue(assert);
+            TestList(assert);
+            TestJson(assert);
+            TestPerFileHit(assert);
+            TestReport(assert);
+        }
+
+        static string NewDir() { var d = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "features-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
+
+        static TrackEntry Entry(string name, char hash) => new TrackEntry
+        {
+            Features = new TrackFeatures { Artist = "A", Title = name, Bpm = 120, Hpcp12 = new double[12], Loudness = -14.2 },
+            LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = new string(hash, 64),
+        };
+
+        /// <summary>A store with the analysis of two tracks and nothing else.</summary>
+        static string SeedBare(string dir)
+        {
+            var store = Path.Combine(dir, "truedat.db");
+            var entries = new Dictionary<string, TrackEntry>(PathComparer.Instance)
+            {
+                [@"D:\music\a.flac"] = Entry("a", 'a'),
+                [@"D:\music\b.flac"] = Entry("b", 'b'),
+            };
+            ImportCommand.ExecuteEntries(store, entries, @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
+            return store;
+        }
+
+        static void AddTags(string store)
+        {
+            using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var tx = os.Db.BeginTransaction();
+            var locations = new List<long>();
+            using (var st = os.Db.Prepare("SELECT id FROM track_location ORDER BY id;"))
+                while (st.Step()) locations.Add(long.Parse(st.GetString(0) ?? "0"));
+            foreach (var loc in locations)
+                TagFactStore.Write(os.Dal, loc, new List<TagFacts.Fact> { new TagFacts.Fact { Name = "artist", Value = "A", Source = "TPE1" } }, DateTime.UtcNow.ToString("o"));
+            os.Db.Exec("UPDATE track_copy SET tags_read_utc = '2026-01-01T00:00:00Z';");
+            tx.Complete();
+        }
+
+        static void AddFingerprint(string store)
+        {
+            using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var tx = os.Db.BeginTransaction();
+            os.Dal.EnsureProducer("fpcalc", "1.6.0;len120", "analysis", needsAudio: true);
+            long run = os.Dal.InsertRun("fpcalc", "1.6.0;len120", null, null, null, null, DateTime.UtcNow.ToString("o"), null,
+                Environment.MachineName, VersionInfo.Display, "ok", null, null, null, "fixture");
+            ChromaprintStore.Write(os.Dal, new string('a', 64), "content_hash:audio-stream-sha256", run,
+                new Fpcalc.Result { Fingerprint = new string('Q', 3000), DurationSec = 271.4, ProducerVersion = "1.6.0;len120" });
+            tx.Complete();
+        }
+
+        static void AddEdges(string store, string dir)
+        {
+            var fold = global::Truedat.Edges.EdgeSelfTest.SyntheticFold(dir, 240, true);
+            using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var tx = os.Db.BeginTransaction();
+            os.Dal.EnsureProducer("edges", fold.ProducerVersion, "analysis", needsAudio: true);
+            long run = os.Dal.InsertRun("edges", fold.ProducerVersion, null, null, null, null, DateTime.UtcNow.ToString("o"), null,
+                Environment.MachineName, VersionInfo.Display, "ok", null, null, null, "fixture");
+            global::Truedat.Edges.EdgeStore.Write(os.Dal, new string('a', 64), "content_hash:audio-stream-sha256", run, fold, true);
+            tx.Complete();
+        }
+
+        static string Show(LibraryFeatures.Held h) => $"store {h.Store}, edges {h.Edges}, tags {h.Tags}, fingerprints {h.Fingerprints}";
+
+        static void TestRules(Action<bool, string> assert)
+        {
+            assert(LibraryFeatures.Keeps(asked: false, held: true, skippedThisRun: false), "features: a capture the library holds is kept up with no flag");
+            assert(LibraryFeatures.Keeps(asked: true, held: false, skippedThisRun: false), "features: a flag turns a capture on for a library that holds none");
+            assert(!LibraryFeatures.Keeps(asked: false, held: false, skippedThisRun: false), "features: a capture nobody asked for and the library does not hold stays off");
+            assert(!LibraryFeatures.Keeps(asked: true, held: true, skippedThisRun: true), "features: the --no- flag skips a capture for one run, held or asked");
+
+            assert(LibraryFeatures.KeepsEdges(storeInUse: true, held: true, skippedThisRun: false, configOff: true), "features: edges the store holds are kept up whatever the config says");
+            assert(LibraryFeatures.KeepsEdges(storeInUse: true, held: false, skippedThisRun: false, configOff: false), "features: a store that holds no edges gets them by default");
+            assert(!LibraryFeatures.KeepsEdges(storeInUse: true, held: false, skippedThisRun: false, configOff: true), "features: config edges false is the default for a store that holds none");
+            assert(!LibraryFeatures.KeepsEdges(storeInUse: true, held: true, skippedThisRun: true, configOff: false), "features: --no-edges skips edges for one run");
+            assert(!LibraryFeatures.KeepsEdges(storeInUse: false, held: false, skippedThisRun: false, configOff: false), "features: no store in use means no edges");
+        }
+
+        static void TestRead(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var none = LibraryFeatures.Read(Path.Combine(dir, "truedat.db"));
+                assert(!none.Store && !none.Edges && !none.Tags && !none.Fingerprints, "features read: no store file holds nothing (" + Show(none) + ")");
+                var nul = LibraryFeatures.Read(null);
+                assert(!nul.Store, "features read: no store path holds nothing");
+
+                var store = SeedBare(dir);
+                var bare = LibraryFeatures.Read(store);
+                assert(bare.Store && !bare.Edges && !bare.Tags && !bare.Fingerprints, "features read: a store with only the analysis holds the store and no capture (" + Show(bare) + ")");
+
+                AddTags(store);
+                var t = LibraryFeatures.Read(store);
+                assert(t.Tags && !t.Edges && !t.Fingerprints, "features read: tag readings are seen (" + Show(t) + ")");
+                AddFingerprint(store);
+                var f = LibraryFeatures.Read(store);
+                assert(f.Tags && f.Fingerprints && !f.Edges, "features read: fingerprints are seen (" + Show(f) + ")");
+                AddEdges(store, dir);
+                var e = LibraryFeatures.Read(store);
+                assert(e.Store && e.Tags && e.Fingerprints && e.Edges, "features read: edges are seen (" + Show(e) + ")");
+
+                // Purge is the only lasting off: each capture stops being held when it is purged, and only that one.
+                assert(Program.RunPurge(store, "tags", dryRun: false) == 0, "features read: the tag purge ran");
+                var p1 = LibraryFeatures.Read(store);
+                assert(!p1.Tags && p1.Fingerprints && p1.Edges, "features read: purged tags are no longer held, the rest is (" + Show(p1) + ")");
+                assert(Program.RunPurge(store, "chromaprint", dryRun: false) == 0, "features read: the fingerprint purge ran");
+                var p2 = LibraryFeatures.Read(store);
+                assert(!p2.Tags && !p2.Fingerprints && p2.Edges, "features read: purged fingerprints are no longer held (" + Show(p2) + ")");
+                assert(Program.RunPurge(store, "edges", dryRun: false) == 0, "features read: the edges purge ran");
+                var p3 = LibraryFeatures.Read(store);
+                assert(p3.Store && !p3.Tags && !p3.Fingerprints && !p3.Edges, "features read: purged edges are no longer held, the store still is (" + Show(p3) + ")");
+            }
+            catch (Exception ex) { assert(false, "features read: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>The scan's own step: what the store holds comes on for the run, and a --no- flag keeps it off.</summary>
+        static void TestContinue(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            bool tags = Program._tagCaptureOn, tagsNo = Program._tagCaptureRefused, fp = Program._chromaprintOn, fpNo = Program._chromaprintRefused;
+            bool edges = Program._stageOpts.Edges, edgesSoft = Program._edgesFromConfig, noEdges = Program._noEdgesTyped;
+            void Reset(bool noTags = false, bool noFp = false, bool noEdge = false)
+            {
+                Program._tagCaptureOn = false; Program._tagCaptureRefused = noTags;
+                Program._chromaprintOn = false; Program._chromaprintRefused = noFp;
+                Program._stageOpts.Edges = false; Program._edgesFromConfig = false; Program._noEdgesTyped = noEdge;
+            }
+            try
+            {
+                var store = SeedBare(dir);
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: true);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && !Program._stageOpts.Edges,
+                    "features scan: a store that holds no capture turns none on (config edges false)");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false);
+                assert(Program._stageOpts.Edges && Program._edgesFromConfig && !Program._tagCaptureOn && !Program._chromaprintOn,
+                    "features scan: edges ride a store that is in use, asked softly");
+
+                AddTags(store); AddFingerprint(store); AddEdges(store, dir);
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: true);
+                assert(Program._tagCaptureOn, "features scan: a store that holds tag readings has tags read with no flag");
+                assert(Program._chromaprintOn, "features scan: a store that holds fingerprints has them computed with no flag");
+                assert(Program._stageOpts.Edges && Program._edgesFromConfig, "features scan: a store that holds edges gets edges whatever the config says, asked softly");
+
+                Reset(noTags: true, noFp: true, noEdge: true);
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && !Program._stageOpts.Edges,
+                    "features scan: --no-tag-capture, --no-chromaprint and --no-edges each skip one run");
+
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(Path.Combine(dir, "absent.db"), configEdgesOff: false);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && !Program._stageOpts.Edges, "features scan: no store, nothing turned on");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(null, configEdgesOff: false);
+                assert(!Program._tagCaptureOn && !Program._stageOpts.Edges, "features scan: no store path, nothing turned on");
+            }
+            catch (Exception ex) { assert(false, "features scan: " + ex.GetType().Name + ": " + ex.Message); }
+            finally
+            {
+                Program._tagCaptureOn = tags; Program._tagCaptureRefused = tagsNo; Program._chromaprintOn = fp; Program._chromaprintRefused = fpNo;
+                Program._stageOpts.Edges = edges; Program._edgesFromConfig = edgesSoft; Program._noEdgesTyped = noEdges;
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        static LibraryFeatures.Feature? Find(List<LibraryFeatures.Feature> l, string key) => l.FirstOrDefault(f => f.Key == key);
+        static string Line(LibraryFeatures.Feature? f) => f == null ? "missing" : $"held {(f.Held == null ? "null" : f.Held.ToString())}, enabled {f.Enabled}, why {f.Why}, possible {f.Possible}";
+
+        static void TestList(Action<bool, string> assert)
+        {
+            var none = LibraryFeatures.List(new LibraryFeatures.Inputs());
+            assert(string.Join(",", none.Select(f => f.Key)) == "store,edges,tag-capture,chromaprint", "features list: the four features, in order (" + string.Join(",", none.Select(f => f.Key)) + ")");
+            var s = Find(none, "store"); var e = Find(none, "edges"); var t = Find(none, "tag-capture"); var c = Find(none, "chromaprint");
+            assert(s != null && s.Held == false && !s.Enabled && s.Why == "off" && s.Possible && s.TurnOn == "--store" && s.TurnOff == null,
+                "features list: a library with no store and nothing asked: the store is off and possible (" + Line(s) + ")");
+            assert(e != null && e.Held == null && !e.Enabled && e.Why == "needs-store" && t != null && t.Held == null && !t.Enabled && t.Why == "needs-store"
+                && c != null && c.Held == null && !c.Enabled && c.Why == "needs-store",
+                "features list: with no store the captures are not held and need the store (" + Line(e) + " / " + Line(t) + " / " + Line(c) + ")");
+            assert(e != null && e.TurnOff == "--purge edges" && t != null && t.TurnOn == "--tag-capture" && t.TurnOff == "--purge tags"
+                && c != null && c.TurnOn == "--chromaprint" && c.TurnOff == "--purge chromaprint", "features list: each capture names the flag that turns it on and the purge that removes it");
+
+            var held = LibraryFeatures.List(new LibraryFeatures.Inputs
+            {
+                Held = new LibraryFeatures.Held { Store = true, Edges = true, Tags = true, Fingerprints = false },
+                EdgesConfigOff = true, FingerprintToolMissing = "fpcalc.exe was not found.",
+            });
+            s = Find(held, "store"); e = Find(held, "edges"); t = Find(held, "tag-capture"); c = Find(held, "chromaprint");
+            assert(s != null && s.Held == true && s.Enabled && s.Why == "library", "features list: a store that is there is used (" + Line(s) + ")");
+            assert(e != null && e.Held == true && e.Enabled && e.Why == "library", "features list: held edges are kept up over config edges false (" + Line(e) + ")");
+            assert(t != null && t.Held == true && t.Enabled && t.Why == "library", "features list: held tag readings are kept up with no flag (" + Line(t) + ")");
+            assert(c != null && c.Held == false && !c.Enabled && c.Why == "off" && !c.Possible && c.WhyNot == "fpcalc.exe was not found.",
+                "features list: fingerprints not held and not asked are off, and not possible without the tool (" + Line(c) + ")");
+
+            var asked = LibraryFeatures.List(new LibraryFeatures.Inputs
+            {
+                Held = new LibraryFeatures.Held { Store = true, Tags = true }, TagsAsked = true, NoTags = true, FingerprintsAsked = true, EdgesConfigOff = true,
+            });
+            assert(Find(asked, "tag-capture") is LibraryFeatures.Feature at && !at.Enabled && at.Why == "skipped" && at.Held == true,
+                "features list: --no-tag-capture shows as skipped, and the data is still held (" + Line(Find(asked, "tag-capture")) + ")");
+            assert(Find(asked, "chromaprint") is LibraryFeatures.Feature ac && ac.Enabled && ac.Why == "asked", "features list: an asked capture is on (" + Line(Find(asked, "chromaprint")) + ")");
+            assert(Find(asked, "edges") is LibraryFeatures.Feature ae && !ae.Enabled && ae.Why == "off" && ae.Held == false,
+                "features list: a store with no edges and config edges false has edges off (" + Line(Find(asked, "edges")) + ")");
+
+            var fresh = LibraryFeatures.List(new LibraryFeatures.Inputs { StoreAsked = true, TagsAsked = true });
+            assert(Find(fresh, "store") is LibraryFeatures.Feature fs && fs.Enabled && fs.Why == "asked" && fs.Held == false, "features list: an asked store on a library with none is on (" + Line(Find(fresh, "store")) + ")");
+            assert(Find(fresh, "edges") is LibraryFeatures.Feature fe && fe.Enabled && fe.Why == "default", "features list: edges come with a new store by default (" + Line(Find(fresh, "edges")) + ")");
+            assert(Find(fresh, "tag-capture") is LibraryFeatures.Feature ft && ft.Enabled && ft.Why == "asked", "features list: tags asked with a new store are on (" + Line(Find(fresh, "tag-capture")) + ")");
+
+            var skipped = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true, Edges = true }, NoStore = true });
+            assert(Find(skipped, "store") is LibraryFeatures.Feature ss && !ss.Enabled && ss.Why == "skipped" && ss.Held == true
+                && Find(skipped, "edges") is LibraryFeatures.Feature se && !se.Enabled && se.Why == "needs-store" && se.Held == true,
+                "features list: --no-store skips the store for one run and the captures with it (" + Line(Find(skipped, "store")) + " / " + Line(Find(skipped, "edges")) + ")");
+
+            var noSqlite = LibraryFeatures.List(new LibraryFeatures.Inputs { SqliteMissing = "SQLite is not available.", EdgesMissing = "The extractor was not found." });
+            assert(noSqlite.Count == 4 && noSqlite.All(f => !f.Possible && f.WhyNot == "SQLite is not available."), "features list: without SQLite nothing is possible, and each says why");
+            var noExtractor = LibraryFeatures.List(new LibraryFeatures.Inputs { EdgesMissing = "The extractor was not found." });
+            assert(Find(noExtractor, "edges") is LibraryFeatures.Feature ne && !ne.Possible && ne.WhyNot == "The extractor was not found."
+                && Find(noExtractor, "store") is LibraryFeatures.Feature ns && ns.Possible && ns.WhyNot == null, "features list: edges say why they are not possible; the store is");
+        }
+
+        /// <summary>A per-file scan's cache hit reads an unchanged file's tags only where the store lacks them.</summary>
+        static void TestPerFileHit(Action<bool, string> assert)
+        {
+            var index = new Dictionary<string, DateTime>(PathComparer.Instance)
+            {
+                [@"D:\m\read.flac"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                [@"D:\m\unread.flac"] = DateTime.MinValue,
+            };
+            Func<string, FileStat> nothingBeside = p => default(FileStat);
+            assert(!Program.PerFileHitReadsTags(true, index, @"D:\m\read.flac", nothingBeside), "features per-file: an unchanged file whose tags the store has read is not read again");
+            assert(Program.PerFileHitReadsTags(true, index, @"D:\m\unread.flac", nothingBeside), "features per-file: an unchanged file whose tags were never read is read");
+            assert(Program.PerFileHitReadsTags(true, index, @"D:\m\new.flac", nothingBeside), "features per-file: an unchanged file the store does not hold is read");
+            assert(Program.PerFileHitReadsTags(false, index, @"D:\m\read.flac", nothingBeside), "features per-file: a hit that changed the entry reads the tags");
+            assert(!Program.PerFileHitReadsTags(true, null, @"D:\m\read.flac", nothingBeside), "features per-file: with no index an unchanged file is not read");
+            Func<string, FileStat> lyricsNewer = p => p.EndsWith(".lrc", StringComparison.OrdinalIgnoreCase)
+                ? new FileStat { Exists = true, LastWriteTimeUtc = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc) } : default(FileStat);
+            assert(Program.PerFileHitReadsTags(true, index, @"D:\m\read.flac", lyricsNewer), "features per-file: a lyrics file written since the read has the tags read again");
+        }
+
+        /// <summary>The report's own step: the store is read, and each feature is one line a person can act on.</summary>
+        static void TestReport(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var store = SeedBare(dir);
+                AddTags(store);
+                var l = Program.FeaturesFor(store, dir, new LibraryFeatures.Inputs { EdgesConfigOff = true });
+                var s = Find(l, "store"); var t = Find(l, "tag-capture"); var c = Find(l, "chromaprint"); var e = Find(l, "edges");
+                assert(s != null && s.Held == true && s.Enabled && s.Possible, "features report: the store that is there is held, on and possible (" + Line(s) + ")");
+                assert(t != null && t.Held == true && t.Enabled && t.Why == "library", "features report: the tag readings in the store are seen (" + Line(t) + ")");
+                assert(c != null && c.Held == false && !c.Enabled && e != null && e.Held == false && !e.Enabled, "features report: what the store does not hold and nothing asks for is off");
+                var absent = Program.FeaturesFor(Path.Combine(dir, "absent.db"), dir, new LibraryFeatures.Inputs());
+                assert(Find(absent, "store") is LibraryFeatures.Feature a && a.Held == false && !a.Enabled, "features report: a library with no store says so");
+
+                string line = t == null ? "" : Program.FeatureLine(t);
+                assert(line.StartsWith("tag-capture  held      on   the library holds it", StringComparison.Ordinal) && line.Contains("(remove with --purge tags)"),
+                    "features report: a held capture's line says held, on, why, and how to remove it: " + line);
+                string off = Program.FeatureLine(new LibraryFeatures.Feature { Key = "chromaprint", Held = false, Why = "off", Possible = false, WhyNot = "fpcalc.exe was not found.", TurnOn = "--chromaprint", TurnOff = "--purge chromaprint" });
+                assert(off == "chromaprint  not held  off  turn on with --chromaprint; cannot run here: fpcalc.exe was not found.", "features report: a capture that is off says how to turn it on and why it cannot run: " + off);
+            }
+            catch (Exception ex) { assert(false, "features report: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        static void TestJson(Action<bool, string> assert)
+        {
+            try
+            {
+                var json = LibraryFeatures.Json(LibraryFeatures.List(new LibraryFeatures.Inputs
+                {
+                    Held = new LibraryFeatures.Held { Store = true, Tags = true }, FingerprintToolMissing = "fpcalc.exe was not found beside truedat.exe.",
+                }));
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                assert(root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 4, "features json: an array of the four features");
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 4) return;
+                var names = new[] { "key", "held", "enabled", "why", "possible", "whyNot", "turnOn", "turnOff" };
+                assert(root.EnumerateArray().All(f => string.Join(",", f.EnumerateObject().Select(p => p.Name)) == string.Join(",", names)),
+                    "features json: every feature has the same eight fields, in order");
+                var t = root[2]; var c = root[3]; var s = root[0];
+                assert(t.GetProperty("key").GetString() == "tag-capture" && t.GetProperty("held").ValueKind == JsonValueKind.True && t.GetProperty("enabled").ValueKind == JsonValueKind.True
+                    && t.GetProperty("why").GetString() == "library" && t.GetProperty("whyNot").ValueKind == JsonValueKind.Null && t.GetProperty("turnOff").GetString() == "--purge tags",
+                    "features json: held tag readings read as held, enabled, why library");
+                assert(c.GetProperty("possible").ValueKind == JsonValueKind.False && c.GetProperty("whyNot").GetString() == "fpcalc.exe was not found beside truedat.exe."
+                    && c.GetProperty("held").ValueKind == JsonValueKind.False, "features json: what is not possible says why in a sentence");
+                assert(s.GetProperty("turnOff").ValueKind == JsonValueKind.Null && s.GetProperty("turnOn").GetString() == "--store", "features json: the store has no purge");
+
+                using var none = JsonDocument.Parse(LibraryFeatures.Json(LibraryFeatures.List(new LibraryFeatures.Inputs())));
+                assert(none.RootElement.GetArrayLength() == 4 && none.RootElement[1].GetProperty("held").ValueKind == JsonValueKind.Null,
+                    "features json: with no store a capture's held is null, not false");
+            }
+            catch (Exception ex) { assert(false, "features json: " + ex.GetType().Name + ": " + ex.Message); }
+        }
+    }
+}

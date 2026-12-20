@@ -265,15 +265,15 @@ namespace Truedat
         /// the scan's own store setup would give, taken while the file still exists. A store already resolved for this run
         /// stays in force (re-derived to the real catalog's when it was resolved against a guess and not named). With none
         /// resolved, a store sitting at the derived place is still this library's file and is archived and removed either
-        /// way; it comes back only if a plain scan would have adopted it, which --no-store and config store false refuse.
+        /// way; it comes back only if a plain scan would have adopted it, which --no-store refuses.
         /// Without this the reset removes the one thing that made the next scan use a store, and a library that had edges
         /// would need the whole pass a second time to get them back.</summary>
-        internal static (string? Store, bool InForce) StoreAfterReset(string? resolvedStore, bool storeExplicit, string? derived, bool derivedExists, bool noStoreTyped, bool configStoreOff)
+        internal static (string? Store, bool InForce) StoreAfterReset(string? resolvedStore, bool storeExplicit, string? derived, bool derivedExists, bool noStoreTyped)
         {
             string? store = Program.ShouldRederiveStore(storeExplicit, resolvedStore, derived) ? derived : resolvedStore;
             if (store != null) return (store, true);
             if (derived != null && derivedExists)
-                return (derived, Program.ShouldAdoptExistingStore(noStoreTyped, storeAsked: false, storeVerb: false, storeFileExists: true, configStoreOff));
+                return (derived, Program.ShouldAdoptExistingStore(noStoreTyped, storeAsked: false, storeVerb: false, storeFileExists: true));
             return (null, false);
         }
 

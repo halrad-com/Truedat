@@ -139,8 +139,15 @@ media's description, or its leaving the disk.
 
 ## Optional captures
 
-Each is off until you ask, and each has a config key. Turning one off stops new captures and removes nothing already kept. None
-of these rows are in `mbxmoods.json`.
+Each is off until you ask, and each has a config key. None of these rows are in `mbxmoods.json`.
+
+A scan keeps up what the store already holds. Once a store has tag readings or fingerprints, every later scan of that library
+reads tags or computes fingerprints for new and changed files, with no flag and whatever the config file says. Edges work the
+same way. The off flag in the table skips one run and removes nothing. To stop for good, remove the capture with `--purge`.
+The SMFM payload and the edge arrays are different: each is kept only when the run or the config file asks.
+
+`truedat --paths` lists, for one library, what its store holds, what the next scan will keep up, and what this computer can
+do. `truedat --paths --json` gives the same under `features`.
 
 | Option | Keeps | Off for one run |
 |---|---|---|

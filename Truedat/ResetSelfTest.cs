@@ -437,25 +437,22 @@ namespace Truedat
             string here = Path.Combine(Path.GetTempPath(), "lib", "truedat.db"), other = Path.Combine(Path.GetTempPath(), "elsewhere", "truedat.db");
             string Show((string? Store, bool InForce) r) => (r.Store ?? "none") + "/" + r.InForce;
 
-            var asked = ResetCommand.StoreAfterReset(here, storeExplicit: false, derived: here, derivedExists: true, noStoreTyped: false, configStoreOff: false);
+            var asked = ResetCommand.StoreAfterReset(here, storeExplicit: false, derived: here, derivedExists: true, noStoreTyped: false);
             assert(asked.Store == here && asked.InForce, $"reset-store: a store this run already resolved stays in force ({Show(asked)})");
 
-            var adopted = ResetCommand.StoreAfterReset(null, false, here, derivedExists: true, noStoreTyped: false, configStoreOff: false);
+            var adopted = ResetCommand.StoreAfterReset(null, false, here, derivedExists: true, noStoreTyped: false);
             assert(adopted.Store == here && adopted.InForce, $"reset-store: a store beside the catalog that a plain scan would adopt is recreated after the reset ({Show(adopted)})");
 
-            var refused = ResetCommand.StoreAfterReset(null, false, here, derivedExists: true, noStoreTyped: true, configStoreOff: false);
+            var refused = ResetCommand.StoreAfterReset(null, false, here, derivedExists: true, noStoreTyped: true);
             assert(refused.Store == here && !refused.InForce, $"reset-store: under --no-store the file is still archived and removed, and no store comes back ({Show(refused)})");
 
-            var configOff = ResetCommand.StoreAfterReset(null, false, here, derivedExists: true, noStoreTyped: false, configStoreOff: true);
-            assert(configOff.Store == here && !configOff.InForce, $"reset-store: config store false reads the same way ({Show(configOff)})");
-
-            var none = ResetCommand.StoreAfterReset(null, false, here, derivedExists: false, noStoreTyped: false, configStoreOff: false);
+            var none = ResetCommand.StoreAfterReset(null, false, here, derivedExists: false, noStoreTyped: false);
             assert(none.Store == null && !none.InForce, $"reset-store: no store before, no store after ({Show(none)})");
 
-            var guessed = ResetCommand.StoreAfterReset(other, storeExplicit: false, derived: here, derivedExists: true, noStoreTyped: false, configStoreOff: false);
+            var guessed = ResetCommand.StoreAfterReset(other, storeExplicit: false, derived: here, derivedExists: true, noStoreTyped: false);
             assert(guessed.Store == here && guessed.InForce, $"reset-store: a store resolved against a guessed catalog gives way to the one beside the real catalog ({Show(guessed)})");
 
-            var named = ResetCommand.StoreAfterReset(other, storeExplicit: true, derived: here, derivedExists: true, noStoreTyped: false, configStoreOff: false);
+            var named = ResetCommand.StoreAfterReset(other, storeExplicit: true, derived: here, derivedExists: true, noStoreTyped: false);
             assert(named.Store == other && named.InForce, $"reset-store: a store the command line named is the one, wherever it is ({Show(named)})");
         }
 

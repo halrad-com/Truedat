@@ -33,8 +33,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   store. `EnsureDefaultStore` runs at a scan's entry only, never in argument parsing, so no read or maintenance verb can
   create a store. A new store over an existing catalog is seeded from it (`ImportCommand`, no audio read) and the catalog
   is published from it; nothing is analyzed again. If SQLite is unavailable or the seed fails, the scan runs without a
-  store and says so; a failed seed deletes its half-built files. `--no-store` / `--no-edges` or config `store false` /
-  `edges false` turn it off. Never in a per-file mode without `--moods`. A `--chunk` library scan uses its own store:
+  store and says so; a failed seed deletes its half-built files. `--no-store` / `--no-edges` skip one run. Config
+  `store false` / `edges false` are only the default for a library with no store, or a store with no edges. Never in a
+  per-file mode without `--moods`. A `--chunk` library scan uses its own store:
   `StoreLocation.ShardSuffix` (`ShardSuffixFor`, set once every argument is read) names it `truedat.<host>.db`, and its
   edges file and run record carry the same suffix, so a shard never writes the library's files. `--verify --chunk`
   keeps the library's names; `--folder --chunk` is refused (exit 2).
@@ -43,6 +44,13 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   in `AttachStoreFacts`, `ReadTagsInto`, `TagsReadIndexForScan` and the backfill tiers). `--no-chromaprint` /
   `--no-tag-capture` are one-run overrides and never config keys. Turning a capture off never removes what a store holds.
   Any new store-only capture is off by default.
+- **A scan keeps up what the library's store holds** (`Store/LibraryFeatures.cs`). A store that is there is used whatever
+  the config says. At every scan's entry `Program.ContinueWhatTheLibraryHolds` turns on tag reading and fingerprints
+  when the store already holds some, and edges for any store in use (a store with no edges under config `edges false`
+  is the one exception). A flag or config key turns a capture on for a library that holds none; a `--no-` flag skips one
+  run; `--purge` is the only lasting off. Never add a stored setting that can disagree with the data. SMFM and edge
+  arrays are not part of this: they stay per run. A per-file scan reads an unchanged file's tags only where the store
+  lacks them (`PerFileHitReadsTags`), as a library scan does.
 - **`--purge <capture> [--dry-run]` is the only way to remove a capture** (`chromaprint`, `tags`, `edges`, `edge-arrays`,
   `smfm`; `Store/PurgeCommand.cs`). What a capture owns comes from `StoreSize.Map`, the same table `--store-info`'s
   size-by-feature block reads; a new table must be placed in a feature or the self-test fails. The capture's runs and
@@ -189,7 +197,10 @@ the hub's maintainers first.
 - **The hub checks `--help all` for the line `--folder <dir> [--folder <dir> ...]`** to know a build takes several
   folders (pinned by a self-test). Rewording it sends the hub back to one folder a run.
 - **`--paths --json`** publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
-  (`NeverAnalyzedExtensions`).
+  (`NeverAnalyzedExtensions`), and `features`: one object for each of `store`, `edges`, `tag-capture` and `chromaprint`
+  with `key`, `held` (null with no store), `enabled`, `why` (`library`, `asked`, `default`, `off`, `skipped`,
+  `needs-store`), `possible`, `whyNot`, `turnOn` and `turnOff` (`LibraryFeatures.Json`). The field names and the `why`
+  words are fixed.
 - **`--progress <path>` and `--control <path>`.** The progress document's field names and states (`running`, `pausing`,
   `paused`, `stopping`, `finished`, `stopped`, `failed`) and the control words (`pause`, `continue`, `stop`) are fixed.
   `etaSeconds` is null when there is no honest estimate. `updatedUtc` keeps moving while paused. Each write goes to a
