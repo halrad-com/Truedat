@@ -31,8 +31,10 @@ internal static class ComparisonTests
             "Keep artwork separate, without inventing a conflict");
         Check(report.Rows.Where(r => r.Library == "archive" && r.Path.EndsWith("Dawn.flac")).Select(r => r.SizeBytes)
             .Order().SequenceEqual([15000000L, 16000000L]), "Lost an archive size");
-        Check(Format.Json(report) == Format.Json(Compare(archive with { Rows = archive.Rows.Reverse().ToArray() }, laptop, desktop)),
-            "Output depends on manifest or row order");
+        var reversed = Compare(archive with { Rows = archive.Rows.Reverse().ToArray() }, laptop, desktop);
+        Check(report.Libraries[0].InventorySha256 != reversed.Libraries[0].InventorySha256 &&
+            Format.Json(report) == Format.Json(reversed with { Libraries = report.Libraries }),
+            "Reordering rows must change only the inventory digest");
 
         var first = desktop.Rows[0];
         var other = desktop.Rows[1];

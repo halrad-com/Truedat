@@ -1,0 +1,319 @@
+{
+  "kind": "diffycat.comparison",
+  "version": 1,
+  "libraries": [
+    {
+      "inventorySha256": "f7bb8e34cc179bab2526cc1fb5a64cd346357cc245ac0510d1c9b0102d9c9176",
+      "absenceProvable": true,
+      "id": "edge-a",
+      "machine": "Workstation",
+      "root": "Collection A",
+      "capturedUtc": "2026-12-01T12:00:00Z",
+      "coverage": "complete",
+      "count": 8,
+      "issues": [],
+      "capture": {
+        "method": "fresh-stream",
+        "harnessVersion": "0.1.0",
+        "truedatSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "audioExtensions": [
+          ".aac",
+          ".aif",
+          ".aiff",
+          ".ape",
+          ".flac",
+          ".m4a",
+          ".m4b",
+          ".mp3",
+          ".mpc",
+          ".oga",
+          ".ogg",
+          ".opus",
+          ".wav",
+          ".wma",
+          ".wv"
+        ]
+      }
+    },
+    {
+      "inventorySha256": "82937b87cf28fbe7b24b4f0a5f24b35fc966f2cdff6794ca3cb5c64e6eb2825b",
+      "absenceProvable": false,
+      "id": "edge-b",
+      "machine": "Workstation",
+      "root": "Collection B",
+      "capturedUtc": "2026-12-01T12:00:00Z",
+      "coverage": "complete",
+      "count": 7,
+      "issues": [],
+      "capture": {
+        "method": "fresh-stream",
+        "harnessVersion": "0.1.0",
+        "truedatSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "audioExtensions": [
+          ".aac",
+          ".aif",
+          ".aiff",
+          ".ape",
+          ".flac",
+          ".m4a",
+          ".m4b",
+          ".mp3",
+          ".mpc",
+          ".oga",
+          ".ogg",
+          ".opus",
+          ".wav",
+          ".wma",
+          ".wv"
+        ]
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": "r1",
+      "library": "edge-a",
+      "path": "ORBIT/01.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r2",
+      "library": "edge-a",
+      "path": "Orbit/01.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r3",
+      "library": "edge-a",
+      "path": "Orbit/02.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r4",
+      "library": "edge-a",
+      "path": "Orbit/03.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r5",
+      "library": "edge-a",
+      "path": "Orbit/04.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r6",
+      "library": "edge-a",
+      "path": "Orbit/05 Silent.flac",
+      "state": "verified",
+      "sizeBytes": 55,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r7",
+      "library": "edge-a",
+      "path": "Orbit/06 Silent.flac",
+      "state": "verified",
+      "sizeBytes": 55,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r8",
+      "library": "edge-a",
+      "path": "Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r9",
+      "library": "edge-b",
+      "path": "Orbit/01.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r10",
+      "library": "edge-b",
+      "path": "Orbit/02.flac",
+      "state": "unknown",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "reason": "hashFailed"
+    },
+    {
+      "id": "r11",
+      "library": "edge-b",
+      "path": "Orbit/03.flac",
+      "state": "zeroLength",
+      "sizeBytes": 0,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r12",
+      "library": "edge-b",
+      "path": "Orbit/04.flac",
+      "state": "verified",
+      "sizeBytes": 66,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r13",
+      "library": "edge-b",
+      "path": "Orbit/04.mp3",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r14",
+      "library": "edge-b",
+      "path": "Orbit/05 Silent.flac",
+      "state": "verified",
+      "sizeBytes": 55,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "id": "r15",
+      "library": "edge-b",
+      "path": "Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 23,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "pathGroups": [
+    {
+      "members": [
+        "r1",
+        "r2",
+        "r9"
+      ]
+    },
+    {
+      "members": [
+        "r3",
+        "r10"
+      ]
+    },
+    {
+      "members": [
+        "r4",
+        "r11"
+      ]
+    },
+    {
+      "members": [
+        "r5",
+        "r12"
+      ]
+    },
+    {
+      "members": [
+        "r6",
+        "r14"
+      ]
+    },
+    {
+      "members": [
+        "r7"
+      ]
+    },
+    {
+      "members": [
+        "r8",
+        "r15"
+      ]
+    },
+    {
+      "members": [
+        "r13"
+      ]
+    }
+  ],
+  "audioGroups": [
+    {
+      "source": "flac-frames",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "members": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5",
+        "r12"
+      ]
+    },
+    {
+      "source": "flac-frames",
+      "sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+      "members": [
+        "r6",
+        "r7",
+        "r14"
+      ]
+    },
+    {
+      "source": "flac-frames",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "members": [
+        "r9"
+      ]
+    },
+    {
+      "source": "invariant",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "members": [
+        "r13"
+      ]
+    }
+  ],
+  "conflicts": [
+    {
+      "reason": "pathCollision",
+      "members": [
+        "r1",
+        "r2"
+      ]
+    },
+    {
+      "reason": "differentAudio",
+      "members": [
+        "r1",
+        "r2",
+        "r9"
+      ]
+    },
+    {
+      "reason": "stateMismatch",
+      "members": [
+        "r3",
+        "r10"
+      ]
+    },
+    {
+      "reason": "stateMismatch",
+      "members": [
+        "r4",
+        "r11"
+      ]
+    },
+    {
+      "reason": "differentCompanionSize",
+      "members": [
+        "r8",
+        "r15"
+      ]
+    }
+  ]
+}

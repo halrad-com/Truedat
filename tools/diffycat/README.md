@@ -7,8 +7,9 @@ Experimental offline comparison of two or more music inventories. A reviewer can
 From this directory with a .NET 8 SDK, run the following in PowerShell. The harness uses only the runtime libraries. Its build is independent of the Truedat release build.
 
 ```powershell
-dotnet run -- self-test compare
+dotnet run -- self-test all
 dotnet run -- compare --out example.json fixtures/desktop.json fixtures/laptop.json fixtures/archive.json
+dotnet run -- compare --out conflicts.json fixtures/edge-a.json fixtures/edge-b.json
 ```
 
 Choose a new output file outside the music roots. The comparator opens only the specified inventories and the new report. It refuses existing files. Its diagnostics go to stderr. Set `DIFFYCAT_DEBUG=1` for classification details. Exit codes are 0 for a written report or passing test, 1 for a failure and 2 for invalid command syntax. Inspect coverage even on success.
@@ -30,9 +31,11 @@ The inventory includes hidden and system files. A skipped link or inaccessible s
 
 Only transfer `inventory.json` for comparison. The file list, error table, logs and raw hash manifest can reveal absolute paths and computer names. They stay in the new output directory. Inventory capture needs Windows and .NET 8 on each source machine.
 
+The [conflict example](fixtures/edge-comparison.json) includes case collisions, different audio, unreadable and empty copies, artwork of unequal size, a second encoding and repeated padding tracks. Two placements in a folder can legitimately contain the same stream. Count distinct groups when evaluating a possible folder match.
+
 ## Experimental JSON v1
 
-A document is one UTF-8 JSON object. Field names are case sensitive. Reject unsupported kinds or versions, duplicate keys, missing required fields and unknown inventory fields. Preserve raw relative names. Only use path keys for comparison. Replace backslashes with forward slashes, normalize to Unicode NFC and compare with .NET ordinal case insensitivity. Do not resolve these names on the reviewing machine.
+A document is one UTF-8 JSON object without a byte order mark. Field names are case sensitive. Inventory and comparison readers should reject unsupported kinds or versions, duplicate keys, missing required fields and unknown fields. This experimental contract requires a new version for schema changes once adopted. Preserve raw relative names. The producer replaces backslashes with forward slashes, normalizes to Unicode NFC and compares with .NET ordinal case insensitivity. Consumers use the exported path groups directly. Never resolve these names on the reviewing machine.
 
 An inventory has `kind` equal to `diffycat.inventory`, integer `version` equal to 1, one `library` object and a `rows` array. See [desktop.json](fixtures/desktop.json).
 
@@ -43,13 +46,29 @@ An inventory has `kind` equal to `diffycat.inventory`, integer `version` equal t
 * `companion` covers recognized nonempty sidecars such as images, playlists and notes. Their content equality is unproven. `zeroLength` covers any empty file. `unknown` includes unsupported media and unrecognized extensions, requires a `reason` and permits null size or time when unreadable. Only verified inventory rows carry source and hash. These four states must account for the full observed count.
 * Each library's `capture` records `method` (`fresh-stream`), `harnessVersion`, `truedatSha256` of the executable and the exact `audioExtensions` list. See [Format.cs](Format.cs) for the allowed audio and companion extensions. Catalog values cannot count as verified. The examples use a synthetic executable digest.
 
-A comparison has `kind` equal to `diffycat.comparison`, integer `version` equal to 1 and four arrays.
+Timestamps retain up to seven fractional digits, depending on the source filesystem. The capture timestamp marks the start. Equal file sizes and times do not establish byte equality. A file modified and restored between observations can evade the size and time check.
+
+A comparison has `kind` equal to `diffycat.comparison`, integer `version` equal to 1 and five arrays.
 
 | Array | Contract |
 | --- | --- |
-| `libraries` | All source descriptors, including issues, even when a library contributes zero rows. |
+| `libraries` | All source descriptors, including issues, plus `inventorySha256` over the exact input bytes and `absenceProvable` for each library. |
 | `rows` | One row per observation with a report-local unique `id`, its `library` ID, original path, size, time, state and any reason. Stream identities move to the groups. |
+| `pathGroups` | One `members` array per canonical relative path. Every row ID belongs to exactly one path group, including singletons, companions and unreadable files. |
 | `audioGroups` | One group per compatible `source` and lowercase `sha256`. The `members` array references every corresponding row ID, including singleton and repeated placements. Every verified row belongs to exactly one group. |
-| `conflicts` | Each entry has `reason` and row IDs in `members`. A `pathCollision` lists the rows sharing a canonical path in one library. A `differentAudio` conflict lists the verified rows at a canonical path with multiple stream identities. Both findings can coexist. |
+| `conflicts` | Each entry has a `reason` and row IDs in `members`. More than one reason can apply to the same path. |
 
-A match does not pick a preferred spelling or imply that a copy is redundant. Row IDs are local to a report. Compare reports using library ID, original path and stream evidence, never row ID alone. Inventories and reports may contain private names and paths. Keep real captures out of source control.
+The four conflict reasons are defined as follows.
+
+* `pathCollision` lists the rows sharing a canonical path within one library.
+* `differentAudio` lists all verified rows at a canonical path with multiple stream identities.
+* `stateMismatch` includes every row at a path with more than one state, including a verified copy opposite an unreadable or empty file.
+* `differentCompanionSize` lists all companions at a path with more than one companion size.
+
+Only a complete inventory with zero unknown rows sets `absenceProvable` to true. Even then the claim is limited to the absence of a particular supported stream identity in that snapshot. A different encode may exist. Mixed builds generate a warning. The report has no creation timestamp. Reordering input files yields identical bytes. Editing a file, including reordering its rows, changes its inventory digest.
+
+A match does not pick a preferred spelling or imply that a copy is redundant. Row IDs are local to a report. Bind saved decisions to library ID, original path, source and full hash. Inventories and reports may contain private names and paths. Keep real captures out of source control.
+
+## Synthetic replay
+
+`self-test replay` reads only example documents. It checks the two-library memberships against the three-library run, reverses the input order, withholds absence claims for incomplete evidence and reproduces all three reference reports. The ten-file example retains two groups of four and three verified placements plus three companions. The separate conflict example has five findings. These tests do not establish a production interface or a file operation policy.

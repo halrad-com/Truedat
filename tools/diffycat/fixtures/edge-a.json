@@ -1,0 +1,99 @@
+{
+  "kind": "diffycat.inventory",
+  "version": 1,
+  "library": {
+    "id": "edge-a",
+    "machine": "Workstation",
+    "root": "Collection A",
+    "capturedUtc": "2026-12-01T12:00:00Z",
+    "coverage": "complete",
+    "count": 8,
+    "issues": [],
+    "capture": {
+      "method": "fresh-stream",
+      "harnessVersion": "0.1.0",
+      "truedatSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "audioExtensions": [
+        ".aac",
+        ".aif",
+        ".aiff",
+        ".ape",
+        ".flac",
+        ".m4a",
+        ".m4b",
+        ".mp3",
+        ".mpc",
+        ".oga",
+        ".ogg",
+        ".opus",
+        ".wav",
+        ".wma",
+        ".wv"
+      ]
+    }
+  },
+  "rows": [
+    {
+      "path": "Orbit/01.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "path": "ORBIT/01.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "path": "Orbit/02.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "path": "Orbit/03.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "path": "Orbit/04.flac",
+      "state": "verified",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "path": "Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 22,
+      "modifiedUtc": "2026-12-01T12:00:00Z"
+    },
+    {
+      "path": "Orbit/05 Silent.flac",
+      "state": "verified",
+      "sizeBytes": 55,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+    },
+    {
+      "path": "Orbit/06 Silent.flac",
+      "state": "verified",
+      "sizeBytes": 55,
+      "modifiedUtc": "2026-12-01T12:00:00Z",
+      "source": "flac-frames",
+      "sha256": "8888888888888888888888888888888888888888888888888888888888888888"
+    }
+  ]
+}

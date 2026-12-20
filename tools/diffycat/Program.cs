@@ -6,6 +6,14 @@ try
     var watch = Stopwatch.StartNew();
     switch (args)
     {
+        case ["self-test", "replay"]:
+            ReplayTests.Run();
+            break;
+        case ["self-test", "all"]:
+            ComparisonTests.Run();
+            InventoryTests.Run();
+            ReplayTests.Run();
+            break;
         case ["inventory", "--id", var id, "--root", var root, "--truedat", var exe, "--out", var directory, .. var labels]
             when labels is [] or ["--machine", _, "--root-label", _]:
             Inventory.Run(id, root, exe, directory, labels.Length == 0 ? null : labels[1], labels.Length == 0 ? null : labels[3]);
@@ -17,12 +25,12 @@ try
             ComparisonTests.Run();
             break;
         case ["compare", "--out", var output, .. var inputs] when inputs.Length >= 2:
-            var report = Comparison.Build(inputs.Select(Format.Read).ToArray());
+            var report = Comparison.FromFiles(inputs);
             Format.Write(output, report);
             Comparison.Summarize(report);
             break;
         default:
-            Console.Error.WriteLine("Usage: compare --out <report.json> <a.json> <b.json> [more...] | self-test compare|inventory");
+            Console.Error.WriteLine("Usage: compare --out <report.json> <a.json> <b.json> [more...] | self-test compare|inventory|replay|all");
             Console.Error.WriteLine("       inventory --id <id> --root <folder> --truedat <exe> --out <new-folder> [--machine <label> --root-label <label>]");
             return 2;
     }

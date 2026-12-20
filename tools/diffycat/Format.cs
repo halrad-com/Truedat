@@ -28,8 +28,21 @@ internal record Snapshot(
 internal record Row(string Id, string Library, string Path, string State, long? SizeBytes, DateTime? ModifiedUtc,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason);
 internal record AudioGroup(string Source, string Sha256, string[] Members);
+internal record PathGroup(string[] Members);
 internal record Conflict(string Reason, string[] Members);
-internal record Report(string Kind, int Version, Library[] Libraries, Row[] Rows, AudioGroup[] AudioGroups, Conflict[] Conflicts);
+internal record ReportLibrary : Library
+{
+    public string InventorySha256 { get; }
+    public bool AbsenceProvable { get; }
+
+    public ReportLibrary(Snapshot input, string digest) : base(input.Library)
+    {
+        InventorySha256 = digest;
+        AbsenceProvable = Coverage == "complete" && !input.Rows.Any(r => r.State == "unknown");
+    }
+}
+internal record Report(string Kind, int Version, ReportLibrary[] Libraries, Row[] Rows,
+    PathGroup[] PathGroups, AudioGroup[] AudioGroups, Conflict[] Conflicts);
 
 internal static class Format
 {
@@ -40,12 +53,12 @@ internal static class Format
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    public static string Json<T>(T document) => JsonSerializer.Serialize(document, Options);
+    public static string Json<T>(T document) => JsonSerializer.Serialize(document, Options).ReplaceLineEndings("\n");
     public static Snapshot Read(string path) => Parse(File.ReadAllText(path, new System.Text.UTF8Encoding(false, true)));
 
     public static void Write<T>(string path, T document)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, Options);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Json(document));
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         file.Write(bytes);
     }

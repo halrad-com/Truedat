@@ -3,6 +3,8 @@
   "version": 1,
   "libraries": [
     {
+      "inventorySha256": "3b5badf1a3063a9c086fb6870157b8aec9e8bc66d03cc8d40c662f2781603db9",
+      "absenceProvable": true,
       "id": "archive",
       "machine": "Archive",
       "root": "Music",
@@ -34,6 +36,8 @@
       }
     },
     {
+      "inventorySha256": "05067fef7d86c138656b92fa4a79d592f9899425e91d00ed8d4b8a642b409bdf",
+      "absenceProvable": true,
       "id": "desktop",
       "machine": "Desktop",
       "root": "Media",
@@ -65,6 +69,8 @@
       }
     },
     {
+      "inventorySha256": "6f1eeca851ea13a59a901d91c4eb544c40f0a0d32ededaef1cb7e393936b575c",
+      "absenceProvable": true,
       "id": "laptop",
       "machine": "Laptop",
       "root": "Audio",
@@ -176,6 +182,38 @@
       "state": "companion",
       "sizeBytes": 92000,
       "modifiedUtc": "2026-11-30T10:00:00Z"
+    }
+  ],
+  "pathGroups": [
+    {
+      "members": [
+        "r1",
+        "r5",
+        "r8"
+      ]
+    },
+    {
+      "members": [
+        "r2",
+        "r6",
+        "r9"
+      ]
+    },
+    {
+      "members": [
+        "r3",
+        "r7"
+      ]
+    },
+    {
+      "members": [
+        "r4"
+      ]
+    },
+    {
+      "members": [
+        "r10"
+      ]
     }
   ],
   "audioGroups": [
