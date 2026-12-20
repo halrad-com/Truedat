@@ -120,10 +120,69 @@ namespace Truedat
 
             TestWalk(assert);
 
+            // A selection that is not there: out of reach when its drive or share does not answer, refused when it does.
+            var gone = new DirectoryNotFoundException("gone");
+            assert(Program.AbsentKind(@"D:\Music\Offline", _ => false, gone) == Failure.Kind.SourceUnreachable,
+                "folder-arg: a folder on a drive or share that does not answer is out of reach");
+            assert(Program.AbsentKind(@"D:\Music\Typo", _ => true, gone) == Failure.Kind.Refused
+                && Program.AbsentKind(@"D:\Music\Typo", _ => true, new FileNotFoundException("gone")) == Failure.Kind.Refused
+                && Program.AbsentKind(@"D:\Music\a-file.mp3", _ => true, null) == Failure.Kind.Refused,
+                "folder-arg: a folder that is not there, on a drive that answers, is refused");
+            assert(Program.AbsentKind(@"D:\Music\Locked", _ => true, new UnauthorizedAccessException("denied")) == Failure.Kind.SourceUnreachable
+                && Program.AbsentKind(@"\\server\music\x", _ => true, new IOException("the network name cannot be found")) == Failure.Kind.SourceUnreachable,
+                "folder-arg: a folder that is there and cannot be read is out of reach, never called missing");
+            var unreachable = Program.MissingFolderSentence(@"D:\Music\Offline", Failure.Kind.SourceUnreachable, "The device is not ready");
+            assert(unreachable == @"Error: Could not reach folder D:\Music\Offline. The device is not ready. Nothing was scanned.",
+                $"folder-arg: out of reach is said with the folder and the reason ({unreachable})");
+            var notThere = Program.MissingFolderSentence(@"D:\Music\Typo", Failure.Kind.Refused, null);
+            assert(notThere == @"Error: Folder not found: D:\Music\Typo. Nothing was scanned.", $"folder-arg: not there is said plainly ({notThere})");
+            TestMissingFolderRuns(assert);
+
             // The real thing, on whatever machine runs this: Windows either has a Music folder or reports none.
             string here = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
             got = Program.ResolveFolderArgument("music", _ => false, Environment.GetFolderPath, out _);
             assert(got == (string.IsNullOrEmpty(here) ? "music" : here), $"folder-arg: on this machine it reads what Windows reports ({got})");
+        }
+
+        /// <summary>Through the command line: a selection that is not there ends the run before anything is read or written.</summary>
+        static void TestMissingFolderRuns(Action<bool, string> assert)
+        {
+            var root = Path.Combine(SelfTestTemp.Root, "folder-missing-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var lib = Directory.CreateDirectory(Path.Combine(root, "lib")).FullName;
+                var music = Directory.CreateDirectory(Path.Combine(root, "music")).FullName;
+                File.WriteAllBytes(Path.Combine(music, "a.mp3"), new byte[] { 1, 2, 3 });
+                var catalog = Path.Combine(lib, Program.MoodsFileName);
+                File.WriteAllText(catalog, "{\"tracks\":{}}");
+                string before = File.ReadAllText(catalog);
+                string exe = typeof(Program).Assembly.Location;
+                string Q(string v) => "\"" + v + "\"";
+                string Run(string folders, out int exit)
+                {
+                    SmfmCaptureSelfTest.Child(exe, lib, "--no-config --no-store --moods " + Q(catalog) + " " + folders, out exit, out var err);
+                    return err;
+                }
+                string Left() => string.Join(",", Directory.GetFiles(lib).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
+
+                var typo = Path.Combine(root, "nope");
+                var said = Run("--folder " + Q(music) + " --folder " + Q(typo), out int code);
+                assert(code == 2 && said.Contains("Folder not found: " + typo) && !said.Contains("Walking folder"),
+                    $"folder-arg: a run with a folder that is not there is refused before any walk (exit {code}: {said.Trim()})");
+                assert(File.ReadAllText(catalog) == before && Left() == Program.MoodsFileName,
+                    $"folder-arg: and it leaves the library as it was ({Left()})");
+
+                var offline = Enumerable.Range('A', 26).Select(i => (char)i + @":\")
+                    .FirstOrDefault(r => !Environment.GetLogicalDrives().Contains(r, StringComparer.OrdinalIgnoreCase));
+                if (offline == null) { Console.WriteLine("  NOT RUN  folder-arg: a folder on a drive that is not there (every drive letter is in use)"); return; }
+                said = Run("--folder " + Q(music) + " --folder " + Q(offline + "Music"), out code);
+                assert(code == 3 && said.Contains("Could not reach folder " + offline + "Music") && !said.Contains("Walking folder"),
+                    $"folder-arg: a run with a folder on a drive that does not answer ends as source unreachable (exit {code}: {said.Trim()})");
+                assert(File.ReadAllText(catalog) == before && Left() == Program.MoodsFileName,
+                    $"folder-arg: and it too leaves the library as it was ({Left()})");
+            }
+            catch (Exception ex) { assert(false, "folder-arg: the missing-folder runs threw " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(root, true); } catch { } }
         }
 
         /// <summary>A real walk over a tree that holds a hidden folder, a system file, a hidden track, a macOS resource

@@ -83,7 +83,7 @@ truedat --folder music --moods library
 truedat --folder "D:\Music" --folder "\\server\share\Live Sets" --moods "D:\MusicBee\Library\mbxmoods.json"
 ```
 
-Repeat `--folder` to scan several folders in one run. Truedat checks every selection before walking any of them. If a folder is missing, the run stops and names it. A folder selected twice or already covered by a selected parent is scanned once. Separate folders on the same drive or share stay separate.
+Repeat `--folder` to scan several folders in one run. Truedat checks every selection before walking any of them. If a folder is not there, the run stops before reading or writing anything and names it: exit 3 when its drive or share does not answer, exit 2 when the drive answers and the folder is not on it. A folder selected twice or already covered by a selected parent is scanned once. Separate folders on the same drive or share stay separate.
 
 Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or `MyMusic`) is your Windows Music folder, and `--moods library` is the catalog beside the library (the XML named on the command line, or the one truedat finds). Each word is read that way only when no folder or file of that name exists, and the run prints the path it resolved to. A folder scan covers everything under the folder, including files that are not in your MusicBee library; exclusion rules apply as in any scan.
 

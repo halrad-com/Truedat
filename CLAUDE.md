@@ -189,7 +189,9 @@ the hub's maintainers first.
     `found` (`found` and `notExamined` null until the walk finishes), `outcomes` (failed and missing first, up to
     1,000), `neverScanned` (`path`, `kind`, `reason`; up to 1,000, then `neverScannedOmitted`) and `otherFiles` (by
     extension). The walk skips hidden and system items and `._` files, and names a folder it cannot list and goes on;
-    the selected folder unreadable, or its drive gone, ends the run with exit 3.
+    the selected folder unreadable, or its drive gone, ends the run with exit 3. A selected folder that is not
+    there ends the run before any walk, with nothing read or written: exit 3 when its drive or share does not
+    answer, exit 2 when it does (`Program.AbsentKind`).
   - `analysis` has `tracks` and `behindThisBuild` (`Program.AnalysisCounts`), null when not known.
   - A `--defer-publish` run that left the files alone says `export.performed` false with message
     `publication-deferred`. One that published anyway (the catalog was never published from this store) records the

@@ -3964,8 +3964,7 @@ namespace Truedat
                 out var selectedRoots, out var missingFolder);
             if (missingFolder != null)
             {
-                var folderHint = PathCodepageHint(missingFolder, Directory.Exists);
-                Environment.ExitCode = RefuseScan(_storePath, $"Error: Folder not found: {missingFolder}" + (folderHint != null ? " — " + folderHint : ""), 1);
+                Environment.ExitCode = RefuseMissingFolder(missingFolder);
                 return;
             }
             // --folder reuses the --file-list worker code path entirely; the only
@@ -9448,6 +9447,45 @@ namespace Truedat
             }
             missing = null;
             return folders;
+        }
+
+        /// <summary>Why something named on the command line that is not there cannot be used. When the drive or share it sits on
+        /// does not answer, the source is out of reach; so is something that is there and may not be read. Something that is not
+        /// there, on a drive that answers, is a refusal. <paramref name="asked"/> is what asking for it threw, or null.</summary>
+        internal static Failure.Kind AbsentKind(string path, Func<string, bool> rootAnswers, Exception? asked = null)
+        {
+            string root;
+            try { root = ReachabilityRoot(Path.GetFullPath(path)); } catch { return Failure.Kind.Refused; }
+            if (root.Length > 0 && !rootAnswers(root)) return Failure.Kind.SourceUnreachable;
+            bool notThere = asked == null || asked is FileNotFoundException || asked is DirectoryNotFoundException;
+            return !notThere && (asked is IOException || asked is UnauthorizedAccessException) ? Failure.Kind.SourceUnreachable : Failure.Kind.Refused;
+        }
+
+        /// <summary>The one sentence for a selected folder that cannot be scanned.</summary>
+        internal static string MissingFolderSentence(string folder, Failure.Kind kind, string? why)
+        {
+            if (kind != Failure.Kind.SourceUnreachable) return $"Error: Folder not found: {folder}. Nothing was scanned.";
+            why = (why ?? "").Trim();
+            if (why.Length > 0 && !why.EndsWith(".", StringComparison.Ordinal)) why += ".";
+            return $"Error: Could not reach folder {folder}." + (why.Length > 0 ? " " + why : "") + " Nothing was scanned.";
+        }
+
+        /// <summary>A selected folder cannot be scanned, so the run ends before anything is read or written: as source
+        /// unreachable when its drive or share does not answer or the folder may not be read, as a refusal when it is simply
+        /// not there. Returns the exit code.</summary>
+        static int RefuseMissingFolder(string folder)
+        {
+            Exception? asked = null;
+            try { _ = File.GetAttributes(folder); } catch (Exception ex) { asked = ex; }
+            string rootWhy = "";
+            var kind = AbsentKind(folder, root => { bool up = ProbeRootReachable(root, out var why); if (!up) rootWhy = why; return up; }, asked);
+            string sentence = MissingFolderSentence(folder, kind, rootWhy.Length > 0 ? rootWhy : asked?.Message);
+            global::Truedat.Store.StoreLog.Debug($"selected folder not usable ({kind}): {folder}; asked: {asked?.GetType().Name ?? "answered"}; root: {(rootWhy.Length > 0 ? rootWhy : "answers")}");
+            int exit = RefuseScan(_storePath, sentence, Failure.ExitFor(kind));
+            Failure.Note(kind, sentence.Substring("Error: ".Length));
+            var hint = PathCodepageHint(folder, Directory.Exists);
+            if (hint != null) Console.Error.WriteLine(hint);
+            return exit;
         }
 
         /// <summary>The reason a folder walk gives for a folder it could not list.</summary>
