@@ -1,0 +1,137 @@
+{
+  "kind": "diffycat.comparison",
+  "version": 1,
+  "libraries": [
+    {
+      "id": "archive",
+      "machine": "Archive",
+      "root": "Music",
+      "capturedUtc": "2026-12-01T12:00:00Z",
+      "coverage": "complete",
+      "count": 4,
+      "issues": []
+    },
+    {
+      "id": "desktop",
+      "machine": "Desktop",
+      "root": "Media",
+      "capturedUtc": "2026-12-01T12:00:00Z",
+      "coverage": "complete",
+      "count": 3,
+      "issues": []
+    },
+    {
+      "id": "laptop",
+      "machine": "Laptop",
+      "root": "Audio",
+      "capturedUtc": "2026-12-01T12:00:00Z",
+      "coverage": "complete",
+      "count": 3,
+      "issues": []
+    }
+  ],
+  "rows": [
+    {
+      "id": "r1",
+      "library": "archive",
+      "path": "North Line/Orbit/01 Dawn.flac",
+      "state": "verified",
+      "sizeBytes": 15000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r2",
+      "library": "archive",
+      "path": "North Line/Orbit/02 Noon.flac",
+      "state": "verified",
+      "sizeBytes": 18000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r3",
+      "library": "archive",
+      "path": "North Line/Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 80000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r4",
+      "library": "archive",
+      "path": "Northline/Orbit/01 Dawn.flac",
+      "state": "verified",
+      "sizeBytes": 16000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r5",
+      "library": "desktop",
+      "path": "North Line/Orbit/01 Dawn.flac",
+      "state": "verified",
+      "sizeBytes": 15000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r6",
+      "library": "desktop",
+      "path": "North Line/Orbit/02 Noon.flac",
+      "state": "verified",
+      "sizeBytes": 18000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r7",
+      "library": "desktop",
+      "path": "North Line/Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 80000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r8",
+      "library": "laptop",
+      "path": "Northline/Orbit/01 Dawn.flac",
+      "state": "verified",
+      "sizeBytes": 15000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r9",
+      "library": "laptop",
+      "path": "Northline/Orbit/02 Noon.flac",
+      "state": "verified",
+      "sizeBytes": 18000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "id": "r10",
+      "library": "laptop",
+      "path": "Northline/Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 92000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    }
+  ],
+  "audioGroups": [
+    {
+      "source": "flac-frames",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "members": [
+        "r1",
+        "r4",
+        "r5",
+        "r8"
+      ]
+    },
+    {
+      "source": "flac-frames",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "members": [
+        "r2",
+        "r6",
+        "r9"
+      ]
+    }
+  ],
+  "conflicts": []
+}

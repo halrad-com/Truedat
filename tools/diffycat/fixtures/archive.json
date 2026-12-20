@@ -1,0 +1,45 @@
+{
+  "kind": "diffycat.inventory",
+  "version": 1,
+  "library": {
+    "id": "archive",
+    "machine": "Archive",
+    "root": "Music",
+    "capturedUtc": "2026-12-01T12:00:00Z",
+    "coverage": "complete",
+    "count": 4,
+    "issues": []
+  },
+  "rows": [
+    {
+      "path": "North Line/Orbit/01 Dawn.flac",
+      "state": "verified",
+      "sizeBytes": 15000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z",
+      "source": "flac-frames",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "path": "North Line/Orbit/02 Noon.flac",
+      "state": "verified",
+      "sizeBytes": 18000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z",
+      "source": "flac-frames",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "path": "North Line/Orbit/cover.jpg",
+      "state": "companion",
+      "sizeBytes": 80000,
+      "modifiedUtc": "2026-11-30T10:00:00Z"
+    },
+    {
+      "path": "Northline/Orbit/01 Dawn.flac",
+      "state": "verified",
+      "sizeBytes": 16000000,
+      "modifiedUtc": "2026-11-30T10:00:00Z",
+      "source": "flac-frames",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  ]
+}
