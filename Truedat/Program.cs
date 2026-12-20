@@ -1058,11 +1058,11 @@ namespace Truedat
             Console.WriteLine("                      (the batch saves one SMB round trip per cached track; this reverts it)");
             Console.WriteLine("  --no-bitusage       Suppress ComputeBitUsage (omits bitUsage JSON block)");
             Console.WriteLine("  --no-hf-analysis    Suppress ComputeHfAnalysis (omits hfEnergyRatio + hfSpectralStructure)");
-            Console.WriteLine("  --smfm              Read Sony 12-TONE (SMFM) tags. OFF by default: nothing picks or matches");
-            Console.WriteLine("                      on SMFM any more. Blocks already in the catalog are kept either way");
-            Console.WriteLine("                      (cache hits carry them forward). --refresh-smfm also turns it on.");
-            Console.WriteLine("  --no-smfm           Suppress every SMFM read, overriding --smfm / config `smfm` (omits");
-            Console.WriteLine("                      smfm* JSON fields on newly analysed tracks).");
+            Console.WriteLine("  --smfm              Read Sony 12-TONE (SMFM) tags. A library that already holds SMFM is read");
+            Console.WriteLine("                      with no flag; --smfm starts it for one that holds none. Values already");
+            Console.WriteLine("                      in the catalog are kept either way. --refresh-smfm also turns it on.");
+            Console.WriteLine("  --no-smfm           Read no SMFM, whatever the library holds and whatever --smfm / config");
+            Console.WriteLine("                      `smfm` say (omits smfm* JSON fields on newly analysed tracks).");
             Console.WriteLine("                      Refuses to run alongside --refresh-smfm (they contradict).");
             Console.WriteLine("  --edges             With --store: on every analysed track, also fold the first and last 30 s");
             Console.WriteLine("                      (loudness series, beats, key, texture, fades, PCM crest/transition) into");
@@ -3250,7 +3250,7 @@ namespace Truedat
             bool tagCaptureAsked = false, noTagCapture = false;     // --tag-capture / config tag-capture: keep what the files' tags declare in the store (off by default)
             bool deferPublish = false;                       // --defer-publish: this one-file run leaves the published files alone
             bool noPublish = false, publishTyped = false;   // --no-publish / --publish: the config key `publish`
-            bool smfmOn = false;                  // --smfm: read Sony SMFM tags (off by default since 2026-10-14; see ResolveNoSmfm)
+            bool smfmOn = false;                  // --smfm: read Sony SMFM tags for a library that holds none yet (see ResolveNoSmfm)
             bool pathsMode = false;   // --paths: read-only report of every path this run would use
             int statsDetailThreshold = 5;  // --stats-detail N: list per-file when catalog has < N tracks
             bool listReviewMode = false;  // --list-review: read-only, names what is in the review ledger (--stats counts it but cannot show it)
@@ -3920,6 +3920,7 @@ namespace Truedat
                 Environment.ExitCode = 1;
                 return;
             }
+            _smfmExcluded = _noSmfm;   // --no-smfm or the config key: kept apart from "not asked for", which the library's data can turn on
             _noSmfm = ResolveNoSmfm(smfmOn, _noSmfm, _refreshSmfm);
 
             if (selfTest)
@@ -4399,11 +4400,12 @@ namespace Truedat
 
                 var discoveredXml = ResolveITunesXml(xmlPath);
                 var pathEntries = CollectPaths(pathsCatalog!, File.Exists(discoveredXml) ? discoveredXml : null, string.IsNullOrEmpty(storePath) ? null : storePath, storeDir);
-                var features = FeaturesFor(pathEntries.Find(e => e.Key == "store")?.Path, Path.GetDirectoryName(Path.GetFullPath(pathsCatalog!)),
+                var features = FeaturesFor(pathEntries.Find(e => e.Key == "store")?.Path, pathsCatalog,
                     new global::Truedat.Store.LibraryFeatures.Inputs
                     {
                         StoreAsked = storePath != null, NoStore = noStore, EdgesConfigOff = ConfigSaysOff("edges"), NoEdges = noEdges,
                         TagsAsked = tagCaptureAsked, NoTags = noTagCapture, FingerprintsAsked = chromaprintAsked, NoFingerprints = noChromaprint,
+                        SmfmAsked = smfmOn || _refreshSmfm, NoSmfm = _smfmExcluded,
                     });
 
                 if (jsonOutput)
@@ -4449,7 +4451,7 @@ namespace Truedat
                                + $"  {new string(' ', width)}           ({e.Note})"));
                     }
                     Console.WriteLine();
-                    Console.WriteLine("Features (a scan keeps up what the library's store holds):");
+                    Console.WriteLine("Features (a scan keeps up what the library holds):");
                     foreach (var f in features) Console.WriteLine("  " + FeatureLine(f));
                 }
                 Environment.ExitCode = 0;
@@ -11362,10 +11364,10 @@ namespace Truedat
         /// data is newly added this scan, so the caller can surface a "+smfm" marker.
         /// Pass the prior entry's SmfmScores so the marker fires once (when the file first
         /// gains SMFM) instead of on every rescan of an already-tagged track.</summary>
-        /// <summary>Whether this run reads SMFM at all. Off unless asked (operator 2026-10-14): no consumer picks or matches
-        /// on it any more and nothing yet decodes what the slots mean, so it is parked dark — kept, opt-in, never removed by
-        /// a default. --smfm / config `smfm` / --refresh-smfm (an explicit re-read request) turn it on; --no-smfm wins.
-        /// Data already in a catalog is untouched either way: cache hits carry the block forward.</summary>
+        /// <summary>Whether this run reads SMFM, as far as the command line and the config file say. Off unless asked: --smfm, the
+        /// config key `smfm`, or --refresh-smfm (an explicit re-read request) turn it on; --no-smfm wins. A scan of a library
+        /// that already holds SMFM turns it on at its entry (<see cref="ContinueWhatTheLibraryHolds"/>) unless --no-smfm was
+        /// given. Data already in a catalog is untouched either way: cache hits carry it forward.</summary>
         internal static bool ResolveNoSmfm(bool smfm, bool noSmfm, bool refreshSmfm) => noSmfm || !(smfm || refreshSmfm);
 
         /// <summary>A typed --smfm must beat a config `no-smfm` (the command line wins over the file), and the parser alone
@@ -11512,6 +11514,9 @@ namespace Truedat
         /// declare with the inventory of their items (--tag-capture). Off stops the capture and the work it costs; it never
         /// removes what a store already holds.</summary>
         internal static bool _chromaprintOn, _tagCaptureOn, _chromaprintRefused, _tagCaptureRefused;
+
+        /// <summary><c>--no-smfm</c> or the config key <c>no-smfm</c> was given: SMFM is not read, whatever the library holds.</summary>
+        internal static bool _smfmExcluded;
 
         /// <summary>An opt-in is on when it was asked for (flag or config key) and its --no- flag was not given this run.</summary>
         internal static bool ResolveOptIn(bool asked, bool refused) => asked && !refused;
@@ -12447,8 +12452,9 @@ namespace Truedat
                 Console.WriteLine();
                 Console.WriteLine($"Note: {plan.WithData:N0} entr{(plan.WithData == 1 ? "y" : "ies")} will drop to the essentia-only mood head,");
                 Console.WriteLine("      which is the weaker one for valence. SMFM is read from the file's Sony tag,");
-                Console.WriteLine("      so a later analysis with --smfm of a file that still carries the block puts");
-                Console.WriteLine("      it back. SMFM is off by default, so without --smfm the removal stays.");
+                Console.WriteLine("      so a later analysis of a file that still carries the block puts it back when");
+                Console.WriteLine("      SMFM is read: with --smfm, or while the library still holds SMFM. Add");
+                Console.WriteLine("      --no-smfm to keep it out.");
             }
 
             if (dryRun)
@@ -15794,9 +15800,12 @@ namespace Truedat
 
         /// <summary>The features of one library for the --paths report: what its store holds, what its next scan keeps up given
         /// this command line and the install's config, and what this computer can do.</summary>
-        internal static List<global::Truedat.Store.LibraryFeatures.Feature> FeaturesFor(string? storePath, string? catalogDir, global::Truedat.Store.LibraryFeatures.Inputs inputs)
+        internal static List<global::Truedat.Store.LibraryFeatures.Feature> FeaturesFor(string? storePath, string? catalogPath, global::Truedat.Store.LibraryFeatures.Inputs inputs)
         {
+            string? catalogDir = null;
+            try { if (!string.IsNullOrEmpty(catalogPath)) catalogDir = Path.GetDirectoryName(Path.GetFullPath(catalogPath!)); } catch { }
             inputs.Held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            if (!inputs.Held.Store) inputs.CatalogSmfm = global::Truedat.Store.LibraryFeatures.CatalogHoldsSmfm(catalogPath);
             var sqlite = global::Truedat.Store.SqliteProbe.Probe();
             if (!sqlite.Ok) inputs.SqliteMissing = sqlite.Message ?? "SQLite is not available on this computer.";
             var extractor = FindTool("essentia_streaming_extractor_music.exe", AppDomain.CurrentDomain.BaseDirectory, catalogDir ?? "", Environment.CurrentDirectory);
@@ -15815,15 +15824,19 @@ namespace Truedat
         internal static string FeatureLine(global::Truedat.Store.LibraryFeatures.Feature f)
         {
             string held = f.Held == null ? "        " : f.Held.Value ? "held    " : "not held";
+            // A capture is removed with --purge. SMFM has an override instead, which is worth naming only while it is being read.
+            bool purged = f.TurnOff == null || f.TurnOff.StartsWith("--purge", StringComparison.Ordinal);
             string why = f.Why == "library" ? "the library holds it"
                 : f.Why == "asked" ? "asked for"
                 : f.Why == "default" ? "comes with the store"
-                : f.Why == "skipped" ? "skipped for this run"
+                : f.Why == "skipped" ? (purged ? "skipped for this run" : "kept out by " + f.TurnOff)
                 : f.Why == "needs-store" ? "needs the store"
                 : "turn on with " + f.TurnOn;
             return $"{f.Key.PadRight(11)}  {held}  {(f.Enabled ? "on " : "off")}  {why}"
                 + (f.Possible ? "" : "; cannot run here: " + f.WhyNot)
-                + (f.Held == true && f.TurnOff != null ? $" (remove with {f.TurnOff})" : "");
+                + (f.TurnOff == null ? ""
+                    : purged ? (f.Held == true ? $" (remove with {f.TurnOff})" : "")
+                    : f.Enabled ? $" (keep out with {f.TurnOff})" : "");
         }
 
         /// <summary>One row of the --paths report: what it is, where it resolved, whether it is
@@ -29373,7 +29386,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var seed = SettleDefaultStore(catalogPath, chunked, audit);
             lock (_perFileTagsReadLock) { _perFileTagsReadAt = null; _perFileTagsReadLoaded = false; }
             // Whichever way the store came to be in use (named, found, made just now), the scan keeps up what it holds.
-            if (seed != SeedResult.Refused && catalogPath != null) ContinueWhatTheLibraryHolds(_storePath, ConfigSaysOff("edges"));
+            if (seed != SeedResult.Refused && catalogPath != null) ContinueWhatTheLibraryHolds(_storePath, ConfigSaysOff("edges"), catalogPath);
             return seed;
         }
 
@@ -29514,11 +29527,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (storeCatalog != null) _edgesCompanionPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(storeCatalog)) ?? ".", global::Truedat.Edges.EdgeCompanion.FileName);
         }
 
-        /// <summary>What the library's store holds comes on for this scan: tag readings and fingerprints it already has, and
-        /// edges (<see cref="global::Truedat.Store.LibraryFeatures"/>). A --no- flag given on this run keeps its capture off.</summary>
-        internal static void ContinueWhatTheLibraryHolds(string? storePath, bool configEdgesOff)
+        /// <summary>What the library holds comes on for this scan: the tag readings and fingerprints its store already has, edges,
+        /// and SMFM (<see cref="global::Truedat.Store.LibraryFeatures"/>). A --no- flag given on this run keeps its capture off.</summary>
+        internal static void ContinueWhatTheLibraryHolds(string? storePath, bool configEdgesOff, string? catalogPath = null)
         {
             var held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            // SMFM is in the catalog too, so it does not wait for a store: the store answers when there is one, the catalog when not.
+            if (_noSmfm && !_smfmExcluded && (held.Store ? held.Smfm : global::Truedat.Store.LibraryFeatures.CatalogHoldsSmfm(catalogPath)))
+            {
+                _noSmfm = false;
+                global::Truedat.Store.StoreLog.Info("smfm: read, because the library holds SMFM");
+            }
             if (!held.Store) return;
             if (!_tagCaptureOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Tags, _tagCaptureRefused))
             {
@@ -31006,6 +31025,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static bool PerFileHitReadsTags(bool unchanged, Dictionary<string, DateTime>? readAt, string path, Func<string, FileStat> stat)
             => !unchanged || global::Truedat.Store.TagsReadIndex.NeedsRead(readAt, path, stat);
 
+        /// <summary>Whether a per-file scan's cache hit opens the file for its SMFM blocks: when its tags are read for the store, or
+        /// when <c>--refresh-smfm</c> asks, as in a library scan. An unchanged file is otherwise left closed.</summary>
+        internal static bool PerFileHitReadsSmfm(bool tagsRead, bool refreshSmfm) => tagsRead || refreshSmfm;
+
         /// <summary>The per-file scan modes' (--analyze-file, --file-list, --folder) hand-off to the store sink. They have no iTunes
         /// XML, so the entry's trackId is the default 0 that nobody observed: it is declared unobserved here, at the one hand-off, so
         /// the store keeps the XML id an iTunes-XML scan stored (keeper 099). Every other copy fact these modes read stays observed.</summary>
@@ -31016,8 +31039,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (_storePath != null)
             {
                 string file = key.Length >= 260 ? ExtendedLengthPath(key) : key;
-                if (PerFileHitReadsTags(unchanged, unchanged ? PerFileTagsReadAt() : null, key, _dirStats.Stat)) ReadTagsInto(entry, file);
-                ReadSmfmInto(entry, file);   // the store's SMFM blocks too, as a library scan's cache hit reads them (review 2026-12-11 N3)
+                bool tagsRead = PerFileHitReadsTags(unchanged, unchanged ? PerFileTagsReadAt() : null, key, _dirStats.Stat);
+                if (tagsRead) ReadTagsInto(entry, file);
+                if (PerFileHitReadsSmfm(tagsRead, _refreshSmfm)) ReadSmfmInto(entry, file);   // the store's SMFM blocks too, as a library scan's cache hit reads them
             }
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }

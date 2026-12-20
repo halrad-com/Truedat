@@ -144,7 +144,12 @@ Each is off until you ask, and each has a config key. None of these rows are in 
 A scan keeps up what the store already holds. Once a store has tag readings or fingerprints, every later scan of that library
 reads tags or computes fingerprints for new and changed files, with no flag and whatever the config file says. Edges work the
 same way. The off flag in the table skips one run and removes nothing. To stop for good, remove the capture with `--purge`.
-The SMFM payload and the edge arrays are different: each is kept only when the run or the config file asks.
+
+SMFM works the same way, with two differences. A library with no store counts too: a scan reads SMFM when its catalog
+already holds SMFM values. And `--no-smfm` is an override: on the command line it skips one run, and as the config key
+`no-smfm` it keeps SMFM out of every scan, whatever the library holds.
+
+The edge arrays are different: they are kept only when the run or the config file asks.
 
 `truedat --paths` lists, for one library, what its store holds, what the next scan will keep up, and what this computer can
 do. `truedat --paths --json` gives the same under `features`.
@@ -153,7 +158,7 @@ do. `truedat --paths --json` gives the same under `features`.
 |---|---|---|
 | `--tag-capture` | what each file's tags hold | `--no-tag-capture` |
 | `--chromaprint` | a Chromaprint fingerprint (needs `fpcalc.exe` beside truedat) | `--no-chromaprint` |
-| `--smfm` | the whole Sony SMFM payload | `--no-smfm` |
+| `--smfm` | the whole Sony SMFM payload (the decoded values go in `mbxmoods.json`) | `--no-smfm` |
 | `--edge-arrays` | the edges' series and vectors | `--no-edge-arrays` |
 
 To fill them for files already analyzed: `--verify --backfill` with the option on, or `--refresh-smfm` for SMFM. Edge arrays

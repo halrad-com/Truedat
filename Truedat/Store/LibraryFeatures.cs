@@ -7,15 +7,15 @@ using System.Text.Json;
 namespace Truedat.Store
 {
     /// <summary>What a library's own data holds, which is what a scan of it keeps up. A store that is there is used. Edges, tag
-    /// readings and fingerprints the store already holds are added to for new and changed files. The install's config is only the
-    /// default for a library that holds none yet; a flag turns one on; <c>--purge</c> is the only lasting off, and a <c>--no-</c>
-    /// flag skips one run.</summary>
+    /// readings, fingerprints and SMFM the library already holds are added to for new and changed files. The install's config is
+    /// only the default for a library that holds none yet; a flag turns one on; <c>--purge</c> is the only lasting off, and a
+    /// <c>--no-</c> flag skips one run. SMFM is also held by a catalog with no store, and <c>--no-smfm</c> is its override.</summary>
     internal static class LibraryFeatures
     {
         /// <summary>What the store at a path holds. All false when there is no store there, or it cannot be read.</summary>
         internal struct Held
         {
-            public bool Store, Edges, Tags, Fingerprints;
+            public bool Store, Edges, Tags, Fingerprints, Smfm;
         }
 
         internal static Held Read(string? storePath)
@@ -32,10 +32,58 @@ namespace Truedat.Store
                 // has no such row, so it is not read through to find none.
                 h.Fingerprints = Any(db, $"SELECT EXISTS (SELECT 1 FROM producer WHERE key = '{ChromaprintStore.ProducerKey}');")
                               && Any(db, $"SELECT EXISTS (SELECT 1 FROM value WHERE producer_key = '{ChromaprintStore.ProducerKey}');");
-                StoreLog.Debug($"library holds: edges {h.Edges}, tag readings {h.Tags}, fingerprints {h.Fingerprints} ({storePath})");
+                // The blocks first: an empty table answers at once, and a store that holds them usually holds the values too.
+                h.Smfm = Any(db, "SELECT EXISTS (SELECT 1 FROM smfm_copy);")
+                      || Any(db, "SELECT EXISTS (SELECT 1 FROM track_copy WHERE smfmScores IS NOT NULL);");
+                StoreLog.Debug($"library holds: edges {h.Edges}, tag readings {h.Tags}, fingerprints {h.Fingerprints}, smfm {h.Smfm} ({storePath})");
             }
             catch (Exception ex) { StoreLog.Debug("what the store holds was not read: " + ex.Message); }
             return h;
+        }
+
+        /// <summary>How much of a catalog file is read at a time when it is searched.</summary>
+        internal const int CatalogReadBlock = 64 * 1024;
+
+        /// <summary>Whether a catalog holds SMFM values for any track. For a library with no store: with one in use, the store
+        /// answers (<see cref="Read"/>).</summary>
+        internal static bool CatalogHoldsSmfm(string? catalogPath)
+        {
+            if (string.IsNullOrEmpty(catalogPath)) return false;
+            try
+            {
+                foreach (var file in CatalogArchive.CatalogFiles(catalogPath!))
+                    if (FileContains(file, SmfmKey)) { StoreLog.Debug("catalog holds smfm: " + file); return true; }
+            }
+            catch (Exception ex) { StoreLog.Debug("whether the catalog holds smfm was not read: " + ex.Message); }
+            return false;
+        }
+
+        /// <summary>The catalog's property name for a track's SMFM values, as it stands in the file. It is written only for a track
+        /// that has them.</summary>
+        static readonly byte[] SmfmKey = Encoding.ASCII.GetBytes("\"smfmScores\"");
+
+        /// <summary>Whether a file holds a run of bytes. Read a block at a time, keeping the end of each block so a match across two
+        /// blocks is found.</summary>
+        static bool FileContains(string path, byte[] what)
+        {
+            var buf = new byte[CatalogReadBlock + what.Length];
+            int kept = 0;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, CatalogReadBlock, FileOptions.SequentialScan);
+            while (true)
+            {
+                int read = fs.Read(buf, kept, CatalogReadBlock);
+                if (read <= 0) return false;
+                int have = kept + read;
+                for (int i = 0; i + what.Length <= have; i++)
+                {
+                    if (buf[i] != what[0]) continue;
+                    int j = 1;
+                    while (j < what.Length && buf[i + j] == what[j]) j++;
+                    if (j == what.Length) return true;
+                }
+                kept = Math.Min(what.Length - 1, have);
+                Buffer.BlockCopy(buf, have - kept, buf, 0, kept);
+            }
         }
 
         /// <summary>A table or column a store from an older schema does not have is a capture it does not hold.</summary>
@@ -57,15 +105,15 @@ namespace Truedat.Store
         /// <summary>One feature of a library, for a program that shows them to a person.</summary>
         internal sealed class Feature
         {
-            /// <summary><c>store</c>, <c>edges</c>, <c>tag-capture</c> or <c>chromaprint</c>.</summary>
+            /// <summary><c>store</c>, <c>edges</c>, <c>tag-capture</c>, <c>chromaprint</c> or <c>smfm</c>.</summary>
             public string Key = "";
             /// <summary>The library's data has it. Null when there is no store to hold it.</summary>
             public bool? Held;
             /// <summary>The next scan of this library keeps it up.</summary>
             public bool Enabled;
             /// <summary>Why it is on or off: <c>library</c> (the data holds it), <c>asked</c> (a flag or the install's config),
-            /// <c>default</c>, <c>off</c> (nothing asks), <c>skipped</c> (a --no- flag on this command line) or
-            /// <c>needs-store</c>.</summary>
+            /// <c>default</c>, <c>off</c> (nothing asks), <c>skipped</c> (its --no- flag, or for SMFM the config key
+            /// <c>no-smfm</c>) or <c>needs-store</c>.</summary>
             public string Why = "";
             /// <summary>This computer can do it.</summary>
             public bool Possible;
@@ -73,7 +121,8 @@ namespace Truedat.Store
             public string? WhyNot;
             /// <summary>The flag that turns it on for a library that does not hold it.</summary>
             public string TurnOn = "";
-            /// <summary>The command that removes it, which is the only lasting off. Null when there is none.</summary>
+            /// <summary>The command that removes it, which is the only lasting off; for SMFM, its override. Null when there is
+            /// none.</summary>
             public string? TurnOff;
         }
 
@@ -85,6 +134,9 @@ namespace Truedat.Store
             public bool EdgesConfigOff, NoEdges;
             public bool TagsAsked, NoTags;
             public bool FingerprintsAsked, NoFingerprints;
+            /// <summary><c>NoSmfm</c> is <c>--no-smfm</c> or the config key <c>no-smfm</c>. <c>CatalogSmfm</c> is whether the catalog
+            /// holds SMFM values, which counts only when there is no store.</summary>
+            public bool SmfmAsked, NoSmfm, CatalogSmfm;
             /// <summary>Null when SQLite is available; otherwise why not.</summary>
             public string? SqliteMissing;
             /// <summary>Null when the extractor can give edges; otherwise why not.</summary>
@@ -116,6 +168,20 @@ namespace Truedat.Store
                 Capture("tag-capture", storeOn, i.Held.Store, i.Held.Tags, i.TagsAsked, i.NoTags, i.SqliteMissing, "--tag-capture", "--purge tags"),
                 Capture("chromaprint", storeOn, i.Held.Store, i.Held.Fingerprints, i.FingerprintsAsked, i.NoFingerprints,
                     i.SqliteMissing ?? i.FingerprintToolMissing, "--chromaprint", "--purge chromaprint"),
+                Smfm(i),
+            };
+        }
+
+        /// <summary>SMFM needs no store: the catalog holds its values too. With a store there the store answers; with none, the
+        /// catalog. <c>--no-smfm</c> (also a config key) is its override, and wins over held and asked.</summary>
+        static Feature Smfm(Inputs i)
+        {
+            bool held = i.Held.Store ? i.Held.Smfm : i.CatalogSmfm;
+            return new Feature
+            {
+                Key = "smfm", Held = held, Enabled = Keeps(i.SmfmAsked, held, i.NoSmfm),
+                Why = i.NoSmfm ? "skipped" : held ? "library" : i.SmfmAsked ? "asked" : "off",
+                Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm",
             };
         }
 

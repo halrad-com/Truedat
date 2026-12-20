@@ -7,7 +7,7 @@ For each track it records:
 - **Acoustic features** — when [Essentia](https://essentia.upf.edu/) is present, truedat runs it and keeps the feature set listed under [Extracted Features](#extracted-features). Truedat writes features, not an interpretation: valence and arousal are worked out downstream by MBXHub. Essentia is a separate AGPL tool, run if found; this project supplies a 64-bit build (see [Essentia Builds](#essentia-builds)).
 - **Identity** — `fingerprint.v1` (file size, path tail, audio properties, a 64 KB head MD5, and the LAME tag block for MP3), `audioStreamSha256` (SHA-256 over the audio region; survives moves, renames and tag edits), and an optional whole-file MD5 (`--file-md5`).
 - **Authenticity signals** — `bitUsage` (catches 16-bit audio padded into a 24-bit file), `hfEnergyRatio` and `hfSpectralStructure` (catch upsampled "hi-res"), and the MP3 LAME tag (transcode detection), summed up in the `truedat` verdict block.
-- **Sony SMFM (12 TONE / SensMe)**, optionally — Sony's own analysis when it is already embedded in a file. **Off by default**; read only with `--smfm` (or `truedat --config smfm true`).
+- **Sony SMFM (12 TONE / SensMe)**, optionally — Sony's own analysis when it is already embedded in a file. Off until you ask with `--smfm` (or `truedat --config smfm true`). Once a library holds any, every scan reads it; `--no-smfm` keeps it out.
 
 Around that sit the library-scale operations: incremental, cache-aware scanning, `--verify` / `--verify --backfill`, `--merge-moods`, multi-machine `--chunk M/N`, `--hash-only`, duplicate reports, exclusion rules, and an optional SQLite store.
 
@@ -56,9 +56,9 @@ Output: `mbxmoods.json`, next to the XML file.
 
 The catalog commands (`--stats`, `--prune-excluded`, `--list-speech`, `--list-smfm`, `--list-missing-smfm`, `--list-formats`, `--snapshot`, `--compact` / `--prettify`, `--restore`, `--verify`, `--verify --quick`, `--verify-coverage`) find `mbxmoods.json` the same way, and the exclusion file follows the catalog. So a bare `truedat --stats` means the same library a bare `truedat` scan does.
 
-**`truedat --paths`** prints every path a run would use (catalog, sidecar, exclusion file, playlist, logs, lists, staging, store), whether each exists, and which step found the catalog. It writes nothing. Run it first when something looks wrong.
+**`truedat --paths`** prints every path a run would use (catalog, sidecar, exclusion file, playlist, logs, lists, staging, store), whether each exists, and which step found the catalog. It ends with the library's features: the store, edges, tag capture, fingerprints and SMFM, with what the library holds, what the next scan will keep up, and what this computer can do. It writes nothing. Run it first when something looks wrong.
 
-`truedat --paths --json` prints the same as JSON. It also lists the file types truedat never analyzes, under `analysis.neverAnalyzed` (DSD, video and playlist files, such as `.dsf`, `.mp4` and `.m3u`). A program that hands files to truedat can leave those out.
+`truedat --paths --json` prints the same as JSON. It also lists the file types truedat never analyzes, under `analysis.neverAnalyzed` (DSD, video and playlist files, such as `.dsf`, `.mp4` and `.m3u`). A program that hands files to truedat can leave those out. The features are under `features`, one object each, with the flag that turns each one on.
 
 ## What It Does
 
@@ -207,7 +207,7 @@ Scans the library for file names that cause trouble and reports:
 
 The store is a SQLite file, `truedat.db`, beside the catalog. It holds everything `mbxmoods.json` holds and more: one audio description per recording, one row of file facts per copy, a record of every run and failure, edges, what each file's tags declare, each file's length by source, and an optional Chromaprint fingerprint. It uses the SQLite that ships with Windows 10 and 11 — nothing to install.
 
-**Off by default.** A scan makes or uses a store when you ask: `--store`, `--store-dir`, or `truedat --config store true`. A store that already exists at the default location is used without asking. When a library already has a catalog, the store is filled from it first (no audio is read), so it never holds only the tracks one run analyzed. `--no-store` / `--no-edges` turn it off for one run. Only a scan makes a store; read and maintenance commands never do, nor does a per-file mode without `--moods`. A `--chunk` scan makes its own store, named for the machine. If SQLite is not available or the first fill fails, the scan runs without a store and says why.
+**Off by default.** A scan makes or uses a store when you ask: `--store`, `--store-dir`, or `truedat --config store true`. A store that already exists at the default location is used without asking, whatever the config file says. A scan keeps up what the store holds: once it has tag readings, fingerprints or edges, later scans add them for new and changed files with no flag. When a library already has a catalog, the store is filled from it first (no audio is read), so it never holds only the tracks one run analyzed. `--no-store` / `--no-edges` turn it off for one run. Only a scan makes a store; read and maintenance commands never do, nor does a per-file mode without `--moods`. A `--chunk` scan makes its own store, named for the machine. If SQLite is not available or the first fill fails, the scan runs without a store and says why.
 
 **With a store in use, the store is the authority.** A scan records every change into it and writes `mbxmoods.json`, the `.mbxs` sidecar and `mbxedges.v1.json` from it together, at its five-minute saves and at the end. The catalog-changing commands (`--fixup`, `--remap`, `--verify --backfill`, `--migrate`, `--strip-smfm`, `--prune-entry`, `--prune-excluded`, `--merge-moods`, `--restore`) do the same. A store and a catalog that disagree stop the run and name the command that settles it. Whether MBXHub reads the store or the files is a setting, `truedat.readStore`, under Truedat in MBXHub's settings.
 
@@ -246,7 +246,7 @@ truedat.exe --stats --store
 truedat.exe --duplicates --store
 ```
 
-**Edges (`--edges`).** With a store, a scan folds the first and last 30 seconds of each track it analyzes into the store: loudness, beats and tempo, a key vote, texture, fades and silence, and (with ffmpeg) the RMS crest and the transition into silence. Edges come on with a store unless `--no-edges` or config `edges false`. They need extractor build `output-x64.5` or later; a typed `--edges` on an older one stops the run, otherwise edges are skipped with a note. Nothing is written to `mbxmoods.json`. By default the store keeps the edge's scalars and chroma; `--edge-arrays` (config `edge-arrays`) also keeps the series, beats and vectors, and what was captured stays until `--purge edge-arrays [--dry-run]`. In `--analyze-file` and `--file-list`, edges need `--moods`.
+**Edges (`--edges`).** With a store, a scan folds the first and last 30 seconds of each track it analyzes into the store: loudness, beats and tempo, a key vote, texture, fades and silence, and (with ffmpeg) the RMS crest and the transition into silence. Edges come on with a store. `--no-edges` skips one run, and config `edges false` keeps them off only for a store that holds none. They need extractor build `output-x64.5` or later; a typed `--edges` on an older one stops the run, otherwise edges are skipped with a note. Nothing is written to `mbxmoods.json`. By default the store keeps the edge's scalars and chroma; `--edge-arrays` (config `edge-arrays`) also keeps the series, beats and vectors, and what was captured stays until `--purge edge-arrays [--dry-run]`. In `--analyze-file` and `--file-list`, edges need `--moods`.
 
 Edges can only be folded while the extractor reads the audio, so a cache hit folds nothing. **`--refresh`** closes the gap: tracks the store lists without edges are analyzed again by the normal scan. `--budget 90s|30m|2h|1h30m` makes a library scan finish the tracks in hand, save and exit after that long; run the same command again to continue.
 
@@ -327,8 +327,9 @@ Scanning
   --no-quick-cache        Always take the full audio-hash check for a file whose size or time changed
   --no-bitusage           Do not measure bitUsage
   --no-hf-analysis        Do not measure hfEnergyRatio / hfSpectralStructure
-  --smfm / --no-smfm      Read Sony SMFM tags (off by default; config key smfm). --no-smfm wins, and is
-                          refused beside --refresh-smfm. Blocks already in the catalog are kept either way.
+  --smfm / --no-smfm      Read Sony SMFM tags (config key smfm). A library that already holds SMFM is read
+                          with no flag. --no-smfm (config key no-smfm) wins over both, and is refused
+                          beside --refresh-smfm. Values already in the catalog are kept either way.
                           With a store, the whole SMFM payload is kept there too, block by block (view smfm);
                           --verify --backfill fills it for files analyzed earlier.
   --file-md5              Keep the whole-file fileMd5 field (off by default; --migrate strips stored values)
@@ -487,7 +488,7 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 **Optional tools**, beside `truedat.exe` or on PATH:
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
-- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. truedat sends it nowhere.
+- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. truedat sends it nowhere.
 
 ### Started by another program (`--progress`, `--control`)
 
@@ -1017,7 +1018,7 @@ For MP3 entries, `fingerprint.v1` also carries a nested `mp3LameTag` block when 
 
 ### Sony SMFM (12-TONE)
 
-**Off by default.** SMFM is read only with `--smfm`, config `smfm`, or `--refresh-smfm`; `--no-smfm` overrides all three. Blocks already in a catalog are kept, so turning it off removes nothing.
+SMFM is off for a library that holds none, until `--smfm`, config `smfm` or `--refresh-smfm` asks. Once a library holds SMFM, every scan reads it for new and changed files with no flag. `--no-smfm` skips one run, and the config key `no-smfm` keeps it out for good; both win over everything else. Values already in a catalog are kept, so turning it off removes nothing.
 
 When a file carries a Sony SMFM block (embedded by Sony Music Center) and SMFM is on, truedat reads it from the header and writes `smfmScores` (10 raw slot scores, 0–255), `smfmChannel` (the index of the highest slot, not a mood name) and `smfmBpm`. The older `sensme*` key names are still read, and `--migrate` converts them.
 

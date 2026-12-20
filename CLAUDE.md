@@ -48,9 +48,12 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   the config says. At every scan's entry `Program.ContinueWhatTheLibraryHolds` turns on tag reading and fingerprints
   when the store already holds some, and edges for any store in use (a store with no edges under config `edges false`
   is the one exception). A flag or config key turns a capture on for a library that holds none; a `--no-` flag skips one
-  run; `--purge` is the only lasting off. Never add a stored setting that can disagree with the data. SMFM and edge
-  arrays are not part of this: they stay per run. A per-file scan reads an unchanged file's tags only where the store
-  lacks them (`PerFileHitReadsTags`), as a library scan does.
+  run; `--purge` is the only lasting off. Never add a stored setting that can disagree with the data. SMFM follows the
+  data too: it is read when the store holds SMFM values or blocks, or, with no store, when the catalog holds
+  `smfmScores` (`LibraryFeatures.CatalogHoldsSmfm`). `--no-smfm` and the config key `no-smfm` are its override and win
+  over everything (`Program._smfmExcluded`). Edge arrays are not part of this: they stay per run. A per-file scan reads
+  an unchanged file's tags only where the store lacks them (`PerFileHitReadsTags`), and opens it for SMFM only then or
+  under `--refresh-smfm` (`PerFileHitReadsSmfm`), as a library scan does.
 - **`--purge <capture> [--dry-run]` is the only way to remove a capture** (`chromaprint`, `tags`, `edges`, `edge-arrays`,
   `smfm`; `Store/PurgeCommand.cs`). What a capture owns comes from `StoreSize.Map`, the same table `--store-info`'s
   size-by-feature block reads; a new table must be placed in a feature or the self-test fails. The capture's runs and
@@ -197,10 +200,11 @@ the hub's maintainers first.
 - **The hub checks `--help all` for the line `--folder <dir> [--folder <dir> ...]`** to know a build takes several
   folders (pinned by a self-test). Rewording it sends the hub back to one folder a run.
 - **`--paths --json`** publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
-  (`NeverAnalyzedExtensions`), and `features`: one object for each of `store`, `edges`, `tag-capture` and `chromaprint`
-  with `key`, `held` (null with no store), `enabled`, `why` (`library`, `asked`, `default`, `off`, `skipped`,
-  `needs-store`), `possible`, `whyNot`, `turnOn` and `turnOff` (`LibraryFeatures.Json`). The field names and the `why`
-  words are fixed.
+  (`NeverAnalyzedExtensions`), and `features`: one object for each of `store`, `edges`, `tag-capture`, `chromaprint`
+  and `smfm`, in that order, with `key`, `held` (null for a store capture with no store; never null for `store` or
+  `smfm`), `enabled`, `why` (`library`, `asked`, `default`, `off`, `skipped`, `needs-store`), `possible`, `whyNot`,
+  `turnOn` and `turnOff` (`LibraryFeatures.Json`). `turnOff` is a `--purge` command, except for `smfm`, where it is
+  `--no-smfm`. The field names and the `why` words are fixed.
 - **`--progress <path>` and `--control <path>`.** The progress document's field names and states (`running`, `pausing`,
   `paused`, `stopping`, `finished`, `stopped`, `failed`) and the control words (`pause`, `continue`, `stop`) are fixed.
   `etaSeconds` is null when there is no honest estimate. `updatedUtc` keeps moving while paused. Each write goes to a

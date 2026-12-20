@@ -19,10 +19,12 @@ namespace Truedat
             Console.WriteLine("Library features: a scan keeps up what the library holds");
             TestRules(assert);
             TestRead(assert);
+            TestCatalog(assert);
             TestContinue(assert);
             TestList(assert);
             TestJson(assert);
             TestPerFileHit(assert);
+            TestPerFileSmfm(assert);
             TestReport(assert);
         }
 
@@ -100,6 +102,36 @@ namespace Truedat
             assert(!LibraryFeatures.KeepsEdges(storeInUse: false, held: false, skippedThisRun: false, configOff: false), "features: no store in use means no edges");
         }
 
+        static void Exec(string store, string sql)
+        {
+            using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            os.Db.Exec(sql);
+        }
+
+        /// <summary>A library with no store holds SMFM when its catalog does.</summary>
+        static void TestCatalog(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                string without = Path.Combine(dir, "without.json"), with = Path.Combine(dir, "with.json"), edge = Path.Combine(dir, "edge.json");
+                File.WriteAllText(without, "{\"tracks\":{\"a\":{\"bpm\":120,\"smfm\":\"no\"}}}");
+                File.WriteAllText(with, "{\"tracks\":{\"a\":{\"bpm\":120,\"smfmScores\":[1,2]}}}");
+                // The key lies across the end of the first block read.
+                File.WriteAllText(edge, new string(' ', LibraryFeatures.CatalogReadBlock - 5) + "\"smfmScores\":[1]");
+                assert(!LibraryFeatures.CatalogHoldsSmfm(without), "features catalog: a catalog with no SMFM values holds none");
+                assert(LibraryFeatures.CatalogHoldsSmfm(with), "features catalog: a catalog with SMFM values holds SMFM");
+                assert(LibraryFeatures.CatalogHoldsSmfm(edge), "features catalog: values written across two reads of the file are still found");
+                assert(!LibraryFeatures.CatalogHoldsSmfm(Path.Combine(dir, "absent.json")) && !LibraryFeatures.CatalogHoldsSmfm(null), "features catalog: no catalog holds none");
+                string split = Path.Combine(dir, "split.json");
+                File.WriteAllText(split + ".1", "{\"tracks\":{\"a\":{\"bpm\":120}}}");
+                File.WriteAllText(split + ".2", "{\"tracks\":{\"b\":{\"smfmScores\":[3]}}}");
+                assert(LibraryFeatures.CatalogHoldsSmfm(split), "features catalog: a catalog kept in numbered parts is read part by part");
+            }
+            catch (Exception ex) { assert(false, "features catalog: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
         static void TestRead(Action<bool, string> assert)
         {
             var dir = NewDir();
@@ -113,6 +145,16 @@ namespace Truedat
                 var store = SeedBare(dir);
                 var bare = LibraryFeatures.Read(store);
                 assert(bare.Store && !bare.Edges && !bare.Tags && !bare.Fingerprints, "features read: a store with only the analysis holds the store and no capture (" + Show(bare) + ")");
+
+                assert(!bare.Smfm, "features read: a store with no SMFM values and no SMFM blocks holds none");
+                Exec(store, "UPDATE track_copy SET smfmScores = x'0100000002000000' WHERE location_id = (SELECT min(location_id) FROM track_copy);");
+                assert(LibraryFeatures.Read(store).Smfm, "features read: SMFM values in the store are seen");
+                Exec(store, "UPDATE track_copy SET smfmScores = NULL;");
+                assert(!LibraryFeatures.Read(store).Smfm, "features read: SMFM values that were removed are no longer held");
+                Exec(store, "INSERT INTO smfm_copy (location_id, carrier, bytes, read_utc) SELECT min(id), 'flac', 4, '2026-01-01T00:00:00Z' FROM track_location;");
+                assert(LibraryFeatures.Read(store).Smfm, "features read: SMFM blocks in the store are seen");
+                Exec(store, "DELETE FROM smfm_copy;");
+                assert(!LibraryFeatures.Read(store).Smfm, "features read: SMFM blocks that were removed are no longer held");
 
                 AddTags(store);
                 var t = LibraryFeatures.Read(store);
@@ -145,8 +187,10 @@ namespace Truedat
             var dir = NewDir();
             bool tags = Program._tagCaptureOn, tagsNo = Program._tagCaptureRefused, fp = Program._chromaprintOn, fpNo = Program._chromaprintRefused;
             bool edges = Program._stageOpts.Edges, edgesSoft = Program._edgesFromConfig, noEdges = Program._noEdgesTyped;
-            void Reset(bool noTags = false, bool noFp = false, bool noEdge = false)
+            bool noSmfm = Program._noSmfm, smfmExcluded = Program._smfmExcluded;
+            void Reset(bool noTags = false, bool noFp = false, bool noEdge = false, bool excludeSmfm = false)
             {
+                Program._noSmfm = true; Program._smfmExcluded = excludeSmfm;
                 Program._tagCaptureOn = false; Program._tagCaptureRefused = noTags;
                 Program._chromaprintOn = false; Program._chromaprintRefused = noFp;
                 Program._stageOpts.Edges = false; Program._edgesFromConfig = false; Program._noEdgesTyped = noEdge;
@@ -175,6 +219,30 @@ namespace Truedat
                 assert(!Program._tagCaptureOn && !Program._chromaprintOn && !Program._stageOpts.Edges,
                     "features scan: --no-tag-capture, --no-chromaprint and --no-edges each skip one run");
 
+                // SMFM: the store decides when one is in use, the catalog when there is none, and --no-smfm wins.
+                string smfmCatalog = Path.Combine(dir, "with.json"), plainCatalog = Path.Combine(dir, "without.json");
+                File.WriteAllText(smfmCatalog, "{\"tracks\":{\"a\":{\"smfmScores\":[1,2]}}}");
+                File.WriteAllText(plainCatalog, "{\"tracks\":{\"a\":{\"bpm\":120}}}");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, smfmCatalog);
+                assert(Program._noSmfm, "features scan: with a store in use that holds no SMFM, SMFM stays off whatever a catalog file says");
+                Exec(store, "UPDATE track_copy SET smfmScores = x'0100000002000000' WHERE location_id = (SELECT min(location_id) FROM track_copy);");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, plainCatalog);
+                assert(!Program._noSmfm, "features scan: a store that holds SMFM has SMFM read with no flag");
+                Reset(excludeSmfm: true);
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, plainCatalog);
+                assert(Program._noSmfm, "features scan: --no-smfm keeps SMFM off for a library that holds it");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(null, configEdgesOff: false, smfmCatalog);
+                assert(!Program._noSmfm && !Program._tagCaptureOn && !Program._stageOpts.Edges, "features scan: with no store, a catalog that holds SMFM has SMFM read, and nothing else comes on");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(null, configEdgesOff: false, plainCatalog);
+                assert(Program._noSmfm, "features scan: with no store and no SMFM in the catalog, SMFM stays off");
+                Reset(excludeSmfm: true);
+                Program.ContinueWhatTheLibraryHolds(null, configEdgesOff: false, smfmCatalog);
+                assert(Program._noSmfm, "features scan: --no-smfm keeps SMFM off for a catalog that holds it");
+
                 Reset();
                 Program.ContinueWhatTheLibraryHolds(Path.Combine(dir, "absent.db"), configEdgesOff: false);
                 assert(!Program._tagCaptureOn && !Program._chromaprintOn && !Program._stageOpts.Edges, "features scan: no store, nothing turned on");
@@ -187,6 +255,7 @@ namespace Truedat
             {
                 Program._tagCaptureOn = tags; Program._tagCaptureRefused = tagsNo; Program._chromaprintOn = fp; Program._chromaprintRefused = fpNo;
                 Program._stageOpts.Edges = edges; Program._edgesFromConfig = edgesSoft; Program._noEdgesTyped = noEdges;
+                Program._noSmfm = noSmfm; Program._smfmExcluded = smfmExcluded;
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
@@ -197,7 +266,24 @@ namespace Truedat
         static void TestList(Action<bool, string> assert)
         {
             var none = LibraryFeatures.List(new LibraryFeatures.Inputs());
-            assert(string.Join(",", none.Select(f => f.Key)) == "store,edges,tag-capture,chromaprint", "features list: the four features, in order (" + string.Join(",", none.Select(f => f.Key)) + ")");
+            assert(string.Join(",", none.Select(f => f.Key)) == "store,edges,tag-capture,chromaprint,smfm", "features list: the five features, in order (" + string.Join(",", none.Select(f => f.Key)) + ")");
+            assert(Find(none, "smfm") is LibraryFeatures.Feature m0 && m0.Held == false && !m0.Enabled && m0.Why == "off" && m0.Possible && m0.TurnOn == "--smfm" && m0.TurnOff == "--no-smfm",
+                "features list: SMFM a library does not hold is off, possible, and names its flag and its override (" + Line(Find(none, "smfm")) + ")");
+            var smfmCatalog = LibraryFeatures.List(new LibraryFeatures.Inputs { CatalogSmfm = true });
+            assert(Find(smfmCatalog, "smfm") is LibraryFeatures.Feature m1 && m1.Held == true && m1.Enabled && m1.Why == "library",
+                "features list: with no store, SMFM the catalog holds is kept up (" + Line(Find(smfmCatalog, "smfm")) + ")");
+            var smfmStore = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true, Smfm = true } });
+            assert(Find(smfmStore, "smfm") is LibraryFeatures.Feature m2 && m2.Held == true && m2.Enabled && m2.Why == "library",
+                "features list: SMFM the store holds is kept up (" + Line(Find(smfmStore, "smfm")) + ")");
+            var smfmStoreOnly = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true }, CatalogSmfm = true });
+            assert(Find(smfmStoreOnly, "smfm") is LibraryFeatures.Feature m3 && m3.Held == false && !m3.Enabled,
+                "features list: with a store in use the store decides, not a catalog file (" + Line(Find(smfmStoreOnly, "smfm")) + ")");
+            var smfmSkipped = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true, Smfm = true }, SmfmAsked = true, NoSmfm = true });
+            assert(Find(smfmSkipped, "smfm") is LibraryFeatures.Feature m4 && m4.Held == true && !m4.Enabled && m4.Why == "skipped",
+                "features list: --no-smfm wins over held and asked (" + Line(Find(smfmSkipped, "smfm")) + ")");
+            var smfmAsked = LibraryFeatures.List(new LibraryFeatures.Inputs { SmfmAsked = true });
+            assert(Find(smfmAsked, "smfm") is LibraryFeatures.Feature m5 && m5.Held == false && m5.Enabled && m5.Why == "asked",
+                "features list: --smfm turns SMFM on for a library that holds none, store or not (" + Line(Find(smfmAsked, "smfm")) + ")");
             var s = Find(none, "store"); var e = Find(none, "edges"); var t = Find(none, "tag-capture"); var c = Find(none, "chromaprint");
             assert(s != null && s.Held == false && !s.Enabled && s.Why == "off" && s.Possible && s.TurnOn == "--store" && s.TurnOff == null,
                 "features list: a library with no store and nothing asked: the store is off and possible (" + Line(s) + ")");
@@ -240,7 +326,9 @@ namespace Truedat
                 "features list: --no-store skips the store for one run and the captures with it (" + Line(Find(skipped, "store")) + " / " + Line(Find(skipped, "edges")) + ")");
 
             var noSqlite = LibraryFeatures.List(new LibraryFeatures.Inputs { SqliteMissing = "SQLite is not available.", EdgesMissing = "The extractor was not found." });
-            assert(noSqlite.Count == 4 && noSqlite.All(f => !f.Possible && f.WhyNot == "SQLite is not available."), "features list: without SQLite nothing is possible, and each says why");
+            assert(noSqlite.Count == 5 && noSqlite.Where(f => f.Key != "smfm").All(f => !f.Possible && f.WhyNot == "SQLite is not available.")
+                && Find(noSqlite, "smfm") is LibraryFeatures.Feature ms && ms.Possible && ms.WhyNot == null,
+                "features list: without SQLite nothing that needs the store is possible, and each says why; SMFM still is");
             var noExtractor = LibraryFeatures.List(new LibraryFeatures.Inputs { EdgesMissing = "The extractor was not found." });
             assert(Find(noExtractor, "edges") is LibraryFeatures.Feature ne && !ne.Possible && ne.WhyNot == "The extractor was not found."
                 && Find(noExtractor, "store") is LibraryFeatures.Feature ns && ns.Possible && ns.WhyNot == null, "features list: edges say why they are not possible; the store is");
@@ -265,6 +353,14 @@ namespace Truedat
             assert(Program.PerFileHitReadsTags(true, index, @"D:\m\read.flac", lyricsNewer), "features per-file: a lyrics file written since the read has the tags read again");
         }
 
+        /// <summary>A per-file scan's cache hit opens the file for SMFM when its tags are read or --refresh-smfm asks.</summary>
+        static void TestPerFileSmfm(Action<bool, string> assert)
+        {
+            assert(!Program.PerFileHitReadsSmfm(tagsRead: false, refreshSmfm: false), "features per-file: an unchanged file is not opened for SMFM again");
+            assert(Program.PerFileHitReadsSmfm(tagsRead: false, refreshSmfm: true), "features per-file: --refresh-smfm reads an unchanged file's SMFM");
+            assert(Program.PerFileHitReadsSmfm(tagsRead: true, refreshSmfm: false), "features per-file: a hit whose tags are read has its SMFM read too");
+        }
+
         /// <summary>The report's own step: the store is read, and each feature is one line a person can act on.</summary>
         static void TestReport(Action<bool, string> assert)
         {
@@ -273,19 +369,29 @@ namespace Truedat
             {
                 var store = SeedBare(dir);
                 AddTags(store);
-                var l = Program.FeaturesFor(store, dir, new LibraryFeatures.Inputs { EdgesConfigOff = true });
+                var l = Program.FeaturesFor(store, Path.Combine(dir, "mbxmoods.json"), new LibraryFeatures.Inputs { EdgesConfigOff = true });
                 var s = Find(l, "store"); var t = Find(l, "tag-capture"); var c = Find(l, "chromaprint"); var e = Find(l, "edges");
                 assert(s != null && s.Held == true && s.Enabled && s.Possible, "features report: the store that is there is held, on and possible (" + Line(s) + ")");
                 assert(t != null && t.Held == true && t.Enabled && t.Why == "library", "features report: the tag readings in the store are seen (" + Line(t) + ")");
                 assert(c != null && c.Held == false && !c.Enabled && e != null && e.Held == false && !e.Enabled, "features report: what the store does not hold and nothing asks for is off");
-                var absent = Program.FeaturesFor(Path.Combine(dir, "absent.db"), dir, new LibraryFeatures.Inputs());
+                File.WriteAllText(Path.Combine(dir, "with.json"), "{\"tracks\":{\"a\":{\"smfmScores\":[1,2]}}}");
+                var absent = Program.FeaturesFor(Path.Combine(dir, "absent.db"), Path.Combine(dir, "with.json"), new LibraryFeatures.Inputs());
                 assert(Find(absent, "store") is LibraryFeatures.Feature a && a.Held == false && !a.Enabled, "features report: a library with no store says so");
+                assert(Find(absent, "smfm") is LibraryFeatures.Feature am && am.Held == true && am.Enabled && am.Why == "library",
+                    "features report: with no store, the catalog's SMFM is seen (" + Line(Find(absent, "smfm")) + ")");
+                assert(Find(l, "smfm") is LibraryFeatures.Feature lm && lm.Held == false && !lm.Enabled, "features report: a store with no SMFM says so");
 
                 string line = t == null ? "" : Program.FeatureLine(t);
                 assert(line.StartsWith("tag-capture  held      on   the library holds it", StringComparison.Ordinal) && line.Contains("(remove with --purge tags)"),
                     "features report: a held capture's line says held, on, why, and how to remove it: " + line);
                 string off = Program.FeatureLine(new LibraryFeatures.Feature { Key = "chromaprint", Held = false, Why = "off", Possible = false, WhyNot = "fpcalc.exe was not found.", TurnOn = "--chromaprint", TurnOff = "--purge chromaprint" });
                 assert(off == "chromaprint  not held  off  turn on with --chromaprint; cannot run here: fpcalc.exe was not found.", "features report: a capture that is off says how to turn it on and why it cannot run: " + off);
+                string smfmOn = Program.FeatureLine(new LibraryFeatures.Feature { Key = "smfm", Held = true, Enabled = true, Why = "library", Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm" });
+                assert(smfmOn == "smfm         held      on   the library holds it (keep out with --no-smfm)", "features report: SMFM that is read names its override: " + smfmOn);
+                string smfmOut = Program.FeatureLine(new LibraryFeatures.Feature { Key = "smfm", Held = true, Enabled = false, Why = "skipped", Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm" });
+                assert(smfmOut == "smfm         held      off  kept out by --no-smfm", "features report: SMFM kept out says what keeps it out: " + smfmOut);
+                string smfmNone = Program.FeatureLine(new LibraryFeatures.Feature { Key = "smfm", Held = false, Enabled = false, Why = "off", Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm" });
+                assert(smfmNone == "smfm         not held  off  turn on with --smfm", "features report: SMFM a library holds none of says how to turn it on: " + smfmNone);
             }
             catch (Exception ex) { assert(false, "features report: " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }
@@ -301,8 +407,10 @@ namespace Truedat
                 }));
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
-                assert(root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 4, "features json: an array of the four features");
-                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 4) return;
+                assert(root.ValueKind == JsonValueKind.Array && root.GetArrayLength() == 5, "features json: an array of the five features");
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() != 5) return;
+                assert(root[4].GetProperty("key").GetString() == "smfm" && root[4].GetProperty("held").ValueKind == JsonValueKind.False && root[4].GetProperty("turnOff").GetString() == "--no-smfm",
+                    "features json: SMFM is the fifth, and its held is never null");
                 var names = new[] { "key", "held", "enabled", "why", "possible", "whyNot", "turnOn", "turnOff" };
                 assert(root.EnumerateArray().All(f => string.Join(",", f.EnumerateObject().Select(p => p.Name)) == string.Join(",", names)),
                     "features json: every feature has the same eight fields, in order");
@@ -315,7 +423,7 @@ namespace Truedat
                 assert(s.GetProperty("turnOff").ValueKind == JsonValueKind.Null && s.GetProperty("turnOn").GetString() == "--store", "features json: the store has no purge");
 
                 using var none = JsonDocument.Parse(LibraryFeatures.Json(LibraryFeatures.List(new LibraryFeatures.Inputs())));
-                assert(none.RootElement.GetArrayLength() == 4 && none.RootElement[1].GetProperty("held").ValueKind == JsonValueKind.Null,
+                assert(none.RootElement.GetArrayLength() == 5 && none.RootElement[1].GetProperty("held").ValueKind == JsonValueKind.Null,
                     "features json: with no store a capture's held is null, not false");
             }
             catch (Exception ex) { assert(false, "features json: " + ex.GetType().Name + ": " + ex.Message); }
