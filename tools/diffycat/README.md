@@ -2,32 +2,34 @@
 
 Experimental offline comparison of two or more music inventories. A reviewer can ask which audio occurs at different paths, which streams have multiple placements in the same library and which paths hold conflicting audio. No keeper selection, renames, merges or deletions.
 
-## Build once and copy to each Windows x64 machine
+## Compare your computers in File Explorer
 
-From the repository root, run [`.\build-diffycat.cmd`](../../build-diffycat.cmd) with the .NET 8 SDK. The command runs `self-test all` on a staged executable. Only a passing build replaces `dist\diffycat\diffycat.exe`. The Truedat build is separate.
+1. Copy `diffycat.exe` beside `truedat.exe` on each Windows x64 computer. DIFFYCAT uses the installed x64 .NET 8 runtime. Use the same Truedat build on each computer when possible.
+2. Double-click `diffycat.exe`. Press Enter for the suggested Music folder, paste or drag another folder into the prompt, or type Q to cancel. You can also drop a music folder directly onto the EXE to start immediately.
+3. Look for **Saved inventory**. A computer named `Desktop` creates `%USERPROFILE%\diffycat-Desktop\Desktop.json`. The next run uses `diffycat-Desktop-2`, keeping the first capture intact. Only copy the machine's JSON file. Leave the private logs and file list behind.
+4. Collect the JSON files in one private folder outside your music library. Select two or more together and drop them onto `diffycat.exe`. Open the saved `comparison.json` in the reader. Later comparisons get a number if that name is taken. Comparison works without Truedat.
 
-Copy just `diffycat.exe` to each machine. It uses the installed x64 .NET 8 runtime. Check for `Microsoft.NETCore.App 8.0.x` with `dotnet --list-runtimes`, or run `.\diffycat.exe self-test all` to check the executable directly. The synthetic examples are embedded. Inventory capture also needs an existing `truedat.exe` through `--truedat`. Use the same Truedat build on all machines when possible.
+The console shows the destination, files processed, percentage and elapsed time. Progress updates every three seconds during hashing. Verification follows hashing. Unsupported files have no verified stream identity. You can still compare the verified audio.
 
-Put `diffycat.exe` beside `truedat.exe` and open PowerShell in that folder. Set the music root on each machine. The example uses the computer name as the stable ID for one music root per machine. Give each root a distinct ID if you capture more than one.
+## Command hints
 
-```powershell
-$music = 'D:\Music'
-$truedat = '.\truedat.exe'
-$id = $env:COMPUTERNAME
-$out = Join-Path $env:USERPROFILE ("diffycat-" + $id + "-" + (Get-Date -Format yyyyMMdd-HHmmss))
-& ".\diffycat.exe" inventory --id $id --root $music --truedat $truedat --out $out
+Run these commands in the DIFFYCAT folder. Paths with spaces need quotes.
+
+```cmd
+diffycat --help
+diffycat --help all
+diffycat --help inventory
+diffycat --help compare
+diffycat "D:\Music"
+diffycat compare Desktop.json Laptop.json Archive.json
+diffycat self-test all
 ```
 
-Keep the leading `&` when using a quoted executable path in PowerShell. DIFFYCAT prints the music and output folders first. While Truedat hashes the audio, the console reports files processed, percent and elapsed time every three seconds. Verification follows hashing. Wait for **Saved inventory** and the full path to `inventory.json`. A file counted as unsupported has no verified stream identity. The other verified files can still be compared.
+Use `--truedat <exe>` to select a scanner elsewhere. For several libraries on one computer, give each a stable `--id` and keep their files in separate folders or give each a distinct `--machine` label. The label sets the displayed machine and filename. Use `--out` for a new inventory directory or a new comparison file. DIFFYCAT can still read earlier inventories named `inventory.json`.
 
-Copy only `inventory.json` from each new output folder to a private review folder on one machine. Rename the three copies to `desktop.json`, `laptop.json` and `archive.json` to keep them separate. From the DIFFYCAT folder, adjust the review folder and run the comparison once.
+## Build from source
 
-```powershell
-$review = Join-Path $env:USERPROFILE 'LibraryReview'
-.\diffycat.exe compare --out "$review\comparison.json" "$review\desktop.json" "$review\laptop.json" "$review\archive.json"
-```
-
-Open `comparison.json` in the reader. Use a fresh filename for each comparison. Keep capture and review folders outside all music roots. See [Capture on Windows](#capture-on-windows) for coverage and privacy details.
+Run [`build-diffycat.cmd`](../../build-diffycat.cmd) from the repository root with the .NET 8 SDK. Only a passing single-file build replaces `dist\diffycat\diffycat.exe`. In this layout DIFFYCAT also looks for `dist\truedat\truedat.exe`. The two builds are independent.
 
 ## Try the synthetic example
 
@@ -39,24 +41,24 @@ dotnet run -- compare --out example.json fixtures/desktop.json fixtures/laptop.j
 dotnet run -- compare --out conflicts.json fixtures/edge-a.json fixtures/edge-b.json
 ```
 
-Choose a new output file outside the music roots. The comparator opens only the specified inventories and the new report. It refuses existing files. Its diagnostics go to stderr. Set `DIFFYCAT_DEBUG=1` for classification details. Exit codes are 0 for a written report or passing test, 1 for a failure and 2 for invalid command syntax. Inspect coverage even on success.
+Choose a new output file outside the music roots. The comparator opens only the specified inventories and the new report. It refuses existing files. Progress and saved paths go to stdout. The comparison summary and errors go to stderr. Set `DIFFYCAT_DEBUG=1` for classification details. Exit codes are 0 for a written report or passing test, 1 for a failure and 2 for invalid command syntax. Inspect coverage even on success.
 
 [The reference report](fixtures/comparison.json) accounts for ten files. Both streams appear in all three libraries. The archive holds Dawn twice under two folder spellings with different file sizes. Three covers remain separate observations. Substitute [laptop-after.json](fixtures/laptop-after.json) for the laptop inventory to get [the second report](fixtures/comparison-after.json). Two laptop audio paths changed. Its cover and both archive placements remain. The examples use invented data.
 
 ## Capture on Windows
 
-To capture directly from source, run the following in `tools/diffycat` with the .NET 8 SDK. Use the existing Truedat executable and a separate new output directory for each library. Keep the music tree still during capture. Supply the arguments in the order shown.
+To capture directly from source, run the following in `tools/diffycat` with the .NET 8 SDK. Use the existing Truedat executable and a separate new output directory for each library. Keep the music tree still during capture.
 
 ```powershell
 dotnet run -- self-test inventory
 dotnet run -- inventory --id desktop --root D:\Music --truedat ..\..\dist\truedat\truedat.exe --out C:\Reports\run1 --machine Desktop --root-label Music
 ```
 
-The parent output directory must already exist. Keep it outside all source trees, on a regular local path with no links or drive aliases. Capture checks both the supplied names and the resolved directories before creating output. Use ordinary filesystem paths. Device paths and alternate data streams are rejected for capture destinations and report output. The final two labels are optional as a pair and default to the computer and root folder names. Reuse the same ID across captures. The comparator cannot tell when two IDs represent the same or nested roots. Check for overlap before interpreting duplicates.
+The parent output directory must already exist. Keep it outside all source trees, on a regular local path with no links or drive aliases. Capture checks both the supplied names and the resolved directories before creating output. Use ordinary filesystem paths. Device paths and alternate data streams are rejected for capture destinations and report output. The optional labels default to the computer and root folder names. Reuse the same ID across captures. The comparator cannot tell when two IDs represent the same or nested roots. Check for overlap before interpreting duplicates.
 
 The inventory includes hidden and system files. A skipped link or inaccessible subtree goes in the issue list. An inaccessible file stays in the rows. For supported nonempty files the harness runs Truedat's stream hash pass once and checks each result by exact source path, reported size and a second file stat. One failed hash can make Truedat exit 1. Valid results survive. A missing, repeated, changed, whole-file or unrecognized result stays unknown.
 
-An explicit error takes precedence over a success line. Contradictory fingerprint and stream sources withhold verification. A malformed error table or manifest stops capture. Only transfer `inventory.json` for comparison. The file list, error table, logs and raw hash manifest can reveal absolute paths and computer names. They stay in the new output directory.
+An explicit error takes precedence over a success line. Contradictory fingerprint and stream sources withhold verification. A malformed error table or manifest stops capture. Only transfer `<machine>.json` for comparison. The file list, error table, logs and raw hash manifest can reveal absolute paths and computer names. They stay in the new output directory.
 
 The [conflict example](fixtures/edge-comparison.json) includes case collisions, different audio, unreadable and empty copies, artwork of unequal size, a second encoding and repeated padding tracks. Two placements in a folder can legitimately contain the same stream. Count distinct groups when evaluating a possible folder match.
 

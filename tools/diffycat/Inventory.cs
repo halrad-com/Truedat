@@ -61,20 +61,41 @@ internal static class Inventory
             throw new InvalidDataException("Use a fresh, disjoint output folder under an existing ordinary directory.");
     }
 
-    public static void Run(string id, string root, string exe, string output, string? machine, string? label)
+    // Machine labels can come from the command line. Never treat one as a path.
+    internal static string FileName(string machine)
     {
+        string stem = machine.Split('.')[0].TrimEnd().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(machine) || machine.Length > 250 || machine != machine.Trim() ||
+            machine.EndsWith('.') || machine.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            machine.Contains('\\') || machine.Contains(':') ||
+            stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
+            (stem.Length == 4 && stem[..3] is "COM" or "LPT" && "0123456789¹²³".Contains(stem[3])))
+            throw new UsageError("Choose a --machine name that is valid as a Windows filename.");
+        return machine + ".json";
+    }
+
+    public static void Run(string id, string root, string exe, string? output, string machine, string? label)
+    {
+        var name = FileName(machine);
+        if (output == null)
+        {
+            var home = Environment.GetEnvironmentVariable("USERPROFILE") ??
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!Path.IsPathFullyQualified(home)) throw new UsageError("Choose a new output folder with --out.");
+            output = Commands.Fresh(home, "diffycat-" + machine);
+        }
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         output = Path.TrimEndingDirectorySeparator(Path.GetFullPath(output));
         exe = Path.GetFullPath(exe);
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(machine ?? id) || string.IsNullOrWhiteSpace(label ?? id))
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(label ?? id))
             throw new InvalidDataException("Supply a stable library ID and nonempty labels.");
+        var saved = Path.Combine(output, name);
         Console.WriteLine($"DIFFYCAT  {id}  |  Reading {root}");
-        Console.WriteLine($"Output folder: {output}");
+        Console.WriteLine($"Inventory destination: {saved}");
         using var tool = File.OpenRead(exe);
         string build = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(tool)).ToLowerInvariant();
         Reserve(root, output);
         var inventory = Capture(id, root, build, paths => RunTruedat(exe, paths, output), File.GetAttributes, machine, label);
-        var saved = Path.Combine(output, "inventory.json");
         Console.WriteLine("Saving inventory...");
         Format.Write(saved, inventory);
         var counts = inventory.Rows.GroupBy(r => r.State).Select(g => $"{g.Count()} {g.Key}");
@@ -86,6 +107,7 @@ internal static class Inventory
             Console.WriteLine($"Warning: coverage {inventory.Library.Coverage}, {inventory.Library.Issues.Length} folder issues. " +
                 "You can compare verified audio, but missing matches are inconclusive.");
         Console.WriteLine($"Saved inventory: {saved}");
+        Console.WriteLine($"Next: Copy only {name} to the review computer. Drop two or more inventories on diffycat.exe.");
     }
 
     // Only count complete Truedat status lines. Keep the original bytes for diagnosis.
