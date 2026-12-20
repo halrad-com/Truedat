@@ -1,12 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <AssemblyName>diffycat</AssemblyName>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <None Update="fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Only the synthetic self-test inputs travel with the executable. -->
+    <EmbeddedResource Include="fixtures/desktop.json;fixtures/laptop.json;fixtures/laptop-after.json;fixtures/archive.json;
+                               fixtures/comparison.json;fixtures/comparison-after.json;
+                               fixtures/edge-a.json;fixtures/edge-b.json;fixtures/edge-comparison.json"
+                      LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -54,7 +54,7 @@ internal static class Format
     };
 
     public static string Json<T>(T document) => JsonSerializer.Serialize(document, Options).ReplaceLineEndings("\n");
-    public static Snapshot Read(string path) => Parse(File.ReadAllText(path, new System.Text.UTF8Encoding(false, true)));
+    public static Snapshot Parse(byte[] bytes) => Parse(new System.Text.UTF8Encoding(false, true).GetString(bytes));
 
     public static string OrdinaryPath(string path)
     {

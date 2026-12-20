@@ -750,6 +750,8 @@ build-truedat.cmd
 
 Creates `dist/truedat/truedat.exe` (a single file). Requires .NET SDK 8.0+.
 
+For the separate [DIFFYCAT inventory and comparison tool](tools/diffycat/README.md), run `build-diffycast.cmd` with the .NET 8 SDK. It tests a Windows x64 single-file build before updating `dist/diffycat/diffycat.exe`. DIFFYCAT uses the installed .NET 8 runtime. Inventory capture uses an existing `truedat.exe`.
+
 ## Extracted Features
 
 Truedat writes **features, not an interpretation**. Nothing in `mbxmoods.json` is a mood coordinate; `valence` and `arousal` keys written by much older builds are stripped by `--migrate`.

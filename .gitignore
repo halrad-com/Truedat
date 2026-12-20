@@ -4,6 +4,9 @@ _starclaudethere.cmd
 bin/
 obj/
 
+# Local DIFFYCAT test build.
+/dist/diffycat/
+
 # External dependencies — not built by this project (see DEPS.md for provenance)
 dist/truedat/ffmpeg.exe
 dist/truedat/ffprobe.exe

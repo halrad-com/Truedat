@@ -2,7 +2,14 @@ namespace Diffycat;
 
 internal static class ComparisonTests
 {
-    public static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", name + ".json");
+    public static byte[] Fixture(string name)
+    {
+        using var input = typeof(ComparisonTests).Assembly.GetManifestResourceStream(name + ".json")
+            ?? throw new InvalidDataException($"Missing embedded example {name}.json");
+        var bytes = new byte[checked((int)input.Length)];
+        input.ReadExactly(bytes);
+        return bytes;
+    }
 
     public static void Check(bool condition, string message)
     {
@@ -18,9 +25,9 @@ internal static class ComparisonTests
 
     public static void Run()
     {
-        var desktop = Format.Read(Fixture("desktop"));
-        var laptop = Format.Read(Fixture("laptop"));
-        var archive = Format.Read(Fixture("archive"));
+        var desktop = Format.Parse(Fixture("desktop"));
+        var laptop = Format.Parse(Fixture("laptop"));
+        var archive = Format.Parse(Fixture("archive"));
         Report Compare(params Snapshot[] sources) => Comparison.Build(sources);
 
         var report = Compare(desktop, laptop, archive);

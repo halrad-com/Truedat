@@ -7,7 +7,7 @@ internal static class ReplayTests
     public static void Run()
     {
         // These inventories have display labels only. None of their music roots exist here.
-        Report Read(params string[] names) => Comparison.FromFiles(names.Select(Fixture));
+        Report Read(params string[] names) => Comparison.FromInventories(names.Select(Fixture));
         var two = Read("laptop", "desktop");
         var three = Read("desktop", "laptop", "archive");
         Check(two.Rows.Length == 6 && three.Rows.Length == 10 && three.AudioGroups.Length == 2 &&
@@ -16,7 +16,7 @@ internal static class ReplayTests
         Check(three.PathGroups.Length == 6 && three.PathGroups.SelectMany(g => g.Members).Order()
             .SequenceEqual(three.Rows.Select(r => r.Id).Order()), "Missing explicit path memberships");
         Check(three.Libraries.All(l => l.AbsenceProvable &&
-            l.InventorySha256 == Format.Digest(File.ReadAllBytes(Fixture(l.Id)))), "Missing inventory evidence");
+            l.InventorySha256 == Format.Digest(Fixture(l.Id))), "Missing inventory evidence");
         Check(Format.Json(three) == Format.Json(Read("archive", "laptop", "desktop")), "File order changed report bytes");
         foreach (var group in two.AudioGroups)
         {
@@ -27,7 +27,7 @@ internal static class ReplayTests
             Check(Members(two, group).SequenceEqual(Members(three, other)), "Third source changed a prior match");
         }
 
-        var desktop = Format.Read(Fixture("desktop"));
+        var desktop = Format.Parse(Fixture("desktop"));
         var offline = desktop with
         {
             Rows = [], Library = desktop.Library with { Id = "offline", Count = 0, Coverage = "unavailable",
@@ -54,7 +54,7 @@ internal static class ReplayTests
 
         foreach (var (name, report) in new[] { ("comparison", three), ("edge-comparison", edges),
             ("comparison-after", Read("archive", "desktop", "laptop-after")) })
-            Check(File.ReadAllText(Fixture(name)) == Format.Json(report),
+            Check(Fixture(name).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(Format.Json(report))),
                 $"Reference report mismatch for {name}");
         Console.WriteLine("PASS replay: two and three sources, coverage, mixed states and reference reports");
     }

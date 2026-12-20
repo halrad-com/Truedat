@@ -2,12 +2,11 @@ namespace Diffycat;
 
 internal static class Comparison
 {
-    public static Report FromFiles(IEnumerable<string> names) => Join(names.Select(name =>
-    {
-        byte[] bytes = File.ReadAllBytes(name);
-        string json = new System.Text.UTF8Encoding(false, true).GetString(bytes);
-        return (Format.Parse(json), Format.Digest(bytes));
-    }).ToArray());
+    public static Report FromFiles(IEnumerable<string> names) => FromInventories(names.Select(File.ReadAllBytes));
+
+    internal static Report FromInventories(IEnumerable<byte[]> inputs) =>
+        Join(inputs.Select(bytes => (Format.Parse(bytes), Format.Digest(bytes))).ToArray());
+
     private static string Key(string path) => path.Replace('\\', '/').Normalize();
 
     public static Report Build(Snapshot[] inputs) => Join(inputs.Select(s =>
