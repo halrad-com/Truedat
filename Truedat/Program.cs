@@ -879,11 +879,13 @@ namespace Truedat
             Console.WriteLine("  --remap <old>=<new> With --fixup: wholesale prefix swap on mbxmoods.json keys. Pass the");
             Console.WriteLine("                      moods file as the positional arg (no iTunes XML needed). Example:");
             Console.WriteLine("                      truedat --fixup --remap \"D:\\Music\\=\\\\nas\\share\\Music\\\" mbxmoods.json");
-            Console.WriteLine("  --duplicates [path] Read-only: exact (audioStreamSha256) + probable (cross-encode candidate)");
-            Console.WriteLine("                      tiers. Only matched copies qualify. A group can have no keeper.");
-            Console.WriteLine("                      Writes fileState and picks to mbxmoods-duplicates.csv");
-            Console.WriteLine("                      + .json, plus a self-contained interactive review page (see --html).");
-            Console.WriteLine("  --losers-m3u [path] With --duplicates: write non-keeper members to an .m3u8 playlist for");
+            Console.WriteLine("  --duplicates [path] Group exact audio and probable cross-encode matches, even on a");
+            Console.WriteLine("                      copied catalog. Only copies matching size and modification time");
+            Console.WriteLine("                      qualify. With no match, a group has no keeper or removal candidates.");
+            Console.WriteLine("                      Writes decisions to mbxmoods-duplicates.csv, .json and offline HTML.");
+            Console.WriteLine("  --provisional-rank  With --duplicates, show catalog ranks and reasons for all copies.");
+            Console.WriteLine("                      File checks, keeper recommendations and playlists are unchanged.");
+            Console.WriteLine("  --losers-m3u [path] With --duplicates: write matched non-keepers to a playlist for");
             Console.WriteLine("                      review/removal inside MusicBee (path must end in .m3u/.m3u8,");
             Console.WriteLine("                      default mbxmoods-duplicate-losers.m3u8)");
             Console.WriteLine("  --manifest [path]   With --duplicates: emit the kind:dupes review-surface manifest MBXHub's");
@@ -1215,7 +1217,7 @@ namespace Truedat
             "list-review", "review-ignore", "review-unignore",
             "list-speech", "list-missing-smfm", "list-smfm", "list-formats", "strip-smfm", "prune-excluded", "prune-entry", "verify-coverage", "backfill", "backfill-level",
             "retry-errors", "migrate", "analyze", "audit", "audit-verdicts", "check-filenames",
-            "duplicates", "losers-m3u", "manifest", "html", "p", "parallel",
+            "duplicates", "provisional-rank", "losers-m3u", "manifest", "html", "p", "parallel",
             "synthesize", "catalog", "synth-output", "count", "album-ratio",
             "synth-moods", "seed", "dry-run", "seed-moods", "seed-catalog",
             "seed-target", "merge-moods", "merge-source", "merge-output",
@@ -3280,6 +3282,7 @@ namespace Truedat
             bool auditLog = false;
             bool checkFilenames = false;
             bool duplicatesMode = false;
+            bool provisionalRank = false;
             bool analyzeMode = false;
             // --snapshot [path]: bundle the current catalog + manifest + exclude file
             // into a compressed, restorable mbxmoods-snapshot-<ts>.zip (read-only over
@@ -3495,6 +3498,7 @@ namespace Truedat
                 else if (canonical == "audit-verdicts") { auditLog = true; _auditVerdicts = true; }
                 else if (canonical == "check-filenames") checkFilenames = true;
                 else if (canonical == "duplicates") duplicatesMode = true;
+                else if (canonical == "provisional-rank") provisionalRank = true;
                 else if (canonical == "losers-m3u")
                 {
                     _losersM3u = true;
@@ -3693,6 +3697,11 @@ namespace Truedat
                 }
             }
 
+            if (provisionalRank && !duplicatesMode)
+            {
+                Failure.Report(Failure.Kind.Refused, "Use --provisional-rank with --duplicates.");
+                return;
+            }
             if (quickVerify && (!verifyMode || verifyBackfill || chunkTotal > 0 || duplicatesMode || verifyCoverageMode))
             {
                 Failure.Report(Failure.Kind.Refused, "Use --quick with --verify alone, without --backfill, --chunk, --duplicates or --verify-coverage.");
@@ -4551,7 +4560,7 @@ namespace Truedat
                 var dupConsole = Console.Out;
                 string? dupLog = auditLog ? WorkFolder.Write(Path.GetDirectoryName(Path.GetFullPath(dupPath!)) ?? ".", "truedat.log") : null;
                 if (auditLog) { dupTee = new TeeWriter(dupConsole, dupLog!); Console.SetOut(dupTee); _tee = dupTee; }
-                try { RunDuplicatesAt(Path.GetFullPath(dupPath!)); }
+                try { RunDuplicatesAt(Path.GetFullPath(dupPath!), provisionalRank); }
                 finally
                 {
                     if (dupTee != null) { Console.WriteLine($"Log:    {dupLog}"); _tee = null; Console.SetOut(dupConsole); dupTee.Dispose(); }
@@ -7022,7 +7031,7 @@ namespace Truedat
             CleanupOrphanedFiles();
 
             if (checkFilenames) { RunCheckFilenames(xmlPath, outputDir); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
-            if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, "mbxmoods.json")); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
+            if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, "mbxmoods.json"), provisionalRank); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
             if (migrateMode)
             {
                 if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("migrate", "--migrate", moodsPath, () => { RunMigrate(moodsPath); return Environment.ExitCode; });   // store-v3 T06
@@ -9319,7 +9328,7 @@ namespace Truedat
             return MovedOutcome.KeptDuplicate;
         }
 
-        static void RunDuplicatesAt(string moodsPath)
+        static void RunDuplicatesAt(string moodsPath, bool provisionalRank)
         {
             // --duplicates reports over mbxmoods.json (audioStreamSha256 = content
             // identity — catches same audio even when tags/path differ). Thin wrapper:
@@ -9333,7 +9342,7 @@ namespace Truedat
                 {
                     var storeTracks = global::Truedat.Store.StoreDictionary.Load(_storePath, _storeExportRoot, out var dupRoot);
                     Console.WriteLine($"Source: store {_storePath} ({dupRoot})");
-                    RunDuplicates(moodsPath, storeTracks);
+                    RunDuplicates(moodsPath, storeTracks, provisionalRank);
                 }
                 catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; }
                 return;
@@ -9347,7 +9356,7 @@ namespace Truedat
             }
             var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             LoadExistingMoods(moodsPath, tracks, forDuplicateReport: true);
-            RunDuplicates(moodsPath, tracks);
+            RunDuplicates(moodsPath, tracks, provisionalRank);
         }
 
         /// <summary>The full path of a file or folder named for a scan. A track is recorded under its full path — the
@@ -17556,7 +17565,7 @@ namespace Truedat
 
         // Signed track number: positive for "03 - Title", negative for "1-03 Title".
         // Require a separator after the number so years and longer numeric titles abstain.
-        static int NumberedName(string path)
+        internal static int NumberedName(string path)
         {
             var name = path.Substring(Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\')) + 1);
             var match = System.Text.RegularExpressions.Regex.Match(name,
@@ -17568,7 +17577,7 @@ namespace Truedat
 
         // Use catalog paths only. Exact and probable groups are disjoint, so a recording
         // gets one vote per folder, even when several copies use the same spelling.
-        static void RankDuplicateGroups(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks)
+        static void CollectNumberingVotes(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks)
         {
             var candidates = new Dictionary<DupGroup, string>();
             foreach (var group in groups.Where(g => g.Scope == "same-folder"))
@@ -17578,8 +17587,15 @@ namespace Truedat
                     candidates[group] = DupPageFolderKey(group.Paths[0]);
             }
 
-            var votes = new Dictionary<string, int>(StringComparer.Ordinal);
-            foreach (var folder in candidates.Values) votes[folder] = 0;
+            var votes = new Dictionary<string, (int Track, int Disc)>(StringComparer.Ordinal);
+            foreach (var folder in candidates.Values) votes[folder] = default;
+            void Vote(string folder, int number)
+            {
+                if (number == 0 || !votes.TryGetValue(folder, out var counts)) return;
+                if (number > 0) counts.Track++;
+                else counts.Disc++;
+                votes[folder] = counts;
+            }
             if (votes.Count != 0)
             {
                 var grouped = new HashSet<string>(groups.SelectMany(g => g.Paths), StringComparer.Ordinal);
@@ -17587,7 +17603,7 @@ namespace Truedat
                 {
                     if (grouped.Contains(path)) continue;
                     var folder = DupPageFolderKey(path);
-                    if (votes.ContainsKey(folder)) votes[folder] += Math.Sign(NumberedName(path));
+                    if (votes.ContainsKey(folder)) Vote(folder, NumberedName(path));
                 }
                 foreach (var group in groups)
                 foreach (var copies in group.Paths.GroupBy(DupPageFolderKey))
@@ -17595,19 +17611,12 @@ namespace Truedat
                     if (!votes.ContainsKey(copies.Key)) continue;
                     var styles = copies.Select(p => Math.Sign(NumberedName(p))).Distinct().ToArray();
                     // Mixed groups (including the candidates themselves) abstain.
-                    if (styles.Length == 1) votes[copies.Key] += styles[0];
+                    if (styles.Length == 1) Vote(copies.Key, styles[0]);
                 }
             }
 
-            foreach (var group in groups)
-            {
-                int style = candidates.TryGetValue(group, out var folder) ? Math.Sign(votes[folder]) : 0;
-                // Kept on the group so every writer can show WHICH copy the numbering demoted. The
-                // evidence is the folder's other entries, which no row on the page carries, so
-                // without this the badge would move for a reason the reviewer cannot see.
-                group.NamingStyle = style;
-                group.Keeper = PickKeeper(group.Paths, p => tracks.TryGetValue(p, out var e) ? e : null, style);
-            }
+            foreach (var pair in candidates)
+                pair.Key.NumberingVotes = votes[pair.Value];
         }
 
         /// <summary>True when this copy is numbered unlike the rest of its folder, in a group the
@@ -17626,7 +17635,7 @@ namespace Truedat
         {
             string best = paths[0];
             for (int i = 1; i < paths.Count; i++)
-                if (CompareKeeper(paths[i], best, lookup, style) > 0) best = paths[i];
+                if (DuplicateRanking.Compare(paths[i], best, lookup, style).Order > 0) best = paths[i];
             return best;
         }
 
@@ -17688,52 +17697,8 @@ namespace Truedat
         }
 
         /// <summary>Positive when pa outranks pb as keeper.</summary>
-        static int CompareKeeper(string pa, string pb, Func<string, TrackEntry?> lookup, int style)
-        {
-            var ea = lookup(pa);
-            var eb = lookup(pb);
-            var a = ea?.FingerprintV1;
-            var b = eb?.FingerprintV1;
-            int LosslessRank(FingerprintV1? fp) =>
-                fp != null && IsLosslessCodecForHiresCheck(fp.Codec) ? 1 : 0;
-            int c = LosslessRank(a).CompareTo(LosslessRank(b));
-            if (c != 0) return c;
-            // Genuine beats fake hi-res: an upsampled copy (claims hi-res, no ultrasonic)
-            // must not win on its inflated bitDepth/sampleRate over the real original.
-            c = (IsFakeHires(ea) ? 0 : 1).CompareTo(IsFakeHires(eb) ? 0 : 1);
-            if (c != 0) return c;
-            // Genuine depth beats padded depth, and it must be tested BEFORE BitDepth or the
-            // padding wins on the very number it faked: a 24/44.1 container holding 16-bit
-            // content would outrank the real 16/44.1 rip it was made from.
-            c = (IsPaddedDepth(ea) ? 0 : 1).CompareTo(IsPaddedDepth(eb) ? 0 : 1);
-            if (c != 0) return c;
-            c = (a?.BitDepth ?? 0).CompareTo(b?.BitDepth ?? 0);
-            if (c != 0) return c;
-            c = (a?.SampleRate ?? 0).CompareTo(b?.SampleRate ?? 0);
-            if (c != 0) return c;
-            c = (a?.Bitrate ?? 0).CompareTo(b?.Bitrate ?? 0);
-            if (c != 0) return c;
-            // SMFM-tagged copy wins when audio quality ties — the Sony-organized file
-            // (12-TONE tagged, usually the renamed keeper) beats the old untagged copy.
-            c = (ea?.Features?.HasSmfm == true ? 1 : 0).CompareTo(eb?.Features?.HasSmfm == true ? 1 : 0);
-            if (c != 0) return c;
-            c = (a?.FileSize ?? 0L).CompareTo(b?.FileSize ?? 0L);
-            if (c != 0) return c;
-            if (style != 0)
-            {
-                c = (Math.Sign(NumberedName(pa)) == style).CompareTo(Math.Sign(NumberedName(pb)) == style);
-                if (c != 0) return c;
-            }
-            c = pb.Length.CompareTo(pa.Length);            // shorter path wins
-            if (c != 0) return c;
-            return string.CompareOrdinal(pb, pa);          // deterministic
-        }
-
-        /// <summary>Pure grouping core of the --duplicates report, extracted out of
-        /// <see cref="RunDuplicates"/> so the keeper-uniqueness contract invariant
-        /// (exactly one keeper:true per group, keeper is one of the group's own
-        /// members) can be exercised directly under --self-test. Tier 1 ("exact")
-        /// groups by audioStreamSha256; tier 2 ("probable") groups whatever is left
+        /// <summary>Group catalog entries without selecting keepers. Tier 1 ("exact")
+        /// groups by audioStreamSha256. Tier 2 ("probable") groups whatever is left
         /// over by the quantized-feature candidate key. Returns groups in
         /// deterministic order: exact before probable, same-folder before
         /// cross-folder, then first path.</summary>
@@ -17786,7 +17751,7 @@ namespace Truedat
                 .ThenBy(g => g.Scope == "same-folder" ? 0 : 1)
                 .ThenBy(g => g.Paths[0], StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            RankDuplicateGroups(groups, tracks);
+            CollectNumberingVotes(groups, tracks);
             // Sequential 1-based id, assigned once here so the CSV writer and the JSON
             // writer (WriteDuplicatesJson) reference the same group numbering instead of
             // keeping two independent counters over the same ordered list.
@@ -17814,24 +17779,72 @@ namespace Truedat
         /// reporter is unchanged.</summary>
         internal static int RunDuplicatesForStore(string moodsPath, IDictionary<string, TrackEntry> tracks) => RunDuplicates(moodsPath, tracks);
 
-        // Keep every catalog row visible but never rank a stale file, even when it used
-        // to be the highest-quality copy. An empty keeper means no safe choice.
+        // Observations come from the file check. Ranking consumes only the recorded evidence.
         static void CheckDuplicateFiles(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks,
-            Func<string, DateTime, long, string> check)
+            Func<string, DateTime, long, string> check, bool provisionalRank = false)
         {
             foreach (var group in groups)
             {
+                var states = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var path in group.Paths)
                 {
                     var entry = tracks[path];
-                    group.FileStates[path] = check(path, entry.LastModified, entry.FingerprintV1?.FileSize ?? entry.ReportFileSize);
+                    states[path] = check(path, entry.LastModified, entry.FingerprintV1?.FileSize ?? entry.ReportFileSize);
                 }
-                var eligible = group.Paths.Where(group.Eligible).ToList();
-                group.Keeper = eligible.Count == 0 ? "" : PickKeeper(eligible, p => tracks[p], group.NamingStyle);
+                group.Result = DuplicateRanking.Evaluate(group.Paths, p => tracks[p], states, group.NamingStyle, provisionalRank);
             }
         }
 
-        static int RunDuplicates(string moodsPath, IDictionary<string, TrackEntry> tracks)
+        // Keep the stable rule codes in the data. These labels are shared by console and review pages.
+        static string RuleLabel(DupGroup group, string rule) => rule switch
+        {
+            "lossless" => "lossless codec",
+            "fakeHires" => "upsampling",
+            "paddedDepth" => "padded depth",
+            "bitDepth" => "bit depth",
+            "sampleRate" => "sample rate",
+            "smfm" => "SMFM tag",
+            "fileSize" => "file size",
+            "folderNumbering" => $"folder numbering ({group.NumberingVotes?.Track} track, {group.NumberingVotes?.Disc} disc)",
+            "pathLength" => "path length",
+            "pathOrder" => "path order",
+            _ => rule
+        };
+
+        static string DecisionText(DupGroup g, string path)
+        {
+            var row = g.Decision(path);
+            if (!g.Eligible(path)) return "Excluded · " + row.State;
+            if (row.Reason == "onlyMatch") return "Only match";
+            return (g.IsKeeper(path) ? "Recommended · " : "Behind keeper · ") + RuleLabel(g, row.Reason);
+        }
+
+        static void WriteDecision(Utf8JsonWriter w, DupGroup g, string path, bool display)
+        {
+            var row = g.Decision(path);
+            w.WriteString("fileState", row.State);
+            w.WriteString("decisionReason", row.Reason);
+            if (display) w.WriteString("decisionText", DecisionText(g, path));
+            if (g.NumberingVotes is { } votes)
+            {
+                w.WriteNumber("trackVotes", votes.Track);
+                w.WriteNumber("discVotes", votes.Disc);
+            }
+            if (row.ProvisionalRank is int rank)
+            {
+                w.WriteNumber("provisionalRank", rank);
+                w.WriteString("provisionalReason", row.ProvisionalReason);
+                if (display) w.WriteString("provisionalRule", RuleLabel(g, row.ProvisionalReason!));
+            }
+        }
+
+        static void WriteRankingPolicy(Utf8JsonWriter w, bool provisionalRank)
+        {
+            w.WriteString("rankingPolicy", DuplicateRanking.Policy);
+            w.WriteBoolean("provisionalRanking", provisionalRank);
+        }
+
+        static int RunDuplicates(string moodsPath, IDictionary<string, TrackEntry> tracks, bool provisionalRank = false)
         {
             Console.WriteLine("=== Duplicate Audio ===");
             Console.WriteLine($"Moods file: {moodsPath}");
@@ -17839,8 +17852,10 @@ namespace Truedat
 
             var (groups, noHash, noFeatures) = BuildDuplicateGroups(tracks);
             var check = new QuickVerify();
-            CheckDuplicateFiles(groups, tracks, check.Check);
-            QuickVerify.Summary(groups.SelectMany(g => g.FileStates.Values));
+            CheckDuplicateFiles(groups, tracks, check.Check, provisionalRank);
+            QuickVerify.Summary(groups.SelectMany(g => g.Paths.Select(g.StateOf)));
+            Console.WriteLine($"  Keeper policy {DuplicateRanking.Policy} uses matched copies only.");
+            if (provisionalRank) Console.WriteLine("  Provisional ranks compare catalog entries only. They never affect keepers or playlists.");
 
             if (groups.Count == 0)
             {
@@ -17874,7 +17889,11 @@ namespace Truedat
                             var smfmTag = de?.Features?.HasSmfm == true ? " [smfm]" : "";
                             var namingTag = OtherNumbering(g, p) ? " [other numbering]" : "";
                             var fileTag = g.Eligible(p) ? "" : $" [{g.StateOf(p)}]";
-                            Console.WriteLine($"      {(string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase) ? "keep " : "     ")}{Linkify(p)}{smfmTag}{namingTag}{fileTag}");
+                            var row = g.Decision(p);
+                            var why = g.Eligible(p) ? $" [{DecisionText(g, p)}]" : "";
+                            var rank = row.ProvisionalRank.HasValue ?
+                                $" [provisional #{row.ProvisionalRank} · {RuleLabel(g, row.ProvisionalReason!)}]" : "";
+                            Console.WriteLine($"      {(g.IsKeeper(p) ? "keep " : "     ")}{Linkify(p)}{smfmTag}{namingTag}{fileTag}{why}{rank}");
                         }
                         shown++;
                     }
@@ -17894,14 +17913,18 @@ namespace Truedat
             string Csv(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
             try
             {
-                var lines = new List<string> { "group,tier,scope,hash,path,artist,title,keeper,fileState" };
+                var lines = new List<string> { "group,tier,scope,hash,path,artist,title,keeper,fileState,decisionReason,trackVotes,discVotes" +
+                    (provisionalRank ? ",provisionalRank,provisionalReason" : "") };
                 foreach (var g in groups)
                 {
                     foreach (var p in g.Paths)
                     {
                         tracks.TryGetValue(p, out var e);
-                        bool keep = string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase);
-                        lines.Add($"{g.Id},{g.Tier},{g.Scope},{Csv(g.Key)},{Csv(p)},{Csv(e?.Features?.Artist)},{Csv(e?.Features?.Title)},{(keep ? "true" : "")},{g.StateOf(p)}");
+                        var row = g.Decision(p);
+                        bool keep = g.IsKeeper(p);
+                        lines.Add($"{g.Id},{g.Tier},{g.Scope},{Csv(g.Key)},{Csv(p)},{Csv(e?.Features?.Artist)},{Csv(e?.Features?.Title)},{(keep ? "true" : "")},{row.State}," +
+                            $"{row.Reason},{g.NumberingVotes?.Track},{g.NumberingVotes?.Disc}" +
+                            (provisionalRank ? $",{row.ProvisionalRank},{row.ProvisionalReason}" : ""));
                     }
                 }
                 File.WriteAllLines(csvPath, lines, Encoding.UTF8);
@@ -17916,7 +17939,7 @@ namespace Truedat
             var jsonPath = Path.Combine(outDir, "mbxmoods-duplicates.json");
             try
             {
-                WriteDuplicatesJson(jsonPath, moodsPath, groups, noHash, noFeatures, tracks);
+                WriteDuplicatesJson(jsonPath, moodsPath, groups, noHash, noFeatures, tracks, provisionalRank);
                 Console.WriteLine($"  Machine report: {jsonPath}");
             }
             catch (Exception ex)
@@ -17942,7 +17965,7 @@ namespace Truedat
                         var m3u = new List<string> { "#EXTM3U" };
                         foreach (var g in groups)
                             foreach (var p in g.Paths)
-                                if (g.Keeper.Length > 0 && g.Eligible(p) && !string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase))
+                                if (g.CanRemove(p))
                                     m3u.Add(p);
                         File.WriteAllLines(m3uPath, m3u, new UTF8Encoding(false));
                         Console.WriteLine($"  Losers playlist: {m3uPath} ({m3u.Count - 1} files) — review/delete inside MusicBee so library entries aren't orphaned");
@@ -17959,13 +17982,13 @@ namespace Truedat
                 var manifestPath = _manifestPath ?? ResolveManifestDest(outDir);
                 try
                 {
-                    WriteDuplicatesManifest(manifestPath, moodsPath, groups, tracks);
+                    WriteDuplicatesManifest(manifestPath, moodsPath, groups, tracks, provisionalRank);
                     // Co-emit the interactive review page beside the manifest (same review
                     // folder) so the hub's read-only display can link straight to the
                     // "mark and build a playlist" tool. Manifest's source.reviewHtml names it.
                     var manifestDir = Path.GetDirectoryName(Path.GetFullPath(manifestPath)) ?? outDir;
                     var siblingHtml = Path.Combine(manifestDir, "dupes.html");
-                    try { WriteDuplicatesHtml(siblingHtml, moodsPath, groups, tracks); } catch { }
+                    try { WriteDuplicatesHtml(siblingHtml, moodsPath, groups, tracks, provisionalRank); } catch { }
                     Console.WriteLine($"  Review manifest: {manifestPath} (kind:dupes; interactive page beside it: {siblingHtml})");
                 }
                 catch (Exception ex)
@@ -17980,7 +18003,7 @@ namespace Truedat
                 var htmlPath = _htmlPath ?? Path.Combine(outDir, "mbxmoods-duplicates.html");
                 try
                 {
-                    WriteDuplicatesHtml(htmlPath, moodsPath, groups, tracks);
+                    WriteDuplicatesHtml(htmlPath, moodsPath, groups, tracks, provisionalRank);
                     // Clickable console link (OSC 8 file:// hyperlink — click/ctrl-click in
                     // Windows Terminal opens it in the default browser).
                     Console.WriteLine($"  Review page (click to open): {Linkify(htmlPath)}");
@@ -18323,7 +18346,7 @@ namespace Truedat
         /// album/bitDepth columns light up only when those member fields are present.
         /// DISPLAY ONLY — marking a keeper here does nothing downstream.</summary>
         static void WriteDuplicatesManifest(string manifestPath, string moodsPath,
-            List<DupGroup> groups, IDictionary<string, TrackEntry> tracks)
+            List<DupGroup> groups, IDictionary<string, TrackEntry> tracks, bool provisionalRank)
         {
             bool hasAlbum = groups.Any(g => g.Paths.Any(p => tracks.TryGetValue(p, out var e) && !string.IsNullOrEmpty(e.Features?.Album)));
             bool hasBitDepth = groups.Any(g => g.Paths.Any(p => tracks.TryGetValue(p, out var e) && (e.FingerprintV1?.BitDepth ?? 0) > 0));
@@ -18349,6 +18372,12 @@ namespace Truedat
                 Col("fakeHires", "hi-res", "text");
                 Col("paddedDepth", "depth", "text");
                 Col("otherNumbering", "naming", "text");
+                Col("decisionText", "Recommendation", "text");
+                if (provisionalRank)
+                {
+                    Col("provisionalRank", "Provisional rank", "num");
+                    Col("provisionalRule", "Rank reason", "text");
+                }
                 w.WriteEndArray();
             }
 
@@ -18368,10 +18397,12 @@ namespace Truedat
             jw.WriteString("title", "Duplicate groups (truedat)");
             jw.WriteString("generated", DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"));
             jw.WriteStartObject("source");
-            jw.WriteString("tool", "truedat --duplicates");
+            jw.WriteString("tool", provisionalRank ? "truedat --duplicates --provisional-rank" : "truedat --duplicates");
+            WriteRankingPolicy(jw, provisionalRank);
             jw.WriteString("moodsFile", Path.GetFullPath(moodsPath));
             jw.WriteString("reviewHtml", "dupes.html");  // interactive "mark + build playlist" page co-emitted beside this manifest
-            jw.WriteString("note", "Only matched copies qualify. Scan updated files with --analyze-file <file> --moods <catalog>. Reconnect unavailable drives. For confirmed deletions, review --fixup before running it. Repeat --duplicates afterward.");
+            jw.WriteString("note", (provisionalRank ? "Provisional ranks use catalog data only and never affect keepers or playlists. " : "") +
+                "Only matched copies qualify. Scan updated files with --analyze-file <file> --moods <catalog>. Reconnect unavailable drives. For confirmed deletions, review --fixup before running it. Repeat --duplicates afterward.");
             jw.WriteEndObject();
             jw.WriteStartArray("classes");
             foreach (var d in defs)
@@ -18395,8 +18426,8 @@ namespace Truedat
                         var fp = e?.FingerprintV1;
                         jw.WriteStartObject();
                         jw.WriteNumber("group", g.Id);
-                        jw.WriteString("fileState", g.StateOf(p));
-                        jw.WriteBoolean("keeper", string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase));
+                        WriteDecision(jw, g, p, display: true);
+                        jw.WriteBoolean("keeper", g.IsKeeper(p));
                         jw.WriteString("path", p);
                         jw.WriteString("title", e?.Features?.Title ?? "");
                         jw.WriteString("artist", e?.Features?.Artist ?? "");
@@ -18443,7 +18474,7 @@ namespace Truedat
         /// unknown fields; member fields are omit-when-missing). Version bumps on
         /// breaking shape changes only.</summary>
         static void WriteDuplicatesJson(string jsonPath, string moodsPath, List<DupGroup> groups,
-            int noHash, int noFeatures, IDictionary<string, TrackEntry> tracks)
+            int noHash, int noFeatures, IDictionary<string, TrackEntry> tracks, bool provisionalRank)
         {
             using var fs = File.Create(jsonPath);
             using var jw = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
@@ -18451,6 +18482,7 @@ namespace Truedat
             jw.WriteNumber("version", 1);
             jw.WriteString("generated", DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"));
             jw.WriteString("moodsFile", Path.GetFullPath(moodsPath));
+            WriteRankingPolicy(jw, provisionalRank);
             jw.WriteStartObject("skipped");
             jw.WriteNumber("noHash", noHash);
             jw.WriteNumber("noFeatures", noFeatures);
@@ -18483,8 +18515,8 @@ namespace Truedat
                     jw.WriteBoolean("fakeHires", IsFakeHires(e));
                     jw.WriteBoolean("paddedDepth", IsPaddedDepth(e));
                     jw.WriteBoolean("otherNumbering", OtherNumbering(g, p));
-                    jw.WriteString("fileState", g.StateOf(p));
-                    if (string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase)) jw.WriteBoolean("keeper", true);
+                    WriteDecision(jw, g, p, display: false);
+                    if (g.IsKeeper(p)) jw.WriteBoolean("keeper", true);
                     jw.WriteEndObject();
                 }
                 jw.WriteEndArray();
@@ -18509,7 +18541,8 @@ namespace Truedat
             return (i < 0 ? p : p.Substring(0, i)).Replace('/', '\\').TrimEnd('\\').ToLowerInvariant();
         }
 
-        static void WriteDuplicatesHtml(string htmlPath, string moodsPath, List<DupGroup> groups, IDictionary<string, TrackEntry> tracks)
+        static void WriteDuplicatesHtml(string htmlPath, string moodsPath, List<DupGroup> groups, IDictionary<string, TrackEntry> tracks,
+            bool provisionalRank = false)
         {
             string dataJson;
             using (var ms = new MemoryStream())
@@ -18519,6 +18552,7 @@ namespace Truedat
                     jw.WriteStartObject();
                     jw.WriteString("moodsFile", Path.GetFullPath(moodsPath));
                     jw.WriteString("generated", DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"));
+                    WriteRankingPolicy(jw, provisionalRank);
                     jw.WriteStartArray("groups");
                     foreach (var g in groups)
                     {
@@ -18542,7 +18576,7 @@ namespace Truedat
                             var fp = e?.FingerprintV1;
                             jw.WriteStartObject();
                             jw.WriteString("path", p);
-                            jw.WriteString("fileState", g.StateOf(p));
+                            WriteDecision(jw, g, p, display: true);
                             jw.WriteBoolean("bestInFolder", bestInFolder.Contains(p));
                             jw.WriteString("title", e?.Features?.Title ?? "");
                             jw.WriteString("artist", e?.Features?.Artist ?? "");
@@ -18654,7 +18688,8 @@ namespace Truedat
   </div>
 </header>
 <main>
-  <p class='hint'><b>Album</b> mode rolls every duplicated track of an album into one card — pick the copy to keep once (biggest space wins on top); <b>Track</b> mode lists the scattered one-off dupes. Byte-identical (exact) dupes start <b>included</b> at the recommended keeper; cross-encode (probable) matches start off — they need eyes. <b>Accept all recommended</b> clears the easy pile in one click. Then <b>Build losers playlist</b> for an .m3u8 of the non-keepers — open it in MusicBee to remove. Nothing here touches your files.</p>
+  <p class='hint'><b>Album</b> mode rolls every duplicated track of an album into one card — pick the copy to keep once (biggest space wins on top); <b>Track</b> mode lists the scattered one-off dupes. Only groups with at least two matching files have playlist controls. Exact duplicates start <b>included</b> at the recommended keeper. Review probable matches by ear before including them. <b>Accept all recommended</b> clears the easy pile in one click. Then <b>Build losers playlist</b> for an .m3u8 of the non-keepers — open it in MusicBee to remove. Nothing here touches your files.</p>
+  <p id='provisional' class='hint' hidden>Provisional ranks compare all catalog copies, including missing or changed files. Only matching files qualify for recommendations or playlists.</p>
   <details id='flagged' hidden open><summary>File check — excluded from removal</summary>
     <p>Only matched copies qualify. For updated files, run <code>truedat --analyze-file &lt;file&gt; --moods &lt;catalog&gt;</code>.
     Reconnect unavailable drives and check paths or permissions for errors. For confirmed deletions, review
@@ -18666,6 +18701,10 @@ namespace Truedat
 <script id='data' type='application/json'>__DATA__</script>
 <script>
 const D=JSON.parse(document.getElementById('data').textContent);
+document.getElementById('provisional').hidden=!D.provisionalRanking;
+function provisionalNote(m){
+  return m.provisionalRank?' · provisional #'+m.provisionalRank+' ('+m.provisionalRule+')':'';
+}
 // Remove unsafe rows before restoring picks or calculating album sides, savings and playlists.
 D.groups=D.groups.filter(g=>{
   const safe=g.members.filter(m=>m.fileState==='matched');
@@ -18674,7 +18713,7 @@ D.groups=D.groups.filter(g=>{
     g.members.forEach(m=>{
       if(m.fileState==='matched'&&safe.length>1)return;
       const item=document.createElement('li');
-      item.textContent='Group '+g.id+' · '+(m.fileState==='matched'?'ONLY MATCHED COPY':m.fileState.toUpperCase())+' · '+m.path;
+      item.textContent='Group '+g.id+' · '+(m.fileState==='matched'?'ONLY MATCHED COPY':m.fileState.toUpperCase())+' · '+m.path+provisionalNote(m);
       document.getElementById('flaggedRows').appendChild(item);
     });
   }
@@ -18785,7 +18824,8 @@ function depthCell(m){
 // The path cell carries the naming mark, because the numbering is a statement about THIS name:
 // the copy is numbered unlike the other tracks in its folder, and that can decide the keeper.
 function namingNote(m){
-  return m.otherNumbering?` <span class='fnote' title='numbered unlike the other tracks in this folder'>other numbering</span>`:'';
+  const mark=m.otherNumbering?` <span class='fnote' title='numbered unlike the other tracks in this folder'>other numbering</span>`:'';
+  return mark+'<br><small>'+esc(m.decisionText+provisionalNote(m))+'</small>';
 }
 function memberRow(g,m){
   const k=m.path===keeperOf(g);
@@ -18952,14 +18992,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string Scope = "";
             public string Key = "";
             public List<string> Paths = new List<string>();
-            public string Keeper = "";
-            public readonly Dictionary<string, string> FileStates = new Dictionary<string, string>(PathComparer.Instance);
-            public string StateOf(string path) => FileStates.TryGetValue(path, out var state) ? state : QuickVerify.Unknown;
+            public DuplicateRanking.Result? Result;
+            public string Keeper => Result?.Keeper ?? "";
+            public DuplicateRanking.Decision Decision(string path) => Result!.Decisions[path];
+            public string StateOf(string path) => Result == null ? QuickVerify.Unknown : Decision(path).State;
             public bool Eligible(string path) => StateOf(path) == QuickVerify.Matched;
-            /// <summary>Which track numbering this group's folder uses, for a group whose copies
-            /// differ only in that: positive for track-only names, negative for disc-prefixed ones,
-            /// 0 when the folder gave no direction (no such pair, or its names did not agree).</summary>
-            public int NamingStyle;
+            public bool IsKeeper(string path) => Eligible(path) && path == Keeper;
+            public bool CanRemove(string path) => Keeper.Length > 0 && Eligible(path) && path != Keeper;
+            public (int Track, int Disc)? NumberingVotes;
+            public int NamingStyle => NumberingVotes is { } votes ? votes.Track.CompareTo(votes.Disc) : 0;
         }
 
         /// <summary>
@@ -21526,6 +21567,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     ["third"] = new TrackEntry { AudioStreamSha256 = "same" }
                 };
                 var checkedGroups = BuildDuplicateGroups(copies).Groups;
+                Assert(checkedGroups.Single().Keeper.Length == 0, "duplicates: grouping alone cannot recommend an unchecked copy");
                 var onlyGroup = checkedGroups.Single();
                 CheckDuplicateFiles(checkedGroups, copies, (p, t, n) => p == "first" ? QuickVerify.Missing :
                     p == "other" ? QuickVerify.Updated : QuickVerify.Matched);
@@ -21570,14 +21612,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 AddCopy("album/01-05 Song.mp3", "repeat");
                 AddCopy("album/01-05 Copy.mp3", "repeat");
                 AddCopy("album/01-05 Another.mp3", "repeat");
-                var ranked = BuildDuplicateGroups(album).Groups.Where(g => g.Key != "repeat").ToList();
+                List<DupGroup> MatchedAlbum()
+                {
+                    var result = BuildDuplicateGroups(album).Groups;
+                    CheckDuplicateFiles(result, album, (p, t, n) => QuickVerify.Matched);
+                    return result;
+                }
+                var ranked = MatchedAlbum().Where(g => g.Key != "repeat").ToList();
+                Assert(ranked.All(g => g.NumberingVotes == (2, 1) && g.Decision(g.Keeper).Reason == "folderNumbering"),
+                    "duplicates: explain a naming decision with independent track and disc votes");
                 Assert(ranked.Count == 4 && ranked.All(g => g.Keeper == $"album/{g.Key} - Song.mp3"),
                     "keeper: independent tracks outvote multiple copies of one recording across both ordinal outcomes");
 
                 album.Clear();
                 AddCopy("album/11 - Song.mp3", "pair");
                 AddCopy("album/1-11 Song.mp3", "pair");
-                string PairKeeper() => BuildDuplicateGroups(album).Groups.Single().Keeper;
+                string PairKeeper() => MatchedAlbum().Single().Keeper;
                 Assert(PairKeeper() == "album/1-11 Song.mp3", "keeper: no neighbors preserves ordinal order");
                 AddCopy("album/01-02 Song.mp3", "first");
                 AddCopy("album/03 Song.mp3", "second");
@@ -21614,7 +21664,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // A higher rank winning does not make the numbering untrue, so the mark stays on
                 // the copy it describes even when that copy is the keeper.
                 album["album/02 Song.mp3"].FingerprintV1!.Bitrate = 320;
-                var outranked = BuildDuplicateGroups(album).Groups.Single();
+                var outranked = MatchedAlbum().Single();
+                Assert(outranked.Decision(outranked.Keeper).Reason == "bitrate",
+                    "duplicates: when quality wins the explanation does not attribute the choice to numbering");
                 Assert(outranked.Keeper == "album/02 Song.mp3" && OtherNumbering(outranked, "album/02 Song.mp3"),
                     "naming: the mark describes the copy, not the outcome");
 
@@ -21641,8 +21693,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 };
                 var bfGroup = new DupGroup { Id = 1, Tier = "probable", Scope = "cross-folder", Key = "k",
                     Paths = bfMap.Keys.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList() };
-                foreach (var path in bfGroup.Paths) bfGroup.FileStates[path] = QuickVerify.Matched;
-                bfGroup.Keeper = PickKeeper(bfGroup.Paths, p => bfMap.TryGetValue(p, out var v) ? v : null);
+                CheckDuplicateFiles(new List<DupGroup> { bfGroup }, bfMap, (p, t, n) => QuickVerify.Matched);
                 Assert(bfGroup.Paths[0] == "D:\\A\\06 (a).mp3" && bfGroup.Keeper == "E:\\B\\06.flac",
                     "page best copy: fixture has the MP3 first by name in A and the keeper in B");
                 var bfHtml = Path.Combine(SelfTestTemp.Root, "dupes-best-in-folder-" + Guid.NewGuid().ToString("N") + ".html");
@@ -21726,10 +21777,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Console.WriteLine();
             Console.WriteLine("Duplicate grouping self-test");
             {
-                // Cross-repo contract: mbxmoods-duplicates.json consumers can't express
-                // "exactly one keeper:true per group" on their side — this invariant is
-                // guarded here, against BuildDuplicateGroups (the pure core extracted
-                // out of RunDuplicates).
+                // Check catalog grouping separately from the keeper contract.
                 TrackEntry MakeGrp(string? sha, double[]? mfcc, double bpm, string key, string mode, int durMs) => new TrackEntry
                 {
                     Features = new TrackFeatures { Bpm = bpm, Key = key, Mode = mode, Mfcc = mfcc },
@@ -21766,7 +21814,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(probG != null && !probG.Paths.Contains("C:\\m\\exact\\a3-nosha.mp3", StringComparer.OrdinalIgnoreCase),
                     "grouping: entry already claimed by an exact group is NOT also in a probable group (path-disjointness)");
 
-                // THE contract invariant: every group has exactly one keeper, contained in its Paths.
+                Assert(grpGroups.All(g => g.Keeper == ""), "grouping: unchecked groups have no keeper");
+                CheckDuplicateFiles(grpGroups, grpTracks, (p, t, n) => QuickVerify.Matched);
+                // With all members matched, each group has exactly one keeper.
                 foreach (var g in grpGroups)
                 {
                     int keeperCount = g.Paths.Count(p => string.Equals(p, g.Keeper, StringComparison.OrdinalIgnoreCase));
@@ -30387,7 +30437,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         // until a labeled test corpus calibrates them (BACKLOG Phase 4 corpus).
         // ----------------------------------------------------------------------
 
-        static bool IsLosslessCodecForHiresCheck(string? codec) => codec switch
+        internal static bool IsLosslessCodecForHiresCheck(string? codec) => codec switch
         {
             "flac" => true, "alac" => true, "wav" => true, "aiff" => true, "wavpack" => true, _ => false,
         };
