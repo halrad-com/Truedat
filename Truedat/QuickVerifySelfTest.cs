@@ -172,6 +172,39 @@ namespace Truedat
             assert(code == 0 && baseline.Length == 2 && baseline[1] == second &&
                 File.ReadAllLines(playlist).SequenceEqual(baseline),
                 "duplicates: provisional ranking leaves the actual removal playlist unchanged");
+            // A new search must never point the Hub at the prior interactive page.
+            string companion = At("dupes.html");
+            string previousPage = File.ReadAllText(companion);
+            File.AppendAllText(second, "changed");
+            using (File.Open(companion, FileMode.Open, FileAccess.Read, FileShare.Read))
+                output = Child(dup, out code);
+            using (var hub = JsonDocument.Parse(File.ReadAllText(manifest)))
+            {
+                var fresh = hub.RootElement;
+                var row = fresh.GetProperty("classes")[0].GetProperty("rows")[1];
+                assert(code == 5 && output.Contains("dupes.html") && !output.Contains("interactive page beside it") &&
+                    File.ReadAllText(companion) == previousPage && row.GetProperty("fileState").GetString() == "updated" &&
+                    !fresh.GetProperty("source").TryGetProperty("reviewHtml", out _),
+                    "duplicates: a locked companion fails the run and the fresh manifest has no stale link");
+            }
+            // A stale playlist must not be reported as a successful export.
+            File.WriteAllLines(playlist, new[] { "#EXTM3U", second });
+            using (File.Open(playlist, FileMode.Open, FileAccess.Read, FileShare.Read))
+                output = Child(dup, out code);
+            assert(code == 5 && output.Contains("extras.m3u8") && !output.Contains("Losers playlist:") &&
+                File.ReadAllLines(playlist).Last() == second,
+                "duplicates: a locked removal playlist fails the run and preserves its old contents");
+            using (File.Open(manifest, FileMode.Open, FileAccess.Read, FileShare.Read))
+                output = Child(dup, out code);
+            assert(code == 5 && output.Contains("dupes.json") && !output.Contains("Review manifest:"),
+                "duplicates: a locked manifest cannot be reported as a successful publication");
+            Child(dup, out code);
+            using (var hub = JsonDocument.Parse(File.ReadAllText(manifest)))
+                assert(code == 0 && hub.RootElement.GetProperty("source").GetProperty("reviewHtml").GetString() == "dupes.html" &&
+                    File.ReadAllText(companion) != previousPage && File.ReadAllLines(playlist).Length == 1 &&
+                    !Directory.EnumerateFiles(dir, "*.tmp").Any(),
+                    "duplicates: a retry restores the link, refreshes the playlist and leaves no temporary reports");
+
             tracks.Remove(third);
             File.WriteAllText(catalog, JsonSerializer.Serialize(new { tracks }));
             File.Delete(second);

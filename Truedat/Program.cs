@@ -18046,9 +18046,36 @@ namespace Truedat
             // able to tell "clean library" (freshly-written, empty groups) from
             // "report never ran" (file missing / from an old scan).
             var outDir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
+            // Finish each output before replacing its previous version. Keep writing the
+            // other reports on failure, but never let a stale file count as a successful run.
+            int outputExit = 0;
+            bool Publish(string path, Action<string> write)
+            {
+                string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    write(tmp);
+                    AtomicReplace(tmp, path);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    var kind = Failure.KindOf(ex) ?? Failure.Kind.CannotWrite;
+                    if (outputExit == 0) outputExit = Failure.ExitFor(kind);
+                    Failure.Report(kind, $"Could not refresh {path}. Do not use any previous copy. {ex.Message}");
+                    return false;
+                }
+                finally
+                {
+                    if (File.Exists(tmp))
+                        try { File.Delete(tmp); }
+                        catch (Exception ex) { Console.Error.WriteLine($"Could not remove {tmp}. {ex.Message}"); }
+                }
+            }
+
             var csvPath = Path.Combine(outDir, "mbxmoods-duplicates.csv");
             string Csv(string? v) => "\"" + (v ?? "").Replace("\"", "\"\"") + "\"";
-            try
+            if (Publish(csvPath, tmp =>
             {
                 var lines = new List<string> { "group,tier,scope,hash,path,artist,title,keeper,fileState,decisionReason,trackVotes,discVotes" +
                     (provisionalRank ? ",provisionalRank,provisionalReason" : "") };
@@ -18064,93 +18091,57 @@ namespace Truedat
                             (provisionalRank ? $",{row.ProvisionalRank},{row.ProvisionalReason}" : ""));
                     }
                 }
-                File.WriteAllLines(csvPath, lines, Encoding.UTF8);
+                File.WriteAllLines(tmp, lines, Encoding.UTF8);
+            }))
+            {
                 Console.WriteLine();
                 Console.WriteLine($"  Full list: {csvPath}");
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"  WARNING: could not write {csvPath}: {ex.Message}");
-            }
 
             var jsonPath = Path.Combine(outDir, "mbxmoods-duplicates.json");
-            try
-            {
-                WriteDuplicatesJson(jsonPath, moodsPath, groups, noHash, noFeatures, tracks, provisionalRank);
+            if (Publish(jsonPath, tmp => WriteDuplicatesJson(tmp, moodsPath, groups, noHash, noFeatures, tracks, provisionalRank)))
                 Console.WriteLine($"  Machine report: {jsonPath}");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"  WARNING: could not write {jsonPath}: {ex.Message}");
-            }
 
             if (_losersM3u)
             {
                 var m3uPath = _losersM3uPath ?? Path.Combine(outDir, "mbxmoods-duplicate-losers.m3u8");
-                try
+                if (!m3uPath.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase)
+                    && !m3uPath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Belt-and-braces: if the target file already exists and isn't a playlist,
-                    // refuse to write (prevents accidental clobber of iTunes XML or other files).
-                    if (File.Exists(m3uPath)
-                        && !m3uPath.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase)
-                        && !m3uPath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
-                    {
-                        Console.WriteLine($"  WARNING: refusing to overwrite non-playlist file: {m3uPath}");
-                    }
-                    else
-                    {
-                        var m3u = new List<string> { "#EXTM3U" };
-                        foreach (var g in groups)
-                            foreach (var p in g.Paths)
-                                if (g.CanRemove(p))
-                                    m3u.Add(p);
-                        File.WriteAllLines(m3uPath, m3u, new UTF8Encoding(false));
-                        Console.WriteLine($"  Losers playlist: {m3uPath} ({m3u.Count - 1} files) — review/delete inside MusicBee so library entries aren't orphaned");
-                    }
+                    Failure.Report(Failure.Kind.Refused, $"Refusing to write to a non-playlist file: {m3uPath}");
+                    if (outputExit == 0) outputExit = Failure.ExitFor(Failure.Kind.Refused);
                 }
-                catch (Exception ex)
+                else
                 {
-                    Console.WriteLine($"  WARNING: could not write {m3uPath}: {ex.Message}");
+                    var m3u = new List<string> { "#EXTM3U" };
+                    foreach (var g in groups)
+                        foreach (var p in g.Paths)
+                            if (g.CanRemove(p)) m3u.Add(p);
+                    if (Publish(m3uPath, tmp => File.WriteAllLines(tmp, m3u, new UTF8Encoding(false))))
+                        Console.WriteLine($"  Losers playlist: {m3uPath} ({m3u.Count - 1} files) — review/delete inside MusicBee so library entries aren't orphaned");
                 }
             }
 
+            void WritePage(string tmp) => WriteDuplicatesHtml(tmp, moodsPath, groups, tracks, provisionalRank);
             if (_manifest)
             {
                 var manifestPath = _manifestPath ?? ResolveManifestDest(outDir);
-                try
+                var manifestDir = Path.GetDirectoryName(Path.GetFullPath(manifestPath)) ?? outDir;
+                var siblingHtml = Path.Combine(manifestDir, "dupes.html");
+                // Only advertise a page we published on this run. A locked older page
+                // may still mark a now-missing or changed copy as eligible for removal.
+                bool linked = Publish(siblingHtml, WritePage);
+                if (Publish(manifestPath, tmp => WriteDuplicatesManifest(tmp, moodsPath, groups, tracks, provisionalRank, linked)))
                 {
-                    WriteDuplicatesManifest(manifestPath, moodsPath, groups, tracks, provisionalRank);
-                    // Co-emit the interactive review page beside the manifest (same review
-                    // folder) so the hub's read-only display can link straight to the
-                    // "mark and build a playlist" tool. Manifest's source.reviewHtml names it.
-                    var manifestDir = Path.GetDirectoryName(Path.GetFullPath(manifestPath)) ?? outDir;
-                    var siblingHtml = Path.Combine(manifestDir, "dupes.html");
-                    try { WriteDuplicatesHtml(siblingHtml, moodsPath, groups, tracks, provisionalRank); } catch { }
-                    Console.WriteLine($"  Review manifest: {manifestPath} (kind:dupes; interactive page beside it: {siblingHtml})");
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"  WARNING: could not write {manifestPath}: {ex.Message}");
+                    Console.WriteLine($"  Review manifest: {manifestPath} (kind:dupes)");
+                    if (linked) Console.WriteLine($"  Interactive page: {siblingHtml}");
                 }
             }
 
-            // Interactive review page — a default output of --duplicates (not gated on a
-            // flag). --html <path> only overrides where it lands.
-            {
-                var htmlPath = _htmlPath ?? Path.Combine(outDir, "mbxmoods-duplicates.html");
-                try
-                {
-                    WriteDuplicatesHtml(htmlPath, moodsPath, groups, tracks, provisionalRank);
-                    // Clickable console link (OSC 8 file:// hyperlink — click/ctrl-click in
-                    // Windows Terminal opens it in the default browser).
-                    Console.WriteLine($"  Review page (click to open): {Linkify(htmlPath)}");
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"  WARNING: could not write {htmlPath}: {ex.Message}");
-                }
-            }
-            return 0;
+            var htmlPath = _htmlPath ?? Path.Combine(outDir, "mbxmoods-duplicates.html");
+            if (Publish(htmlPath, WritePage))
+                Console.WriteLine($"  Review page (click to open): {Linkify(htmlPath)}");
+            return outputExit;
         }
 
         /// <summary>Resolve where `--manifest` (no explicit path) writes. Anchors to the
@@ -18483,7 +18474,7 @@ namespace Truedat
         /// album/bitDepth columns light up only when those member fields are present.
         /// DISPLAY ONLY — marking a keeper here does nothing downstream.</summary>
         static void WriteDuplicatesManifest(string manifestPath, string moodsPath,
-            List<DupGroup> groups, IDictionary<string, TrackEntry> tracks, bool provisionalRank)
+            List<DupGroup> groups, IDictionary<string, TrackEntry> tracks, bool provisionalRank, bool linked)
         {
             bool hasAlbum = groups.Any(g => g.Paths.Any(p => tracks.TryGetValue(p, out var e) && !string.IsNullOrEmpty(e.Features?.Album)));
             bool hasBitDepth = groups.Any(g => g.Paths.Any(p => tracks.TryGetValue(p, out var e) && (e.FingerprintV1?.BitDepth ?? 0) > 0));
@@ -18537,7 +18528,7 @@ namespace Truedat
             jw.WriteString("tool", provisionalRank ? "truedat --duplicates --provisional-rank" : "truedat --duplicates");
             WriteRankingPolicy(jw, provisionalRank);
             jw.WriteString("moodsFile", Path.GetFullPath(moodsPath));
-            jw.WriteString("reviewHtml", "dupes.html");  // interactive "mark + build playlist" page co-emitted beside this manifest
+            if (linked) jw.WriteString("reviewHtml", "dupes.html");
             jw.WriteString("note", (provisionalRank ? "Provisional ranks use catalog data only and never affect keepers or playlists. " : "") +
                 "Only matched copies qualify. Scan updated files with --analyze-file <file> --moods <catalog>. Reconnect unavailable drives. For confirmed deletions, review --fixup before running it. Repeat --duplicates afterward.");
             jw.WriteEndObject();
@@ -18825,7 +18816,7 @@ namespace Truedat
   </div>
 </header>
 <main>
-  <p class='hint'><b>Album</b> mode rolls every duplicated track of an album into one card — pick the copy to keep once (biggest space wins on top); <b>Track</b> mode lists the scattered one-off dupes. Only groups with at least two matching files have playlist controls. Exact duplicates start <b>included</b> at the recommended keeper. Review probable matches by ear before including them. <b>Accept all recommended</b> clears the easy pile in one click. Then <b>Build losers playlist</b> for an .m3u8 of the non-keepers — open it in MusicBee to remove. Nothing here touches your files.</p>
+  <p class='hint'><b>Album</b> mode rolls every duplicated track of an album into one card — pick the copy to keep once (biggest space wins on top); <b>Track</b> mode lists the scattered one-off dupes. Only groups with at least two matching files have playlist controls. Exact duplicates start <b>included</b> at the recommended keeper. Review probable matches by ear before including them. <b>Accept all recommended</b> includes every group and restores each track’s recommended keeper. To keep a whole folder instead, select it in Album mode. Then <b>Build losers playlist</b> for an .m3u8 of the non-keepers — open it in MusicBee to remove. Nothing here touches your files.</p>
   <p id='provisional' class='hint' hidden>Provisional ranks compare all catalog copies, including missing or changed files. Only matching files qualify for recommendations or playlists.</p>
   <details id='flagged' hidden open><summary>File check — excluded from removal</summary>
     <p>Only matched copies qualify. For updated files, run <code>truedat --analyze-file &lt;file&gt; --moods &lt;catalog&gt;</code>.
@@ -18883,8 +18874,8 @@ function fileOf(p){const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));retu
 // folders and produces bogus keep-this-vs-that choices. Identity only; keep the
 // original-case folderOf() string for display.
 function folderKey(p){return folderOf(p).replace(/\//g,'\\').replace(/\\+$/,'').toLowerCase();}
-// A track's keeper: the operator's per-track pick; else the copy in the folder its album keeps (FOLDER_OF), so a
-// whole album keeps one side by default rather than splitting on per-track tie-breaks; else the recommended keeper.
+// Only explicit choices can override a track's recommendation. A split album
+// must keep its individual recommendations until the user picks a folder.
 let FOLDER_OF={},ALBUM_FOLDERS={};
 // The copy a group keeps in folder f: the recommended keeper when it is there, else the copy the keeper ranking
 // prefers among that folder's copies (bestInFolder, from the writer), never just the first by name. Null when the
@@ -18901,11 +18892,8 @@ function keeperOf(g){
   if(f){const p=keepIn(g,f);if(p)return p;}
   return g.keeper||g.members[0].path;
 }
-// The folder each album or folder set keeps, over ALL groups (not the filtered view), so the default and the
-// playlist do not change with a filter or with album/track mode. ALBUM_FOLDERS keeps the same decision per album
-// (its folders, their display paths, the kept one) for the album card, which must show this choice and never
-// work one out again from the groups a filter left visible: a smaller set can favor another folder, and the card
-// then showed one side kept while the playlist removed it.
+// Use the whole album even when filtering. Only show a selected folder if
+// every effective keeper is in it, including any per-track overrides.
 function folderDefaults(){
   FOLDER_OF={};ALBUM_FOLDERS={};const map=new Map();
   D.groups.forEach(g=>{const k=albumKey(g);if(k){if(!map.has(k))map.set(k,[]);map.get(k).push(g);}});
@@ -18915,22 +18903,15 @@ function folderDefaults(){
     groups.forEach(g=>g.members.forEach(m=>{const fk=folderKey(m.path);if(!(fk in disp))disp[fk]=folderOf(m.path);}));
     const fkeys=Object.keys(disp).sort();
     if(fkeys.length<2)return;
-    const chosen=st.folderKeep[k]||defWinner(groups,fkeys);
+    if(st.folderKeep[k])groups.forEach(g=>FOLDER_OF[g.id]=st.folderKeep[k]);
+    const kept=new Set(groups.map(g=>folderKey(keeperOf(g))));
+    const chosen=kept.size===1?kept.values().next().value:null;
     ALBUM_FOLDERS[k]={fkeys,disp,chosen};
-    groups.forEach(g=>FOLDER_OF[g.id]=chosen);
   });
 }
 function visible(){const only=document.getElementById('onlysmfm').checked;return D.groups.filter(g=>!only||g.members.some(m=>m.smfm));}
 // A group is a folder-pair candidate when its members span exactly two folders.
 function pairKey(g){const fs=[...new Set(g.members.map(m=>folderKey(m.path)))].sort();return fs.length===2?fs.join('|'):null;}
-// The folder (by identity key) holding the recommended keeper for the most
-// tracks — the sensible default source to keep. Generalizes to N folders.
-function defWinner(groups,keys){
-  const cnt={};keys.forEach(k=>cnt[k]=0);
-  groups.forEach(g=>{const k=folderKey(g.keeper||g.members[0].path);if(k in cnt)cnt[k]++;});
-  let best=keys[0];keys.forEach(k=>{if(cnt[k]>cnt[best])best=k;});
-  return best;
-}
 // Space reclaimed if we act on a group / album: sum of the non-keeper members.
 function groupFrees(g){const kp=keeperOf(g);let s=0;g.members.forEach(m=>{if(m.path!==kp)s+=m.fileSize||0;});return s;}
 function clusterFrees(groups){let s=0;groups.forEach(g=>s+=groupFrees(g));return s;}
@@ -19024,7 +19005,8 @@ function folderChoice(key,eid,fkeys,disp,chosen){
   const opts=fkeys.map(fk=>
     `<span class='fpair'><label class='fchoice'><input type='radio' name='f${eid}' class='ckeep' data-key='${esc(key)}' data-f='${esc(fk)}' ${chosen===fk?'checked':''}> keep</label> <a class='flink' href='${esc(folderUrl(disp[fk]))}' title='open folder'>${esc(disp[fk])}</a></span>`
   ).join('');
-  return `<div class='folders'>keep:${opts}</div>`;
+  const split=chosen?'':`<span class='fnote'>Keeping individual tracks from multiple folders</span>`;
+  return `<div class='folders'>keep:${opts}${split}</div>`;
 }
 // A rollup card for a set of duplicate groups that belong together — either an
 // album (keyed on artist+album) or a folder-pair fallback. Folders are identified
@@ -19099,7 +19081,12 @@ document.addEventListener('click',e=>{
   if(e.target.matches('[data-exp]')){const el=document.getElementById(e.target.dataset.exp);if(el){const show=el.style.display==='none';el.style.display=show?'':'none';e.target.textContent=show?'hide tracks':'show tracks';}}
   else if(e.target.matches('.play')){const p=document.getElementById('player');p.src=e.target.dataset.u;p.play().catch(()=>{});document.querySelectorAll('.play.on').forEach(b=>b.classList.remove('on'));e.target.classList.add('on');}
 });
-document.getElementById('accept').addEventListener('click',()=>{D.groups.forEach(g=>{st.inc[GK[g.id]]=true;delete st.keep[GK[g.id]];});st.folderKeep={};save();render();});
+document.getElementById('accept').addEventListener('click',()=>{
+  // Drop explicit overrides so this and future reports use the current recommendations.
+  st.folderKeep={};
+  D.groups.forEach(g=>{st.inc[GK[g.id]]=true;delete st.keep[GK[g.id]];});
+  save();render();
+});
 document.getElementById('expand').addEventListener('click',()=>{expAll=true;render();});
 document.getElementById('collapse').addEventListener('click',()=>{expAll=false;render();});
 document.getElementById('incall').addEventListener('click',()=>{visible().forEach(g=>st.inc[GK[g.id]]=true);save();render();});
