@@ -4,7 +4,7 @@ Experimental offline comparison of two or more music inventories. A reviewer can
 
 ## Build once and copy to each Windows x64 machine
 
-From the repository root, run `.\build-diffycast.cmd` with the .NET 8 SDK. The command runs `self-test all` on a staged executable. Only a passing build replaces `dist\diffycat\diffycat.exe`. The Truedat build is separate.
+From the repository root, run [`.\build-diffycat.cmd`](../../build-diffycat.cmd) with the .NET 8 SDK. The command runs `self-test all` on a staged executable. Only a passing build replaces `dist\diffycat\diffycat.exe`. The Truedat build is separate.
 
 Copy just `diffycat.exe` to each machine. It uses the installed x64 .NET 8 runtime. Check for `Microsoft.NETCore.App 8.0.x` with `dotnet --list-runtimes`, or run `.\diffycat.exe self-test all` to check the executable directly. The synthetic examples are embedded. Inventory capture also needs an existing `truedat.exe` through `--truedat`. Use the same Truedat build on all machines when possible.
 
