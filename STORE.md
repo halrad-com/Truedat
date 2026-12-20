@@ -142,8 +142,14 @@ media's description, or its leaving the disk.
 Each is off until you ask, and each has a config key. None of these rows are in `mbxmoods.json`.
 
 A scan keeps up what the store already holds. Once a store has tag readings or fingerprints, every later scan of that library
-reads tags or computes fingerprints for new and changed files, with no flag and whatever the config file says. Edges work the
-same way. The off flag in the table skips one run and removes nothing. To stop for good, remove the capture with `--purge`.
+reads tags or computes fingerprints for new and changed files, with no flag. Edges work the same way. The off flag in the
+table skips one run and removes nothing.
+
+To turn one off for longer, set its config key to false: `truedat --config tag-capture false`, `chromaprint false` or
+`edges false`. What the store holds stays; scans and backfills leave that capture alone. The config file belongs to the
+install, so this covers every library that install scans. A flag typed on the command line still turns the capture on for
+that run. Set the key back to true and the next scan reads the tags it missed, `--verify --backfill` computes the missing
+fingerprints, and `--refresh` adds the missing edges. To remove what a capture wrote, use `--purge`.
 
 SMFM works the same way, with two differences. A library with no store counts too: a scan reads SMFM when its catalog
 already holds SMFM values. And `--no-smfm` is an override: on the command line it skips one run, and as the config key

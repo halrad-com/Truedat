@@ -34,7 +34,7 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   create a store. A new store over an existing catalog is seeded from it (`ImportCommand`, no audio read) and the catalog
   is published from it; nothing is analyzed again. If SQLite is unavailable or the seed fails, the scan runs without a
   store and says so; a failed seed deletes its half-built files. `--no-store` / `--no-edges` skip one run. Config
-  `store false` / `edges false` are only the default for a library with no store, or a store with no edges. Never in a
+  `store false` is only the default for a library with no store. Never in a
   per-file mode without `--moods`. A `--chunk` library scan uses its own store:
   `StoreLocation.ShardSuffix` (`ShardSuffixFor`, set once every argument is read) names it `truedat.<host>.db`, and its
   edges file and run record carry the same suffix, so a shard never writes the library's files. `--verify --chunk`
@@ -46,9 +46,12 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   Any new store-only capture is off by default.
 - **A scan keeps up what the library's store holds** (`Store/LibraryFeatures.cs`). A store that is there is used whatever
   the config says. At every scan's entry `Program.ContinueWhatTheLibraryHolds` turns on tag reading and fingerprints
-  when the store already holds some, and edges for any store in use (a store with no edges under config `edges false`
-  is the one exception). A flag or config key turns a capture on for a library that holds none; a `--no-` flag skips one
-  run; `--purge` is the only lasting off. Never add a stored setting that can disagree with the data. SMFM follows the
+  when the store already holds some, and edges for any store in use. A flag or config key turns a capture on for a
+  library that holds none; a `--no-` flag skips one run. Config `edges false`, `tag-capture false` or `chromaprint false`
+  keeps that capture off for every library the install scans, whatever a store holds, and removes nothing
+  (`LibraryFeatures.Keeps` / `KeepsEdges`); a typed flag wins over it. `--purge` is the only thing that removes a
+  capture. The config file is the only setting: never store one with a library, where it could disagree with the data.
+  SMFM follows the
   data too: it is read when the store holds SMFM values or blocks, or, with no store, when the catalog holds
   `smfmScores` (`LibraryFeatures.CatalogHoldsSmfm`). `--no-smfm` and the config key `no-smfm` are its override and win
   over everything (`Program._smfmExcluded`). Edge arrays are not part of this: they stay per run. A per-file scan reads
@@ -207,7 +210,7 @@ the hub's maintainers first.
   and `smfm`, in that order, with `key`, `held` (null for a store capture with no store; never null for `store` or
   `smfm`), `enabled`, `why` (`library`, `asked`, `default`, `off`, `skipped`, `needs-store`), `possible`, `whyNot`,
   `turnOn` and `turnOff` (`LibraryFeatures.Json`). `turnOff` is a `--purge` command, except for `smfm`, where it is
-  `--no-smfm`. The field names and the `why` words are fixed.
+  `--no-smfm`. A capture the store holds and the config turns off has `held` true, `enabled` false and `why` `off`. The field names and the `why` words are fixed.
 - **`--progress <path>` and `--control <path>`.** The progress document's field names and states (`running`, `pausing`,
   `paused`, `stopping`, `finished`, `stopped`, `failed`) and the control words (`pause`, `continue`, `stop`) are fixed.
   `etaSeconds` is null when there is no honest estimate. `updatedUtc` keeps moving while paused. Each write goes to a

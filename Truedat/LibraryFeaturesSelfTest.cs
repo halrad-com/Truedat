@@ -92,16 +92,24 @@ namespace Truedat
 
         static void TestRules(Action<bool, string> assert)
         {
-            assert(LibraryFeatures.Keeps(asked: false, held: true, skippedThisRun: false), "features: a capture the library holds is kept up with no flag");
-            assert(LibraryFeatures.Keeps(asked: true, held: false, skippedThisRun: false), "features: a flag turns a capture on for a library that holds none");
-            assert(!LibraryFeatures.Keeps(asked: false, held: false, skippedThisRun: false), "features: a capture nobody asked for and the library does not hold stays off");
-            assert(!LibraryFeatures.Keeps(asked: true, held: true, skippedThisRun: true), "features: the --no- flag skips a capture for one run, held or asked");
+            assert(LibraryFeatures.Keeps(asked: false, held: true, skippedThisRun: false, configOff: false), "features: a capture the library holds is kept up with no flag");
+            assert(LibraryFeatures.Keeps(asked: true, held: false, skippedThisRun: false, configOff: false), "features: a flag turns a capture on for a library that holds none");
+            assert(!LibraryFeatures.Keeps(asked: false, held: false, skippedThisRun: false, configOff: false), "features: a capture nobody asked for and the library does not hold stays off");
+            assert(!LibraryFeatures.Keeps(asked: true, held: true, skippedThisRun: true, configOff: false), "features: the --no- flag skips a capture for one run, held or asked");
+            assert(!LibraryFeatures.Keeps(asked: false, held: true, skippedThisRun: false, configOff: true), "features: false in the config keeps a capture off for a library that holds it");
+            assert(LibraryFeatures.Keeps(asked: true, held: true, skippedThisRun: false, configOff: true), "features: a typed flag turns a capture on over false in the config");
 
-            assert(LibraryFeatures.KeepsEdges(storeInUse: true, held: true, skippedThisRun: false, configOff: true), "features: edges the store holds are kept up whatever the config says");
-            assert(LibraryFeatures.KeepsEdges(storeInUse: true, held: false, skippedThisRun: false, configOff: false), "features: a store that holds no edges gets them by default");
-            assert(!LibraryFeatures.KeepsEdges(storeInUse: true, held: false, skippedThisRun: false, configOff: true), "features: config edges false is the default for a store that holds none");
-            assert(!LibraryFeatures.KeepsEdges(storeInUse: true, held: true, skippedThisRun: true, configOff: false), "features: --no-edges skips edges for one run");
-            assert(!LibraryFeatures.KeepsEdges(storeInUse: false, held: false, skippedThisRun: false, configOff: false), "features: no store in use means no edges");
+            assert(LibraryFeatures.KeepsEdges(storeInUse: true, skippedThisRun: false, configOff: false), "features: a store in use gets edges by default");
+            assert(!LibraryFeatures.KeepsEdges(storeInUse: true, skippedThisRun: false, configOff: true), "features: config edges false keeps edges off for a store in use");
+            assert(!LibraryFeatures.KeepsEdges(storeInUse: true, skippedThisRun: true, configOff: false), "features: --no-edges skips edges for one run");
+            assert(!LibraryFeatures.KeepsEdges(storeInUse: false, skippedThisRun: false, configOff: false), "features: no store in use means no edges");
+        }
+
+        static string? Config(string key) => Program._configValues.TryGetValue(key, out var v) ? v : null;
+
+        static void SetConfig(string key, string? value)
+        {
+            if (value == null) Program._configValues.Remove(key); else Program._configValues[key] = value;
         }
 
         static void Exec(string store, string sql)
@@ -190,8 +198,10 @@ namespace Truedat
             bool tags = Program._tagCaptureOn, tagsNo = Program._tagCaptureRefused, fp = Program._chromaprintOn, fpNo = Program._chromaprintRefused;
             bool edges = Program._stageOpts.Edges, edgesSoft = Program._edgesFromConfig, noEdges = Program._noEdgesTyped;
             bool noSmfm = Program._noSmfm, smfmExcluded = Program._smfmExcluded;
-            void Reset(bool noTags = false, bool noFp = false, bool noEdge = false, bool excludeSmfm = false)
+            string? configTags = Config("tag-capture"), configFp = Config("chromaprint");
+            void Reset(bool noTags = false, bool noFp = false, bool noEdge = false, bool excludeSmfm = false, bool configTagsOff = false, bool configFpOff = false)
             {
+                SetConfig("tag-capture", configTagsOff ? "false" : null); SetConfig("chromaprint", configFpOff ? "false" : null);
                 Program._noSmfm = true; Program._smfmExcluded = excludeSmfm;
                 Program._tagCaptureOn = false; Program._tagCaptureRefused = noTags;
                 Program._chromaprintOn = false; Program._chromaprintRefused = noFp;
@@ -214,7 +224,21 @@ namespace Truedat
                 Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: true);
                 assert(Program._tagCaptureOn, "features scan: a store that holds tag readings has tags read with no flag");
                 assert(Program._chromaprintOn, "features scan: a store that holds fingerprints has them computed with no flag");
-                assert(Program._stageOpts.Edges && Program._edgesFromConfig, "features scan: a store that holds edges gets edges whatever the config says, asked softly");
+                assert(!Program._stageOpts.Edges, "features scan: config edges false keeps edges off for a store that holds edges");
+                Reset();
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false);
+                assert(Program._stageOpts.Edges && Program._edgesFromConfig, "features scan: a store that holds edges gets edges with no flag, asked softly");
+                Reset(configTagsOff: true, configFpOff: true);
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && Program._stageOpts.Edges,
+                    "features scan: false in the config keeps held tag readings and fingerprints off, and nothing else");
+                Reset(configTagsOff: true);
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false);
+                assert(!Program._tagCaptureOn && Program._chromaprintOn, "features scan: config tag-capture false turns off tag reading only");
+                Reset(configTagsOff: true, configFpOff: true);
+                Program._tagCaptureOn = true; Program._chromaprintOn = true; Program._stageOpts.Edges = true;
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: true);
+                assert(Program._tagCaptureOn && Program._chromaprintOn && Program._stageOpts.Edges, "features scan: a capture its flag turned on stays on over false in the config");
 
                 Reset(noTags: true, noFp: true, noEdge: true);
                 Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false);
@@ -258,6 +282,7 @@ namespace Truedat
                 Program._tagCaptureOn = tags; Program._tagCaptureRefused = tagsNo; Program._chromaprintOn = fp; Program._chromaprintRefused = fpNo;
                 Program._stageOpts.Edges = edges; Program._edgesFromConfig = edgesSoft; Program._noEdgesTyped = noEdges;
                 Program._noSmfm = noSmfm; Program._smfmExcluded = smfmExcluded;
+                SetConfig("tag-capture", configTags); SetConfig("chromaprint", configFp);
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
@@ -269,8 +294,10 @@ namespace Truedat
             bool tags = Program._tagCaptureOn, tagsNo = Program._tagCaptureRefused, fp = Program._chromaprintOn, fpNo = Program._chromaprintRefused;
             bool edges = Program._stageOpts.Edges, edgesSoft = Program._edgesFromConfig;
             bool noSmfm = Program._noSmfm, smfmExcluded = Program._smfmExcluded;
-            void Reset(bool noTags = false, bool noFp = false, bool excludeSmfm = false)
+            string? configTags = Config("tag-capture"), configFp = Config("chromaprint");
+            void Reset(bool noTags = false, bool noFp = false, bool excludeSmfm = false, bool configTagsOff = false, bool configFpOff = false)
             {
+                SetConfig("tag-capture", configTagsOff ? "false" : null); SetConfig("chromaprint", configFpOff ? "false" : null);
                 Program._noSmfm = true; Program._smfmExcluded = excludeSmfm;
                 Program._tagCaptureOn = false; Program._tagCaptureRefused = noTags;
                 Program._chromaprintOn = false; Program._chromaprintRefused = noFp;
@@ -299,6 +326,13 @@ namespace Truedat
                 Reset(excludeSmfm: true);
                 Program.ContinueForBackfill(store);
                 assert(Program._noSmfm && Program._tagCaptureOn, "features backfill: --no-smfm, or the config key no-smfm, keeps SMFM off for a store that holds it, and nothing else");
+                Reset(configTagsOff: true, configFpOff: true);
+                Program.ContinueForBackfill(store);
+                assert(!Program._tagCaptureOn && !Program._chromaprintOn && !Program._noSmfm,
+                    "features backfill: false in the config keeps held tag readings and fingerprints off, and nothing else");
+                Reset(configFpOff: true);
+                Program.ContinueForBackfill(store);
+                assert(Program._tagCaptureOn && !Program._chromaprintOn, "features backfill: config chromaprint false turns off fingerprints only");
 
                 Reset();
                 Program.ContinueForBackfill(null);
@@ -311,6 +345,7 @@ namespace Truedat
                 Program._tagCaptureOn = tags; Program._tagCaptureRefused = tagsNo; Program._chromaprintOn = fp; Program._chromaprintRefused = fpNo;
                 Program._stageOpts.Edges = edges; Program._edgesFromConfig = edgesSoft;
                 Program._noSmfm = noSmfm; Program._smfmExcluded = smfmExcluded;
+                SetConfig("tag-capture", configTags); SetConfig("chromaprint", configFp);
                 try { Directory.Delete(dir, true); } catch { }
             }
         }
@@ -434,7 +469,7 @@ namespace Truedat
             });
             s = Find(held, "store"); e = Find(held, "edges"); t = Find(held, "tag-capture"); c = Find(held, "chromaprint");
             assert(s != null && s.Held == true && s.Enabled && s.Why == "library", "features list: a store that is there is used (" + Line(s) + ")");
-            assert(e != null && e.Held == true && e.Enabled && e.Why == "library", "features list: held edges are kept up over config edges false (" + Line(e) + ")");
+            assert(e != null && e.Held == true && !e.Enabled && e.Why == "off", "features list: config edges false keeps held edges off (" + Line(e) + ")");
             assert(t != null && t.Held == true && t.Enabled && t.Why == "library", "features list: held tag readings are kept up with no flag (" + Line(t) + ")");
             assert(c != null && c.Held == false && !c.Enabled && c.Why == "off" && !c.Possible && c.WhyNot == "fpcalc.exe was not found.",
                 "features list: fingerprints not held and not asked are off, and not possible without the tool (" + Line(c) + ")");
@@ -448,6 +483,21 @@ namespace Truedat
             assert(Find(asked, "chromaprint") is LibraryFeatures.Feature ac && ac.Enabled && ac.Why == "asked", "features list: an asked capture is on (" + Line(Find(asked, "chromaprint")) + ")");
             assert(Find(asked, "edges") is LibraryFeatures.Feature ae && !ae.Enabled && ae.Why == "off" && ae.Held == false,
                 "features list: a store with no edges and config edges false has edges off (" + Line(Find(asked, "edges")) + ")");
+
+            var configOff = LibraryFeatures.List(new LibraryFeatures.Inputs
+            {
+                Held = new LibraryFeatures.Held { Store = true, Edges = true, Tags = true, Fingerprints = true },
+                TagsConfigOff = true, FingerprintsConfigOff = true, FingerprintsAsked = true,
+            });
+            assert(Find(configOff, "tag-capture") is LibraryFeatures.Feature ot && ot.Held == true && !ot.Enabled && ot.Why == "off" && ot.TurnOn == "--tag-capture",
+                "features list: config tag-capture false keeps held tag readings off (" + Line(Find(configOff, "tag-capture")) + ")");
+            assert(Find(configOff, "chromaprint") is LibraryFeatures.Feature oc && oc.Held == true && oc.Enabled && oc.Why == "library",
+                "features list: a typed flag keeps a held capture on over false in the config (" + Line(Find(configOff, "chromaprint")) + ")");
+            assert(Find(configOff, "edges") is LibraryFeatures.Feature oe && oe.Held == true && oe.Enabled && oe.Why == "library",
+                "features list: turning one capture off in the config leaves the others on (" + Line(Find(configOff, "edges")) + ")");
+            var configOffFp = LibraryFeatures.List(new LibraryFeatures.Inputs { Held = new LibraryFeatures.Held { Store = true, Fingerprints = true }, FingerprintsConfigOff = true });
+            assert(Find(configOffFp, "chromaprint") is LibraryFeatures.Feature of && of.Held == true && !of.Enabled && of.Why == "off",
+                "features list: config chromaprint false keeps held fingerprints off (" + Line(Find(configOffFp, "chromaprint")) + ")");
 
             var fresh = LibraryFeatures.List(new LibraryFeatures.Inputs { StoreAsked = true, TagsAsked = true });
             assert(Find(fresh, "store") is LibraryFeatures.Feature fs && fs.Enabled && fs.Why == "asked" && fs.Held == false, "features list: an asked store on a library with none is on (" + Line(Find(fresh, "store")) + ")");
@@ -537,6 +587,8 @@ namespace Truedat
                     "features report: a held capture's line says held, on, why, and how to remove it: " + line);
                 string off = Program.FeatureLine(new LibraryFeatures.Feature { Key = "chromaprint", Held = false, Why = "off", Possible = false, WhyNot = "fpcalc.exe was not found.", TurnOn = "--chromaprint", TurnOff = "--purge chromaprint" });
                 assert(off == "chromaprint  not held  off  turn on with --chromaprint; cannot run here: fpcalc.exe was not found.", "features report: a capture that is off says how to turn it on and why it cannot run: " + off);
+                string configLine = Program.FeatureLine(new LibraryFeatures.Feature { Key = "tag-capture", Held = true, Enabled = false, Why = "off", Possible = true, TurnOn = "--tag-capture", TurnOff = "--purge tags" });
+                assert(configLine == "tag-capture  held      off  turned off by config tag-capture false (remove with --purge tags)", "features report: a held capture the config turns off says so: " + configLine);
                 string smfmOn = Program.FeatureLine(new LibraryFeatures.Feature { Key = "smfm", Held = true, Enabled = true, Why = "library", Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm" });
                 assert(smfmOn == "smfm         held      on   the library holds it (keep out with --no-smfm)", "features report: SMFM that is read names its override: " + smfmOn);
                 string smfmOut = Program.FeatureLine(new LibraryFeatures.Feature { Key = "smfm", Held = true, Enabled = false, Why = "skipped", Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm" });

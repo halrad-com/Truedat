@@ -8,8 +8,9 @@ namespace Truedat.Store
 {
     /// <summary>What a library's own data holds, which is what a scan of it keeps up. A store that is there is used. Edges, tag
     /// readings, fingerprints and SMFM the library already holds are added to for new and changed files. The install's config is
-    /// only the default for a library that holds none yet; a flag turns one on; <c>--purge</c> is the only lasting off, and a
-    /// <c>--no-</c> flag skips one run. SMFM is also held by a catalog with no store, and <c>--no-smfm</c> is its override.</summary>
+    /// the default for a library that holds none yet, and <c>false</c> in it for edges, tag readings or fingerprints keeps that
+    /// one off whatever a store holds, removing nothing. A flag turns one on; <c>--purge</c> removes one; a <c>--no-</c> flag
+    /// skips one run. SMFM is also held by a catalog with no store, and <c>--no-smfm</c> is its override.</summary>
     internal static class LibraryFeatures
     {
         /// <summary>What the store at a path holds. All false when there is no store there, or it cannot be read.</summary>
@@ -93,14 +94,15 @@ namespace Truedat.Store
             catch (Exception ex) { StoreLog.Debug("not held (" + ex.Message + "): " + sql); return false; }
         }
 
-        /// <summary>A capture is kept up when this run or the install's config asks for it, or the library already holds it. Its
-        /// <c>--no-</c> flag skips it for one run.</summary>
-        internal static bool Keeps(bool asked, bool held, bool skippedThisRun) => !skippedThisRun && (asked || held);
+        /// <summary>A capture is kept up when this run or the install's config asks for it, or the library already holds it and
+        /// the install's config does not say <c>false</c> for it. Its <c>--no-</c> flag skips it for one run.</summary>
+        internal static bool Keeps(bool asked, bool held, bool skippedThisRun, bool configOff)
+            => !skippedThisRun && (asked || (held && !configOff));
 
-        /// <summary>Edges in a store that is in use: kept up when the store holds edges, whatever the install's config says; for a
-        /// store that holds none, on unless the config turns them off. <c>--no-edges</c> skips one run.</summary>
-        internal static bool KeepsEdges(bool storeInUse, bool held, bool skippedThisRun, bool configOff)
-            => storeInUse && !skippedThisRun && (held || !configOff);
+        /// <summary>Edges in a store that is in use: on unless the install's config says <c>false</c> and no <c>--edges</c> was
+        /// typed. <c>--no-edges</c> skips one run.</summary>
+        internal static bool KeepsEdges(bool storeInUse, bool skippedThisRun, bool configOff)
+            => storeInUse && !skippedThisRun && !configOff;
 
         /// <summary>One feature of a library, for a program that shows them to a person.</summary>
         internal sealed class Feature
@@ -121,8 +123,7 @@ namespace Truedat.Store
             public string? WhyNot;
             /// <summary>The flag that turns it on for a library that does not hold it.</summary>
             public string TurnOn = "";
-            /// <summary>The command that removes it, which is the only lasting off; for SMFM, its override. Null when there is
-            /// none.</summary>
+            /// <summary>The command that removes it; for SMFM, its override. Null when there is none.</summary>
             public string? TurnOff;
         }
 
@@ -133,8 +134,10 @@ namespace Truedat.Store
             public bool StoreAsked, NoStore;
             /// <summary><c>EdgesAsked</c> is a typed <c>--edges</c> or the install's config asking for edges.</summary>
             public bool EdgesAsked, EdgesConfigOff, NoEdges;
-            public bool TagsAsked, NoTags;
-            public bool FingerprintsAsked, NoFingerprints;
+            /// <summary><c>TagsConfigOff</c> and <c>FingerprintsConfigOff</c> are the install's config saying <c>false</c> for the
+            /// capture.</summary>
+            public bool TagsAsked, TagsConfigOff, NoTags;
+            public bool FingerprintsAsked, FingerprintsConfigOff, NoFingerprints;
             /// <summary><c>NoSmfm</c> is <c>--no-smfm</c> or the config key <c>no-smfm</c>. <c>CatalogSmfm</c> is whether the catalog
             /// holds SMFM values, which counts only when there is no store.</summary>
             public bool SmfmAsked, NoSmfm, CatalogSmfm;
@@ -155,20 +158,21 @@ namespace Truedat.Store
                 Why = i.NoStore ? "skipped" : i.Held.Store ? "library" : i.StoreAsked ? "asked" : "off",
                 Possible = i.SqliteMissing == null, WhyNot = i.SqliteMissing, TurnOn = "--store",
             };
+            bool edgesOff = i.EdgesConfigOff && !i.EdgesAsked;   // a typed --edges wins over the config
             var edges = new Feature
             {
                 Key = "edges", Held = i.Held.Store ? i.Held.Edges : (bool?)null,
-                Enabled = KeepsEdges(storeOn, i.Held.Edges, i.NoEdges, i.EdgesConfigOff && !i.EdgesAsked),
-                Why = !storeOn ? "needs-store" : i.NoEdges ? "skipped" : i.Held.Edges ? "library" : i.EdgesAsked ? "asked"
-                    : i.EdgesConfigOff ? "off" : "default",
+                Enabled = KeepsEdges(storeOn, i.NoEdges, edgesOff),
+                Why = !storeOn ? "needs-store" : i.NoEdges ? "skipped" : edgesOff ? "off" : i.Held.Edges ? "library"
+                    : i.EdgesAsked ? "asked" : "default",
                 Possible = i.SqliteMissing == null && i.EdgesMissing == null, WhyNot = i.SqliteMissing ?? i.EdgesMissing,
                 TurnOn = "--edges", TurnOff = "--purge edges",
             };
             return new List<Feature>
             {
                 store, edges,
-                Capture("tag-capture", storeOn, i.Held.Store, i.Held.Tags, i.TagsAsked, i.NoTags, i.SqliteMissing, "--tag-capture", "--purge tags"),
-                Capture("chromaprint", storeOn, i.Held.Store, i.Held.Fingerprints, i.FingerprintsAsked, i.NoFingerprints,
+                Capture("tag-capture", storeOn, i.Held.Store, i.Held.Tags, i.TagsAsked, i.TagsConfigOff, i.NoTags, i.SqliteMissing, "--tag-capture", "--purge tags"),
+                Capture("chromaprint", storeOn, i.Held.Store, i.Held.Fingerprints, i.FingerprintsAsked, i.FingerprintsConfigOff, i.NoFingerprints,
                     i.SqliteMissing ?? i.FingerprintToolMissing, "--chromaprint", "--purge chromaprint"),
                 Smfm(i),
             };
@@ -181,17 +185,19 @@ namespace Truedat.Store
             bool held = i.Held.Store ? i.Held.Smfm : i.CatalogSmfm;
             return new Feature
             {
-                Key = "smfm", Held = held, Enabled = Keeps(i.SmfmAsked, held, i.NoSmfm),
+                Key = "smfm", Held = held, Enabled = Keeps(i.SmfmAsked, held, i.NoSmfm, configOff: false),
                 Why = i.NoSmfm ? "skipped" : held ? "library" : i.SmfmAsked ? "asked" : "off",
                 Possible = true, TurnOn = "--smfm", TurnOff = "--no-smfm",
             };
         }
 
-        static Feature Capture(string key, bool storeOn, bool storeThere, bool held, bool asked, bool skipped, string? missing, string on, string off)
+        /// <summary>A capture a store keeps. <paramref name="configOff"/> is the install's config saying <c>false</c> for it: a
+        /// held capture is then off, unless its flag was typed.</summary>
+        static Feature Capture(string key, bool storeOn, bool storeThere, bool held, bool asked, bool configOff, bool skipped, string? missing, string on, string off)
             => new Feature
             {
-                Key = key, Held = storeThere ? held : (bool?)null, Enabled = storeOn && Keeps(asked, held, skipped),
-                Why = !storeOn ? "needs-store" : skipped ? "skipped" : held ? "library" : asked ? "asked" : "off",
+                Key = key, Held = storeThere ? held : (bool?)null, Enabled = storeOn && Keeps(asked, held, skipped, configOff),
+                Why = !storeOn ? "needs-store" : skipped ? "skipped" : held && (asked || !configOff) ? "library" : asked ? "asked" : "off",
                 Possible = missing == null, WhyNot = missing, TurnOn = on, TurnOff = off,
             };
 

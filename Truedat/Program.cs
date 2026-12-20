@@ -4405,7 +4405,8 @@ namespace Truedat
                     new global::Truedat.Store.LibraryFeatures.Inputs
                     {
                         StoreAsked = storePath != null, NoStore = noStore, EdgesAsked = edgesAsked, EdgesConfigOff = ConfigSaysOff("edges"), NoEdges = noEdges,
-                        TagsAsked = tagCaptureAsked, NoTags = noTagCapture, FingerprintsAsked = chromaprintAsked, NoFingerprints = noChromaprint,
+                        TagsAsked = tagCaptureAsked, TagsConfigOff = ConfigSaysOff("tag-capture"), NoTags = noTagCapture,
+                        FingerprintsAsked = chromaprintAsked, FingerprintsConfigOff = ConfigSaysOff("chromaprint"), NoFingerprints = noChromaprint,
                         SmfmAsked = smfmOn || _refreshSmfm, NoSmfm = _smfmExcluded,
                     });
 
@@ -15899,6 +15900,7 @@ namespace Truedat
             // A capture is removed with --purge. SMFM has an override instead, which is worth naming only while it is being read.
             bool purged = f.TurnOff == null || f.TurnOff.StartsWith("--purge", StringComparison.Ordinal);
             string why = f.Why == "library" ? "the library holds it"
+                : f.Why == "off" && f.Held == true ? "turned off by config " + f.Key + " false"
                 : f.Why == "asked" ? "asked for"
                 : f.Why == "default" ? "comes with the store"
                 : f.Why == "skipped" ? (purged ? "skipped for this run" : "kept out by " + f.TurnOff)
@@ -29616,18 +29618,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>What the library holds comes on for this scan: the tag readings and fingerprints its store already has, edges,
-        /// and SMFM (<see cref="global::Truedat.Store.LibraryFeatures"/>). A --no- flag given on this run keeps its capture off.</summary>
+        /// and SMFM (<see cref="global::Truedat.Store.LibraryFeatures"/>). A --no- flag given on this run keeps its capture off,
+        /// and so does false for it in the install's config.</summary>
         internal static void ContinueWhatTheLibraryHolds(string? storePath, bool configEdgesOff, string? catalogPath = null)
         {
             var held = global::Truedat.Store.LibraryFeatures.Read(storePath);
             ContinueCaptures(held, catalogPath);
             if (!held.Store) return;
             // Softly, as from the config file: an extractor that cannot give edges skips them with a note instead of refusing the scan.
-            if (!_stageOpts.Edges && global::Truedat.Store.LibraryFeatures.KeepsEdges(true, held.Edges, _noEdgesTyped, configEdgesOff))
+            if (!_stageOpts.Edges && global::Truedat.Store.LibraryFeatures.KeepsEdges(true, _noEdgesTyped, configEdgesOff))
             {
                 _stageOpts.Edges = true; _edgesFromConfig = true;
                 global::Truedat.Store.StoreLog.Info(held.Edges ? "edges: on for the store, which holds edges" : "edges: on with the store");
             }
+            else if (!_stageOpts.Edges && held.Edges && configEdgesOff && !_noEdgesTyped)
+                global::Truedat.Store.StoreLog.Info("edges: off, because the config says edges false; the store's edges are kept");
         }
 
         /// <summary>A backfill keeps up what the library's store holds, as a scan does: the tag readings, fingerprints and SMFM
@@ -29640,8 +29645,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>The captures a library holds come on: SMFM, and with a store its tag readings and fingerprints. One answer
-        /// for a scan and a backfill. A --no- flag given on this run keeps its capture off, and so does the config key
-        /// <c>no-smfm</c> for SMFM.</summary>
+        /// for a scan and a backfill. A --no- flag given on this run keeps its capture off. So does the config: the key
+        /// <c>no-smfm</c> for SMFM, and <c>tag-capture false</c> or <c>chromaprint false</c> for the other two.</summary>
         static void ContinueCaptures(global::Truedat.Store.LibraryFeatures.Held held, string? catalogPath)
         {
             // SMFM is in the catalog too, so it does not wait for a store: the store answers when there is one, the catalog when not.
@@ -29651,16 +29656,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 global::Truedat.Store.StoreLog.Info("smfm: read, because the library holds SMFM");
             }
             if (!held.Store) return;
-            if (!_tagCaptureOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Tags, _tagCaptureRefused))
+            // A flag typed on this run has already turned its capture on, so only the store's own answer is decided here.
+            bool tagsOff = ConfigSaysOff("tag-capture"), fingerprintsOff = ConfigSaysOff("chromaprint");
+            if (!_tagCaptureOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Tags, _tagCaptureRefused, tagsOff))
             {
                 _tagCaptureOn = true;
                 global::Truedat.Store.StoreLog.Info("tags: read for the store, which holds tag readings");
             }
-            if (!_chromaprintOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Fingerprints, _chromaprintRefused))
+            else if (!_tagCaptureOn && held.Tags && tagsOff && !_tagCaptureRefused)
+                global::Truedat.Store.StoreLog.Info("tags: not read, because the config says tag-capture false; the store's tag readings are kept");
+            if (!_chromaprintOn && global::Truedat.Store.LibraryFeatures.Keeps(false, held.Fingerprints, _chromaprintRefused, fingerprintsOff))
             {
                 _chromaprintOn = true;
                 global::Truedat.Store.StoreLog.Info("fingerprints: computed for the store, which holds fingerprints");
             }
+            else if (!_chromaprintOn && held.Fingerprints && fingerprintsOff && !_chromaprintRefused)
+                global::Truedat.Store.StoreLog.Info("fingerprints: not computed, because the config says chromaprint false; the store's fingerprints are kept");
         }
 
         /// <summary>Edges follow an adopted store: a store built by the documented upgrade holds edge
