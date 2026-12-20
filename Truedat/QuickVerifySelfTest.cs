@@ -33,7 +33,7 @@ namespace Truedat
             File.SetLastWriteTimeUtc(second, stamp);
             var truncated = new DateTime(stamp.Ticks - stamp.Ticks % TimeSpan.TicksPerSecond);
             string date = truncated.ToString("s", CultureInfo.InvariantCulture);
-            object Entry(long bytes) => new Dictionary<string, object> {
+            Dictionary<string, object> Entry(long bytes) => new Dictionary<string, object> {
                 ["lastModified"] = date, ["audioStreamSha256"] = new string('a', 64),
                 ["fingerprint.v1"] = new { fileSize = bytes }
             };
@@ -88,14 +88,17 @@ namespace Truedat
                     "quick: unreachable root exits source-unreachable");
             }
 
-            var tracks = new Dictionary<string, object> { [first] = Entry(3), [second] = Entry(2) };
+            // Give the updated copy a usable fingerprint. The other has only a recorded size.
+            var favorite = Entry(3);
+            favorite["fingerprint.v1"] = new { fileSize = 3, audioHead64kMd5 = new string('a', 32) };
+            var tracks = new Dictionary<string, object> { [first] = favorite, [second] = Entry(2) };
             string manifest = At("dupes.json"), playlist = At("extras.m3u8");
             string dup = "--duplicates --manifest " + Q(manifest) + " --losers-m3u " + Q(playlist);
             File.WriteAllText(catalog, JsonSerializer.Serialize(new { tracks }));
             output = Child(dup, out code);
             assert(code == 0 && output.Contains("[updated]") && !output.Contains("[matched]"),
                 "quick: only exceptions are marked on duplicate console rows");
-            assert(File.ReadAllLines(At("mbxmoods-duplicates.csv")).Any(line => line.EndsWith(",updated")),
+            assert(File.ReadAllLines(At("mbxmoods-duplicates.csv")).Any(line => line.Contains(",updated,updated,")),
                 "quick: duplicate CSV includes file state");
             using (var doc = JsonDocument.Parse(File.ReadAllText(manifest)))
             {
@@ -105,6 +108,54 @@ namespace Truedat
                     "quick: manifest protects the only matched copy");
             }
             assert(File.ReadAllLines(playlist).Length == 1, "quick: removal playlist excludes the updated copy and survivor");
+            string machine = At("mbxmoods-duplicates.json");
+            using (var doc = JsonDocument.Parse(File.ReadAllText(machine)))
+            {
+                var copies = doc.RootElement.GetProperty("groups")[0].GetProperty("members");
+                assert(copies[0].TryGetProperty("decisionReason", out var why) && why.GetString() == "updated" &&
+                    copies[1].GetProperty("decisionReason").GetString() == "onlyMatch" &&
+                    !copies.EnumerateArray().Any(m => m.TryGetProperty("provisionalRank", out _)),
+                    "duplicates: default explains exclusions and the sole match without provisional ranks");
+            }
+            Child("--provisional-rank", out code);
+            assert(code == 2, "duplicates: provisional ranking requires --duplicates");
+            string provisional = dup + " --provisional-rank";
+            output = Child(provisional, out code);
+            assert(code == 0 && output.Contains("provisional #1") && output.Contains("file size"),
+                "duplicates: opt-in catalog ranking is clearly labeled and explained");
+            if (code == 0)
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(machine));
+                var copies = doc.RootElement.GetProperty("groups")[0].GetProperty("members");
+                assert(copies[0].GetProperty("provisionalRank").GetInt32() == 1 &&
+                    copies[0].GetProperty("provisionalReason").GetString() == "fileSize" &&
+                    !copies[0].TryGetProperty("keeper", out _) && copies[1].GetProperty("keeper").GetBoolean() &&
+                    copies[1].GetProperty("provisionalRank").GetInt32() == 2 && File.ReadAllLines(playlist).Length == 1,
+                    "duplicates: stale catalog favorite cannot replace the only match");
+                using var hub = JsonDocument.Parse(File.ReadAllText(manifest));
+                var cls = hub.RootElement.GetProperty("classes")[0];
+                var row = cls.GetProperty("rows")[0];
+                assert(cls.GetProperty("columns").EnumerateArray().Any(c => c.GetProperty("label").GetString() == "Provisional rank") &&
+                    row.GetProperty("provisionalRank").GetInt32() == 1 && !row.GetProperty("keeper").GetBoolean() &&
+                    row.GetProperty("decisionReason").GetString() == "updated",
+                    "duplicates: review manifest separates the catalog rank from the keeper");
+                assert(File.ReadLines(At("mbxmoods-duplicates.csv")).First().Contains("provisionalRank,provisionalReason") &&
+                    File.ReadAllText(At("dupes.html")).Contains("\"provisionalRank\":1"),
+                    "duplicates: CSV and offline review preserve provisional evidence");
+            }
+            // With two real choices, a higher-ranked stale copy still cannot change the playlist.
+            string third = At("third.mp3");
+            File.Copy(second, third);
+            tracks[third] = Entry(2);
+            File.WriteAllText(catalog, JsonSerializer.Serialize(new { tracks }));
+            Child(dup, out code);
+            var baseline = File.ReadAllLines(playlist);
+            Child(provisional, out code);
+            assert(code == 0 && baseline.Length == 2 && baseline[1] == second &&
+                File.ReadAllLines(playlist).SequenceEqual(baseline),
+                "duplicates: provisional ranking leaves the actual removal playlist unchanged");
+            tracks.Remove(third);
+            File.WriteAllText(catalog, JsonSerializer.Serialize(new { tracks }));
             File.Delete(second);
             var original = File.ReadAllText(catalog);
             Child(quick, out code);
@@ -117,6 +168,12 @@ namespace Truedat
             assert(members.EnumerateArray().All(m => !m.TryGetProperty("keeper", out _)) &&
                 members[1].GetProperty("fileState").GetString() == "missing" && File.ReadAllLines(playlist).Length == 1,
                 "quick: all flagged means no keeper or removal candidates");
+            Child(provisional, out code);
+            using var offlineReport = JsonDocument.Parse(File.ReadAllText(machine));
+            var ranked = offlineReport.RootElement.GetProperty("groups")[0].GetProperty("members");
+            assert(code == 0 && ranked.EnumerateArray().All(m => m.TryGetProperty("provisionalRank", out _) &&
+                !m.TryGetProperty("keeper", out _)) && File.ReadAllLines(playlist).Length == 1,
+                "duplicates: an offline group can be ranked without any keeper or removal candidates");
         }
     }
 }

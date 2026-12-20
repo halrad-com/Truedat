@@ -106,7 +106,27 @@ The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path
 
 Exit 0 means all entries matched. Exit 8 means findings need review, including individual file errors. An unreachable root takes precedence with exit 3. An invalid or incomplete catalog is refused with exit 2. Output failures return 4 for a full disk or 5 for other write failures. Exit 1 indicates an unexpected program error.
 
-`--duplicates` checks its candidates the same way. Only matched copies can be keepers or enter removal playlists. A group with no matched copies has no keeper. Reports reflect the filesystem at search time. Run `--duplicates` again after addressing any flagged files.
+### Reviewing duplicates on a copied catalog
+
+`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify.
+
+| Matches in a group | Recommendation | Removal playlist |
+| --- | --- | --- |
+| None | No keeper | No entries |
+| One | The only matching file | No entries |
+| Two or more | The highest-ranked matching file | Other matching files for review |
+
+To compare **all** copies using their recorded metadata, add `--provisional-rank`. This option is off by default and leaves the file check, keeper picks and playlists unchanged.
+
+```text
+truedat --duplicates --moods "mbxmoods.json" --provisional-rank
+```
+
+For example, a missing FLAC can have provisional rank 1 while the only matching MP3 is the recommended keeper. Reconnect the drive or share, rescan updated files and rerun the report before acting on changed circumstances. Probable groups still need confirmation by ear.
+
+The CSV and JSON reports explain each decision in `decisionReason`. An excluded copy names its file state. A sole match says `onlyMatch`. Otherwise the keeper shows the rule that beat the runner-up, and each other match shows the rule that favored the keeper over it. When folder numbering is compared, `trackVotes` and `discVotes` count independent votes for names like `01` and `01-01`. Audio quality takes priority.
+
+With the option enabled, `provisionalRank` starts at 1 per group. `provisionalReason` compares each position with the preceding one, and first place with second. The Hub manifest and offline page show this comparison separately from the recommendation. The JSON report records the policy, mode and generation time. Save a copy before rerunning if you need to compare decisions across runs.
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
@@ -358,7 +378,8 @@ Reports (read-only)
                           (writes mbxmoods-formats.csv)
   --duplicates [path]     Duplicate audio: exact groups (same audioStreamSha256) and probable cross-encode
                           candidates. Only matched copies can be keepers. Writes mbxmoods-duplicates.csv + .json.
-  --losers-m3u [path]     With --duplicates: the non-keepers as a playlist to review in MusicBee
+  --provisional-rank      With --duplicates, compare all catalog copies without changing keeper picks or playlists.
+  --losers-m3u [path]     With --duplicates, list matched non-keepers in a playlist to review in MusicBee.
   --html [path]           With --duplicates: a self-contained review page
   --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
   --inspect <file>        Everything one file says about itself: header facts, every tag block and item with
