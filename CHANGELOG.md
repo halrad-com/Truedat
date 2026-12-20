@@ -10,7 +10,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ### Changed
 
-- A scan keeps up what the library's store already holds. A store that is there is used. If it holds tag readings, fingerprints or edges, later scans add them for new and changed files with no flag, whatever `truedat.config.json` says. `--no-store`, `--no-edges`, `--no-tag-capture` and `--no-chromaprint` skip one run. `truedat --purge` is the only way to stop for good.
+- A scan keeps up what the library's store already holds. A store that is there is used. If it holds tag readings, fingerprints or edges, later scans add them for new and changed files with no flag. `--no-store`, `--no-edges`, `--no-tag-capture` and `--no-chromaprint` skip one run. To turn one off and keep what the store has, set its config key to false, such as `truedat --config tag-capture false`. `truedat --purge` removes it.
 - `truedat --paths` lists the library's features: what its store holds, what the next scan will keep up, and what this computer can do. `truedat --paths --json` gives the same under `features`.
 - `truedat --verify --quick` checks each catalog entry's file by size and modification time, without opening the audio. It writes `mbxmoods-verify-quick.csv` and exits 8 when it finds anything.
 - `truedat --duplicates` checks each copy's file before recommending a keeper. Only copies whose file matches the catalog can be keepers or go in the removal playlist. The reports give the reason for each pick in `decisionReason`.
