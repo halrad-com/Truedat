@@ -68,15 +68,59 @@ internal static class Inventory
         exe = Path.GetFullPath(exe);
         if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(machine ?? id) || string.IsNullOrWhiteSpace(label ?? id))
             throw new InvalidDataException("Supply a stable library ID and nonempty labels.");
+        Console.WriteLine($"DIFFYCAT  {id}  |  Reading {root}");
+        Console.WriteLine($"Output folder: {output}");
         using var tool = File.OpenRead(exe);
         string build = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(tool)).ToLowerInvariant();
         Reserve(root, output);
         var inventory = Capture(id, root, build, paths => RunTruedat(exe, paths, output), File.GetAttributes, machine, label);
-        Format.Write(Path.Combine(output, "inventory.json"), inventory);
+        var saved = Path.Combine(output, "inventory.json");
+        Console.WriteLine("Saving inventory...");
+        Format.Write(saved, inventory);
         var counts = inventory.Rows.GroupBy(r => r.State).Select(g => $"{g.Count()} {g.Key}");
-        Console.Error.WriteLine($"INFO {inventory.Rows.Length} observed. {string.Join(", ", counts)}");
-        if (inventory.Library.Coverage != "complete" || inventory.Rows.Any(r => r.State == "unknown"))
-            Console.Error.WriteLine($"WARN Coverage {inventory.Library.Coverage}, {inventory.Library.Issues.Length} issues. Absence cannot be inferred.");
+        Console.WriteLine($"{inventory.Rows.Length} files observed. {string.Join(", ", counts)}".TrimEnd());
+        var unknown = inventory.Rows.Where(r => r.State == "unknown").GroupBy(r => r.Reason)
+            .Select(g => $"{g.Count()} {g.Key}").ToArray();
+        if (unknown.Length > 0) Console.WriteLine($"Unverified files: {string.Join(", ", unknown)}");
+        if (inventory.Library.Coverage != "complete" || unknown.Length > 0)
+            Console.WriteLine($"Warning: coverage {inventory.Library.Coverage}, {inventory.Library.Issues.Length} folder issues. " +
+                "You can compare verified audio, but missing matches are inconclusive.");
+        Console.WriteLine($"Saved inventory: {saved}");
+    }
+
+    // Only count complete Truedat status lines. Keep the original bytes for diagnosis.
+    // The manifest and error table remain authoritative for verification.
+    internal sealed class HashProgress
+    {
+        private readonly byte[] prefix = new byte[7];
+        private int length, completed;
+        public int Completed => Volatile.Read(ref completed);
+
+        public async Task CopyLog(Stream source, Stream log)
+        {
+            var buffer = new byte[8192];
+            int read;
+            while ((read = await source.ReadAsync(buffer)) != 0)
+            {
+                await log.WriteAsync(buffer.AsMemory(0, read));
+                CountLines(buffer.AsSpan(0, read));
+            }
+        }
+
+        private void CountLines(ReadOnlySpan<byte> bytes)
+        {
+            foreach (byte b in bytes)
+            {
+                if (b == '\n')
+                {
+                    var line = prefix.AsSpan(0, length);
+                    if (line.StartsWith("[OK] "u8) || line.StartsWith("[SKIP] "u8) || line.StartsWith("[FAIL] "u8))
+                        Interlocked.Increment(ref completed);
+                    length = 0;
+                }
+                else if (length < prefix.Length) prefix[length++] = b;
+            }
+        }
     }
 
     private static Batch RunTruedat(string exe, string[] paths, string output)
@@ -91,14 +135,24 @@ internal static class Inventory
             RedirectStandardOutput = true, RedirectStandardError = true,
             ArgumentList = { "--hash-only", "--level", "stream", "--file-list", list, "--output", hashes }
         };
-        using var process = Process.Start(options) ?? throw new IOException("Could not start Truedat.");
+        Console.WriteLine($"Hashing {paths.Length} audio files with Truedat...");
+        var elapsed = Stopwatch.StartNew();
+        var progress = new HashProgress();
         using var stdout = File.Create(Path.Combine(output, "stdout.log"));
-        using var stderr = File.Create(Path.Combine(output, "stderr.log"));
-        Task.WaitAll(process.StandardOutput.BaseStream.CopyToAsync(stdout), process.StandardError.BaseStream.CopyToAsync(stderr));
-        process.WaitForExit();
+        using var stderr = new FileStream(Path.Combine(output, "stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+        using var process = Process.Start(options) ?? throw new IOException("Could not start Truedat.");
+        var capture = Task.WhenAll(process.StandardOutput.BaseStream.CopyToAsync(stdout),
+            progress.CopyLog(process.StandardError.BaseStream, stderr), process.WaitForExitAsync());
+        while (!capture.Wait(TimeSpan.FromSeconds(3)))
+        {
+            int done = progress.Completed;
+            Console.WriteLine($"Hashing  {done}/{paths.Length} processed  ({100L * done / paths.Length}%)  " +
+                $"{elapsed.Elapsed:hh\\:mm\\:ss} elapsed");
+        }
         if (process.ExitCode is not (0 or 1) || !File.Exists(hashes))
             throw new InvalidDataException($"Truedat did not return a stream manifest (exit {process.ExitCode}).");
         if (process.ExitCode == 1) Console.Error.WriteLine("WARN Truedat reported failures. Checking each requested file.");
+        Console.WriteLine($"Checking Truedat results for {paths.Length} files...");
         return new(File.ReadLines(hashes), ReadErrors(errors));
     }
 
@@ -127,6 +181,7 @@ internal static class Inventory
         var files = new Dictionary<string, Observation>(StringComparer.Ordinal);
         var pending = new Stack<DirectoryInfo>();
         var folder = new DirectoryInfo(root);
+        var discovery = Stopwatch.StartNew();
         bool unavailable = false;
         void Issue(string scope, string reason)
         {
@@ -147,6 +202,11 @@ internal static class Inventory
             {
                 foreach (var entry in current.EnumerateFileSystemInfos())
                 {
+                    if (discovery.Elapsed.TotalSeconds >= 3)
+                    {
+                        Console.WriteLine($"Finding files... {files.Count} found");
+                        discovery.Restart();
+                    }
                     string full = entry.FullName, path = Path.GetRelativePath(root, full);
                     try
                     {

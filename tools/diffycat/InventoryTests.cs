@@ -7,10 +7,27 @@ internal static class InventoryTests
 {
     public static void Run()
     {
+        CheckProgress();
         var work = Directory.CreateTempSubdirectory("diffycat-test-");
         try { Exercise(work.FullName); }
         finally { work.Delete(recursive: true); }
         Console.WriteLine("PASS inventory: coverage, accounting, stream provenance, changes and output safety");
+    }
+
+    private static void CheckProgress()
+    {
+        var progress = new Inventory.HashProgress();
+        var log = new MemoryStream();
+        foreach (var chunk in new[] { "Starting\r\n[O", "K] Café.flac\r", "\n[SKIP] x\n[F", "AIL] y\r\n",
+            "other [OK] ignored\nDone: summary\n[OK] unfinished" })
+        {
+            using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(chunk));
+            progress.CopyLog(input, log).GetAwaiter().GetResult();
+        }
+        Check(progress.Completed == 3, "Count only complete per-file status lines, including failures and skips");
+        Check(System.Text.Encoding.UTF8.GetString(log.ToArray()) ==
+            "Starting\r\n[OK] Café.flac\r\n[SKIP] x\n[FAIL] y\r\nother [OK] ignored\nDone: summary\n[OK] unfinished",
+            "Progress reporting changed the Truedat log");
     }
 
     private static void Exercise(string work)

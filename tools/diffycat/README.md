@@ -8,15 +8,17 @@ From the repository root, run [`.\build-diffycat.cmd`](../../build-diffycat.cmd)
 
 Copy just `diffycat.exe` to each machine. It uses the installed x64 .NET 8 runtime. Check for `Microsoft.NETCore.App 8.0.x` with `dotnet --list-runtimes`, or run `.\diffycat.exe self-test all` to check the executable directly. The synthetic examples are embedded. Inventory capture also needs an existing `truedat.exe` through `--truedat`. Use the same Truedat build on all machines when possible.
 
-Run these PowerShell commands from the copied DIFFYCAT folder. Set the music root and Truedat path for each machine. The example uses the computer name as the stable ID for one music root per machine. Give each root a distinct ID if you capture more than one.
+Put `diffycat.exe` beside `truedat.exe` and open PowerShell in that folder. Set the music root on each machine. The example uses the computer name as the stable ID for one music root per machine. Give each root a distinct ID if you capture more than one.
 
 ```powershell
 $music = 'D:\Music'
-$truedat = '..\truedat\truedat.exe'
+$truedat = '.\truedat.exe'
 $id = $env:COMPUTERNAME
 $out = Join-Path $env:USERPROFILE ("diffycat-" + $id + "-" + (Get-Date -Format yyyyMMdd-HHmmss))
-.\diffycat.exe inventory --id $id --root $music --truedat $truedat --out $out
+& ".\diffycat.exe" inventory --id $id --root $music --truedat $truedat --out $out
 ```
+
+Keep the leading `&` when using a quoted executable path in PowerShell. DIFFYCAT prints the music and output folders first. While Truedat hashes the audio, the console reports files processed, percent and elapsed time every three seconds. Verification follows hashing. Wait for **Saved inventory** and the full path to `inventory.json`. A file counted as unsupported has no verified stream identity. The other verified files can still be compared.
 
 Copy only `inventory.json` from each new output folder to a private review folder on one machine. Rename the three copies to `desktop.json`, `laptop.json` and `archive.json` to keep them separate. From the DIFFYCAT folder, adjust the review folder and run the comparison once.
 
