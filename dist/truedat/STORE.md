@@ -139,17 +139,36 @@ media's description, or its leaving the disk.
 
 ## Optional captures
 
-Each is off until you ask, and each has a config key. Turning one off stops new captures and removes nothing already kept. None
-of these rows are in `mbxmoods.json`.
+Each is off until you ask, and each has a config key. None of these rows are in `mbxmoods.json`.
+
+A scan keeps up what the store already holds. Once a store has tag readings or fingerprints, every later scan of that library
+reads tags or computes fingerprints for new and changed files, with no flag. Edges work the same way. The off flag in the
+table skips one run and removes nothing.
+
+To turn one off for longer, set its config key to false: `truedat --config tag-capture false`, `chromaprint false` or
+`edges false`. What the store holds stays; scans and backfills leave that capture alone. The config file belongs to the
+install, so this covers every library that install scans. A flag typed on the command line still turns the capture on for
+that run. Set the key back to true and the next scan reads the tags it missed, `--verify --backfill` computes the missing
+fingerprints, and `--refresh` adds the missing edges. To remove what a capture wrote, use `--purge`.
+
+SMFM works the same way, with two differences. A library with no store counts too: a scan reads SMFM when its catalog
+already holds SMFM values. And `--no-smfm` is an override: on the command line it skips one run, and as the config key
+`no-smfm` it keeps SMFM out of every scan, whatever the library holds.
+
+The edge arrays are different: they are kept only when the run or the config file asks.
+
+`truedat --paths` lists, for one library, what its store holds, what the next scan will keep up, and what this computer can
+do. `truedat --paths --json` gives the same under `features`.
 
 | Option | Keeps | Off for one run |
 |---|---|---|
 | `--tag-capture` | what each file's tags hold | `--no-tag-capture` |
 | `--chromaprint` | a Chromaprint fingerprint (needs `fpcalc.exe` beside truedat) | `--no-chromaprint` |
-| `--smfm` | the whole Sony SMFM payload | `--no-smfm` |
+| `--smfm` | the whole Sony SMFM payload (the decoded values go in `mbxmoods.json`) | `--no-smfm` |
 | `--edge-arrays` | the edges' series and vectors | `--no-edge-arrays` |
 
-To fill them for files already analyzed: `--verify --backfill` with the option on, or `--refresh-smfm` for SMFM. Edge arrays
+To fill them for files already analyzed: `--verify --backfill`, with the option on or with a store that already holds some, or
+`--refresh-smfm` for SMFM. Edge arrays
 come only from an analysis.
 
 ### What each one costs, and removing it
@@ -205,14 +224,16 @@ A release can change what a tag means — a name with a slash in it, an old ID3v
 built keeps what it was told the first time: tags are read for a file the store has no reading for, or whose file has changed, so an
 ordinary scan does not read them again.
 
-To read every file's tags again, without reading any audio:
+To read every file's tags again, without analyzing any audio:
 
 ```
 truedat --verify --backfill --backfill-level identity --tag-capture
 ```
 
-The identity tier opens each file's tags and nothing else: on a library already analyzed it writes the new reading and says
-`Tags: what N file(s) declare was updated in the store`. It is the link to the files that costs, not the CPU.
+The walk reads each file in full to check its audio hash, then opens its tags. Nothing is decoded or analyzed. On a library already
+analyzed it writes the new reading and says `Tags: what N file(s) declare was updated in the store`. It is the link to the files
+that costs, not the CPU. Once the store holds tag readings the flag is not needed: every `--verify --backfill` that runs the
+`identity` tier reads the tags again. `--no-tag-capture` skips them for one run.
 
 What a store cannot tell you today is which build read a copy's tags: `track_copy.tags_read_utc` says when, and
 `tags_read_run_id` names the run — and so, through `run.tool_version`, the build — only for a read a scan did. A backfill
@@ -225,7 +246,8 @@ length in seconds is `num`. An AcoustID lookup wants text: URL-safe base64 of `v
 0.5.5.5-EV1 hold that text in `txt` and the length in a second row, `chromaprint.durationSec`, until the next library scan. If `txt`
 is not NULL, use it as it is.
 It covers the first 120 seconds (`fpcalc -length 120`, the call MusicBrainz Picard makes). `producer_version` gives the tool's
-version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off.
+version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off, and a plain
+`--verify --backfill` computes them when the store already holds fingerprints.
 
 ### SMFM
 
