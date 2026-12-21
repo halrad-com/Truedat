@@ -130,6 +130,3 @@ echo Copy dist\truedat\ contents to any folder and run:
 echo   truedat.exe "iTunes Music Library.xml"
 echo   truedat.exe "iTunes Music Library.xml" --fingerprint
 echo.
-
-
-pause
