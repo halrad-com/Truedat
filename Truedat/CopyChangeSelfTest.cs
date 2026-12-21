@@ -61,7 +61,7 @@ namespace Truedat
 
         static TrackEntry Entry(char sha, double dance, string? title = "t", bool tagsRead = true) => new TrackEntry
         {
-            Features = new TrackFeatures { Artist = "Fixture", Title = title, Bpm = 120, Danceability = dance, Mfcc = new[] { 1.5, -2.25 } },
+            Features = new TrackFeatures { Artist = "Fixture", Title = title!, Bpm = 120, Danceability = dance, Mfcc = new[] { 1.5, -2.25 } },
             AudioStreamSha256 = new string(sha, 64), AudioStreamSha256Source = "flac-frames",
             LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc),
             TagFacts = tagsRead ? new List<TagFacts.Fact>() : null,
