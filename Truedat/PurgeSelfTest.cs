@@ -22,6 +22,7 @@ namespace Truedat
             TestNothingStored(assert);
             TestSmfm(assert);
             TestEdges(assert);
+            TestComesBack(assert);
             TestTagsReachReaders(assert);
             TestDryRunWritesNothing(assert, schema: 7);
             TestDryRunWritesNothing(assert, schema: 0);
@@ -219,7 +220,18 @@ namespace Truedat
                     tx.Complete();
                 }
                 long edges = Count(store, "SELECT count(*) FROM edge;"), gen = Count(store, "SELECT value FROM store_meta WHERE key = 'generation';");
-                int exit = Program.RunPurge(store, "edges", dryRun: false);
+                var config = new Dictionary<string, string>(Program._configValues, StringComparer.OrdinalIgnoreCase);
+                var was = Console.Out;
+                var said = new StringWriter();
+                int exit;
+                try { Program._configValues.Clear(); Console.SetOut(said); exit = Program.RunPurge(store, "edges", dryRun: false); }
+                finally
+                {
+                    Console.SetOut(was);
+                    Program._configValues.Clear();
+                    foreach (var kv in config) Program._configValues[kv.Key] = kv.Value;
+                }
+                assert(said.ToString().Contains("truedat --config edges false"), "purge edges: says later scans write edges again and how to keep them off: " + said.ToString().Trim());
                 long left = Count(store, "SELECT (SELECT count(*) FROM edge) + (SELECT count(*) FROM segment WHERE set_key LIKE 'edges@%') + (SELECT count(*) FROM value WHERE producer_key = 'edges')"
                                        + " + (SELECT count(*) FROM run WHERE producer_key = 'edges') + (SELECT count(*) FROM producer WHERE key = 'edges');");
                 assert(edges == 2 && exit == 0 && left == 0, $"purge edges: the rows, the segments, the values, the runs and the producer all go (had {edges} edges, exit {exit}, {left} rows left)");
@@ -229,6 +241,33 @@ namespace Truedat
             }
             catch (Exception ex) { assert(false, "purge edges: " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>A purge says when the install's config has later scans write the capture again, with the command that keeps it
+        /// off, and says nothing when the config leaves it off.</summary>
+        static void TestComesBack(Action<bool, string> assert)
+        {
+            IReadOnlyDictionary<string, string> C(params string[] kv)
+            {
+                var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < kv.Length; i += 2) d[kv[i]] = kv[i + 1];
+                return d;
+            }
+            string? Line(string capture, IReadOnlyDictionary<string, string> c) => PurgeCommand.ComesBackLine(capture, c);
+            assert(Line("edges", C())?.Contains("truedat --config edges false") == true, "purge: edges come back on any store unless the config says edges false");
+            assert(Line("edges", C("edges", "false")) == null, "purge: config edges false keeps them off, nothing said");
+            assert(Line("edge-arrays", C()) == null && Line("edge-arrays", C("edge-arrays", "true"))?.Contains("truedat --config edge-arrays false") == true,
+                "purge: edge arrays come back only with config edge-arrays true");
+            assert(Line("chromaprint", C()) == null && Line("chromaprint", C("chromaprint", "true"))?.Contains("truedat --config chromaprint false") == true,
+                "purge: fingerprints come back only with config chromaprint true");
+            assert(Line("tags", C("tag-capture", "false")) == null && Line("tags", C("tag-capture", "TRUE"))?.Contains("truedat --config tag-capture false") == true,
+                "purge: tags come back only with config tag-capture true");
+            assert(Line("smfm", C())?.Contains("truedat --config no-smfm true") == true && Line("smfm", C("smfm", "true"))?.Contains("truedat --config no-smfm true") == true
+                && Line("smfm", C())?.Contains("catalog keeps each track's SMFM values") == true && Line("smfm", C("smfm", "false"))?.Contains("smfm false") != true,
+                "purge: SMFM comes back from the values the catalog keeps, whatever config smfm says; no-smfm true keeps it off");
+            assert(Line("smfm", C("smfm", "true", "no-smfm", "true")) == null, "purge: config no-smfm true already keeps SMFM off, nothing said");
+            assert(Line("smfm", C("refresh-smfm", "true"))?.Contains("truedat --config refresh-smfm false") == true && Line("smfm", C())?.Contains("refresh-smfm") == false,
+                "purge: config refresh-smfm true is named, since a scan refuses it beside no-smfm");
         }
 
         /// <summary>"Known" became "not known" (CopyChange.TagsOutdated states the rule): a reader that keeps the highest change number it

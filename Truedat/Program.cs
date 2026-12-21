@@ -1059,8 +1059,9 @@ namespace Truedat
             Console.WriteLine("  --no-bitusage       Suppress ComputeBitUsage (omits bitUsage JSON block)");
             Console.WriteLine("  --no-hf-analysis    Suppress ComputeHfAnalysis (omits hfEnergyRatio + hfSpectralStructure)");
             Console.WriteLine("  --smfm              Read Sony 12-TONE (SMFM) tags. A library that already holds SMFM is read");
-            Console.WriteLine("                      with no flag; --smfm starts it for one that holds none. Values already");
-            Console.WriteLine("                      in the catalog are kept either way. --refresh-smfm also turns it on.");
+            Console.WriteLine("                      with no flag; --smfm starts it for one that holds none, and reads the");
+            Console.WriteLine("                      files scanned before too. Values already in the catalog are kept either");
+            Console.WriteLine("                      way. --refresh-smfm also turns it on.");
             Console.WriteLine("  --no-smfm           Read no SMFM, whatever the library holds and whatever --smfm / config");
             Console.WriteLine("                      `smfm` say (omits smfm* JSON fields on newly analysed tracks).");
             Console.WriteLine("                      Refuses to run alongside --refresh-smfm (they contradict).");
@@ -1164,7 +1165,8 @@ namespace Truedat
             Console.WriteLine("  --inspect <file>    Read-only. Everything one file says about itself: what its header states, every tag");
             Console.WriteLine("                      block on disk, each item with the text encoding it declares, its size and its value,");
             Console.WriteLine("                      pictures with their dimensions, a FLAC's audio MD5 and whether a fingerprint file beside");
-            Console.WriteLine("                      it lists it, and the identity a scan records. Needs no library; writes nothing.");
+            Console.WriteLine("                      it lists it, a Sony SMFM payload and its blocks, and the identity a scan records.");
+            Console.WriteLine("                      Needs no library; writes nothing.");
             Console.WriteLine("  --inspect-full      With --inspect: print long values (lyrics, long comments) whole instead of cut.");
             Console.WriteLine("  --json              With --inspect: the same report as one JSON document on stdout, every value whole,");
             Console.WriteLine("                      for a page or a script to read. Errors go to stderr.");
@@ -3177,6 +3179,7 @@ namespace Truedat
             });
             _noConfigGiven = noConfig;
             bool configVerb = args.Any(a => string.Equals(CanonicalFlag(a), "config", StringComparison.OrdinalIgnoreCase));
+            if (configVerb && ConfigBesidePaths(args)) { RefusePathsWith("config"); return; }
             if (configVerb) { RunConfigCommand(args); return; }
             bool resetVerb = args.Any(a => string.Equals(CanonicalFlag(a), ResetCommand.Flag, StringComparison.OrdinalIgnoreCase));
             if (ConfigApplies(noConfig, resetVerb))
@@ -3695,6 +3698,24 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
+            }
+
+            if (pathsMode)
+            {
+                var pathsWith = PathsRefusedWith(new (string, bool)[]
+                {
+                    ("restore", restoreMode), ("snapshot", snapshotMode), ("compact", compactMode), ("prettify", prettifyMode),
+                    ("migrate", migrateMode), ("fixup", fixupMode), ("fixup-after-scan", _fixupAfterScan), ("hash-only", hashOnlyMode),
+                    ("transcode", transcodeMode), ("convert-dir", convertDirMode), ("seed-moods", seedMoods), ("synthesize", synthesize),
+                    ("verify", verifyMode), ("backfill", verifyBackfill), ("adopt-store", adoptStoreSource != null),
+                    ("reset", _resetRequested), ("clear", _clearRequested), ("merge-moods", mergeMode), ("remap", remapPairs.Count > 0),
+                    ("prune-entry", pruneEntryPaths.Count > 0), ("prune-excluded", pruneExcludedMode), ("purge", purgeCapture != null),
+                    ("edge-arrays-drop", edgeArraysDropMode), ("store-export", storeExportPath != null), ("store-import", storeImportMode),
+                    ("store-vacuum", storeVacuumMode), ("edges-export", edgesExportMode), ("strip-smfm", stripSmfmMode),
+                    ("apply-exclusions", applyExclusionsMode), ("review-ignore", reviewIgnorePaths.Count > 0),
+                    ("review-unignore", reviewUnignorePaths.Count > 0),
+                });
+                if (pathsWith != null) { RefusePathsWith(pathsWith); return; }
             }
 
             if (provisionalRank && !duplicatesMode)
@@ -6461,7 +6482,7 @@ namespace Truedat
                                             freshTags.Genre, fullPath, currentLastMod, null, flQuickFp);
                                         flHeadEntry.FileMd5 = null;  // stale whole-file MD5; --verify --backfill refills
                                         flHeadEntry.CopyCleared = global::Truedat.Store.TrackEntryMapper.CopyMaskOf("fileMd5");   // an explicit removal, not a NULL
-                                        var flHeadSmfmTag = _refreshSmfm && ApplySmfmInPlace(flHeadEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
+                                        var flHeadSmfmTag = ApplySmfmInPlace(flHeadEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                         if (flHeadSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                         flMoodsTracks[fullPath] = flHeadEntry;
                                         if (_storePath != null) RecordPerFileCacheHit(fullPath, flHeadEntry);   // T18
@@ -6497,7 +6518,7 @@ namespace Truedat
                                                 fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                                 freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp);
                                         RefreshedMd5Rule(flShaPathEntry, fEx.FileMd5, refreshedMd5);
-                                        var flShaPathSmfmTag = _refreshSmfm && ApplySmfmInPlace(flShaPathEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
+                                        var flShaPathSmfmTag = ApplySmfmInPlace(flShaPathEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                         if (flShaPathSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                         flMoodsTracks[fullPath] = flShaPathEntry;
                                         if (_storePath != null) RecordPerFileCacheHit(fullPath, flShaPathEntry);   // T18
@@ -7988,7 +8009,7 @@ namespace Truedat
                                                 var headEntry = RebuildCacheEntry(existing, t, currentLastMod, null, msQuickFp);
                                                 headEntry.FileMd5 = null;  // stale whole-file MD5; --verify --backfill refills
                                                 headEntry.CopyCleared = global::Truedat.Store.TrackEntryMapper.CopyMaskOf("fileMd5");   // an explicit removal, not a NULL
-                                                var headSmfmTag = _refreshSmfm && ApplySmfmInPlace(headEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                                var headSmfmTag = ApplySmfmInPlace(headEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (headSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = headEntry;
                                                 if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, headEntry);   // T18: the store holds every catalog change
@@ -8034,7 +8055,7 @@ namespace Truedat
                                                     ? RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp, recomputedSha, "flac-frames")
                                                     : RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp);
                                                 RefreshedMd5Rule(shaPathEntry, existing.FileMd5, refreshedMd5);
-                                                var shaPathSmfmTag = _refreshSmfm && ApplySmfmInPlace(shaPathEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                                var shaPathSmfmTag = ApplySmfmInPlace(shaPathEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (shaPathSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = shaPathEntry;
                                                 if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, shaPathEntry);   // T18: the store holds every catalog change
@@ -8073,7 +8094,7 @@ namespace Truedat
                                                 {
                                                     var rekeyEntry = RebuildCacheEntry(existing, t, currentLastMod, bodyHashes.md5, rescueFp, recomputedSha, "flac-frames");
                                                     RefreshedMd5Rule(rekeyEntry, existing.FileMd5, bodyHashes.md5);
-                                                    var rekeySmfmTag = _refreshSmfm && ApplySmfmInPlace(rekeyEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                                    var rekeySmfmTag = ApplySmfmInPlace(rekeyEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                     if (rekeySmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                     allTracks[t.Location] = rekeyEntry;
                                                     if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, rekeyEntry);   // T18: the store holds every catalog change
@@ -11411,6 +11432,11 @@ namespace Truedat
         /// given. Data already in a catalog is untouched either way: cache hits carry it forward.</summary>
         internal static bool ResolveNoSmfm(bool smfm, bool noSmfm, bool refreshSmfm) => noSmfm || !(smfm || refreshSmfm);
 
+        /// <summary>Whether a scan opens every unchanged file for SMFM: under --refresh-smfm, or when SMFM is asked for and the
+        /// library holds none yet, so the files scanned before are read for it too. Once the library holds some, an unchanged
+        /// file keeps what it has and only new and changed files are read.</summary>
+        internal static bool SmfmReadsEveryHit(bool asked, bool refresh, bool held) => refresh || (asked && !held);
+
         /// <summary>A typed --smfm must beat a config `no-smfm` (the command line wins over the file), and the parser alone
         /// cannot do that because --no-smfm wins whenever both are present. So the config's --no-smfm is dropped before the
         /// operator's tokens are appended. Nothing else is touched.</summary>
@@ -11499,11 +11525,26 @@ namespace Truedat
             if (_noSmfm) return false;
             var smfm = SmfmReader.TryRead(filePath);
             if (!smfm.HasValue) return false;
-            f.SmfmScores      = smfm.Value.Scores;
-            f.SmfmChannel     = smfm.Value.Channel;
-            f.SmfmChannelName = SmfmReader.ChannelName(smfm.Value.Channel);
-            f.SmfmBpm           = Math.Round(smfm.Value.Bpm, FieldPrecision.Dp("smfmBpm"));
+            SetSmfm(f, smfm.Value);
             return priorScores == null;
+        }
+
+        static void SetSmfm(TrackFeatures f, SmfmReader.SmfmResult smfm)
+        {
+            f.SmfmScores      = smfm.Scores;
+            f.SmfmChannel     = smfm.Channel;
+            f.SmfmChannelName = SmfmReader.ChannelName(smfm.Channel);
+            f.SmfmBpm         = Math.Round(smfm.Bpm, FieldPrecision.Dp("smfmBpm"));
+        }
+
+        /// <summary>A cache hit that read the file's SMFM payload for the store keeps the decoded values too, so the store's blocks
+        /// and the catalog's values come from the same read and cannot disagree. A payload that does not decode leaves the values
+        /// as they were.</summary>
+        internal static void ApplySmfmPayload(TrackEntry entry)
+        {
+            if (_noSmfm || entry.SmfmPayload == null || entry.Features == null) return;
+            var smfm = SmfmReader.Decode(entry.SmfmPayload);
+            if (smfm.HasValue) SetSmfm(entry.Features, smfm.Value);
         }
 
         /// Features tier: ffmpeg-driven bitUsage + hfEnergyRatio + hfSpectralStructure. Level selects which
@@ -11602,6 +11643,7 @@ namespace Truedat
         {
             ReadTagsInto(entry, file, key.Length >= 260 ? ExtendedLengthPath(key) : key);
             ReadSmfmInto(entry, key.Length >= 260 ? ExtendedLengthPath(key) : key);
+            ApplySmfmPayload(entry);   // the catalog's values from the same read, so the blocks and the values never disagree
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }
 
@@ -13642,6 +13684,8 @@ namespace Truedat
                     : $"--purge {capture}: removed {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows. The store is {after / 1048576.0:N0} MB, was {before / 1048576.0:N0} MB. A copy of it before the purge is at {backup}.");
                 if (r.Rows > 0 && capture == "edges")
                     Console.WriteLine("  The edges file is published from the store, so the next scan writes it without them.");
+                var comesBack = global::Truedat.Store.PurgeCommand.ComesBackLine(capture, _configValues);
+                if (comesBack != null) Console.WriteLine(comesBack);
                 result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["bytes"] = r.Bytes, ["dryRun"] = 0, ["bytesBefore"] = before, ["bytesAfter"] = after };
                 global::Truedat.Store.StoreResult.Write(storePath, result, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
                 return 0;
@@ -13675,6 +13719,8 @@ namespace Truedat
                 read.Complete();
             }
             Console.WriteLine($"--purge {capture} --dry-run: would remove {r.Rows:N0} row(s), {r.Bytes / 1048576.0:N1} MB of rows; nothing changed.");
+            var comesBack = global::Truedat.Store.PurgeCommand.ComesBackLine(capture, _configValues);
+            if (comesBack != null) Console.WriteLine(comesBack);
             result.Detail = new Dictionary<string, long> { ["rows"] = r.Rows, ["bytes"] = r.Bytes, ["dryRun"] = 1 };
             global::Truedat.Store.StoreResult.Write(storePath, result, 0, global::Truedat.Store.StoreResult.OutcomeCompleted);
             return 0;
@@ -15867,6 +15913,20 @@ namespace Truedat
 
         /// <summary>The verbs that only read: they settle no work folder, create none and move nothing, and find each working
         /// file in the work folder first and beside the catalog second. Also the verbs that are not about a library at all.</summary>
+        /// <summary>--paths only reports: a verb that changes a file is never run beside it. Each verb is dispatched before the report,
+        /// so the pair is refused before anything runs.</summary>
+        static void RefusePathsWith(string verb)
+            => Failure.Report(Failure.Kind.Refused, $"--paths only reports, and --{verb} changes files. Run them as two commands.");
+
+        /// <summary>The first writing verb the parser found on a --paths command line, or null.</summary>
+        internal static string? PathsRefusedWith(IEnumerable<(string Verb, bool On)> verbs)
+            => verbs.Where(v => v.On).Select(v => v.Verb).FirstOrDefault();
+
+        /// <summary>Whether --paths is on a command line that runs the config verb. The config verb is found from every token, before the
+        /// parse, so --paths is found the same way here.</summary>
+        internal static bool ConfigBesidePaths(string[] args)
+            => args.Any(a => string.Equals(CanonicalFlag(a), "paths", StringComparison.OrdinalIgnoreCase));
+
         internal static bool IsReadingRun(bool stats, bool storeInfo, bool listReview, bool paths, bool preview, bool help,
                                           bool storeSummary, bool verifyCoverage, bool selfTest, bool noLibrary)
             => stats || storeInfo || listReview || paths || preview || help || storeSummary || verifyCoverage || selfTest || noLibrary;
@@ -18920,7 +18980,8 @@ function keeperOf(g){
   return g.keeper||g.members[0].path;
 }
 // Use the whole album even when filtering. Show a folder as selected when every track keeps its copy there; a track
-// with no copy in the folder the user picked keeps its recommended copy and is counted (absent) instead.
+// with no copy in the folder the user picked, still at its recommended copy, is counted (absent) instead. A track the
+// user chose by hand elsewhere shows the album as kept from several folders.
 function folderDefaults(){
   FOLDER_OF={};ALBUM_FOLDERS={};const map=new Map();
   D.groups.forEach(g=>{const k=albumKey(g);if(k){if(!map.has(k))map.set(k,[]);map.get(k).push(g);}});
@@ -18934,8 +18995,9 @@ function folderDefaults(){
     if(picked)groups.forEach(g=>FOLDER_OF[g.id]=picked);
     const kept=new Set(groups.map(g=>folderKey(keeperOf(g))));
     let chosen=kept.size===1?kept.values().next().value:null,absent=0;
-    if(picked&&!chosen&&groups.every(g=>!keepIn(g,picked)||folderKey(keeperOf(g))===picked)){
-      chosen=picked;absent=groups.filter(g=>!keepIn(g,picked)).length;
+    const atRecommended=g=>!keepIn(g,picked)&&keeperOf(g)===(g.keeper||g.members[0].path);
+    if(picked&&!chosen&&groups.every(g=>folderKey(keeperOf(g))===picked||atRecommended(g))){
+      chosen=picked;absent=groups.filter(atRecommended).length;
     }
     ALBUM_FOLDERS[k]={fkeys,disp,chosen,absent};
   });
@@ -19106,7 +19168,8 @@ function render(){
 document.addEventListener('change',e=>{
   if(e.target.matches('input.inc')){if(e.target.checked)st.inc[GK[e.target.dataset.g]]=true;else delete st.inc[GK[e.target.dataset.g]];save();render();}
   else if(e.target.matches('input.cinc')){(CLUSTERS[e.target.dataset.key]||[]).forEach(g=>{if(e.target.checked)st.inc[GK[g.id]]=true;else delete st.inc[GK[g.id]];});save();render();}
-  else if(e.target.matches('input.ckeep')){const key=e.target.dataset.key,f=e.target.dataset.f;st.folderKeep[key]=f;(CLUSTERS[key]||[]).forEach(g=>{const p=keepIn(g,f);if(p)st.keep[GK[g.id]]=p;});save();render();}
+  // A folder choice is kept once; it replaces every track choice in the album, filtered out or not. A track chosen after it wins.
+  else if(e.target.matches('input.ckeep')){const key=e.target.dataset.key,f=e.target.dataset.f;st.folderKeep[key]=f;D.groups.forEach(g=>{if(albumKey(g)===key)delete st.keep[GK[g.id]];});save();render();}
   else if(e.target.matches('input[type=radio][data-g]')){st.keep[GK[e.target.dataset.g]]=e.target.dataset.p;save();render();}
   else if(e.target.id==='onlysmfm'){render();}
 });
@@ -29643,6 +29706,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static void ContinueWhatTheLibraryHolds(string? storePath, bool configEdgesOff, string? catalogPath = null)
         {
             var held = global::Truedat.Store.LibraryFeatures.Read(storePath);
+            // SMFM asked for on this run (a flag or the config) and none held yet: the files scanned before have never been read for
+            // it, so unchanged files are read too. Decided before the data can turn SMFM on, so !_noSmfm here means it was asked for.
+            if (!_refreshSmfm && !_noSmfm
+                && SmfmReadsEveryHit(asked: true, refresh: false, held: held.Store ? held.Smfm : global::Truedat.Store.LibraryFeatures.CatalogHoldsSmfm(catalogPath)))
+            {
+                _refreshSmfm = true;
+                global::Truedat.Store.StoreLog.Info("smfm: asked for, and the library holds none yet, so unchanged files are read for it too");
+            }
             ContinueCaptures(held, catalogPath);
             if (!held.Store) return;
             // Softly, as from the config file: an extractor that cannot give edges skips them with a note instead of refusing the scan.
@@ -31178,7 +31249,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 string file = key.Length >= 260 ? ExtendedLengthPath(key) : key;
                 bool tagsRead = PerFileHitReadsTags(unchanged, unchanged ? PerFileTagsReadAt() : null, key, _dirStats.Stat);
                 if (tagsRead) ReadTagsInto(entry, file);
-                if (PerFileHitReadsSmfm(tagsRead, _refreshSmfm)) ReadSmfmInto(entry, file);   // the store's SMFM blocks too, as a library scan's cache hit reads them
+                if (PerFileHitReadsSmfm(tagsRead, _refreshSmfm))
+                {
+                    ReadSmfmInto(entry, file);   // the store's SMFM blocks too, as a library scan's cache hit reads them
+                    ApplySmfmPayload(entry);     // and the catalog's values from the same read
+                }
             }
             global::Truedat.Store.ScanSink.RecordCacheHit(key, entry);
         }

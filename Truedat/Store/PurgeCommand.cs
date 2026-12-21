@@ -29,6 +29,32 @@ namespace Truedat.Store
         /// rather than a table of its own, which is why it is named here and not in the map.</summary>
         internal static readonly string[] Captures = { "chromaprint", "tags", "edges", "edge-arrays", "smfm" };
 
+        /// <summary>The line a purge prints when the install's config will have later scans write the capture again, with the
+        /// command that keeps it off; null when the config leaves it off. Edges are on for every store unless the config says
+        /// <c>edges false</c>; each other capture comes back only when its own key is on. SMFM is the exception: the catalog keeps
+        /// each track's SMFM values, a library holding them is read for SMFM again, and only <c>no-smfm true</c> stops that.</summary>
+        internal static string? ComesBackLine(string capture, IReadOnlyDictionary<string, string> config)
+        {
+            bool Is(string key, string value) => config.TryGetValue(key, out var v) && string.Equals(v?.Trim(), value, StringComparison.OrdinalIgnoreCase);
+            string On(string key, string what, bool plural)
+                => $"  The config has {key} true, so later scans write {what} again. To keep {(plural ? "them" : "it")} off: truedat --config {key} false";
+            switch (capture)
+            {
+                case "edges":
+                    return Is("edges", "false") ? null
+                        : "  Edges are made for every store unless the config says edges false, so later scans write them again for the tracks they analyze. To keep them off: truedat --config edges false";
+                case "edge-arrays": return Is("edge-arrays", "true") ? On("edge-arrays", "edge arrays", true) : null;
+                case "chromaprint": return Is("chromaprint", "true") ? On("chromaprint", "fingerprints", true) : null;
+                case "tags": return Is("tag-capture", "true") ? On("tag-capture", "tag readings", true) : null;
+                case "smfm":
+                    if (Is("no-smfm", "true")) return null;
+                    return "  The catalog keeps each track's SMFM values, and a library that holds them is read for SMFM again on later scans."
+                        + " To keep it off: truedat --config no-smfm true"
+                        + (Is("refresh-smfm", "true") ? Environment.NewLine + "  The config also has refresh-smfm true, which a scan refuses beside no-smfm: truedat --config refresh-smfm false" : "");
+                default: return null;
+            }
+        }
+
         internal static bool Known(string? capture) => capture != null && Captures.Contains(capture, StringComparer.Ordinal);
 
         /// <summary>The producer whose runs and producer row go with the capture; null when it has none of its own.</summary>

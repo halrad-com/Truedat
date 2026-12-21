@@ -60,6 +60,7 @@ namespace Truedat
             public string? CatalogPath;                                 // the catalog looked in; null when the run found none
             public bool InCatalog;
             public List<KeyValuePair<string, string>> Catalog = new List<KeyValuePair<string, string>>();   // the entry's fields, as the catalog writer writes them
+            public SmfmReader.Contents? Smfm;                                // the Sony 12-TONE payload; null when the file holds none
         }
 
         /// <summary>Characters of a value printed before it is cut; --inspect-full prints every value whole.</summary>
@@ -88,6 +89,7 @@ namespace Truedat
             }
             catch { /* the tag read below reports a file that cannot be opened */ }
             if (r.FlacMd5 != null) ReadFingerprintFiles(r, path);
+            r.Smfm = SmfmReader.Describe(path);
 
             try
             {
@@ -751,6 +753,22 @@ namespace Truedat
                 w.WriteStartArray("fingerprintFiles");
                 foreach (var f in r.Ffp) { w.WriteStartObject(); w.WriteString("file", f.File); w.WriteBoolean("listed", f.Listed); Str("listedAs", f.ListedAs); w.WriteEndObject(); }
                 w.WriteEndArray();
+                if (r.Smfm == null) w.WriteNull("smfm");
+                else
+                {
+                    var m = r.Smfm;
+                    w.WriteStartObject("smfm");
+                    w.WriteBoolean("readFailed", m.ReadFailed);
+                    Str("carrier", m.ReadFailed ? null : m.Carrier);
+                    w.WriteNumber("bytes", m.Bytes);
+                    w.WriteStartArray("blocks");
+                    foreach (var b in m.Blocks) { w.WriteStartObject(); w.WriteString("tag", b.Key); w.WriteNumber("bytes", b.Value); w.WriteEndObject(); }
+                    w.WriteEndArray();
+                    if (m.Bpm == null) w.WriteNull("gbpm"); else w.WriteNumber("gbpm", Math.Round((double)m.Bpm.Value, 1));
+                    if (m.Scores == null) w.WriteNull("stmo");
+                    else { w.WriteStartArray("stmo"); foreach (var v in m.Scores) w.WriteNumberValue(v); w.WriteEndArray(); }
+                    w.WriteEndObject();
+                }
                 Pairs("identity", r.Identity);
                 w.WriteStartObject("catalog");
                 Str("path", r.CatalogPath);
@@ -795,6 +813,22 @@ namespace Truedat
                 if (r.Ffp.Count == 0) o.Add("  fingerprint file    none in this folder");
                 foreach (var f in r.Ffp)
                     o.Add("  " + f.File + "  " + (f.Listed ? "lists this audio as \"" + f.ListedAs + "\"" : "does not list this audio"));
+            }
+
+            if (r.Smfm != null)
+            {
+                var m = r.Smfm;
+                o.Add("");
+                o.Add("--- SMFM (Sony 12-TONE) ---");
+                if (m.ReadFailed) o.Add("  the file could not be read for it");
+                else
+                {
+                    o.Add("  carrier             " + m.Carrier);
+                    o.Add("  payload             " + m.Bytes.ToString("N0", Inv) + " bytes");
+                    o.Add("  blocks              " + string.Join(", ", m.Blocks.Select(b => (b.Key.Length == 0 ? "(not a block)" : b.Key) + " " + b.Value.ToString("N0", Inv) + " B")));
+                    o.Add("  GBPM                " + (m.Bpm == null ? "not decoded" : Math.Round((double)m.Bpm.Value, 1).ToString("0.0", Inv) + " bpm"));
+                    o.Add("  STMO                " + (m.Scores == null ? "not decoded" : "decoded, slot scores " + string.Join(" ", m.Scores.Select(v => v.ToString(Inv)))));
+                }
             }
 
             if (r.Identity.Count > 0)

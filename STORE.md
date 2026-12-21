@@ -185,7 +185,12 @@ the space back. `--dry-run` reads the store, says what it would remove
 and changes nothing; a store from an earlier schema has to be updated before it can be counted, and it says so. Copies that lose
 tags or SMFM blocks get a new `change_seq`. The analysis, the per-file bookkeeping and the run
 history are not captures and no spelling of the verb reaches them; the run history is capped with `--keep-runs` instead.
-Purging the edges removes what the hub serves, and only a full re-analysis puts them back.
+Purging the edges removes what the hub serves, and only a full re-analysis puts them back. When the install's config will have
+later scans write the capture again (edges unless the config says `edges false`; each other capture when its key is true:
+`edge-arrays`, `chromaprint`, `tag-capture`), the purge says so and gives the `truedat --config <key> false` that
+keeps it off. `--purge smfm` removes the SMFM blocks and leaves each track's SMFM values in the catalog, and a library that
+holds those values is read for SMFM again, so the purge gives `truedat --config no-smfm true` instead (and
+`truedat --config refresh-smfm false` when the config has `refresh-smfm true`, which a scan refuses beside it).
 
 ### Tags
 

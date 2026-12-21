@@ -28,6 +28,65 @@ namespace Truedat
             TestPerFileHit(assert);
             TestPerFileSmfm(assert);
             TestReport(assert);
+            TestPathsRefusesWriters(assert);
+        }
+
+        /// <summary>--paths only reports. A writing verb beside it on one command line, which a saved argument list can put there,
+        /// is refused before anything runs, the config verb included, and leaves every file as it was.</summary>
+        static void TestPathsRefusesWriters(Action<bool, string> assert)
+        {
+            assert(Program.ConfigBesidePaths(new[] { "--config", "smfm", "true", "paths" }) && Program.ConfigBesidePaths(new[] { "--paths", "--config" })
+                && !Program.ConfigBesidePaths(new[] { "--config", "smfm", "true" }), "paths: --paths is found beside the config verb the way the config verb is found");
+
+            var dir = NewDir();
+            try
+            {
+                // A copy of this build in the fixture, with a config of its own: the install's config is never read or written.
+                var bin = Directory.CreateDirectory(Path.Combine(dir, "bin")).FullName;
+                var buildDir = Path.GetDirectoryName(typeof(Program).Assembly.Location) ?? ".";
+                foreach (var f in Directory.GetFiles(buildDir, "*.dll").Concat(new[] { typeof(Program).Assembly.Location }))
+                    File.Copy(f, Path.Combine(bin, Path.GetFileName(f)));
+                var exe = Path.Combine(bin, Path.GetFileName(typeof(Program).Assembly.Location));
+                var config = Path.Combine(bin, TruedatConfig.FileName);
+                assert(TruedatConfig.TrySet(config, "smfm", "false", out var setErr), "paths: the fixture's config is written (" + setErr + ")");
+                var configBefore = File.ReadAllBytes(config);
+                var catalog = Path.Combine(dir, Program.MoodsFileName);
+                var entries = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                entries[Path.Combine(dir, "a.flac")] = Entry("a", 'a');
+                Program.SaveResultsForStore(catalog, entries);
+                var before = File.ReadAllBytes(catalog);
+                var listing = Directory.GetFiles(dir).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray();
+                bool Same() => File.ReadAllBytes(catalog).SequenceEqual(before)
+                    && Directory.GetFiles(dir).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).SequenceEqual(listing, StringComparer.OrdinalIgnoreCase);
+                bool ConfigSame() => File.Exists(config) && File.ReadAllBytes(config).SequenceEqual(configBefore);
+                string moods = " --moods " + Q(catalog);
+                foreach (var line in new[]
+                {
+                    "--paths --json" + moods + " --compact",
+                    "--paths --json" + moods + " compact",                 // a bare word is dispatched as a flag is
+                    "--paths --json" + moods + " --restore " + Q(catalog),
+                    "--paths --json" + moods + " --snapshot",
+                    "--paths --json" + moods + " --config smfm true",
+                    "--paths --json" + moods + " config smfm true",
+                    "--json" + moods + " --config smfm true paths",
+                })
+                {
+                    var output = SmfmCaptureSelfTest.Child(exe, dir, line, out int exit, out _);
+                    bool same = Same(), configSame = ConfigSame();
+                    assert(exit == 2 && same && configSame && output.Contains("--paths only reports"),
+                        $"paths: '{line.Replace(moods, "")}' is refused and changes nothing (exit {exit}, files kept {same}, config kept {configSame})");
+                }
+                // A value is not a verb: a catalog named compact is the catalog, and the listing runs.
+                File.Copy(catalog, Path.Combine(dir, "compact"));
+                listing = Directory.GetFiles(dir).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray();
+                var asValue = SmfmCaptureSelfTest.Child(exe, dir, "--paths --json --moods compact", out int valueExit, out _);
+                assert(valueExit == 0 && !asValue.Contains("--paths only reports") && Same() && ConfigSame(),
+                    $"paths: a catalog named compact is read as the catalog, not as --compact (exit {valueExit})");
+            }
+            catch (Exception ex) { assert(false, "paths: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+
+            static string Q(string v) => "\"" + v + "\"";
         }
 
         static string NewDir() { var d = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "features-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d); return d; }
@@ -252,7 +311,17 @@ namespace Truedat
                 Reset();
                 Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, smfmCatalog);
                 assert(Program._noSmfm, "features scan: with a store in use that holds no SMFM, SMFM stays off whatever a catalog file says");
+                // Asked for (--smfm or the config) on a library that holds none: unchanged files are read for it too.
+                Reset(); Program._noSmfm = false; Program._refreshSmfm = false;
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, plainCatalog);
+                bool readsEveryHitWhenNone = Program._refreshSmfm;
                 Exec(store, "UPDATE track_copy SET smfmScores = x'0100000002000000' WHERE location_id = (SELECT min(location_id) FROM track_copy);");
+                Reset(); Program._noSmfm = false; Program._refreshSmfm = false;
+                Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, plainCatalog);
+                bool readsEveryHitWhenHeld = Program._refreshSmfm;
+                Program._refreshSmfm = false;
+                assert(readsEveryHitWhenNone && !readsEveryHitWhenHeld,
+                    $"features scan: --smfm reads unchanged files while the library holds no SMFM, and only new and changed ones once it holds some (none {readsEveryHitWhenNone}, held {readsEveryHitWhenHeld})");
                 Reset();
                 Program.ContinueWhatTheLibraryHolds(store, configEdgesOff: false, plainCatalog);
                 assert(!Program._noSmfm, "features scan: a store that holds SMFM has SMFM read with no flag");

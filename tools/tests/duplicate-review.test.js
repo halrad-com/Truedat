@@ -107,4 +107,27 @@ for (const provisional of [false, true]) {
         assert.match(view.album(), /class='ckeep'[^>]+data-f='b' checked/);
         assert.doesNotMatch(view.album(), /no copy in this folder/);
     });
+    test('a folder choice replaces the track choices an earlier folder choice made, provisional=' + provisional, async () => {
+        const storage = new Map();
+        const layout = group => [
+            group(1, 'A/01.mp3', 'B/01.mp3', 'A/01.mp3', 'X'),
+            group(2, 'B/02.mp3', 'C/02.mp3', 'C/02.mp3', 'X')
+        ];
+        const key = 'alb:y/x';
+        const view = page(storage, provisional, layout);
+        view.chooseFolder('b', key);
+        assert.deepEqual(await view.playlist(), ['A/01.mp3', 'C/02.mp3']);
+        view.chooseFolder('a', key);
+        assert.deepEqual(await view.playlist(), ['B/01.mp3', 'B/02.mp3']);
+        assert.match(view.album(), /class='ckeep'[^>]+data-f='a' checked/);
+        assert.match(view.album(), /1 track has no copy in this folder and keeps its recommended copy/);
+        const reopened = page(storage, provisional, layout);
+        assert.deepEqual(await reopened.playlist(), ['B/01.mp3', 'B/02.mp3']);
+        reopened.chooseTrack(2, 'B/02.mp3');
+        assert.deepEqual(await reopened.playlist(), ['B/01.mp3', 'C/02.mp3']);
+        assert.doesNotMatch(reopened.album(), /keeps its recommended copy/);
+        assert.doesNotMatch(reopened.album(), /class='ckeep'[^>]+checked/);
+        reopened.click('accept');
+        assert.deepEqual(await reopened.playlist(), ['B/01.mp3', 'B/02.mp3']);
+    });
 }

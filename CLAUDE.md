@@ -56,7 +56,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   `smfmScores` (`LibraryFeatures.CatalogHoldsSmfm`). `--no-smfm` and the config key `no-smfm` are its override and win
   over everything (`Program._smfmExcluded`). Edge arrays are not part of this: they stay per run. A per-file scan reads
   an unchanged file's tags only where the store lacks them (`PerFileHitReadsTags`), and opens it for SMFM only then or
-  under `--refresh-smfm` (`PerFileHitReadsSmfm`), as a library scan does. A store-backed `--verify --backfill` takes
+  under `--refresh-smfm` (`PerFileHitReadsSmfm`), as a library scan does. SMFM asked for (`--smfm` or config `smfm`)
+  on a library that holds none reads unchanged files too (`Program.SmfmReadsEveryHit`), so the listing's `turnOn`
+  reaches a library scanned before. A store-backed `--verify --backfill` takes
   the same answer for the captures it can make (`Program.ContinueForBackfill`: tag readings, fingerprints, SMFM): one
   that is on is read by the walk, one that is off is passed over. A backfill makes no edges.
 - **`--purge <capture> [--dry-run]` is the only way to remove a capture** (`chromaprint`, `tags`, `edges`, `edge-arrays`,
@@ -205,7 +207,8 @@ the hub's maintainers first.
     `store-result.<host>.json`.
 - **The hub checks `--help all` for the line `--folder <dir> [--folder <dir> ...]`** to know a build takes several
   folders (pinned by a self-test). Rewording it sends the hub back to one folder a run.
-- **`--paths --json`** publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
+- **`--paths --json`** writes nothing: beside a verb that changes files (`Program.PathsRefusedWith` after the parse, and
+  `ConfigBesidePaths` before the config verb) it is refused with exit 2. It publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
   (`NeverAnalyzedExtensions`), and `features`: one object for each of `store`, `edges`, `tag-capture`, `chromaprint`
   and `smfm`, in that order, with `key`, `held` (null for a store capture with no store; never null for `store` or
   `smfm`), `enabled`, `why` (`library`, `asked`, `default`, `off`, `skipped`, `needs-store`), `possible`, `whyNot`,

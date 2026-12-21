@@ -56,7 +56,7 @@ Output: `mbxmoods.json`, next to the XML file.
 
 The catalog commands (`--stats`, `--prune-excluded`, `--list-speech`, `--list-smfm`, `--list-missing-smfm`, `--list-formats`, `--snapshot`, `--compact` / `--prettify`, `--restore`, `--verify`, `--verify --quick`, `--verify-coverage`) find `mbxmoods.json` the same way, and the exclusion file follows the catalog. So a bare `truedat --stats` means the same library a bare `truedat` scan does.
 
-**`truedat --paths`** prints every path a run would use (catalog, sidecar, exclusion file, playlist, logs, lists, staging, store), whether each exists, and which step found the catalog. It ends with the library's features: the store, edges, tag capture, fingerprints and SMFM, with what the library holds, what the next scan will keep up, and what this computer can do. It writes nothing. Run it first when something looks wrong.
+**`truedat --paths`** prints every path a run would use (catalog, sidecar, exclusion file, playlist, logs, lists, staging, store), whether each exists, and which step found the catalog. It ends with the library's features: the store, edges, tag capture, fingerprints and SMFM, with what the library holds, what the next scan will keep up, and what this computer can do. It writes nothing, and a command line that also names a verb that changes files, such as `--compact`, `--restore` or `--config`, is refused (exit 2). Run it first when something looks wrong.
 
 `truedat --paths --json` prints the same as JSON. It also lists the file types truedat never analyzes, under `analysis.neverAnalyzed` (DSD, video and playlist files, such as `.dsf`, `.mp4` and `.m3u`). A program that hands files to truedat can leave those out. The features are under `features`, one object each, with the flag that turns each one on.
 
@@ -334,7 +334,8 @@ Scanning
   --no-bitusage           Do not measure bitUsage
   --no-hf-analysis        Do not measure hfEnergyRatio / hfSpectralStructure
   --smfm / --no-smfm      Read Sony SMFM tags (config key smfm). A library that already holds SMFM is read
-                          with no flag. --no-smfm (config key no-smfm) wins over both, and is refused
+                          with no flag; for one that holds none, --smfm also reads the files scanned
+                          before. --no-smfm (config key no-smfm) wins over both, and is refused
                           beside --refresh-smfm. Values already in the catalog are kept either way.
                           With a store, the whole SMFM payload is kept there too, block by block (view smfm);
                           --verify --backfill fills it for files analyzed earlier.
@@ -390,7 +391,8 @@ Reports (read-only)
   --html [path]           With --duplicates: a self-contained review page
   --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
   --inspect <file>        Everything one file says about itself: header facts, every tag block and item with
-                          its encoding, pictures, a FLAC's audio MD5, the identity a scan records, and the
+                          its encoding, pictures, a FLAC's audio MD5, a Sony SMFM payload and its blocks,
+                          the identity a scan records, and the
                           catalog entry when one is found. --inspect-full prints long values whole;
                           --json writes the same report as one JSON document, every value whole.
   --check-filenames       File names that break Essentia tools
@@ -1024,7 +1026,7 @@ For MP3 entries, `fingerprint.v1` also carries a nested `mp3LameTag` block when 
 
 ### Sony SMFM (12-TONE)
 
-SMFM is off for a library that holds none, until `--smfm`, config `smfm` or `--refresh-smfm` asks. Once a library holds SMFM, every scan reads it for new and changed files with no flag. `--no-smfm` skips one run, and the config key `no-smfm` keeps it out for good; both win over everything else. Values already in a catalog are kept, so turning it off removes nothing.
+SMFM is off for a library that holds none, until `--smfm`, config `smfm` or `--refresh-smfm` asks. The scan that asks for a library holding none reads every file for it, including ones scanned before. Once a library holds SMFM, every scan reads it for new and changed files with no flag, with or without a store, and `--refresh-smfm` reads the unchanged ones again. `--no-smfm` skips one run, and the config key `no-smfm` keeps it out for good; both win over everything else. Values already in a catalog are kept, so turning it off removes nothing.
 
 When a file carries a Sony SMFM block (embedded by Sony Music Center) and SMFM is on, truedat reads it from the header and writes `smfmScores` (10 raw slot scores, 0–255), `smfmChannel` (the index of the highest slot, not a mood name) and `smfmBpm`. The older `sensme*` key names are still read, and `--migrate` converts them.
 

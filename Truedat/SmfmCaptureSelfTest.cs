@@ -25,6 +25,255 @@ namespace Truedat
             TestAdoptedPrimary(assert);
             TestBadLength(assert);
             TestCachedFolderCli(assert);
+            TestEveryHitRule(assert);
+            TestHitKeepsDecodedValues(assert);
+            TestNonFiniteTempo(assert);
+            TestLibraryScanSmfm(assert, store: true);
+            TestLibraryScanSmfm(assert, store: false);
+            TestTypedSmfmCli(assert, store: true);
+            TestTypedSmfmCli(assert, store: false);
+            TestInspect(assert);
+        }
+
+        /// <summary>A typed --smfm on a library that holds no SMFM reads the files scanned before too; once the library holds
+        /// some, only new and changed files are read, unless --refresh-smfm asks for all of them.</summary>
+        static void TestEveryHitRule(Action<bool, string> assert)
+        {
+            assert(Program.SmfmReadsEveryHit(asked: true, refresh: false, held: false), "smfm: asked for a library that holds none reads unchanged files too");
+            assert(!Program.SmfmReadsEveryHit(asked: true, refresh: false, held: true), "smfm: asked for a library that holds some reads only new and changed files");
+            assert(!Program.SmfmReadsEveryHit(asked: false, refresh: false, held: false), "smfm: not asked reads nothing on unchanged files");
+            assert(Program.SmfmReadsEveryHit(asked: true, refresh: true, held: true), "smfm: --refresh-smfm reads unchanged files whatever the library holds");
+        }
+
+        /// <summary>A cache hit that reads the payload for the store keeps the decoded values from the same read.</summary>
+        static void TestHitKeepsDecodedValues(Action<bool, string> assert)
+        {
+            bool wasOff = Program._noSmfm;
+            try
+            {
+                var payload = Payload();
+                var decoded = SmfmReader.Decode(payload);
+                Program._noSmfm = false;
+                var e = new TrackEntry { Features = new TrackFeatures(), SmfmPayload = payload, SmfmRead = true };
+                Program.ApplySmfmPayload(e);
+                assert(decoded != null && e.Features.SmfmScores != null && e.Features.SmfmScores.SequenceEqual(decoded.Value.Scores) && e.Features.SmfmBpm == 120.5,
+                    "smfm hit: the payload read for the store gives the catalog its values too");
+                Program._noSmfm = true;
+                var off = new TrackEntry { Features = new TrackFeatures(), SmfmPayload = payload };
+                Program.ApplySmfmPayload(off);
+                assert(off.Features.SmfmScores == null, "smfm hit: with SMFM off nothing is decoded");
+                Program._noSmfm = false;
+                var odd = new TrackEntry { Features = new TrackFeatures { SmfmScores = new[] { 1, 2 } }, SmfmPayload = new byte[] { 1, 2, 3 } };
+                Program.ApplySmfmPayload(odd);
+                assert(odd.Features.SmfmScores != null && odd.Features.SmfmScores.Length == 2, "smfm hit: a payload that does not decode leaves the values as they were");
+            }
+            catch (Exception ex) { assert(false, "smfm hit: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { Program._noSmfm = wasOff; }
+        }
+
+        /// <summary>The listing gives --smfm as the way to turn SMFM on; on a library scanned before, it must reach the files the
+        /// scan finds unchanged.</summary>
+        static void TestTypedSmfmCli(Action<bool, string> assert, bool store)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var exeDir = Path.GetDirectoryName(exe) ?? ".";
+            var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
+            if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
+            {
+                Console.WriteLine("  NOT RUN  --smfm on a scanned library: needs essentia_streaming_extractor_music.exe and ffmpeg.exe beside the test binary");
+                return;
+            }
+            var root = NewDir();
+            bool keep = false;
+            try
+            {
+                var music = Path.Combine(root, "music"); Directory.CreateDirectory(music);
+                var tone = Path.Combine(music, "tone.flac");
+                var later = Path.Combine(music, "later.flac");
+                Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=440:duration=25 -ac 2 -ar 44100 -y tone.flac", out _, out _);
+                Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=660:duration=25 -ac 2 -ar 44100 -y later.flac", out _, out _);
+                Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=550:duration=25 -ac 2 -ar 44100 -y early.flac", out _, out _);
+                var early = Path.Combine(music, "early.flac");
+                File.WriteAllBytes(early, WithSmfm(File.ReadAllBytes(early), Payload()));   // tagged before the library was ever scanned
+                string Q(string v) => "\"" + v + "\"";
+                var catalog = Path.Combine(root, "mbxmoods.json");
+                var storePath = Path.Combine(root, "truedat.db");
+                string args = "--no-config --folder " + Q(music) + " --moods " + Q(catalog) + (store ? " --store " + Q(storePath) : " --no-store") + " -p 1";
+                string Copies() { if (!store) return "-"; using var db = SqliteDb.OpenReadOnly(storePath); return db.ExecScalar("SELECT count(*) FROM smfm_copy;") ?? ""; }
+                string mode = store ? "" : " (no store)";
+                var first = Child(exe, root, args, out int firstExit, out _);
+                File.WriteAllText(Path.Combine(root, "first.log"), first);
+                var stamp = File.GetLastWriteTimeUtc(tone);
+                File.WriteAllBytes(tone, WithSmfm(File.ReadAllBytes(tone), Payload()));
+                File.SetLastWriteTimeUtc(tone, stamp);   // unchanged to the scan: a cached hit
+                var second = Child(exe, root, args + " --smfm", out int secondExit, out _);
+                File.WriteAllText(Path.Combine(root, "second.log"), second);
+                string held = Copies();
+                int Scores() => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(catalog), "\"smfmScores\"").Count;
+                int afterTyped = Scores();
+                bool ok = firstExit == 0 && secondExit == 0 && second.Contains("CACHED") && (held == "2" || !store) && afterTyped == 2;
+                if (!ok) keep = true;
+                assert(ok, $"smfm typed{mode}: --smfm on a scanned library reads a cached track's SMFM (exits {firstExit}/{secondExit}, cached {second.Contains("CACHED")}, copies {held}, catalog scores {afterTyped})" + (ok ? "" : "  [fixture kept: " + root + "]"));
+                // A file tagged later, on a library that now holds SMFM: no flag, and its audio is unchanged, so it is a cache hit.
+                stamp = File.GetLastWriteTimeUtc(later);
+                File.WriteAllBytes(later, WithSmfm(File.ReadAllBytes(later), Payload()));
+                File.SetLastWriteTimeUtc(later, stamp);
+                var third = Child(exe, root, args, out int thirdExit, out _);
+                File.WriteAllText(Path.Combine(root, "third.log"), third);
+                held = Copies();
+                int afterLater = Scores();
+                bool okLater = thirdExit == 0 && (held == "3" || !store) && afterLater == 3;
+                if (!okLater) keep = true;
+                assert(okLater, $"smfm typed{mode}: a file tagged later gets its values with its blocks (exit {thirdExit}, copies {held}, catalog scores {afterLater})" + (okLater ? "" : "  [fixture kept: " + root + "]"));
+            }
+            catch (Exception ex) { keep = true; assert(false, "smfm typed" + (store ? "" : " (no store)") + ": threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
+            finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
+        }
+
+        /// <summary>A GBPM that is not a finite number is no tempo: the scan takes no values from it, and --inspect leaves it out
+        /// and still shows the STMO scores.</summary>
+        static void TestNonFiniteTempo(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                foreach (var bad in new[] { float.PositiveInfinity, float.NaN })
+                {
+                    var payload = Payload(bpm: bad);
+                    assert(SmfmReader.Decode(payload) == null, $"smfm tempo: a GBPM of {bad} gives the scan no values");
+                    var file = Path.Combine(dir, "odd.flac");
+                    File.WriteAllBytes(file, WithSmfm(PlainFlac(), payload));
+                    var d = SmfmReader.Describe(file);
+                    assert(d != null && d.Bpm == null && d.Scores != null && d.Scores.Length == 10, $"smfm tempo: --inspect leaves out a GBPM of {bad} and keeps the scores");
+                    var r = FileInspect.Read(file);
+                    string json = FileInspect.ToJson(r);
+                    assert(json.Contains("\"gbpm\":null") && json.Contains("\"stmo\":["), $"smfm tempo: the inspect JSON says gbpm null and lists stmo for {bad}");
+                }
+            }
+            catch (Exception ex) { assert(false, "smfm tempo: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>A library scan: files tagged before the first scan are read once SMFM is asked for, and a file whose SMFM alone
+        /// changes later gets the new values with the new blocks, while the others keep theirs.</summary>
+        static void TestLibraryScanSmfm(Action<bool, string> assert, bool store)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var exeDir = Path.GetDirectoryName(exe) ?? ".";
+            var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
+            if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
+            {
+                Console.WriteLine("  NOT RUN  SMFM through a library scan: needs essentia_streaming_extractor_music.exe and ffmpeg.exe beside the test binary");
+                return;
+            }
+            var root = NewDir();
+            bool keep = false;
+            string mode = store ? "" : " (no store)";
+            void Check(bool cond, string msg) { if (!cond) keep = true; assert(cond, msg.Replace("smfm library:", "smfm library" + mode + ":") + (cond ? "" : "  [fixture kept: " + root + "]")); }
+            try
+            {
+                var lib = Directory.CreateDirectory(Path.Combine(root, "Library")).FullName;
+                var music = Directory.CreateDirectory(Path.Combine(root, "music")).FullName;
+                var stage = Directory.CreateDirectory(Path.Combine(root, "stage")).FullName;
+                Directory.CreateDirectory(Path.Combine(root, "AppData", "MBXHub", "review"));
+                string Q(string v) => "\"" + v + "\"";
+                var names = new[] { "a", "b", "c" };
+                var hz = new[] { 440, 550, 660 };
+                var plain = new Dictionary<string, byte[]>();
+                var first = Payload();
+                var changed = Payload(bpm: 98.5f, stmoSeed: 11);
+                var firstScores = SmfmReader.Decode(first)!.Value.Scores;
+                var changedScores = SmfmReader.Decode(changed)!.Value.Scores;
+                Check(!firstScores.SequenceEqual(changedScores), "smfm library: the two payloads decode to different scores");
+                var xml = new System.Text.StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>Tracks</key>\n\t<dict>\n");
+                for (int i = 0; i < names.Length; i++)
+                {
+                    var f = Path.Combine(music, names[i] + ".flac");
+                    Child(ffmpeg, music, $"-v error -f lavfi -i sine=frequency={hz[i]}:duration=25 -ac 2 -ar 44100 -y {names[i]}.flac", out _, out _);
+                    plain[names[i]] = File.ReadAllBytes(f);
+                    File.WriteAllBytes(f, WithSmfm(plain[names[i]], first));   // tagged before the library was ever scanned
+                    xml.Append($"\t\t<key>{i + 1}</key>\n\t\t<dict>\n\t\t\t<key>Track ID</key><integer>{i + 1}</integer>\n\t\t\t<key>Name</key><string>{names[i]}</string>\n")
+                       .Append("\t\t\t<key>Artist</key><string>Fixture</string>\n\t\t\t<key>Total Time</key><integer>25000</integer>\n")
+                       .Append($"\t\t\t<key>Location</key><string>{new Uri(f).AbsoluteUri}</string>\n\t\t</dict>\n");
+                }
+                xml.Append("\t</dict>\n</dict>\n</plist>\n");
+                var xmlPath = Path.Combine(lib, "iTunes Music Library.xml");
+                File.WriteAllText(xmlPath, xml.ToString());
+                var catalog = Path.Combine(lib, Program.MoodsFileName);
+                var storePath = Path.Combine(lib, "truedat.db");
+                string args = "--no-config " + Q(xmlPath) + (store ? " --store " + Q(storePath) : " --no-store") + " --stage-dir " + Q(stage) + " -p 1";
+                Dictionary<string, TrackEntry> Held()
+                {
+                    var held = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    Program.LoadExistingMoodsForStore(catalog, held);
+                    return held.ToDictionary(kv => Path.GetFileNameWithoutExtension(kv.Key), kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+                }
+                string Copies() { if (!store) return "-"; using var db = SqliteDb.OpenReadOnly(storePath); return db.ExecScalar("SELECT count(*) FROM smfm_copy;") ?? ""; }
+
+                var log1 = Child(exe, lib, args, out int e1, out _);
+                File.WriteAllText(Path.Combine(root, "1-scan.log"), log1);
+                Check(e1 == 0 && Held().Values.All(t => t.Features.SmfmScores == null), $"smfm library: a first scan without SMFM asked reads none (exit {e1})");
+
+                var log2 = Child(exe, lib, args + " --smfm", out int e2, out _);
+                File.WriteAllText(Path.Combine(root, "2-smfm.log"), log2);
+                var h2 = Held();
+                Check(e2 == 0 && log2.Contains("(cached)") && (!store || Copies() == "3") && names.All(n => h2[n].Features.SmfmScores?.SequenceEqual(firstScores) == true),
+                    $"smfm library: --smfm reads the files unchanged since the first scan (exit {e2}, copies {Copies()}, with values {h2.Values.Count(t => t.Features.SmfmScores != null)})");
+
+                var b = Path.Combine(music, "b.flac");
+                File.WriteAllBytes(b, WithSmfm(plain["b"], changed));   // only its SMFM changes; the file's time moves as a tagger's write does
+                var log3 = Child(exe, lib, args, out int e3, out _);
+                File.WriteAllText(Path.Combine(root, "3-changed.log"), log3);
+                var h3 = Held();
+                string blocks = Copies();
+                Check(e3 == 0 && !log3.Contains("analyzed 1") && h3["b"].Features.SmfmScores?.SequenceEqual(changedScores) == true && h3["b"].Features.SmfmBpm == 98.5,
+                    $"smfm library: a file whose SMFM alone changed gets the new values (exit {e3}, bpm {h3["b"].Features.SmfmBpm})");
+                Check(h3["a"].Features.SmfmScores?.SequenceEqual(firstScores) == true && h3["c"].Features.SmfmScores?.SequenceEqual(firstScores) == true && (!store || blocks == "3"),
+                    "smfm library: the other files keep theirs");
+            }
+            catch (Exception ex) { keep = true; assert(false, "smfm library" + mode + ": threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
+            finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
+        }
+
+        /// <summary>--inspect lists a file's SMFM payload: the carrier, its size, its blocks, and GBPM and STMO decoded as a scan
+        /// decodes them.</summary>
+        static void TestInspect(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var payload = Payload();
+                var with = Path.Combine(dir, "with.flac");
+                var without = Path.Combine(dir, "without.flac");
+                File.WriteAllBytes(with, WithSmfm(PlainFlac(), payload));
+                File.WriteAllBytes(without, PlainFlac());
+                var r = FileInspect.Read(with);
+                var s = r.Smfm;
+                var scan = SmfmReader.TryRead(with);
+                assert(s != null && s.Carrier == "flac" && s.Bytes == payload.Length && !s.ReadFailed,
+                    $"inspect smfm: the carrier and the payload's size ({s?.Carrier}, {s?.Bytes} of {payload.Length})");
+                assert(s != null && string.Join(",", s.Blocks.Select(b => b.Key + ":" + b.Value)) == "GBPM:4,STMO:160,STBF:36,STHF:160,STSA:8,STMM:3000,STMM:4",
+                    "inspect smfm: every block in file order with its size (" + (s == null ? "" : string.Join(",", s.Blocks.Select(b => b.Key + ":" + b.Value))) + ")");
+                assert(s != null && scan != null && s.Bpm == 120.5f && s.Scores != null && s.Scores.SequenceEqual(scan.Value.Scores),
+                    "inspect smfm: GBPM and STMO decode to what a scan reads");
+                var lines = FileInspect.Render(r, false);
+                assert(lines.Any(l => l.StartsWith("--- SMFM")) && lines.Any(l => l.Contains("GBPM") && l.Contains("120.5")) && lines.Any(l => l.Contains("STMO") && l.Contains("decoded")),
+                    "inspect smfm: the report prints the payload: " + string.Join(" | ", lines.Where(l => l.Contains("SMFM") || l.Contains("GBPM") || l.Contains("STMO"))));
+                using (var doc = System.Text.Json.JsonDocument.Parse(FileInspect.ToJson(r)))
+                {
+                    var j = doc.RootElement.GetProperty("smfm");
+                    assert(j.ValueKind == System.Text.Json.JsonValueKind.Object && j.GetProperty("carrier").GetString() == "flac"
+                        && j.GetProperty("bytes").GetInt32() == payload.Length && j.GetProperty("blocks").GetArrayLength() == 7
+                        && Math.Abs(j.GetProperty("gbpm").GetDouble() - 120.5) < 1e-6 && j.GetProperty("stmo").GetArrayLength() == 10,
+                        "inspect smfm: --json carries the same payload facts");
+                }
+                var plain = FileInspect.Read(without);
+                assert(plain.Smfm == null && !FileInspect.Render(plain, false).Any(l => l.Contains("SMFM")), "inspect smfm: a file with no payload has no SMFM section");
+                using (var doc = System.Text.Json.JsonDocument.Parse(FileInspect.ToJson(plain)))
+                    assert(doc.RootElement.GetProperty("smfm").ValueKind == System.Text.Json.JsonValueKind.Null, "inspect smfm: --json says null for a file with none");
+            }
+            catch (Exception ex) { assert(false, "inspect smfm: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         /// <summary>The analysis view gives each present copy its media's values as plain numbers: what was imported comes back,
@@ -65,12 +314,12 @@ namespace Truedat
         static byte[] Bytes(int n, int seed) => Enumerable.Range(0, n).Select(i => (byte)(i * 31 + seed)).ToArray();
 
         /// <summary>A payload in the shape a tagger writes: GBPM, STMO, the blocks not decoded, a tag given twice, and a tail.</summary>
-        internal static byte[] Payload(byte[]? tail = null)
+        internal static byte[] Payload(byte[]? tail = null, float bpm = 120.5f, int stmoSeed = 3)
         {
-            var gbpm = BitConverter.GetBytes(120.5f); Array.Reverse(gbpm);
+            var gbpm = BitConverter.GetBytes(bpm); Array.Reverse(gbpm);
             var p = new List<byte>();
             p.AddRange(Block("GBPM", gbpm));
-            p.AddRange(Block("STMO", Bytes(160, 3)));
+            p.AddRange(Block("STMO", Bytes(160, stmoSeed)));
             p.AddRange(Block("STBF", Bytes(36, 5)));
             p.AddRange(Block("STHF", Bytes(160, 9)));
             p.AddRange(Block("STSA", Bytes(8, 1)));

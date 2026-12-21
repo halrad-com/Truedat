@@ -129,13 +129,54 @@ namespace Truedat
             return false;
         }
 
+        /// <summary>What a file's SMFM payload holds, for --inspect: the format that carries it, its size, its blocks in file
+        /// order, and the two blocks a scan decodes, decoded the way a scan decodes them.</summary>
+        internal sealed class Contents
+        {
+            public string Carrier = "";
+            public int Bytes;
+            public bool ReadFailed;                                          // the file could not be read; says nothing about a payload
+            public List<KeyValuePair<string, int>> Blocks = new List<KeyValuePair<string, int>>();   // tag and data bytes; "" = a part not readable as a block
+            public float? Bpm;                                               // GBPM; null when absent or not positive
+            public int[]? Scores;                                            // STMO; null when absent or not 160 bytes
+        }
+
+        /// <summary>The file's SMFM payload described, or null when the file holds none. Never throws.</summary>
+        internal static Contents? Describe(string path)
+        {
+            var payload = ReadPayload(path, out var carrier, out bool failed);
+            if (payload == null) return failed ? new Contents { ReadFailed = true } : null;
+            var c = new Contents { Carrier = carrier ?? "", Bytes = payload.Length };
+            try
+            {
+                foreach (var b in SplitBlocks(payload)) c.Blocks.Add(new KeyValuePair<string, int>(b.Tag, b.Data.Length));
+                var sub = ParseSubBlocks(payload);
+                if (sub.TryGetValue("GBPM", out var gbpm)) { float bpm = DecodeGbpm(gbpm); if (bpm > 0) c.Bpm = bpm; }
+                if (sub.TryGetValue("STMO", out var stmo)) c.Scores = DecodeStmo(stmo);
+            }
+            catch { /* the carrier and size stand; what could not be decoded stays null */ }
+            return c;
+        }
+
         internal static SmfmResult? TryRead(string path)
         {
             try
             {
                 var payload = ReadPayload(path, out _);
-                if (payload == null) return null;
+                return payload == null ? null : Decode(payload);
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
+        /// <summary>The values a scan keeps from a payload already read: GBPM and STMO, or null when either is missing or does not
+        /// decode. Never throws.</summary>
+        internal static SmfmResult? Decode(byte[] payload)
+        {
+            try
+            {
                 var blocks = ParseSubBlocks(payload);
 
                 if (!blocks.TryGetValue("GBPM", out var gbpmBytes)) return null;
@@ -531,7 +572,8 @@ namespace Truedat
         {
             if (b.Length != 4) return 0;
             // Big-endian float32 → reverse bytes for BitConverter (little-endian host)
-            return BitConverter.ToSingle(new byte[] { b[3], b[2], b[1], b[0] }, 0);
+            float v = BitConverter.ToSingle(new byte[] { b[3], b[2], b[1], b[0] }, 0);
+            return float.IsNaN(v) || float.IsInfinity(v) ? 0 : v;   // not a tempo, and not a number JSON can hold
         }
 
         static int[]? DecodeStmo(byte[] b)
