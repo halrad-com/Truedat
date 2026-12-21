@@ -5559,7 +5559,8 @@ namespace Truedat
                                     freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp);
                             // Another path's entry: its library number and SMFM block are that file's (review #5).
                             trackEntry.Features.TrackId = 0;
-                            TakeOwnSmfm(trackEntry.Features, f => ApplySmfmInPlace(f, analyzeFilePath!));
+                            TakeOwnSmfm(trackEntry.Features, null);
+                            ReadSmfmOnHit(trackEntry, analyzeFilePath!, null);   // this copy's own, read once for the values and the store's blocks
                             RefreshedMd5Rule(trackEntry, xs.Entry.FileMd5, refreshedMd5);
                             RemoveIfMoved(afMoodsTracks, xs.OldKey!);
                             afHitTag = "cached·sha";
@@ -5665,8 +5666,8 @@ namespace Truedat
 
                 // For cache-hit paths, SMFM wasn't in the concurrent task batch — apply now.
                 // For cache-miss, SmfmScores is already set from afSmfmTask.Result above.
-                if (trackEntry!.Features.SmfmScores == null)
-                    ApplySmfmInPlace(trackEntry.Features, analyzeFilePath!);
+                if (trackEntry!.Features.SmfmScores == null && !trackEntry.SmfmTried)
+                    ReadSmfmOnHit(trackEntry, analyzeFilePath!, null);   // one read, shared with the store's blocks
 
                 afSw.Stop();
 
@@ -6565,7 +6566,8 @@ namespace Truedat
                                             freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp);
                                     // Another path's entry: its library number and SMFM block are that file's (review #5).
                                     flCrossShaEntry.Features.TrackId = 0;
-                                    TakeOwnSmfm(flCrossShaEntry.Features, f => ApplySmfmInPlace(f, filePath));
+                                    TakeOwnSmfm(flCrossShaEntry.Features, null);
+                                    ReadSmfmOnHit(flCrossShaEntry, filePath, null);   // this copy's own, read once for the values and the store's blocks
                                     RefreshedMd5Rule(flCrossShaEntry, xs.Entry.FileMd5, refreshedMd5);
                                     var flCrossShaSmfmTag = _refreshSmfm && flCrossShaEntry.Features.HasSmfm && !xs.Entry.Features.HasSmfm ? " +smfm" : "";
                                     if (flCrossShaSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
@@ -8159,8 +8161,9 @@ namespace Truedat
                                         try { currentLastMod = File.GetLastWriteTimeUtc(scanPath); } catch { }
                                         // Another path's entry: reuse its analysis; the text, number and SMFM are this copy's own (review #5).
                                         var crossShaEntry = RebuildFromAnotherCopy(xs.Entry, t, currentLastMod,
-                                            f => ApplySmfmInPlace(f, scanPath), refreshedMd5, refreshedFp,
+                                            null, refreshedMd5, refreshedFp,
                                             crossLegacyHit ? localSha : null, crossLegacyHit ? "flac-frames" : null);
+                                        ReadSmfmOnHit(crossShaEntry, scanPath, null);   // this copy's own, read once for the values and the store's blocks
                                         RefreshedMd5Rule(crossShaEntry, xs.Entry.FileMd5, refreshedMd5);
                                         var crossShaSmfmTag = _refreshSmfm && crossShaEntry.Features.HasSmfm && !xs.Entry.Features.HasSmfm ? " +smfm" : "";
                                         if (crossShaSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);

@@ -53,6 +53,7 @@ namespace Truedat
         internal static byte[]? ReadPayload(string path, out string? carrier, out bool failed)
         {
             System.Threading.Interlocked.Increment(ref PayloadReads);
+            global::Truedat.Store.StoreLog.Trace("smfm payload read: " + path);
             carrier = null;
             failed = false;
             try
