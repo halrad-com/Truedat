@@ -17980,6 +17980,29 @@ namespace Truedat
             w.WriteBoolean("provisionalRanking", provisionalRank);
         }
 
+        /// <summary>What a failed duplicate-report write is: a full disk or a file that cannot be written, read from the
+        /// error itself, or a bug in truedat when the error is not about writing at all.</summary>
+        internal static Failure.Kind ReportWriteFailureKind(Exception ex)
+            => Failure.KindOf(ex) ?? (ex is IOException ? Failure.Kind.CannotWrite : Failure.Kind.Crash);
+
+        /// <summary>The one sentence for a failed report write. <paramref name="detailsAt"/> names the log that holds a
+        /// bug's details, when they were written.</summary>
+        internal static string ReportWriteFailureSentence(Failure.Kind kind, string path, Exception ex, string? detailsAt)
+        {
+            switch (kind)
+            {
+                case Failure.Kind.Crash:
+                    return $"Could not refresh {path} because of a bug in truedat. Do not use any previous copy. "
+                        + (detailsAt != null ? $"The details are in {detailsAt}." : $"{ex.GetType().Name}: {ex.Message}");
+                case Failure.Kind.OutOfSpace:
+                    return $"Could not refresh {path}: {DiskFull.Summary(ReportPlaces(path))}. Do not use any previous copy.";
+                default:
+                    return $"Could not refresh {path}. Do not use any previous copy. {ex.Message}";
+            }
+        }
+
+        static (string, string?)[] ReportPlaces(string path) => new[] { ("the duplicate reports", (string?)path) };
+
         static int RunDuplicates(string moodsPath, IDictionary<string, TrackEntry> tracks, bool provisionalRank = false)
         {
             Console.WriteLine("=== Duplicate Audio ===");
@@ -18060,9 +18083,21 @@ namespace Truedat
                 }
                 catch (Exception ex)
                 {
-                    var kind = Failure.KindOf(ex) ?? Failure.Kind.CannotWrite;
+                    var kind = ReportWriteFailureKind(ex);
                     if (outputExit == 0) outputExit = Failure.ExitFor(kind);
-                    Failure.Report(kind, $"Could not refresh {path}. Do not use any previous copy. {ex.Message}");
+                    // A bug's stack goes to truedat.log beside the catalog, as an unhandled error's does.
+                    string? details = kind == Failure.Kind.Crash
+                        ? CrashReport.Append(outDir, CrashReport.Block(ex, VersionInfo.Display,
+                            Environment.GetCommandLineArgs().Skip(1).ToArray(), DateTime.Now))
+                        : null;
+                    var sentence = ReportWriteFailureSentence(kind, path, ex, details);
+                    if (kind == Failure.Kind.OutOfSpace)
+                    {
+                        Console.Error.WriteLine(DiskFull.Report(ReportPlaces(path), null));
+                        Failure.Note(kind, sentence);
+                        if (Environment.ExitCode == 0) Environment.ExitCode = Failure.ExitFor(kind);
+                    }
+                    else Failure.Report(kind, sentence);
                     return false;
                 }
                 finally
@@ -18104,22 +18139,14 @@ namespace Truedat
 
             if (_losersM3u)
             {
+                // The argument parser takes a path only when it ends in .m3u or .m3u8.
                 var m3uPath = _losersM3uPath ?? Path.Combine(outDir, "mbxmoods-duplicate-losers.m3u8");
-                if (!m3uPath.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase)
-                    && !m3uPath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase))
-                {
-                    Failure.Report(Failure.Kind.Refused, $"Refusing to write to a non-playlist file: {m3uPath}");
-                    if (outputExit == 0) outputExit = Failure.ExitFor(Failure.Kind.Refused);
-                }
-                else
-                {
-                    var m3u = new List<string> { "#EXTM3U" };
-                    foreach (var g in groups)
-                        foreach (var p in g.Paths)
-                            if (g.CanRemove(p)) m3u.Add(p);
-                    if (Publish(m3uPath, tmp => File.WriteAllLines(tmp, m3u, new UTF8Encoding(false))))
-                        Console.WriteLine($"  Losers playlist: {m3uPath} ({m3u.Count - 1} files) — review/delete inside MusicBee so library entries aren't orphaned");
-                }
+                var m3u = new List<string> { "#EXTM3U" };
+                foreach (var g in groups)
+                    foreach (var p in g.Paths)
+                        if (g.CanRemove(p)) m3u.Add(p);
+                if (Publish(m3uPath, tmp => File.WriteAllLines(tmp, m3u, new UTF8Encoding(false))))
+                    Console.WriteLine($"  Losers playlist: {m3uPath} ({m3u.Count - 1} files) — review/delete inside MusicBee so library entries aren't orphaned");
             }
 
             void WritePage(string tmp) => WriteDuplicatesHtml(tmp, moodsPath, groups, tracks, provisionalRank);
@@ -18892,8 +18919,8 @@ function keeperOf(g){
   if(f){const p=keepIn(g,f);if(p)return p;}
   return g.keeper||g.members[0].path;
 }
-// Use the whole album even when filtering. Only show a selected folder if
-// every effective keeper is in it, including any per-track overrides.
+// Use the whole album even when filtering. Show a folder as selected when every track keeps its copy there; a track
+// with no copy in the folder the user picked keeps its recommended copy and is counted (absent) instead.
 function folderDefaults(){
   FOLDER_OF={};ALBUM_FOLDERS={};const map=new Map();
   D.groups.forEach(g=>{const k=albumKey(g);if(k){if(!map.has(k))map.set(k,[]);map.get(k).push(g);}});
@@ -18903,10 +18930,14 @@ function folderDefaults(){
     groups.forEach(g=>g.members.forEach(m=>{const fk=folderKey(m.path);if(!(fk in disp))disp[fk]=folderOf(m.path);}));
     const fkeys=Object.keys(disp).sort();
     if(fkeys.length<2)return;
-    if(st.folderKeep[k])groups.forEach(g=>FOLDER_OF[g.id]=st.folderKeep[k]);
+    const picked=fkeys.includes(st.folderKeep[k])?st.folderKeep[k]:null;
+    if(picked)groups.forEach(g=>FOLDER_OF[g.id]=picked);
     const kept=new Set(groups.map(g=>folderKey(keeperOf(g))));
-    const chosen=kept.size===1?kept.values().next().value:null;
-    ALBUM_FOLDERS[k]={fkeys,disp,chosen};
+    let chosen=kept.size===1?kept.values().next().value:null,absent=0;
+    if(picked&&!chosen&&groups.every(g=>!keepIn(g,picked)||folderKey(keeperOf(g))===picked)){
+      chosen=picked;absent=groups.filter(g=>!keepIn(g,picked)).length;
+    }
+    ALBUM_FOLDERS[k]={fkeys,disp,chosen,absent};
   });
 }
 function visible(){const only=document.getElementById('onlysmfm').checked;return D.groups.filter(g=>!only||g.members.some(m=>m.smfm));}
@@ -19001,12 +19032,14 @@ function groupCard(g){
 // keeper to that folder's copy for every track that has one; tracks missing from
 // it keep their per-track choice. data-f carries the folder IDENTITY key; the
 // label shows the original-case path from disp.
-function folderChoice(key,eid,fkeys,disp,chosen){
+function folderChoice(key,eid,fkeys,disp,chosen,absent){
   const opts=fkeys.map(fk=>
     `<span class='fpair'><label class='fchoice'><input type='radio' name='f${eid}' class='ckeep' data-key='${esc(key)}' data-f='${esc(fk)}' ${chosen===fk?'checked':''}> keep</label> <a class='flink' href='${esc(folderUrl(disp[fk]))}' title='open folder'>${esc(disp[fk])}</a></span>`
   ).join('');
-  const split=chosen?'':`<span class='fnote'>Keeping individual tracks from multiple folders</span>`;
-  return `<div class='folders'>keep:${opts}${split}</div>`;
+  const note=!chosen?'Keeping individual tracks from multiple folders'
+    :absent===1?'1 track has no copy in this folder and keeps its recommended copy'
+    :absent>1?absent+' tracks have no copy in this folder and keep their recommended copies':'';
+  return `<div class='folders'>keep:${opts}${note?`<span class='fnote'>${note}</span>`:''}</div>`;
 }
 // A rollup card for a set of duplicate groups that belong together — either an
 // album (keyed on artist+album) or a folder-pair fallback. Folders are identified
@@ -19039,9 +19072,9 @@ function albumCard(key,groups){
   const exp=inner=>`<div class='exp' id='${eid}' style='display:${expAll?'':'none'}'>${inner}</div>`;
   let body;
   if(fkeys.length===2){
-    body=folderChoice(key,eid,fkeys,disp,af.chosen)+exp(pairTable(groups,fkeys[0],fkeys[1],disp));
+    body=folderChoice(key,eid,fkeys,disp,af.chosen,af.absent)+exp(pairTable(groups,fkeys[0],fkeys[1],disp));
   }else if(fkeys.length>=3){
-    body=folderChoice(key,eid,fkeys,disp,af.chosen)+exp(tableFor(groups));
+    body=folderChoice(key,eid,fkeys,disp,af.chosen,af.absent)+exp(tableFor(groups));
   }else{
     body=exp(tableFor(groups));  // 1 folder: same-folder dupes, per-track keep only
   }

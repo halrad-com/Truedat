@@ -10,7 +10,7 @@ const program = fs.readFileSync(path.join(__dirname, '../../Truedat/Program.cs')
 const html = program.match(/const string DuplicatesHtmlTemplate = @"([\s\S]+?<\/html>)";/)[1].replace(/""/g, '"');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
-function page(storage, provisional) {
+function page(storage, provisional, layout) {
     const elements = new Map();
     function element() {
         return {
@@ -26,18 +26,19 @@ function page(storage, provisional) {
         return elements.get(id);
     }
     const document = { ...element(), body: element(), createElement: element, getElementById: get };
-    function group(id, a, b, keeper) {
+    function group(id, a, b, keeper, album) {
         const members = [a, b].map((p, i) => ({
-            path: p, fileState: 'matched', bestInFolder: true, decisionText: p === keeper ? 'Recommended' : 'Other',
+            path: p, album, artist: album && 'Y', fileState: 'matched', bestInFolder: true, decisionText: p === keeper ? 'Recommended' : 'Other',
             provisionalRank: provisional ? i + 2 : undefined
         }));
         members.push({ path: 'A/missing' + id, fileState: 'missing', provisionalRank: provisional ? 1 : undefined });
         return { id, tier: 'exact', scope: 'cross-folder', keeper, members };
     }
-    get('data').textContent = JSON.stringify({ moodsFile: 'catalog', provisionalRanking: provisional, groups: [
+    const groups = layout ? layout(group) : [
         group(1, 'A/01.mp3', 'B/01 longer.mp3', 'A/01.mp3'),
         group(2, 'A/02 longer.mp3', 'B/02.mp3', 'B/02.mp3')
-    ] });
+    ];
+    get('data').textContent = JSON.stringify({ moodsFile: 'catalog', provisionalRanking: provisional, groups });
     let download;
     const localStorage = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) };
     vm.runInNewContext(script, { document, localStorage, Blob, URL: {
@@ -51,9 +52,9 @@ function page(storage, provisional) {
                 matches: s => s === 'input[type=radio][data-g]', dataset: { g: String(id), p: file }
             } });
         },
-        chooseFolder(folder) {
+        chooseFolder(folder, key = 'a|b') {
             document.listeners.change({ target: {
-                matches: s => s === 'input.ckeep', dataset: { key: 'a|b', f: folder }
+                matches: s => s === 'input.ckeep', dataset: { key, f: folder }
             } });
         },
         async playlist() {
@@ -89,5 +90,21 @@ for (const provisional of [false, true]) {
         assert.deepEqual(await reopened.playlist(), expected);
         reopened.chooseFolder('b');
         assert.deepEqual(await reopened.playlist(), ['A/01.mp3', 'A/02 longer.mp3']);
+    });
+    test('a chosen folder stays chosen when a track has no copy there, provisional=' + provisional, async () => {
+        const view = page(new Map(), provisional, group => [
+            group(1, 'A/01.mp3', 'B/01.mp3', 'A/01.mp3', 'X'),
+            group(2, 'B/02.mp3', 'C/02.mp3', 'C/02.mp3', 'X')
+        ]);
+        const key = 'alb:y/x';
+        assert.match(view.album(), /Keeping individual tracks from multiple folders/);
+        view.chooseFolder('a', key);
+        assert.deepEqual(await view.playlist(), ['B/01.mp3', 'B/02.mp3']);
+        assert.match(view.album(), /class='ckeep'[^>]+data-f='a' checked/);
+        assert.match(view.album(), /1 track has no copy in this folder and keeps its recommended copy/);
+        view.chooseFolder('b', key);
+        assert.deepEqual(await view.playlist(), ['A/01.mp3', 'C/02.mp3']);
+        assert.match(view.album(), /class='ckeep'[^>]+data-f='b' checked/);
+        assert.doesNotMatch(view.album(), /no copy in this folder/);
     });
 }

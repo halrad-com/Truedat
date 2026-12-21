@@ -118,7 +118,7 @@ Exit 0 means all entries matched. Exit 8 means findings need review, including i
 
 On the offline review page, **Accept all recommended** includes every actionable group and restores its recommended track. An album can keep tracks from several folders. Choose a folder explicitly to override those picks. Review probable matches before including them.
 
-If a report or playlist cannot be refreshed, Truedat returns exit 5 (4 for a full disk). Close the file or correct the write problem and repeat the search before using the output. If the interactive page cannot be refreshed, the new Hub manifest omits its link.
+If a report or playlist cannot be refreshed, Truedat returns exit 5, or 4 for a full disk. Close the file or free space, then run the search again before you use the output. Exit 1 means a bug in Truedat; the details are in `truedat.log` beside the catalog. If the interactive page cannot be refreshed, the new Hub manifest leaves out its link. If the Hub manifest itself cannot be refreshed, the Hub still shows the previous results until a search succeeds.
 
 To compare **all** copies using their recorded metadata, add `--provisional-rank`. This option is off by default and leaves the file check, keeper picks and playlists unchanged.
 

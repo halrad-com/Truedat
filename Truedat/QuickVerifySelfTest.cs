@@ -11,6 +11,7 @@ namespace Truedat
     {
         internal static void Run(Action<bool, string> assert)
         {
+            ReportWriteFailures(assert);
             var dir = Path.Combine(SelfTestTemp.Root, "quick-cli-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             string At(string name) => Path.Combine(dir, name);
@@ -182,7 +183,7 @@ namespace Truedat
             {
                 var fresh = hub.RootElement;
                 var row = fresh.GetProperty("classes")[0].GetProperty("rows")[1];
-                assert(code == 5 && output.Contains("dupes.html") && !output.Contains("interactive page beside it") &&
+                assert(code == 5 && output.Contains("dupes.html") && !output.Contains("Interactive page:") &&
                     File.ReadAllText(companion) == previousPage && row.GetProperty("fileState").GetString() == "updated" &&
                     !fresh.GetProperty("source").TryGetProperty("reviewHtml", out _),
                     "duplicates: a locked companion fails the run and the fresh manifest has no stale link");
@@ -291,6 +292,36 @@ namespace Truedat
             }
             catch (Exception ex) { keep = true; assert(false, "quick: the scans over a size change threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { if (!keep) try { Directory.Delete(root, true); } catch { } }
+        }
+
+        // A report write that fails is a full disk or a file that cannot be written only when the error says so;
+        // any other error is a bug in truedat, exit 1, and must not tell the person to close a file.
+        static void ReportWriteFailures(Action<bool, string> assert)
+        {
+            var bug = new NullReferenceException("boom");
+            var held = new IOException("in use", unchecked((int)0x80070020));
+            var full = new IOException("no room", unchecked((int)0x80070070));
+            var plain = new IOException("plain");
+            var denied = new UnauthorizedAccessException("denied");
+            assert(Program.ReportWriteFailureKind(bug) == Failure.Kind.Crash && Failure.ExitFor(Failure.Kind.Crash) == 1,
+                "duplicates: an error that is not about writing is a bug, exit 1");
+            assert(Program.ReportWriteFailureKind(held) == Failure.Kind.CannotWrite, "duplicates: a file held open cannot be written");
+            assert(Program.ReportWriteFailureKind(denied) == Failure.Kind.CannotWrite, "duplicates: a denied file cannot be written");
+            assert(Program.ReportWriteFailureKind(plain) == Failure.Kind.CannotWrite, "duplicates: any other I/O error cannot be written");
+            assert(Program.ReportWriteFailureKind(full) == Failure.Kind.OutOfSpace, "duplicates: a full disk is out of space");
+            string path = Path.Combine(Path.GetTempPath(), "dupes.json");
+            string log = Path.Combine(Path.GetTempPath(), "truedat.log");
+            string withLog = Program.ReportWriteFailureSentence(Failure.Kind.Crash, path, bug, log);
+            assert(withLog.Contains(path) && withLog.Contains("bug in truedat") && withLog.Contains("The details are in " + log),
+                "duplicates: a bug names the report and where its details went: " + withLog);
+            string noLog = Program.ReportWriteFailureSentence(Failure.Kind.Crash, path, bug, null);
+            assert(noLog.Contains("bug in truedat") && noLog.Contains("NullReferenceException") && noLog.Contains("boom"),
+                "duplicates: a bug with no log names the error: " + noLog);
+            string disk = Program.ReportWriteFailureSentence(Failure.Kind.OutOfSpace, path, full, null);
+            assert(disk.Contains(path) && disk.Contains("disk is full"), "duplicates: a full disk says so: " + disk);
+            string locked = Program.ReportWriteFailureSentence(Failure.Kind.CannotWrite, path, held, null);
+            assert(locked.Contains(path) && locked.Contains("in use") && !locked.Contains("bug"),
+                "duplicates: a held file names the report and the error: " + locked);
         }
     }
 }
