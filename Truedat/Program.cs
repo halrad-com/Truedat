@@ -315,6 +315,8 @@ namespace Truedat
         public bool SmfmRead;
         public byte[]? SmfmPayload;
         public string? SmfmCarrier;
+        // Transient: this hit already tried to read the payload, so nothing in the same hit opens the file for it again.
+        public bool SmfmTried;
     }
 
     class AudioDetails
@@ -6452,7 +6454,7 @@ namespace Truedat
                                     var flMtimeEntry = RebuildCacheEntryFromTags(
                                         fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                         freshTags.Genre, fullPath, currentLastMod, null, null);
-                                    var flMtimeSmfmTag = _refreshSmfm && ApplySmfmInPlace(flMtimeEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
+                                    var flMtimeSmfmTag = _refreshSmfm && ReadSmfmOnHit(flMtimeEntry, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                     if (flMtimeSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                     flMoodsTracks[fullPath] = flMtimeEntry;
                                     if (_storePath != null) RecordPerFileCacheHit(fullPath, flMtimeEntry, unchanged: true);   // T18
@@ -6482,7 +6484,7 @@ namespace Truedat
                                             freshTags.Genre, fullPath, currentLastMod, null, flQuickFp);
                                         flHeadEntry.FileMd5 = null;  // stale whole-file MD5; --verify --backfill refills
                                         flHeadEntry.CopyCleared = global::Truedat.Store.TrackEntryMapper.CopyMaskOf("fileMd5");   // an explicit removal, not a NULL
-                                        var flHeadSmfmTag = ApplySmfmInPlace(flHeadEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
+                                        var flHeadSmfmTag = ReadSmfmOnHit(flHeadEntry, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                         if (flHeadSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                         flMoodsTracks[fullPath] = flHeadEntry;
                                         if (_storePath != null) RecordPerFileCacheHit(fullPath, flHeadEntry);   // T18
@@ -6518,7 +6520,7 @@ namespace Truedat
                                                 fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                                 freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp);
                                         RefreshedMd5Rule(flShaPathEntry, fEx.FileMd5, refreshedMd5);
-                                        var flShaPathSmfmTag = ApplySmfmInPlace(flShaPathEntry.Features, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
+                                        var flShaPathSmfmTag = ReadSmfmOnHit(flShaPathEntry, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                         if (flShaPathSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                         flMoodsTracks[fullPath] = flShaPathEntry;
                                         if (_storePath != null) RecordPerFileCacheHit(fullPath, flShaPathEntry);   // T18
@@ -7959,7 +7961,7 @@ namespace Truedat
                                             }
                                         }
                                         var mtimeEntry = RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, null, backfilledSha, backfilledShaSource);
-                                        var mtimeSmfmTag = _refreshSmfm && ApplySmfmInPlace(mtimeEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                        var mtimeSmfmTag = _refreshSmfm && ReadSmfmOnHit(mtimeEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                         if (mtimeSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                         allTracks[t.Location] = mtimeEntry;
                                         // T18: the store holds every catalog change. Same path, same time: the tags have not moved, so they are
@@ -8009,7 +8011,7 @@ namespace Truedat
                                                 var headEntry = RebuildCacheEntry(existing, t, currentLastMod, null, msQuickFp);
                                                 headEntry.FileMd5 = null;  // stale whole-file MD5; --verify --backfill refills
                                                 headEntry.CopyCleared = global::Truedat.Store.TrackEntryMapper.CopyMaskOf("fileMd5");   // an explicit removal, not a NULL
-                                                var headSmfmTag = ApplySmfmInPlace(headEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                                var headSmfmTag = ReadSmfmOnHit(headEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (headSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = headEntry;
                                                 if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, headEntry);   // T18: the store holds every catalog change
@@ -8055,7 +8057,7 @@ namespace Truedat
                                                     ? RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp, recomputedSha, "flac-frames")
                                                     : RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp);
                                                 RefreshedMd5Rule(shaPathEntry, existing.FileMd5, refreshedMd5);
-                                                var shaPathSmfmTag = ApplySmfmInPlace(shaPathEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                                var shaPathSmfmTag = ReadSmfmOnHit(shaPathEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (shaPathSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = shaPathEntry;
                                                 if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, shaPathEntry);   // T18: the store holds every catalog change
@@ -8094,7 +8096,7 @@ namespace Truedat
                                                 {
                                                     var rekeyEntry = RebuildCacheEntry(existing, t, currentLastMod, bodyHashes.md5, rescueFp, recomputedSha, "flac-frames");
                                                     RefreshedMd5Rule(rekeyEntry, existing.FileMd5, bodyHashes.md5);
-                                                    var rekeySmfmTag = ApplySmfmInPlace(rekeyEntry.Features, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
+                                                    var rekeySmfmTag = ReadSmfmOnHit(rekeyEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                     if (rekeySmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                     allTracks[t.Location] = rekeyEntry;
                                                     if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, rekeyEntry);   // T18: the store holds every catalog change
@@ -11540,6 +11542,21 @@ namespace Truedat
         /// <summary>A cache hit that read the file's SMFM payload for the store keeps the decoded values too, so the store's blocks
         /// and the catalog's values come from the same read and cannot disagree. A payload that does not decode leaves the values
         /// as they were.</summary>
+        /// <summary>A cache hit's one read of a file's SMFM. With a store, the payload is kept for the store's blocks and decoded for
+        /// the catalog from the same bytes, and nothing later in the hit opens the file for it again (<see cref="TrackEntry.SmfmTried"/>);
+        /// with none, only the values are read. A failed read changes nothing. True when the track gained values it did not have.</summary>
+        internal static bool ReadSmfmOnHit(TrackEntry entry, string file, int[]? priorScores)
+        {
+            if (_noSmfm) return false;
+            if (_storePath == null) return ApplySmfmInPlace(entry.Features, file, priorScores);
+            ReadSmfmInto(entry, file);
+            if (!entry.SmfmRead || entry.SmfmPayload == null) return false;   // a failed read, or none: the values stay as they were
+            var smfm = SmfmReader.Decode(entry.SmfmPayload);
+            if (!smfm.HasValue) return false;
+            SetSmfm(entry.Features, smfm.Value);
+            return priorScores == null;
+        }
+
         internal static void ApplySmfmPayload(TrackEntry entry)
         {
             if (_noSmfm || entry.SmfmPayload == null || entry.Features == null) return;
@@ -11667,6 +11684,8 @@ namespace Truedat
         internal static void ReadSmfmInto(TrackEntry entry, string file)
         {
             if (_noSmfm) return;   // not read: the store keeps what it holds
+            if (entry.SmfmTried) return;   // read once per hit: the blocks and the values come from the same bytes
+            entry.SmfmTried = true;
             var payload = SmfmReader.ReadPayload(file, out var carrier, out bool failed);
             if (failed) { global::Truedat.Store.StoreLog.Debug($"smfm not read, the store keeps what it holds: {file}"); return; }   // a failed read is not a file with none (review 2026-12-11 N1)
             entry.SmfmPayload = payload;

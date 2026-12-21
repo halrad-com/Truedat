@@ -47,8 +47,12 @@ namespace Truedat
         /// <summary>As <see cref="ReadPayload(string, out string?)"/>, and says whether the read failed: null with
         /// <paramref name="failed"/> false = the file opened and holds no payload; null with it true = the file could not be read
         /// (another program holds it, it is gone), which says nothing about a payload, so nothing may be removed on it.</summary>
+        /// <summary>How many times this process has opened a file for its payload; a test reads it to see each hit opens a file once.</summary>
+        internal static int PayloadReads;
+
         internal static byte[]? ReadPayload(string path, out string? carrier, out bool failed)
         {
+            System.Threading.Interlocked.Increment(ref PayloadReads);
             carrier = null;
             failed = false;
             try

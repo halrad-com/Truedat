@@ -27,6 +27,7 @@ namespace Truedat
             TestCachedFolderCli(assert);
             TestEveryHitRule(assert);
             TestHitKeepsDecodedValues(assert);
+            TestOneReadPerHit(assert);
             TestNonFiniteTempo(assert);
             TestLibraryScanSmfm(assert, store: true);
             TestLibraryScanSmfm(assert, store: false);
@@ -128,6 +129,51 @@ namespace Truedat
             }
             catch (Exception ex) { keep = true; assert(false, "smfm typed" + (store ? "" : " (no store)") + ": threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
+        }
+
+        /// <summary>A cache hit opens the file for SMFM once: with a store, the blocks and the values come from that one read, and a
+        /// read that fails leaves both as they were and is not tried again in the same hit.</summary>
+        static void TestOneReadPerHit(Action<bool, string> assert)
+        {
+            bool wasOff = Program._noSmfm;
+            var wasStore = Program._storePath;
+            var dir = NewDir();
+            try
+            {
+                var file = Path.Combine(dir, "hit.flac");
+                File.WriteAllBytes(file, WithSmfm(PlainFlac(), Payload()));
+                Program._noSmfm = false;
+                Program._storePath = Path.Combine(dir, "truedat.db");
+
+                var e = new TrackEntry { Features = new TrackFeatures() };
+                int start = SmfmReader.PayloadReads;
+                bool added = Program.ReadSmfmOnHit(e, file, null);
+                Program.ReadSmfmInto(e, file);   // what the store's record of the hit does next
+                Program.ApplySmfmPayload(e);
+                int reads = SmfmReader.PayloadReads - start;
+                var decoded = e.SmfmPayload != null ? SmfmReader.Decode(e.SmfmPayload) : null;
+                assert(added && reads == 1 && e.SmfmRead && decoded != null && e.Features.SmfmScores != null && e.Features.SmfmScores.SequenceEqual(decoded.Value.Scores),
+                    $"smfm one read: with a store, a hit opens the file once and the blocks and values share it (reads {reads}, added {added})");
+
+                var prior = new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+                var f = new TrackEntry { Features = new TrackFeatures { SmfmScores = prior } };
+                var gone = Path.Combine(dir, "gone.flac");
+                start = SmfmReader.PayloadReads;
+                bool addedGone = Program.ReadSmfmOnHit(f, gone, prior);
+                Program.ReadSmfmInto(f, gone);
+                reads = SmfmReader.PayloadReads - start;
+                assert(!addedGone && reads == 1 && !f.SmfmRead && ReferenceEquals(f.Features.SmfmScores, prior),
+                    $"smfm one read: a failed read keeps the values and the store's blocks, and is not tried twice (reads {reads})");
+
+                Program._storePath = null;
+                var g = new TrackEntry { Features = new TrackFeatures() };
+                start = SmfmReader.PayloadReads;
+                bool addedNoStore = Program.ReadSmfmOnHit(g, file, null);
+                reads = SmfmReader.PayloadReads - start;
+                assert(addedNoStore && reads == 1 && g.Features.SmfmScores != null, $"smfm one read: with no store, the values from one read (reads {reads})");
+            }
+            catch (Exception ex) { assert(false, "smfm one read: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { Program._noSmfm = wasOff; Program._storePath = wasStore; try { Directory.Delete(dir, true); } catch { } }
         }
 
         /// <summary>A GBPM that is not a finite number is no tempo: the scan takes no values from it, and --inspect leaves it out
