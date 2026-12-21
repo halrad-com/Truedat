@@ -83,6 +83,15 @@ namespace Truedat
                 var asValue = SmfmCaptureSelfTest.Child(exe, dir, "--paths --json --moods compact", out int valueExit, out _);
                 assert(valueExit == 0 && !asValue.Contains("--paths only reports") && Same() && ConfigSame(),
                     $"paths: a catalog named compact is read as the catalog, not as --compact (exit {valueExit})");
+                // A saved post-scan fixup is a setting, not a verb beside the listing, which never scans; typed, it is still refused.
+                assert(TruedatConfig.TrySet(config, "fixup-after-scan", "true", out var fixErr), "paths: the fixture's config saves fixup-after-scan (" + fixErr + ")");
+                configBefore = File.ReadAllBytes(config);
+                var saved = SmfmCaptureSelfTest.Child(exe, dir, "--paths --json" + moods, out int savedExit, out _);
+                assert(savedExit == 0 && !saved.Contains("--paths only reports") && saved.Contains("\"features\"") && Same() && ConfigSame(),
+                    $"paths: a saved fixup-after-scan does not stop the listing, and nothing changes (exit {savedExit}, files kept {Same()}, config kept {ConfigSame()})");
+                var typed = SmfmCaptureSelfTest.Child(exe, dir, "--paths --json" + moods + " --fixup-after-scan", out int typedExit, out _);
+                assert(typedExit == 2 && typed.Contains("--paths only reports") && Same() && ConfigSame(),
+                    $"paths: a typed --fixup-after-scan beside it is still refused (exit {typedExit})");
             }
             catch (Exception ex) { assert(false, "paths: " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }

@@ -3220,6 +3220,7 @@ namespace Truedat
             var parallelism = Math.Max(1, Environment.ProcessorCount - 2);
             string? xmlPath = null;
             bool fixupMode = false;
+            bool fixupAfterScanTyped = false;   // typed on the command line, not saved in the config: a saved post-scan step is no verb beside --paths, which never scans
             var remapPairs = new List<string>();   // every --remap typed: --adopt-store moves each of that store's library folders
             string? remapPrefix = null;  // --remap "<old>=<new>" with --fixup: wholesale prefix swap, no XML lookup
             bool verifyMode = false, quickVerify = false;
@@ -3416,7 +3417,7 @@ namespace Truedat
                 // runs on the raw args). They are listed here only so the unrecognized-flag
                 // guard does not reject them.
                 else if (canonical == "no-config") { }
-                else if (canonical == "fixup-after-scan") _fixupAfterScan = true;
+                else if (canonical == "fixup-after-scan") { _fixupAfterScan = true; fixupAfterScanTyped |= i >= _argsFromConfig.Length; }
                 else if (canonical == "fixup") fixupMode = true;
                 else if (canonical == "remap" && i + 1 < args.Length) remapPairs.Add(remapPrefix = args[++i]);
                 else if (canonical == "verify") verifyMode = true;
@@ -3707,7 +3708,7 @@ namespace Truedat
                 var pathsWith = PathsRefusedWith(new (string, bool)[]
                 {
                     ("restore", restoreMode), ("snapshot", snapshotMode), ("compact", compactMode), ("prettify", prettifyMode),
-                    ("migrate", migrateMode), ("fixup", fixupMode), ("fixup-after-scan", _fixupAfterScan), ("hash-only", hashOnlyMode),
+                    ("migrate", migrateMode), ("fixup", fixupMode), ("fixup-after-scan", fixupAfterScanTyped), ("hash-only", hashOnlyMode),
                     ("transcode", transcodeMode), ("convert-dir", convertDirMode), ("seed-moods", seedMoods), ("synthesize", synthesize),
                     ("verify", verifyMode), ("backfill", verifyBackfill), ("adopt-store", adoptStoreSource != null),
                     ("reset", _resetRequested), ("clear", _clearRequested), ("merge-moods", mergeMode), ("remap", remapPairs.Count > 0),
@@ -5467,6 +5468,7 @@ namespace Truedat
                             trackEntry = RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
                                 freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, null, null);
                             afHitTag = "cached";
+                            if (_refreshSmfm && ReadSmfmOnHit(trackEntry, analyzeFilePath!, afEx.Features.SmfmScores)) afHitTag += " +smfm";   // unchanged: read only when asked
                             afFingerprintV1 = trackEntry.FingerprintV1;
                             afAudioStreamSha256 = trackEntry.AudioStreamSha256;
                             afAudioStreamSha256Source = trackEntry.AudioStreamSha256Source ?? "";
@@ -5492,6 +5494,7 @@ namespace Truedat
                                     trackEntry.FileMd5 = null;  // stale whole-file MD5; --verify --backfill refills
                                     trackEntry.CopyCleared = global::Truedat.Store.TrackEntryMapper.CopyMaskOf("fileMd5");   // an explicit removal, not a NULL
                                     afHitTag = "cached·head";
+                                    if (ReadSmfmOnHit(trackEntry, analyzeFilePath!, afEx.Features.SmfmScores)) afHitTag += " +smfm";   // the file changed: its SMFM is read, not carried
                                     afFingerprintV1 = trackEntry.FingerprintV1;
                                     afAudioStreamSha256 = trackEntry.AudioStreamSha256;
                                     afAudioStreamSha256Source = trackEntry.AudioStreamSha256Source ?? "";
@@ -5521,6 +5524,7 @@ namespace Truedat
                                             freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp);
                                     RefreshedMd5Rule(trackEntry, afEx.FileMd5, refreshedMd5);
                                     afHitTag = "cached·sha";
+                                    if (ReadSmfmOnHit(trackEntry, analyzeFilePath!, afEx.Features.SmfmScores)) afHitTag += " +smfm";   // the file changed: its SMFM is read, not carried
                                     afFingerprintV1 = trackEntry.FingerprintV1;
                                     afAudioStreamSha256 = trackEntry.AudioStreamSha256;
                                     afAudioStreamSha256Source = trackEntry.AudioStreamSha256Source ?? "";
@@ -11542,9 +11546,6 @@ namespace Truedat
             f.SmfmBpm         = Math.Round(smfm.Bpm, FieldPrecision.Dp("smfmBpm"));
         }
 
-        /// <summary>A cache hit that read the file's SMFM payload for the store keeps the decoded values too, so the store's blocks
-        /// and the catalog's values come from the same read and cannot disagree. A payload that does not decode leaves the values
-        /// as they were.</summary>
         /// <summary>A cache hit's one read of a file's SMFM. With a store, the payload is kept for the store's blocks and decoded for
         /// the catalog from the same bytes, and nothing later in the hit opens the file for it again (<see cref="TrackEntry.SmfmTried"/>);
         /// with none, only the values are read. A failed read changes nothing. True when the track gained values it did not have.</summary>

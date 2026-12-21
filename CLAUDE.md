@@ -208,7 +208,7 @@ the hub's maintainers first.
 - **The hub checks `--help all` for the line `--folder <dir> [--folder <dir> ...]`** to know a build takes several
   folders (pinned by a self-test). Rewording it sends the hub back to one folder a run.
 - **`--paths --json`** writes nothing: beside a verb that changes files (`Program.PathsRefusedWith` after the parse, and
-  `ConfigBesidePaths` before the config verb) it is refused with exit 2. It publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
+  `ConfigBesidePaths` before the config verb) it is refused with exit 2. A saved `fixup-after-scan` is not such a verb; typed, it is. It publishes `analysis.neverAnalyzed`, the extensions a scan refuses by name
   (`NeverAnalyzedExtensions`), and `features`: one object for each of `store`, `edges`, `tag-capture`, `chromaprint`
   and `smfm`, in that order, with `key`, `held` (null for a store capture with no store; never null for `store` or
   `smfm`), `enabled`, `why` (`library`, `asked`, `default`, `off`, `skipped`, `needs-store`), `possible`, `whyNot`,

@@ -35,6 +35,8 @@ namespace Truedat
             TestCrossCopySmfm(assert, store: false);
             TestTypedSmfmCli(assert, store: true);
             TestTypedSmfmCli(assert, store: false);
+            TestAnalyzeFileSmfm(assert, store: true);
+            TestAnalyzeFileSmfm(assert, store: false);
             TestInspect(assert);
         }
 
@@ -237,6 +239,85 @@ namespace Truedat
             }
             catch (Exception ex) { keep = true; assert(false, "smfm copy" + mode + ": threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
+        }
+
+        /// <summary>--analyze-file on a file scanned before: a changed file's SMFM is read, never carried from the catalog, and an
+        /// unchanged one's under --refresh-smfm. The JSON it prints and the values it saves are the new ones, from one read.</summary>
+        static void TestAnalyzeFileSmfm(Action<bool, string> assert, bool store)
+        {
+            var exe = typeof(Program).Assembly.Location;
+            var exeDir = Path.GetDirectoryName(exe) ?? ".";
+            var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
+            if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
+            {
+                Console.WriteLine("  NOT RUN  SMFM on --analyze-file of a scanned file: needs essentia_streaming_extractor_music.exe and ffmpeg.exe beside the test binary");
+                return;
+            }
+            var root = NewDir();
+            bool keep = false;
+            string mode = store ? "" : " (no store)";
+            void Check(bool cond, string msg) { if (!cond) keep = true; assert(cond, "smfm analyze-file" + mode + ": " + msg + (cond ? "" : "  [fixture kept: " + root + "]")); }
+            try
+            {
+                var music = Directory.CreateDirectory(Path.Combine(root, "music")).FullName;
+                string Q(string v) => "\"" + v + "\"";
+                Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=440:duration=25 -ac 2 -ar 44100 -y a.flac", out _, out _);
+                var a = Path.Combine(music, "a.flac");
+                var plain = File.ReadAllBytes(a);
+                File.WriteAllBytes(a, WithSmfm(plain, Payload()));
+                var catalog = Path.Combine(root, "mbxmoods.json");
+                var storePath = Path.Combine(root, "truedat.db");
+                string args = "--no-config --analyze-file " + Q(a) + " --moods " + Q(catalog) + (store ? " --store " + Q(storePath) : " --no-store")
+                    + " --smfm --json-output --audit";
+                var log1 = Child(exe, root, args, out int e1, out _);
+                File.WriteAllText(Path.Combine(root, "1-first.log"), log1);
+                Check(e1 == 0, $"the first analysis works (exit {e1})");
+
+                // One run and what it said: the tempo in the JSON, the tempo and scores saved, and how many times it read the payload.
+                (int exit, double? json, double? saved, int[]? scores, int reads) Run(string extra, string name)
+                {
+                    var log = Child(exe, root, args + extra, out int exit, out string stdout, out _);
+                    File.WriteAllText(Path.Combine(root, name + ".log"), log);
+                    double? json = null;
+                    try { using var doc = System.Text.Json.JsonDocument.Parse(stdout); json = FindNumber(doc.RootElement, "smfmBpm"); } catch (System.Text.Json.JsonException) { }
+                    var held = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                    Program.LoadExistingMoodsForStore(catalog, held);
+                    var e = held.Values.FirstOrDefault();
+                    int reads = log.Split('\n').Count(l => l.Contains("smfm payload read: ") && l.TrimEnd().EndsWith("a.flac", StringComparison.OrdinalIgnoreCase));
+                    return (exit, json, e?.Features.SmfmBpm, e?.Features.SmfmScores, reads);
+                }
+
+                // Only the SMFM changes: the audio is the same, so the analysis is reused, and the file's time moves.
+                var changed = Payload(bpm: 98.5f, stmoSeed: 11);
+                File.WriteAllBytes(a, WithSmfm(plain, changed));
+                File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddMinutes(1));
+                var r2 = Run("", "2-changed");
+                Check(r2.exit == 0 && r2.json == 98.5 && r2.saved == 98.5 && r2.scores?.SequenceEqual(SmfmReader.Decode(changed)!.Value.Scores) == true && r2.reads == 1,
+                    $"a changed file's SMFM is the new one in the JSON and the catalog, from one read (exit {r2.exit}, JSON {r2.json}, saved {r2.saved}, reads {r2.reads})");
+
+                // Changed again, its time and size kept: unchanged to the scan, so only --refresh-smfm reads it.
+                var stamp = File.GetLastWriteTimeUtc(a);
+                var refreshed = Payload(bpm: 77.5f, stmoSeed: 5);
+                File.WriteAllBytes(a, WithSmfm(plain, refreshed));
+                File.SetLastWriteTimeUtc(a, stamp);
+                var r3 = Run(" --refresh-smfm", "3-refresh");
+                Check(r3.exit == 0 && r3.json == 77.5 && r3.saved == 77.5 && r3.scores?.SequenceEqual(SmfmReader.Decode(refreshed)!.Value.Scores) == true && r3.reads == 1,
+                    $"--refresh-smfm on an unchanged file gives its SMFM in the JSON and the catalog, from one read (exit {r3.exit}, JSON {r3.json}, saved {r3.saved}, reads {r3.reads})");
+            }
+            catch (Exception ex) { keep = true; assert(false, "smfm analyze-file" + mode + ": threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
+            finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
+
+            static double? FindNumber(System.Text.Json.JsonElement el, string name)
+            {
+                if (el.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    foreach (var p in el.EnumerateObject())
+                    {
+                        if (p.NameEquals(name) && p.Value.ValueKind == System.Text.Json.JsonValueKind.Number) return p.Value.GetDouble();
+                        var inner = FindNumber(p.Value, name);
+                        if (inner != null) return inner;
+                    }
+                return null;
+            }
         }
 
         /// <summary>A GBPM that is not a finite number is no tempo: the scan takes no values from it, and --inspect leaves it out
