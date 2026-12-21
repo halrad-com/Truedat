@@ -44,8 +44,9 @@ namespace Truedat
                 // A copy of this build in the fixture, with a config of its own: the install's config is never read or written.
                 var bin = Directory.CreateDirectory(Path.Combine(dir, "bin")).FullName;
                 var buildDir = Path.GetDirectoryName(typeof(Program).Assembly.Location) ?? ".";
-                foreach (var f in Directory.GetFiles(buildDir, "*.dll").Concat(new[] { typeof(Program).Assembly.Location }))
-                    File.Copy(f, Path.Combine(bin, Path.GetFileName(f)));
+                var self = typeof(Program).Assembly.Location;
+                foreach (var f in Directory.GetFiles(buildDir, "*.dll").Concat(new[] { self, self + ".config" }).Where(File.Exists))
+                    File.Copy(f, Path.Combine(bin, Path.GetFileName(f)));   // the assemblies and their binding redirects, no tools and no config
                 var exe = Path.Combine(bin, Path.GetFileName(typeof(Program).Assembly.Location));
                 var config = Path.Combine(bin, TruedatConfig.FileName);
                 assert(TruedatConfig.TrySet(config, "smfm", "false", out var setErr), "paths: the fixture's config is written (" + setErr + ")");

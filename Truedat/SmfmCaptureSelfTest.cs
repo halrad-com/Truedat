@@ -255,8 +255,10 @@ namespace Truedat
                     var d = SmfmReader.Describe(file);
                     assert(d != null && d.Bpm == null && d.Scores != null && d.Scores.Length == 10, $"smfm tempo: --inspect leaves out a GBPM of {bad} and keeps the scores");
                     var r = FileInspect.Read(file);
-                    string json = FileInspect.ToJson(r);
-                    assert(json.Contains("\"gbpm\":null") && json.Contains("\"stmo\":["), $"smfm tempo: the inspect JSON says gbpm null and lists stmo for {bad}");
+                    using var doc = System.Text.Json.JsonDocument.Parse(FileInspect.ToJson(r));
+                    var m = doc.RootElement.GetProperty("smfm");
+                    assert(m.GetProperty("gbpm").ValueKind == System.Text.Json.JsonValueKind.Null && m.GetProperty("stmo").GetArrayLength() == 10,
+                        $"smfm tempo: the inspect JSON says gbpm null and lists stmo for {bad}");
                 }
             }
             catch (Exception ex) { assert(false, "smfm tempo: " + ex.GetType().Name + ": " + ex.Message); }
