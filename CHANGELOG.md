@@ -6,6 +6,15 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV4.1] — 2026-12-20
+
+### Fixed
+
+- `--duplicates` writes each report to a temporary file and replaces the old one only when the new one is complete. If a report cannot be written, the run ends with exit 5 (4 for a full disk) and names the file. Before, it ended with exit 0 and the old file stayed in place.
+- If the interactive review page cannot be refreshed, the Hub's review manifest leaves out its link, so the Hub never opens an out-of-date page.
+- On the offline review page, **Accept all recommended** keeps each track's recommended copy. Before, an album with tracks in two folders could keep the folder most of its tracks were in and put a recommended copy in the removal playlist. To keep a whole folder, pick it.
+- An unexpected error while writing a `--duplicates` report now ends with exit 1, with the details in `truedat.log` beside the catalog. A full disk names each drive and its free space.
+
 ## [0.5.5.5-EV4] — 2026-12-19
 
 ### Changed
