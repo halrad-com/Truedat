@@ -5495,13 +5495,13 @@ namespace Truedat
                 // leg = legacy TagLib-region sha (FLAC transition compare).
                 // src rides along so a cache MISS can hand the already-computed
                 // hashes to RunSourceWorkers instead of re-reading the file (T2).
-                (string? md5, string? sha, string? leg, string src)? afBodyHashes = null;
-                (string? md5, string? sha, string? leg, string src) EnsureBodyHashes()
+                (string? md5, string? sha, string? leg, string? prev, string src)? afBodyHashes = null;
+                (string? md5, string? sha, string? leg, string? prev, string src) EnsureBodyHashes()
                 {
                     if (afBodyHashes != null) return afBodyHashes.Value;
-                    var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), afFileSize, _fileMd5Enabled, out _, out var leg);
-                    if (BodyHashesUsable(s)) afBodyHashes = (m, s, leg, srcTag);   // F6: a failed read is not memoised; the worker's resilient hasher gets its turn
-                    return (m, s, leg, srcTag);
+                    var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), afFileSize, _fileMd5Enabled, out _, out var leg, out var prev);
+                    if (BodyHashesUsable(s)) afBodyHashes = (m, s, leg, prev, srcTag);   // F6: a failed read is not memoised; the worker's resilient hasher gets its turn
+                    return (m, s, leg, prev, srcTag);
                 }
                 try
                 {
@@ -5562,8 +5562,7 @@ namespace Truedat
                                 var afStagedPath = EnsureStagedSrc();
                                 var afHashes = EnsureBodyHashes();
                                 var recompSha = afHashes.sha;
-                                bool afShaHit = !string.IsNullOrEmpty(recompSha)
-                                    && string.Equals(recompSha, afEx.AudioStreamSha256, StringComparison.OrdinalIgnoreCase);
+                                bool afShaHit = SameAudioHash(afEx.AudioStreamSha256, recompSha, afHashes.prev);
                                 bool afLegacyHit = !afShaHit && !string.IsNullOrEmpty(afHashes.leg)
                                     && string.Equals(afHashes.leg, afEx.AudioStreamSha256, StringComparison.OrdinalIgnoreCase);
                                 if (afShaHit || afLegacyHit)
@@ -5596,12 +5595,12 @@ namespace Truedat
                         (TrackEntry Entry, string OldKey) xs = default;
                         if (afOneTrack)
                         {
-                            global::Truedat.Store.StoreScan.LoadSameAudio(_storePath!, new[] { localSha, afXHashes.leg }, afMoodsTracks);
+                            global::Truedat.Store.StoreScan.LoadSameAudio(_storePath!, new[] { localSha, afXHashes.prev, afXHashes.leg }, afMoodsTracks);
                             // Tracks met only now: one from before a store's upgrade must be seen as such before it is reused.
                             if (!_refreshChroma) NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: false);
                             afMoodShaIndex = BuildHashIndex(afMoodsTracks, e => e.AudioStreamSha256);
                         }
-                        bool afXHit = !string.IsNullOrEmpty(localSha) && afMoodShaIndex != null && afMoodShaIndex.TryGetValue(localSha!, out xs);
+                        bool afXHit = FindSameAudio(afMoodShaIndex, localSha, afXHashes.prev, out xs);
                         bool afXLegacyHit = !afXHit && !string.IsNullOrEmpty(afXHashes.leg)
                             && afMoodShaIndex != null && afMoodShaIndex.TryGetValue(afXHashes.leg!, out xs);
                         if ((afXHit || afXLegacyHit)
@@ -6486,13 +6485,13 @@ namespace Truedat
                         // over the staged copy. Lazy — tier-1 hits never read the body.
                         // src rides along so a cache MISS can hand the already-computed
                         // hashes to RunSourceWorkers instead of re-reading the file (T2).
-                        (string? md5, string? sha, string? leg, string src)? flBodyHashes = null;
-                        (string? md5, string? sha, string? leg, string src) EnsureBodyHashes()
+                        (string? md5, string? sha, string? leg, string? prev, string src)? flBodyHashes = null;
+                        (string? md5, string? sha, string? leg, string? prev, string src) EnsureBodyHashes()
                         {
                             if (flBodyHashes != null) return flBodyHashes.Value;
-                            var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), flFileSize, _fileMd5Enabled, out _, out var leg);
-                            if (BodyHashesUsable(s)) flBodyHashes = (m, s, leg, srcTag);   // F6
-                            return (m, s, leg, srcTag);
+                            var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), flFileSize, _fileMd5Enabled, out _, out var leg, out var prev);
+                            if (BodyHashesUsable(s)) flBodyHashes = (m, s, leg, prev, srcTag);   // F6
+                            return (m, s, leg, prev, srcTag);
                         }
                         // Same contract as the library scan's: the retry re-acquires the handle and
                         // the body read, so a transient at acquisition time is not handed to
@@ -6572,8 +6571,7 @@ namespace Truedat
                                     var flStagedPath = EnsureStagedSrc();
                                     var flHashes = EnsureBodyHashes();
                                     var recomputedSha = flHashes.sha;
-                                    bool flShaHit = !string.IsNullOrEmpty(recomputedSha)
-                                        && string.Equals(recomputedSha, fEx.AudioStreamSha256, StringComparison.OrdinalIgnoreCase);
+                                    bool flShaHit = SameAudioHash(fEx.AudioStreamSha256, recomputedSha, flHashes.prev);
                                     bool flLegacyHit = !flShaHit && !string.IsNullOrEmpty(flHashes.leg)
                                         && string.Equals(flHashes.leg, fEx.AudioStreamSha256, StringComparison.OrdinalIgnoreCase);
                                     if (flShaHit || flLegacyHit)
@@ -6610,7 +6608,7 @@ namespace Truedat
                                 var flXHashes = EnsureBodyHashes();
                                 var localSha = flXHashes.sha;
                                 (TrackEntry Entry, string OldKey) xs = default;
-                                bool flXHit = !string.IsNullOrEmpty(localSha) && flMoodShaIndex != null && flMoodShaIndex.TryGetValue(localSha!, out xs);
+                                bool flXHit = FindSameAudio(flMoodShaIndex, localSha, flXHashes.prev, out xs);
                                 bool flXLegacyHit = !flXHit && !string.IsNullOrEmpty(flXHashes.leg) && flMoodShaIndex != null
                                     && flMoodShaIndex.TryGetValue(flXHashes.leg!, out xs);
                                 if (!((flXHit || flXLegacyHit) && xs.Entry != null && HasCurrentEntry(xs.Entry))
@@ -7872,15 +7870,15 @@ namespace Truedat
                     // pre-flac-frames values so the transition costs zero re-analysis.
                     // src rides along so a cache MISS can hand the already-computed
                     // hashes to RunSourceWorkers instead of re-reading the file (T2).
-                    (string? md5, string? sha, string? leg, string src)? msBodyHashes = null;
-                    (string? md5, string? sha, string? leg, string src) EnsureBodyHashes()
+                    (string? md5, string? sha, string? leg, string? prev, string src)? msBodyHashes = null;
+                    (string? md5, string? sha, string? leg, string? prev, string src) EnsureBodyHashes()
                     {
                         if (msBodyHashes != null) return msBodyHashes.Value;
                         if (msSourceSize == 0)
                             try { msSourceSize = new FileInfo(scanPath).Length; } catch { }
-                        var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), msSourceSize, _fileMd5Enabled, out _, out var leg);
-                        if (BodyHashesUsable(s)) msBodyHashes = (m, s, leg, srcTag);   // F6: a failed read is not memoised; the worker's resilient hasher gets its turn
-                        return (m, s, leg, srcTag);
+                        var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), msSourceSize, _fileMd5Enabled, out _, out var leg, out var prev);
+                        if (BodyHashesUsable(s)) msBodyHashes = (m, s, leg, prev, srcTag);   // F6: a failed read is not memoised; the worker's resilient hasher gets its turn
+                        return (m, s, leg, prev, srcTag);
                     }
                     // Re-acquire between the retry's attempts. The handle is opened once per track
                     // and every attempt reads through it, so a transient AT ACQUISITION — staging
@@ -8137,8 +8135,7 @@ namespace Truedat
                                             // Transition: a stored pre-flac-frames value matches the
                                             // LEGACY (TagLib-region) sha instead — same "audio bytes
                                             // unchanged" conclusion; upgrade the stored sha in place.
-                                            bool shaHit = !string.IsNullOrEmpty(recomputedSha)
-                                                && string.Equals(recomputedSha, existing.AudioStreamSha256, StringComparison.OrdinalIgnoreCase);
+                                            bool shaHit = SameAudioHash(existing.AudioStreamSha256, recomputedSha, bodyHashes.prev);
                                             bool legacyHit = !shaHit && !string.IsNullOrEmpty(bodyHashes.leg)
                                                 && string.Equals(bodyHashes.leg, existing.AudioStreamSha256, StringComparison.OrdinalIgnoreCase);
                                             if (shaHit || legacyHit)
@@ -8228,7 +8225,7 @@ namespace Truedat
                                 // Index holds STORED values — for un-migrated FLAC entries that's
                                 // the legacy TagLib-region sha, so look up both forms.
                                 (TrackEntry Entry, string OldKey) xs = default;
-                                bool crossHit = !string.IsNullOrEmpty(localSha) && moodShaIndex != null && moodShaIndex.TryGetValue(localSha!, out xs);
+                                bool crossHit = FindSameAudio(moodShaIndex, localSha, crossHashes.prev, out xs);
                                 bool crossLegacyHit = !crossHit && !string.IsNullOrEmpty(crossHashes.leg) && moodShaIndex != null
                                     && moodShaIndex.TryGetValue(crossHashes.leg!, out xs);
                                 // No current entry for this audio in the catalog: one analyzed in this run, or about to be, is just as good.
@@ -11238,7 +11235,7 @@ namespace Truedat
                     try
                     {
                         var fileSize = vStat.Length;   // from the existence stat above
-                        var (recomputed, recomputedSource) = ComputeAudioStreamSha256FromFile(readPath, fileSize, out var err, out var legacySha);
+                        var (recomputed, recomputedSource) = ComputeAudioStreamSha256FromFile(readPath, fileSize, out var err, out var legacySha, out var previousSha, out _);
                         if (string.IsNullOrEmpty(recomputed))
                         {
                             status = "ERROR";
@@ -11284,7 +11281,8 @@ namespace Truedat
                         else
                         {
                             var cached = entry.AudioStreamSha256!;
-                            bool shaOk = string.Equals(recomputed, cached, StringComparison.OrdinalIgnoreCase);
+                            // A hash that also covers a tag at the end of the file is right too, and stays: a store keeps rows under it.
+                            bool shaOk = SameAudioHash(cached, recomputed, previousSha);
                             // Transition: a stored pre-flac-frames FLAC value matches the
                             // legacy TagLib-region sha (computed in the same read) — audio
                             // is equally proven unchanged; upgrade in place under backfill.
@@ -19635,7 +19633,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             bool extractTags,
             StageOptions stageOpts,
             CancellationToken ct,
-            (string? md5, string? sha, string? leg, string src)? precomputedHashes = null)
+            (string? md5, string? sha, string? leg, string? prev, string src)? precomputedHashes = null)
         {
             string readPath = src.Path;
             // The handle knows both; only byte reads may use readPath. Anything that NAMES
@@ -20416,6 +20414,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ScanEndSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
             SafeWriteSelfTest.Run(Assert);
+            FlacTailSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
@@ -23450,11 +23449,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     File.WriteAllBytes(tmp2, data);
                     var expA = ComputeAudioStreamSha256(tmp2, 56, data.Length, out _);
                     var expB = ComputeAudioStreamSha256(tmp2, 0, data.Length, out _);
-                    var (m2, a2, b2) = ComputeMd5AndTwoShas(tmp2, data.Length, true, 56, data.Length, 0, data.Length, out _);
-                    Assert(a2 == expA && b2 == expB, "two-region single pass matches independent hashes");
+                    var (m2, two) = ComputeMd5AndShas(tmp2, data.Length, true, out _, out _, (56, data.Length), (0, data.Length));
+                    Assert(two[0] == expA && two[1] == expB, "two-region single pass matches independent hashes");
                     Assert(m2 == ComputeFileMd5(tmp2), "two-region single pass md5 matches");
-                    var (_, a3, b3) = ComputeMd5AndTwoShas(tmp2, data.Length, false, 56, data.Length, -1, -1, out _);
-                    Assert(a3 == expA && b3 == null, "two-region: invalid region B yields null");
+                    var (_, one) = ComputeMd5AndShas(tmp2, data.Length, false, out _, out _, (56, data.Length), (-1, -1));
+                    Assert(one[0] == expA && one[1] == null, "two-region: invalid region B yields null");
                 }
                 finally { try { File.Delete(tmp2); } catch { } }
             }
@@ -34372,14 +34371,55 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// tag-edit-resilient, matching what MP3/WMA already had.
         /// Handles an optional leading ID3v2 tag (seen in the wild on FLAC).
         /// </summary>
-        static long GetFlacAudioStart(string filePath)
+        /// <summary>Where a FLAC file's audio starts and ends. Start is -1 when the file is not FLAC.</summary>
+        static (long Start, long End) GetFlacAudioRegion(string filePath)
         {
             try
             {
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan);
-                return GetFlacAudioStartCore(fs);
+                long start = GetFlacAudioStartCore(fs);
+                return (start, start < 0 ? -1 : GetFlacAudioEndCore(fs, start));
             }
-            catch { return -1; }
+            catch { return (-1, -1); }
+        }
+
+        /// <summary>The offset after the last audio byte of a FLAC file: the end of the file, less any ID3v1 or APE tag written
+        /// after the audio. FLAC has no place for those, but some programs add them, and an edit to one is not a change of audio.</summary>
+        internal static long GetFlacAudioEndCore(Stream fs, long start)
+        {
+            long end = fs.Length;
+            var b = new byte[32];
+            bool ReadAt(long at, int count)
+            {
+                if (at < start) return false;
+                fs.Seek(at, SeekOrigin.Begin);
+                for (int n = 0, r; n < count; n += r)
+                    if ((r = fs.Read(b, n, count - n)) <= 0) return false;
+                return true;
+            }
+            while (true)
+            {
+                if (ReadAt(end - 128, 3) && Encoding.ASCII.GetString(b, 0, 3) == "TAG") { end -= 128; continue; }
+                if (ReadAt(end - 32, 32) && Encoding.ASCII.GetString(b, 0, 8) == "APETAGEX")
+                {
+                    // The size in an APE footer counts the items and the footer; a flag says whether a 32-byte header stands before them.
+                    long size = BitConverter.ToUInt32(b, 12) + ((b[23] & 0x80) != 0 ? 32L : 0L);
+                    if (size >= 32 && end - size > start) { end -= size; continue; }
+                }
+                return end > start ? end : fs.Length;
+            }
+        }
+
+        /// <summary>Whether a stored hash is of this audio: the hash itself, or the one an earlier build gave the same bytes.</summary>
+        static bool SameAudioHash(string? stored, string? sha, string? earlier)
+            => !string.IsNullOrEmpty(stored)
+               && (string.Equals(stored, sha, StringComparison.OrdinalIgnoreCase) || string.Equals(stored, earlier, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>The entry that holds this audio, under its hash or the one an earlier build gave it.</summary>
+        static bool FindSameAudio(Dictionary<string, (TrackEntry Entry, string OldKey)>? index, string? sha, string? earlier, out (TrackEntry Entry, string OldKey) found)
+        {
+            found = default;
+            return index != null && ((!string.IsNullOrEmpty(sha) && index.TryGetValue(sha!, out found)) || (!string.IsNullOrEmpty(earlier) && index.TryGetValue(earlier!, out found)));
         }
 
         /// <summary>Core of the FLAC frame-offset walk; stream-based so the
@@ -34494,13 +34534,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // FLAC: anchor at the first audio frame — TagLib's region includes the
                 // metadata blocks, so a tag write would drift the head hash (see
-                // GetFlacAudioStart). Source "flac-frames" keeps old/new heads from
+                // GetFlacAudioRegion). Source "flac-frames" keeps old/new heads from
                 // being compared across algorithms in IsTagsOnlyChange.
-                long flacStart = GetFlacAudioStart(filePath);
+                var (flacStart, flacEnd) = GetFlacAudioRegion(filePath);
                 if (flacStart >= 0 && flacStart < fileSize)
                 {
                     invStart = flacStart;
-                    invEnd = fileSize;
+                    invEnd = Math.Min(flacEnd, fileSize);
                     headSource = "flac-frames";
                 }
 
@@ -34712,15 +34752,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// catch — so all three have to surface it or the retry path sees a null and
         /// classifies a lock as unreadable.</summary>
         static (string? hash, string source) ComputeAudioStreamSha256FromFile(string filePath, long fileSize, out string? error, out string? legacySha, out Exception? failure)
+            => ComputeAudioStreamSha256FromFile(filePath, fileSize, out error, out legacySha, out _, out failure);
+
+        /// <summary>Overload that also gives <paramref name="previousSha"/>: for a FLAC with a tag at its end, the hash builds
+        /// before this one gave it, over the audio and that tag. Null for every other file.</summary>
+        static (string? hash, string source) ComputeAudioStreamSha256FromFile(string filePath, long fileSize, out string? error, out string? legacySha, out string? previousSha, out Exception? failure)
         {
             error = null;
             legacySha = null;
+            previousSha = null;
             failure = null;
             try
             {
-                // FLAC: frame-anchored region (see GetFlacAudioStart). The legacy
+                // FLAC: frame-anchored region (see GetFlacAudioRegion). The legacy
                 // TagLib region is hashed in the same read for transition compares.
-                long flacStart = GetFlacAudioStart(filePath);
+                var (flacStart, flacEnd) = GetFlacAudioRegion(filePath);
                 if (flacStart >= 0 && flacStart < fileSize)
                 {
                     long legStart = -1, legEnd = -1;
@@ -34731,10 +34777,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         legEnd = tfile.InvariantEndPosition;
                     }
                     catch { }
-                    var (_, shaA, shaB) = ComputeMd5AndTwoShas(filePath, fileSize, false,
-                        flacStart, fileSize, legStart, legEnd, out error, out failure);
-                    legacySha = shaB;
-                    return (shaA, shaA != null ? "flac-frames" : "");
+                    var (_, shas) = ComputeMd5AndShas(filePath, fileSize, false, out error, out failure,
+                        (flacStart, Math.Min(flacEnd, fileSize)), (legStart, legEnd), PreviousFlacRegion(flacStart, flacEnd, fileSize));
+                    legacySha = shas[1];
+                    previousSha = shas[2];
+                    return (shas[0], shas[0] != null ? "flac-frames" : "");
                 }
 
                 long invStart, invEnd;
@@ -34772,7 +34819,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// TagLib parse failure degrades to md5-only (sha null) — never loses the MD5.
         /// </summary>
         static (string? fileMd5, string? audioSha, string shaSource) ComputeFileMd5AndAudioSha(string filePath, long fileSize, bool wantMd5, out string? error)
-            => ComputeFileMd5AndAudioSha(filePath, fileSize, wantMd5, out error, out _);
+            => ComputeFileMd5AndAudioSha(filePath, fileSize, wantMd5, out error, out _, out _);
 
         /// <summary>Overload that also returns the LEGACY-region sha for FLAC (see the
         /// ComputeAudioStreamSha256FromFile overload) — computed in the SAME read pass.
@@ -34780,13 +34827,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// half used to be computed unconditionally and then discarded at every consumer
         /// when --file-md5 is off; hashing ~10 MB per track for a field nothing stores
         /// was pure waste.</summary>
-        static (string? fileMd5, string? audioSha, string shaSource) ComputeFileMd5AndAudioSha(string filePath, long fileSize, bool wantMd5, out string? error, out string? legacySha)
+        internal static (string? fileMd5, string? audioSha, string shaSource) ComputeFileMd5AndAudioSha(string filePath, long fileSize, bool wantMd5, out string? error, out string? legacySha, out string? previousSha)
         {
             error = null;
             legacySha = null;
+            previousSha = null;
             long invStart = 0, invEnd = 0;   // stays invalid on TagLib failure → md5-only
             string source = "invariant";
-            long flacStart = GetFlacAudioStart(filePath);
+            var (flacStart, flacEnd) = GetFlacAudioRegion(filePath);
             try
             {
                 using (var tfile = TagLib.File.Create(filePath))
@@ -34816,11 +34864,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 // FLAC: primary sha = frame-anchored; legacy TagLib-region sha rides
                 // the same pass so cache tiers can match stored old-style values.
-                var (md5F, shaF, shaLeg) = ComputeMd5AndTwoShas(filePath, fileSize, wantMd5,
-                    flacStart, fileSize, invStart, invEnd, out var flacErr);
+                var (md5F, shas) = ComputeMd5AndShas(filePath, fileSize, wantMd5, out var flacErr, out _,
+                    (flacStart, Math.Min(flacEnd, fileSize)), (invStart, invEnd), PreviousFlacRegion(flacStart, flacEnd, fileSize));
                 if (flacErr != null) error = flacErr;
-                legacySha = shaLeg;
-                return (md5F, shaF, shaF != null ? "flac-frames" : "");
+                legacySha = shas[1];
+                previousSha = shas[2];
+                return (md5F, shas[0], shas[0] != null ? "flac-frames" : "");
             }
             var (md5Hex, shaHex) = ComputeFileMd5AndAudioShaCore(filePath, fileSize, wantMd5, invStart, invEnd, out var coreErr);
             if (coreErr != null) error = coreErr;
@@ -34879,35 +34928,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
-        /// <summary>
-        /// One read pass feeding up to three digests: optional whole-file MD5,
-        /// SHA-256 over region A (primary), SHA-256 over region B (legacy compare).
-        /// Used for FLAC during the flac-frames transition — region A is the
-        /// frame-anchored hash, region B the old TagLib-invariant hash, so a stored
-        /// old-style value is recognizable without a second full read. An invalid
-        /// region (end <= start etc.) yields a null sha for that slot.
-        /// </summary>
-        static (string? md5, string? shaA, string? shaB) ComputeMd5AndTwoShas(
-            string filePath, long fileSize, bool wantMd5,
-            long aStart, long aEnd, long bStart, long bEnd, out string? error)
-            => ComputeMd5AndTwoShas(filePath, fileSize, wantMd5, aStart, aEnd, bStart, bEnd, out error, out _);
+        /// <summary>The region builds before this one hashed for a FLAC with a tag at its end: the audio and that tag. An empty
+        /// region, which gives no hash, for a file that has none.</summary>
+        static (long Start, long End) PreviousFlacRegion(long start, long end, long fileSize) => end < fileSize ? (start, fileSize) : (0, 0);
 
-        /// <summary>Overload that hands back the exception — see the matching
-        /// <see cref="ComputeAudioStreamSha256(string, long, long, out string?, out Exception?)"/>
-        /// overload for why the retry path needs the win32 code and not the message.</summary>
-        static (string? md5, string? shaA, string? shaB) ComputeMd5AndTwoShas(
-            string filePath, long fileSize, bool wantMd5,
-            long aStart, long aEnd, long bStart, long bEnd, out string? error, out Exception? failure)
+        /// <summary>One read of a file for its MD5 (when wanted) and the SHA-256 of each region. A region that is empty or not
+        /// inside the file gives a null hash in its place. <paramref name="failure"/> hands back the exception: the retry path
+        /// tells a locked file by its error code.</summary>
+        internal static (string? md5, string?[] shas) ComputeMd5AndShas(string filePath, long fileSize, bool wantMd5, out string? error, out Exception? failure,
+            params (long Start, long End)[] regions)
         {
-            failure = null;
             error = null;
+            failure = null;
+            var shas = regions.Select(g => g.End > g.Start && g.Start >= 0 && g.End <= fileSize ? new SHA256Cng() : null).ToArray();
             try
             {
-                bool aValid = aEnd > aStart && aStart >= 0 && aEnd <= fileSize;
-                bool bValid = bEnd > bStart && bStart >= 0 && bEnd <= fileSize;
                 using var md5 = wantMd5 ? MD5.Create() : null;
-                using var shaA = aValid ? new SHA256Cng() : null;
-                using var shaB = bValid ? new SHA256Cng() : null;
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 var buf = new byte[81920];
                 long pos = 0;
@@ -34915,44 +34951,28 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 while ((r = fs.Read(buf, 0, buf.Length)) > 0)
                 {
                     md5?.TransformBlock(buf, 0, r, null, 0);
-                    if (shaA != null)
+                    for (int i = 0; i < shas.Length; i++)
                     {
-                        long s = Math.Max(pos, aStart), e = Math.Min(pos + r, aEnd);
-                        if (e > s) shaA.TransformBlock(buf, (int)(s - pos), (int)(e - s), null, 0);
-                    }
-                    if (shaB != null)
-                    {
-                        long s = Math.Max(pos, bStart), e = Math.Min(pos + r, bEnd);
-                        if (e > s) shaB.TransformBlock(buf, (int)(s - pos), (int)(e - s), null, 0);
+                        long s = Math.Max(pos, regions[i].Start), e = Math.Min(pos + r, regions[i].End);
+                        if (e > s) shas[i]?.TransformBlock(buf, (int)(s - pos), (int)(e - s), null, 0);
                     }
                     pos += r;
                 }
-                string? md5Hex = null;
-                if (md5 != null)
+                string? Finish(HashAlgorithm? h)
                 {
-                    md5.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                    md5Hex = HexLower(md5.Hash!);
+                    if (h == null) return null;
+                    h.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    return HexLower(h.Hash!);
                 }
-                string? aHex = null;
-                if (shaA != null)
-                {
-                    shaA.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                    aHex = HexLower(shaA.Hash!);
-                }
-                string? bHex = null;
-                if (shaB != null)
-                {
-                    shaB.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                    bHex = HexLower(shaB.Hash!);
-                }
-                return (md5Hex, aHex, bHex);
+                return (Finish(md5), shas.Select(Finish).ToArray());
             }
             catch (Exception ex)
             {
                 error = ex.Message;
                 failure = ex;
-                return (null, null, null);
+                return (null, new string?[regions.Length]);
             }
+            finally { foreach (var h in shas) h?.Dispose(); }
         }
 
         /// <summary>

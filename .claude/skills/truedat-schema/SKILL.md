@@ -69,7 +69,10 @@ audio again. Such fields are not in the re-extract canary.
     `mp3LameTag` object.
   - `audioStreamSha256`: computed alongside analysis (`ComputeAudioStreamSha256FromFile`) in every scan mode, and by
     `--hash-only --level stream`. FLAC hashes start at the first audio frame (`audioStreamSha256Source: "flac-frames"`,
-    `GetFlacAudioStart`), because TagLib#'s region includes the metadata blocks and a tag write changed the hash. The
+    `GetFlacAudioRegion`), because TagLib#'s region includes the metadata blocks and a tag write changed the hash. They
+    end before an ID3v1 or APE tag some programs add after the audio. The hash of a file with such a tag was once taken over
+    the tag too: that value is computed in the same read, still counts as the same audio everywhere (`SameAudioHash`,
+    `FindSameAudio`) and is never replaced in place, because a store keeps edge rows under it. A new analysis replaces it. The
     cache tiers and `--verify` also compute the TagLib-region hash in the same read and upgrade a matching older value in
     place (`audioStreamSha256-upgraded`). A FLAC retagged before upgrading matches neither; `--verify --backfill
     --accept-flac-tag-drift` re-keys it when the audio properties still match. `fingerprint.v1.audioHead64kMd5` uses

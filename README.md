@@ -1041,7 +1041,7 @@ The names: `mp3`, `aac`, `m4a`, `alac`, `flac`, `wav`, `aiff`, `wma`, `opus`, `v
 ### Identity fields
 
 - **`fileMd5`** — MD5 of the whole file. Written only with `--file-md5`.
-- **`audioStreamSha256`** — SHA-256 of the audio region, and the identity MBXHub indexes on. It survives moves, renames and tag edits. `audioStreamSha256Source` is present only when the region is not the default: `flac-frames` for FLAC (hashed from the first audio frame, so a retag does not change it) or `whole-file` when the audio region could not be located.
+- **`audioStreamSha256`** — SHA-256 of the audio region, and the identity MBXHub indexes on. It survives moves, renames and tag edits. `audioStreamSha256Source` is present only when the region is not the default: `flac-frames` for FLAC (only the audio frames are hashed, so a retag does not change it, nor does an ID3v1 or APE tag at the end of the file) or `whole-file` when the audio region could not be located.
 - **`fingerprint.v1`** — one flat key whose name contains a dot, **not** a `fingerprint` object with a `v1` child. A cheap composite (file size, path tail, audio properties, 64 KB head MD5) that the quick cache check uses. `bitDepth` and `encoder` let a file's claimed format be checked against its content.
 
 ### Authenticity blocks
