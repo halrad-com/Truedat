@@ -85,7 +85,7 @@ namespace Truedat.Store
                     else if (mode == "exception")
                     {
                         assert(Flag("fault") && Flag("joined") && Flag("caught"),
-                            "StoreStop.Cli.Exception: a stop joins the real final catalog write before its sharing violation escapes Main (" + Detail("error") + ")");
+                            "StoreStop.Cli.Exception: a stop joins the real final catalog write, and its sharing violation ends Main with the code for a file that could not be written (" + Detail("error") + ")");
                         assert(Flag("returned") && !Flag("claimedSaved"),
                             "StoreStop.Cli.Exception: the throwing production final-write path releases the stop without claiming a successful save (" + Detail("stop") + ")");
                         assert(Flag("unchanged"), "StoreStop.Cli.Exception: failed replacement preserves the original catalog bytes");
@@ -248,11 +248,16 @@ namespace Truedat.Store
                 AppDomain.CurrentDomain.FirstChanceException += onException;
                 Console.SetIn(new OnePathReader(path));
                 bool caught = false;
-                try { InvokeMain(dir, catalog); }
+                try
+                {
+                    InvokeMain(dir, catalog);
+                    // The sharing violation is reported, not thrown: Main returns with the code for a file that could not be written.
+                    caught = Environment.ExitCode == Failure.ExitFor(Failure.Kind.CannotWrite);
+                    report["error"] = "exit " + Environment.ExitCode;
+                }
                 catch (TargetInvocationException ex)
                 {
                     var cause = ex.InnerException;
-                    caught = cause is IOException && (cause.HResult & 0xffff) == 32 && (cause.StackTrace ?? "").Contains("RunFinalWrites");
                     report["error"] = cause?.GetType().Name + ": " + cause?.Message;
                 }
                 finally { AppDomain.CurrentDomain.FirstChanceException -= onException; }

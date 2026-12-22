@@ -5886,7 +5886,12 @@ namespace Truedat
                         ExitOnFinalWriteFailure(afFinal);
                         afDeferred = afDefer && FinalWriteFailure(afFinal) == null;
                     }
-                    else SaveResults(analyzeFileMoods!, afMoodsTracks);
+                    else
+                    {
+                        var afLast = RunFinalWrites(null, true, () => SaveResults(analyzeFileMoods!, afMoodsTracks, lastSave: true), () => null, analyzeFileMoods);
+                        ExitOnFinalWriteFailure(afLast);
+                        if (afLast.Catalog != FinalWrite.Written) return;   // nothing below belongs to an analysis that is not in the catalog
+                    }
                     Console.Error.WriteLine(afDeferred ? $"Saved to: {_storePath}\nPublication deferred: the catalog, sidecar and edges file are as they were; {ScanPublishesNote}."
                                                        : $"Saved to: {analyzeFileMoods}");
                     // --analyze-file never consults the ledger, but its success still makes a
@@ -6991,9 +6996,9 @@ namespace Truedat
                         ? RunAuthoritativeFinal(flCheckpointFailure, analyzeFileMoods!, flMoodsTracks.Keys, compactAfter: folderMode)   // T18
                         : RunFinalWrites(flCheckpointFailure, true, () =>
                         {
-                            SaveResults(analyzeFileMoods!, flMoodsTracks);
+                            SaveResults(analyzeFileMoods!, flMoodsTracks, lastSave: true);
                             Console.Error.WriteLine($"Saved {flMoodsTracks.Count} entries to: {analyzeFileMoods}");
-                        }, () => FlushStoreSink(flMoodsTracks.Keys));   // S2 C3
+                        }, () => FlushStoreSink(flMoodsTracks.Keys), analyzeFileMoods);   // S2 C3
                 }
                 else if (flFinalOwned && string.IsNullOrEmpty(analyzeFileMoods) && flProcessed > 0)
                 {
@@ -7015,7 +7020,7 @@ namespace Truedat
                 }
                 catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure (codex Cli.Exception)
                 NoteFinalOutcomeForStop(flCheckpointFailure, flFinal);
-                ScanStop.EndFinal();
+                ScanStop.EndFinal(flFinal.CatalogSentence == null ? null : flFinal.CatalogError);   // a stop waiting on a last save that did not happen is told so
                 KeepAwakeRelease();   // scan phase (incl. save) is over; nothing left to hold awake for
 
                 int flCachedTotal = flCachedByMtime + flCachedByHeadPath + flCachedByShaPath + flCachedByShaCross;
@@ -8733,12 +8738,12 @@ namespace Truedat
                 finalWrites = !finalOwned ? new FinalWrites()   // the stop saved; nothing here writes again (both halves NotAttempted)
                     : _storePath != null
                     ? RunAuthoritativeFinal(checkpointFailure, moodsPath, allTracks.Keys, compactAfter: true)
-                    : RunFinalWrites(checkpointFailure, true, () => SaveResults(moodsPath, allTracks), () => FlushStoreSink(allTracks.Keys));
+                    : RunFinalWrites(checkpointFailure, true, () => SaveResults(moodsPath, allTracks, lastSave: true), () => FlushStoreSink(allTracks.Keys), moodsPath);
             }
             catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure, never left hanging (codex Cli.Exception)
             finalSaveSw.Stop();   // the WHOLE final-write phase: catalog, store flush, sidecar, companion
             NoteFinalOutcomeForStop(checkpointFailure, finalWrites);
-            ScanStop.EndFinal();
+            ScanStop.EndFinal(finalWrites.CatalogSentence == null ? null : finalWrites.CatalogError);   // a stop waiting on a last save that did not happen is told so
             // Operator 2026-10-23: the summary from here to the Output lines is SAVED beside the catalog (config `scan-summary`, default
             // true) — teed, so the file is exactly what the console shows. A failure to open it costs a note, never the summary.
             // Started HERE, above the outcome banners, not below them: below, a stopped or source-lost run's saved summary began at
@@ -10209,7 +10214,15 @@ namespace Truedat
 
             Console.WriteLine($"Loading moods: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-            var root = LoadCatalogRoot(moodsPath, docOptions);
+            JsonObject? root;
+            try { root = LoadCatalogRoot(moodsPath, docOptions); }
+            catch (JsonException)
+            {
+                Console.WriteLine($"Not a valid moods JSON file: {moodsPath}");
+                Console.WriteLine("  --fixup operates on the mbxmoods.json beside the library. Nothing was changed.");
+                Environment.ExitCode = 2;
+                return;
+            }
             if (root == null) { Console.WriteLine("Invalid JSON in moods file."); Environment.ExitCode = 2; return; }
             var tracks = root["tracks"]?.AsObject();
             if (tracks == null || tracks.Count == 0) { Console.WriteLine("No tracks in moods file."); return; }
@@ -10591,12 +10604,10 @@ namespace Truedat
                 // sidecar are disk. A run that is slow at the tail is not a run that is slow
                 // per entry, and the summary should not make an operator guess which.
                 phase.Restart();
-                var bakPath = BackupCatalogCompressed(moodsPath);
+                if (!TryBackupForVerb("--fixup", moodsPath, out var bakPath)) return;
                 Console.WriteLine(); Console.WriteLine($"Backup: {bakPath}   ({timing.MarkFile("compress backup", phase, bakPath)})");
                 root["tracks"] = newTracks; root["trackCount"] = newTracks.Count; StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
-                var tmpPath = moodsPath + ".tmp";
-                WriteCatalogDom(root, tmpPath);
-                AtomicReplace(tmpPath, moodsPath);
+                if (!TryReplaceCatalog("--fixup", root, moodsPath)) return;
                 Console.WriteLine($"Updated: {moodsPath}   ({timing.MarkFile("write catalog", phase, moodsPath)})");
                 RegenerateSidecar(moodsPath);
                 timing.Mark("regenerate sidecar", phase);
@@ -10765,15 +10776,13 @@ namespace Truedat
                 return;
             }
 
-            var bakPath = BackupCatalogCompressed(moodsPath);
+            if (!TryBackupForVerb("--fixup --remap", moodsPath, out var bakPath)) return;
             Console.WriteLine();
             Console.WriteLine($"Backup: {bakPath}   ({timing.Mark("compress backup", phase)})");
             root["tracks"] = newTracks;
             root["trackCount"] = newTracks.Count;
             StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
-            var tmpPath = moodsPath + ".tmp";
-            WriteCatalogDom(root, tmpPath);
-            AtomicReplace(tmpPath, moodsPath);
+            if (!TryReplaceCatalog("--fixup --remap", root, moodsPath)) return;
             Console.WriteLine($"Updated: {moodsPath}   ({timing.Mark("write catalog", phase)})");
             RegenerateSidecar(moodsPath);
             timing.Mark("regenerate sidecar", phase);
@@ -12401,7 +12410,7 @@ namespace Truedat
             // Backup if output already exists
             if (File.Exists(outputPath))
             {
-                var bakPath = BackupCatalogCompressed(outputPath);
+                if (!TryBackupForVerb("--merge-moods", outputPath, out var bakPath)) return Environment.ExitCode;
                 Console.WriteLine($"Backup: {bakPath}");
             }
 
@@ -12413,10 +12422,8 @@ namespace Truedat
             };
             StampCatalogHeader(result, DateTime.UtcNow.ToString("o"));
 
-            var tmpPath = outputPath + ".tmp";
             phase.Restart();
-            WriteCatalogDom(result, tmpPath);
-            AtomicReplace(tmpPath, outputPath);
+            if (!TryReplaceCatalog("--merge-moods", result, outputPath)) return Environment.ExitCode;
             timing.Mark("write catalog", phase);
             RegenerateSidecar(outputPath);
             timing.Mark("regenerate sidecar", phase);
@@ -12607,7 +12614,15 @@ namespace Truedat
 
             Console.WriteLine($"Loading: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-            var root = LoadCatalogRoot(moodsPath, docOptions);
+            JsonObject? root;
+            try { root = LoadCatalogRoot(moodsPath, docOptions); }
+            catch (JsonException)
+            {
+                Console.WriteLine($"Not a valid moods JSON file: {moodsPath}");
+                Console.WriteLine("  --migrate operates on the mbxmoods.json beside the library. Nothing was changed.");
+                Environment.ExitCode = 2;
+                return;
+            }
             if (root == null) { Console.WriteLine("Invalid JSON in moods file."); Environment.ExitCode = 2; return; }
             var tracks = root["tracks"]?.AsObject();
             if (tracks == null || tracks.Count == 0) { Console.WriteLine("No tracks in moods file."); return; }
@@ -12669,13 +12684,11 @@ namespace Truedat
             timing.Mark("scan entries", phase);
             root["trackCount"] = tracks.Count;
             phase.Restart();
-            var bakPath = BackupCatalogCompressed(moodsPath);
+            if (!TryBackupForVerb("--migrate", moodsPath, out var bakPath)) return;
             Console.WriteLine(); Console.WriteLine($"Backup: {bakPath}");
             StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
-            var tmpPath = moodsPath + ".tmp";
             timing.Mark("compress backup", phase);
-            WriteCatalogDom(root, tmpPath);
-            AtomicReplace(tmpPath, moodsPath);
+            if (!TryReplaceCatalog("--migrate", root, moodsPath)) return;
             timing.Mark("write catalog", phase);
             Console.WriteLine($"Updated: {moodsPath} ({tracks.Count} tracks)");
             RegenerateSidecar(moodsPath);
@@ -12875,7 +12888,7 @@ namespace Truedat
         /// Pair with <c>--no-smfm</c> to make it stay stripped: without that switch the
         /// next cache MISS on any file still carrying the Sony block puts the data back.
         /// </summary>
-        static void RunStripSmfm(string moodsPath, bool dryRun)
+        internal static void RunStripSmfm(string moodsPath, bool dryRun)
         {
             Console.WriteLine("=== Strip SMFM Mode ===");
             Console.WriteLine("Removes Sony 12-TONE (SMFM) fields from catalog entries. Entries, other fields");
@@ -12955,13 +12968,11 @@ namespace Truedat
                 if (tracks[path] is JsonObject data && StripSmfmFromEntry(data)) stripped++;
 
             phase.Restart();
-            var bakPath = BackupCatalogCompressed(moodsPath);
+            if (!TryBackupForVerb("--strip-smfm", moodsPath, out var bakPath)) return;
             Console.WriteLine(); Console.WriteLine($"Backup: {bakPath}");
             StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
-            var tmpPath = moodsPath + ".tmp";
             timing.Mark("compress backup", phase);
-            WriteCatalogDom(root, tmpPath);
-            AtomicReplace(tmpPath, moodsPath);
+            if (!TryReplaceCatalog("--strip-smfm", root, moodsPath)) return;
             timing.Mark("write catalog", phase);
             Console.WriteLine($"Updated: {moodsPath} ({stripped:N0} entr{(stripped == 1 ? "y" : "ies")} stripped, {tracks.Count:N0} tracks kept)");
             // Required, not cosmetic: the hub boots sidecar-first, so an un-regenerated
@@ -13135,14 +13146,12 @@ namespace Truedat
             foreach (var key in plan.Matched) tracks.Remove(key);
 
             phase.Restart();
-            var bakPath = BackupCatalogCompressed(moodsPath);
+            if (!TryBackupForVerb("--prune-entry", moodsPath, out var bakPath)) return;
             Console.WriteLine(); Console.WriteLine($"Backup: {bakPath}");
             root["trackCount"] = tracks.Count;
             StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
-            var tmpPath = moodsPath + ".tmp";
             timing.Mark("compress backup", phase);
-            WriteCatalogDom(root, tmpPath);
-            AtomicReplace(tmpPath, moodsPath);
+            if (!TryReplaceCatalog("--prune-entry", root, moodsPath)) return;
             timing.Mark("write catalog", phase);
             Console.WriteLine($"Updated: {moodsPath} ({tracks.Count:N0} tracks)");
             RegenerateSidecar(moodsPath);
@@ -13300,14 +13309,12 @@ namespace Truedat
             foreach (var v in victims) tracks.Remove(v.Path);
 
             phase.Restart();
-            var bakPath = BackupCatalogCompressed(moodsPath);
+            if (!TryBackupForVerb("--prune-excluded", moodsPath, out var bakPath)) return;
             Console.WriteLine(); Console.WriteLine($"Backup: {bakPath}");
             root["trackCount"] = tracks.Count;
             StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
-            var tmpPath = moodsPath + ".tmp";
             timing.Mark("compress backup", phase);
-            WriteCatalogDom(root, tmpPath);
-            AtomicReplace(tmpPath, moodsPath);
+            if (!TryReplaceCatalog("--prune-excluded", root, moodsPath)) return;
             timing.Mark("write catalog", phase);
             Console.WriteLine($"Updated: {moodsPath} ({tracks.Count:N0} tracks)");
             RegenerateSidecar(moodsPath);
@@ -13574,6 +13581,47 @@ namespace Truedat
         /// missing, otherwise the cause's own.</summary>
         static int CatalogExitFor(Exception ex)
             => ex is JsonException || ex is InvalidDataException || ex is CatalogArchive.BackupRefusedException ? Failure.ExitFor(Failure.Kind.Refused) : ExitForCause(ex);
+
+        /// <summary>The backup a verb makes of the catalog it is about to replace. The older backups stay until the new catalog is in
+        /// place (<see cref="TryReplaceCatalog"/> removes them then), so a verb whose write fails leaves every earlier backup. False
+        /// when the backup could not be made: the sentence is printed and the exit code set.</summary>
+        static bool TryBackupForVerb(string flag, string catalogPath, out string bakPath)
+        {
+            try { bakPath = BackupCatalogCompressed(catalogPath, rotate: false); return true; }
+            catch (Exception ex) { bakPath = ""; VerbWriteFailed(flag, "back up", catalogPath, ex); return false; }
+        }
+
+        /// <summary>Writes a verb's catalog to a temp file beside the live one and swaps it in, then removes the backups past
+        /// --keep-backups. False when it could not: the sentence is printed, the exit code set, the temp file removed, and the catalog
+        /// is as it was.</summary>
+        static bool TryReplaceCatalog(string flag, JsonObject root, string catalogPath)
+        {
+            var tmpPath = catalogPath + ".tmp";
+            try
+            {
+                WriteCatalogDom(root, tmpPath);
+                AtomicReplace(tmpPath, catalogPath);
+            }
+            catch (Exception ex)
+            {
+                try { File.Delete(tmpPath); } catch { }
+                VerbWriteFailed(flag, "replace", catalogPath, ex);
+                return false;
+            }
+            RotateCatalogBackups(catalogPath);
+            return true;
+        }
+
+        /// <summary>What a verb says when it could not back up or replace its catalog, and the exit code it ends with: 5 for a file
+        /// held open or not allowed, 4 for a full disk, 2 for a catalog that is damaged.</summary>
+        static void VerbWriteFailed(string flag, string what, string catalogPath, Exception ex)
+        {
+            bool held = Failure.KindOf(ex) == Failure.Kind.CannotWrite;
+            Console.Error.WriteLine($"Error: {flag} could not {what} {catalogPath}: {ex.Message}"
+                + (held ? " Close it if it is open in another program, check that it is not read-only, and run this again." : "") + " The catalog is as it was.");
+            if (_audit) Console.Error.WriteLine($"  [audit] {flag}: {CheckpointCause.Describe(ex)}");
+            Environment.ExitCode = CatalogExitFor(ex);
+        }
 
         /// <summary>Recursive copy of a JsonElement that normalizes ONLY the Number token:
         /// integers (fits in long) are written verbatim, and a double is rewritten in its
@@ -15160,6 +15208,9 @@ namespace Truedat
         {
             internal FinalWrite Catalog = FinalWrite.NotAttempted, Store = FinalWrite.NotAttempted;
             internal Exception? CatalogError; internal string? StoreError;
+            /// <summary>What to say about a last save with no store that could not replace the catalog
+            /// (<see cref="LastSaveSentence"/>); null for every other failure.</summary>
+            internal string? CatalogSentence;
             /// <summary>The store half's cause as it was thrown, beside its described text: a full disk has its own
             /// ending, and deciding that from prose would be guesswork (operator's ruling, 2026-12-15).</summary>
             internal Exception? StoreException;
@@ -15168,16 +15219,28 @@ namespace Truedat
         }
 
         /// <summary>The scan's final writes. A persistently failed stage is SKIPPED (keeper 132: not attempted again without a change of
-        /// cause); the other half runs once. With no checkpoint failure this is exactly the old sequence (a final catalog save that throws
-        /// still propagates, as before); after one, a throwing final catalog save is recorded instead, so the outcome can be reported.
-        /// <paramref name="flushStore"/> returns null when no store is in force.</summary>
-        internal static FinalWrites RunFinalWrites(CheckpointOutcome? failure, bool catalogDue, Action saveCatalog, Func<global::Truedat.Store.ScanSinkReport?> flushStore)
+        /// cause); the other half runs once. With no checkpoint failure, a final catalog save that fails because the file is held open
+        /// or may not be written is recorded, so the run ends with one sentence and exit 5 and the rest of its end-of-scan work is
+        /// done; any other error from it still propagates. After a checkpoint failure, every throwing final catalog save is recorded.
+        /// <paramref name="flushStore"/> returns null when no store is in force. <paramref name="catalogPath"/> names the catalog
+        /// in that sentence.</summary>
+        internal static FinalWrites RunFinalWrites(CheckpointOutcome? failure, bool catalogDue, Action saveCatalog, Func<global::Truedat.Store.ScanSinkReport?> flushStore,
+            string? catalogPath = null)
         {
             var w = new FinalWrites();
             if (catalogDue)
             {
                 if (!FinalStageAllowed(failure, "catalog")) w.Catalog = FinalWrite.Skipped;
-                else if (failure == null) { saveCatalog(); w.Catalog = FinalWrite.Written; }
+                else if (failure == null)
+                {
+                    try { saveCatalog(); w.Catalog = FinalWrite.Written; }
+                    catch (Exception ex) when (Failure.KindOf(ex) == Failure.Kind.CannotWrite)
+                    {
+                        w.Catalog = FinalWrite.Failed; w.CatalogError = ex;
+                        if (catalogPath != null) w.CatalogSentence = LastSaveSentence(catalogPath, ex);
+                        if (_audit) Console.Error.WriteLine($"  [audit] final catalog write failed: {CheckpointCause.Describe(ex)}");
+                    }
+                }
                 else
                 {
                     try { saveCatalog(); w.Catalog = FinalWrite.Written; }
@@ -15237,7 +15300,7 @@ namespace Truedat
                 return $"the final store write failed ({w.StoreError}); {w.StoreLost} analyses never committed to the store (lost)";
             if (w.Catalog == FinalWrite.Failed)
                 return w.Store == FinalWrite.NotAttempted
-                    ? $"the final catalog write failed ({(w.CatalogError != null ? CheckpointCause.Describe(w.CatalogError) : "unknown cause")})"
+                    ? w.CatalogSentence ?? $"the final catalog write failed ({(w.CatalogError != null ? CheckpointCause.Describe(w.CatalogError) : "unknown cause")})"
                     : "the final publication from the store failed; the store is ahead of the files; " + global::Truedat.Store.StoreScan.ScanPublishes;
             return null;
         }
@@ -15261,7 +15324,8 @@ namespace Truedat
             {
                 // The sentence a reader gets, beside the paragraph that stays in the record's reason.
                 var cause = w.CatalogError != null ? CheckpointCause.Describe(w.CatalogError) : w.StoreError;
-                Failure.Note(kind, "truedat could not write what this run produced"
+                Failure.Note(kind, w.Store == FinalWrite.NotAttempted && w.CatalogSentence != null ? w.CatalogSentence
+                    : "truedat could not write what this run produced"
                     + (string.IsNullOrEmpty(cause) ? "" : ": " + cause)
                     + ". The work it had done is in whichever of the store and the catalog was written.");
             }
@@ -20647,6 +20711,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SameFileSelfTest.Run(Assert);
             ScanEndSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
+            CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);
             VerbExitSelfTest.Run(Assert);
             RefusalExitSelfTest.Run(Assert);
@@ -31177,7 +31242,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
-        static void SaveResults(string moodsPath, ConcurrentDictionary<string, TrackEntry> allTracks)
+        /// <param name="lastSave">A scan's last save: no later save follows it, so a catalog another program has open is waited for
+        /// (<see cref="ReplaceAtLastSave"/>). A periodic save does not wait; its next attempt is the retry.</param>
+        static void SaveResults(string moodsPath, ConcurrentDictionary<string, TrackEntry> allTracks, bool lastSave = false)
         {
             // Snapshot the catalog once so the fast single-file write and any fallback split write
             // share ONE consistent view even though scan workers may still be adding entries under
@@ -31219,7 +31286,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // catalog — the live file is untouched by a failed replace, and the complete-but-unswapped temp is removed here
                 // rather than left for the next save's pre-delete (a retry rewrites it from memory). Measured: a held catalog left
                 // mbxmoods.json.tmp behind before this.
-                try { AtomicReplace(tmpPath, moodsPath, bakPath); }
+                try { if (lastSave) ReplaceAtLastSave(tmpPath, moodsPath, bakPath); else AtomicReplace(tmpPath, moodsPath, bakPath); }
                 catch { try { File.Delete(tmpPath); } catch { } throw; }
                 try { File.Delete(bakPath); } catch { }
 
@@ -32229,6 +32296,26 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
+        /// <summary>The <c>.corrupt.</c> copy beside <paramref name="path"/> that holds the same bytes (same size, same SHA-256), or
+        /// null when there is none. A catalog that does not parse is copied aside once, however many runs load it.</summary>
+        internal static string? CorruptCopyOf(string path)
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
+                long length = new FileInfo(path).Length;
+                string? hash = null;
+                foreach (var copy in Directory.GetFiles(dir, Path.GetFileName(path) + ".corrupt.*").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (new FileInfo(copy).Length != length) continue;
+                    hash ??= global::Truedat.Store.Publication.Sha256Hex(path);
+                    if (global::Truedat.Store.Publication.Sha256Hex(copy) == hash) return copy;
+                }
+            }
+            catch (Exception ex) { global::Truedat.Store.StoreLog.Debug($"earlier copies of {path} could not be compared: {ex.Message}"); }
+            return null;
+        }
+
         /// <summary>
         /// Load moods file using JsonDocument — compact read-only DOM, much more
         /// memory-efficient than Newtonsoft's JObject tree. All data is extracted
@@ -32264,16 +32351,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         Console.WriteLine("Nothing was written or backed up. If this is not the catalog, pass mbxmoods.json instead; --paths shows what resolved.");
                         Environment.Exit(2);
                     }
-                    string? bakPath = path + $".corrupt.{DateTime.Now:yyyyMMdd.HHmmss}";
-                    try { File.Copy(path, bakPath); }
-                    catch (Exception bakEx)
+                    // One copy of each damaged file: a run that loads the same file again names the copy an earlier run made.
+                    string? bakPath = CorruptCopyOf(path);
+                    bool keptBefore = bakPath != null;
+                    if (!keptBefore)
                     {
-                        Console.WriteLine($"WARNING: Could not create backup: {bakEx.Message}");
-                        bakPath = null;
+                        bakPath = path + $".corrupt.{DateTime.Now:yyyyMMdd.HHmmss}";
+                        try { File.Copy(path, bakPath); }
+                        catch (Exception bakEx)
+                        {
+                            Console.WriteLine($"WARNING: Could not create backup: {bakEx.Message}");
+                            bakPath = null;
+                        }
                     }
                     Console.WriteLine();
                     Console.WriteLine($"ERROR: Existing moods file is corrupt: {ex.Message}");
-                    if (bakPath != null) Console.WriteLine($"Backup: {bakPath}");
+                    if (bakPath != null) Console.WriteLine(keptBefore ? $"Backup: {bakPath} (an earlier run copied this same file; no new copy was made)" : $"Backup: {bakPath}");
                     Console.WriteLine();
                     Console.WriteLine("To start fresh, delete or rename the corrupt file and re-run:");
                     Console.WriteLine($"  del \"{path}\"");
@@ -36080,6 +36173,49 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 File.Replace(tmpPath, targetPath, backupPath);
             else
                 File.Move(tmpPath, targetPath);
+        }
+
+        /// <summary>How long a scan's last save waits for a program that has the catalog open to let go of it.</summary>
+        internal const int LastSaveWaitSecs = 10;
+
+        /// <summary>The swap of a scan's last save. A program that reads the catalog (a backup, an indexer) blocks the swap only while
+        /// it reads, and no later save follows this one, so a swap that fails for that reason is tried again for up to
+        /// <see cref="LastSaveWaitSecs"/> seconds. The test for that reason is the periodic save's,
+        /// <see cref="CheckpointCause.IsRetryable"/>. Any other failure, and the same one once the time is up, is thrown.</summary>
+        static void ReplaceAtLastSave(string tmpPath, string targetPath, string? backupPath)
+        {
+            var waited = Stopwatch.StartNew();
+            bool waiting = false;
+            while (true)
+            {
+                try
+                {
+                    AtomicReplace(tmpPath, targetPath, backupPath);
+                    if (waiting && _audit) Console.Error.WriteLine($"  [audit] {targetPath} saved after waiting {waited.Elapsed.TotalSeconds:F1}s for another program");
+                    return;
+                }
+                catch (IOException ex) when (CheckpointCause.IsRetryable(ex) && waited.Elapsed.TotalSeconds < LastSaveWaitSecs)
+                {
+                    if (!waiting)
+                    {
+                        waiting = true;
+                        Console.Error.WriteLine($"  Waiting up to {LastSaveWaitSecs} seconds to save {targetPath}: another program has it open.");
+                        if (_audit) Console.Error.WriteLine($"  [audit] {CheckpointCause.Describe(ex)}");
+                    }
+                    Thread.Sleep(250);
+                }
+            }
+        }
+
+        /// <summary>What a scan says when its last save could not replace the catalog: the file, why, and what is not in it.</summary>
+        internal static string LastSaveSentence(string catalogPath, Exception ex)
+        {
+            bool held = CheckpointCause.IsRetryable(ex);
+            return $"truedat could not save {catalogPath}: "
+                + (held ? $"another program had it open for more than {LastSaveWaitSecs} seconds" : $"it cannot be written ({ex.Message.TrimEnd('.', ' ')})")
+                + ". What this run analyzed since its last save is not in the catalog. "
+                + (held ? "Close the program that has it open" : "Check that the file is not read-only and that this account may write it")
+                + ", then run the scan again.";
         }
 
         /// <summary>Warn if the output drive has low free space before starting a long operation.</summary>

@@ -92,6 +92,8 @@ so **zero new dependencies** (only a framework `<Reference Include="System.IO.Co
   `--migrate`) call `BackupCatalogCompressed` instead of `File.Copy`: it writes
   `mbxmoods.json.bak.<ts>.zip` and rotates to keep the newest `--keep-backups N` (default 1,
   **rotation never truncation** — `0` keeps all; the same rule as `mbxmoods-skipped.csv`).
+  A verb rotates only after its new catalog is in place (`TryBackupForVerb`, `TryReplaceCatalog`): one that cannot
+  write the catalog ends with exit 5, removes its temp file and leaves every earlier backup.
   Fail-safe: a backup is never replaced by a damaged or truncated one. `WriteZipBackup` refuses
   a JSON entry that is not a whole document (`BackupRefusedException`, the verb stops before rewriting), reads the zip back
   and compares SHA-256 per entry, and moves into place without overwrite; rotation keeps the newest N **plus** the newest N
