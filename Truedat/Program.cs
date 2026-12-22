@@ -2289,9 +2289,11 @@ namespace Truedat
                 {
                     if (!_linkFoldersSwept.Add(linkFolder)) return;
                     if ((sweptAtStart ?? LinkFolderSweptAtStart)(linkFolder)) return;
-                    if (!Directory.Exists(linkFolder) || !ShouldSweepOrphans((siblings ?? CountSiblingTruedatProcesses)())) return;
+                    if (!Directory.Exists(linkFolder)) return;
+                    if (IsLinkToAnotherFolder(linkFolder)) { LogNote($"  NOTE: {linkFolder} is a link to another folder; it is not swept."); return; }
+                    if (!ShouldSweepOrphans((siblings ?? CountSiblingTruedatProcesses)())) return;
                     BeforeLinkSweepForTest?.Invoke();
-                    SweepAged(linkFolder, "*", "hardlink(s)", keep: IsLinkOfThisRun);
+                    SweepAged(linkFolder, "*", "hardlink(s)", keep: IsLinkOfThisRun, ours: HasLinkName);
                 }
             }
             catch { }
@@ -2403,10 +2405,7 @@ namespace Truedat
                     if (!Directory.Exists(tmpDir)) continue;
                     try
                     {
-                        // Only remove the directory when nothing was left behind — a kept file
-                        // means something may still be using this dir.
-                        if (SweepAged(tmpDir, "*", "hardlink(s)") == 0)
-                            try { Directory.Delete(tmpDir); } catch { }
+                        SweepLinkFolderAtStart(tmpDir);
                     }
                     catch { }
                 }
@@ -2428,15 +2427,56 @@ namespace Truedat
             catch { }
         }
 
-        /// <summary>The names truedat gives what it writes into the stage folder: a new GUID, alone or behind one of its prefixes.</summary>
-        static readonly System.Text.RegularExpressions.Regex _stageFileName = new System.Text.RegularExpressions.Regex(@"^(?:truedat_stereo_|truedat_44k_|essentia-|\.truedat-write-probe-)?[0-9a-f]{32}(?![0-9a-f])",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        /// <summary>A GUID as <c>Guid.NewGuid()</c> makes it and the <c>N</c> format writes it: 32 lowercase hex digits, of which
+        /// two are fixed in a random GUID (a 4 in the thirteenth place; 8, 9, a or b in the seventeenth). A name made from an
+        /// MD5 or another hash has both by chance one time in 64, so most such names are told apart from truedat's.</summary>
+        const string NewGuidName = "[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}";
+
+        /// <summary>The name truedat gives a link (<see cref="TryCreateHardlink"/>), whole: a new GUID and the source's extension, or none.</summary>
+        static readonly System.Text.RegularExpressions.Regex _linkFileName = new System.Text.RegularExpressions.Regex(
+            @"\A" + NewGuidName + @"(?:\.[^.]+)?\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        internal static bool IsLinkFileName(string name) => _linkFileName.IsMatch(name);
+
+        static bool HasLinkName(string path) => IsLinkFileName(Path.GetFileName(path));
+
+        /// <summary>Whether a folder is a link to another folder (a junction or a symbolic link). Listing it would list the
+        /// other folder. A folder that cannot be examined counts as one, so it is left alone.</summary>
+        internal static bool IsLinkToAnotherFolder(string dir)
+        {
+            try { return (File.GetAttributes(Path.GetFullPath(dir).TrimEnd('\\', '/')) & FileAttributes.ReparsePoint) != 0; }
+            catch { return true; }
+        }
+
+        /// <summary>The sweep of one link folder at a scan's start. The folder has a fixed name at a drive's root, where
+        /// another account, or a drive carried from another computer, can put anything. So a folder that is a link to
+        /// another folder is not swept, and only a file with a link's name is removed. The folder goes when it is empty.</summary>
+        internal static void SweepLinkFolderAtStart(string tmpDir)
+        {
+            if (IsLinkToAnotherFolder(tmpDir)) { LogNote($"  NOTE: {tmpDir} is a link to another folder; it is not swept."); return; }
+            // A kept file means something may still be using the folder.
+            if (SweepAged(tmpDir, "*", "hardlink(s)", ours: HasLinkName) == 0)
+                try { Directory.Delete(tmpDir); } catch { }   // only when empty
+        }
+
+        /// <summary>The names truedat gives what it writes into the stage folder, whole. A staged copy: a new GUID and one
+        /// extension. A downmix and a conversion: <c>truedat_stereo_</c> or <c>truedat_44k_</c>, a new GUID, <c>.wav</c>. The
+        /// extractor's output, its profile and its frames: <c>essentia-</c>, a new GUID, <c>.json</c>, <c>.profile.yaml</c> or
+        /// <c>.frames.bin</c>. The write probe: <c>.truedat-write-probe-</c> and a new GUID.</summary>
+        static readonly System.Text.RegularExpressions.Regex _stageFileName = new System.Text.RegularExpressions.Regex(
+            @"\A(?:" + NewGuidName + @"\.[\x20-\x2D\x2F-\x7E]+"
+            + "|truedat_(?:stereo|44k)_" + NewGuidName + @"\.wav"
+            + "|essentia-" + NewGuidName + @"\.(?:json|profile\.yaml|frames\.bin)"
+            + @"|\.truedat-write-probe-" + NewGuidName + @")\z",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        internal static bool IsStageFileName(string name) => _stageFileName.IsMatch(name);
 
         /// <summary>Remove what an earlier run left in a stage folder. <c>--stage-dir</c> can name any folder, so a file with a
         /// name truedat does not write is somebody else's and is never touched.</summary>
         internal static void SweepStageFolder(string dir, string label)
         {
-            if (SweepAged(dir, "*", label, ours: f => _stageFileName.IsMatch(Path.GetFileName(f))) == 0)
+            if (SweepAged(dir, "*", label, ours: f => IsStageFileName(Path.GetFileName(f))) == 0)
                 try { Directory.Delete(dir); } catch { }   // only when empty
         }
 
@@ -5505,9 +5545,7 @@ namespace Truedat
                     return;
                 }
 
-                var afBaseDir = AppDomain.CurrentDomain.BaseDirectory;
-                var afFileDir = Path.GetDirectoryName(Path.GetFullPath(analyzeFilePath)) ?? ".";
-                var afEssentiaExe = FindTool("essentia_streaming_extractor_music.exe", afBaseDir, afFileDir, Environment.CurrentDirectory); NoteExtractorForMarker(afEssentiaExe);
+                var afEssentiaExe = FindTool("essentia_streaming_extractor_music.exe"); NoteExtractorForMarker(afEssentiaExe);
 
                 if (afEssentiaExe == null)
                 {
@@ -6285,8 +6323,7 @@ namespace Truedat
                 _scanLibraryLengths = null;
 
                 // Find Essentia (mirror MoodsMode resolution).
-                var flBaseDir = AppDomain.CurrentDomain.BaseDirectory;
-                var flEssentiaExe = FindTool("essentia_streaming_extractor_music.exe", flBaseDir, Environment.CurrentDirectory); NoteExtractorForMarker(flEssentiaExe);
+                var flEssentiaExe = FindTool("essentia_streaming_extractor_music.exe"); NoteExtractorForMarker(flEssentiaExe);
                 if (flEssentiaExe == null)
                 {
                     Console.Error.WriteLine("Error: essentia_streaming_extractor_music.exe not found");
@@ -7252,7 +7289,7 @@ namespace Truedat
             }
 
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            var essentiaExe = FindTool("essentia_streaming_extractor_music.exe", baseDir, outputDir, Environment.CurrentDirectory); NoteExtractorForMarker(essentiaExe);
+            var essentiaExe = FindTool("essentia_streaming_extractor_music.exe"); NoteExtractorForMarker(essentiaExe);
             var catalogPath = DefaultCatalog(out _, atScanStart: true);
 
             Console.WriteLine("=== Tool Check ===");
@@ -12052,7 +12089,7 @@ namespace Truedat
                 if (level == BackfillLevel.Fingerprint)
                     Console.WriteLine(_storePath == null
                         ? "No fingerprints will be computed: they are kept in the store, and this run has none (add --store)."
-                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found beside truedat.");
+                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found beside truedat or on PATH.");
                 return;
             }
             try { _chromaprintLacking = global::Truedat.Store.ChromaprintStore.Lacking(_storePath); }
@@ -13855,9 +13892,6 @@ namespace Truedat
 
         // -- Tool discovery ----------------------------------------------------
 
-        /// <summary>
-        /// Find a tool exe by checking: app base directory, output/library directory, working directory.
-        /// </summary>
         // Known Essentia extractor builds by MD5, newest first. .6 is current; older builds
         // run but lack fixes/speed. Capabilities tracked: optimized (-O2), accurate bpm
         // (first-peak key-collision fixed), 13-hour file support (large-buffer chords),
@@ -15390,7 +15424,7 @@ namespace Truedat
             long total = TotalPhysicalBytes(), avail = AvailablePhysicalBytes();
             Row("RAM", total > 0 ? $"{total / 1073741824.0:F1} GB, {avail / 1073741824.0:F1} GB available" : "unknown");
 
-            var ex = FindTool("essentia_streaming_extractor_music.exe", baseDir, Environment.CurrentDirectory);
+            var ex = FindTool("essentia_streaming_extractor_music.exe");
             if (ex == null) Row("extractor", "NOT FOUND (a scan cannot run)");
             else Row("extractor", ExtractorBuildLabel(ExtractorMd5(ex)), ex);
             var ff = _ffmpegPath.Value;
@@ -15447,15 +15481,55 @@ namespace Truedat
             catch { return null; }
         }
 
-        static string? FindTool(string exeName, params string[] searchDirs)
+        /// <summary>Where a program truedat starts is: beside truedat.exe, then in the folders of PATH. Nowhere else: not the
+        /// current folder, the catalog's, the library's or the audio file's, because a file with a tool's name can arrive
+        /// there with the music. Every lookup of the extractor, ffmpeg, ffprobe and fpcalc goes through here.</summary>
+        internal static string? FindTool(string exeName)
         {
-            foreach (var dir in searchDirs)
+            var found = FindToolIn(exeName, AppDomain.CurrentDomain.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
+            try
             {
-                if (string.IsNullOrEmpty(dir)) continue;
-                var path = Path.Combine(dir, exeName);
-                if (File.Exists(path)) return path;
+                var here = Path.Combine(Environment.CurrentDirectory, exeName);
+                if (File.Exists(here) && !string.Equals(here, found, StringComparison.OrdinalIgnoreCase))
+                    LogNote($"  NOTE: {here} is not used. A tool is taken from beside truedat.exe or from a folder of PATH.");
+            }
+            catch { }
+            return found;
+        }
+
+        /// <summary>The rule behind <see cref="FindTool"/>, with its inputs named. PATH is read here; no other program is
+        /// started to search it. An entry of PATH is passed over when it is empty, when it is not a full path (<c>.</c>,
+        /// <c>tools</c>, <c>\tools</c>, <c>D:tools</c>: each is read against the current folder or drive), and when it is
+        /// the current folder itself.</summary>
+        internal static string? FindToolIn(string exeName, string? exeDir, string? pathVariable, string? currentDir)
+        {
+            if (!string.IsNullOrEmpty(exeDir))
+            {
+                try { var beside = Path.Combine(exeDir!, exeName); if (File.Exists(beside)) return beside; } catch { }
+            }
+            string? current = null;
+            try { if (!string.IsNullOrEmpty(currentDir)) current = Path.GetFullPath(currentDir!).TrimEnd('\\', '/'); } catch { }
+            foreach (var raw in (pathVariable ?? "").Split(';'))
+            {
+                var entry = raw.Trim().Trim('"').Trim();
+                if (entry.Length == 0 || !IsFullPath(entry)) continue;
+                try
+                {
+                    var folder = Path.GetFullPath(entry);
+                    if (string.Equals(folder.TrimEnd('\\', '/'), current, StringComparison.OrdinalIgnoreCase)) continue;
+                    var onPath = Path.Combine(folder, exeName);
+                    if (File.Exists(onPath)) return onPath;
+                }
+                catch { }   // not a folder name: the next entry
             }
             return null;
+        }
+
+        /// <summary>A drive letter with a root (<c>D:\Tools</c>) or a share (<c>\\nas\share\tools</c>).</summary>
+        static bool IsFullPath(string path)
+        {
+            bool Sep(char c) => c == '\\' || c == '/';
+            return (path.Length >= 3 && char.IsLetter(path[0]) && path[1] == ':' && Sep(path[2])) || (path.Length > 2 && Sep(path[0]) && Sep(path[1]));
         }
 
         // --preview measures nothing itself, so its ETA's real-time-factor comes from
@@ -16419,13 +16493,11 @@ namespace Truedat
         /// this command line and the install's config, and what this computer can do.</summary>
         internal static List<global::Truedat.Store.LibraryFeatures.Feature> FeaturesFor(string? storePath, string? catalogPath, global::Truedat.Store.LibraryFeatures.Inputs inputs)
         {
-            string? catalogDir = null;
-            try { if (!string.IsNullOrEmpty(catalogPath)) catalogDir = Path.GetDirectoryName(Path.GetFullPath(catalogPath!)); } catch { }
             inputs.Held = global::Truedat.Store.LibraryFeatures.Read(storePath);
             if (!inputs.Held.Store) inputs.CatalogSmfm = global::Truedat.Store.LibraryFeatures.CatalogHoldsSmfm(catalogPath);
             var sqlite = global::Truedat.Store.SqliteProbe.Probe();
             if (!sqlite.Ok) inputs.SqliteMissing = sqlite.Message ?? "SQLite is not available on this computer.";
-            var extractor = FindTool("essentia_streaming_extractor_music.exe", AppDomain.CurrentDomain.BaseDirectory, catalogDir ?? "", Environment.CurrentDirectory);
+            var extractor = FindTool("essentia_streaming_extractor_music.exe");
             if (extractor == null) inputs.EdgesMissing = "The extractor (essentia_streaming_extractor_music.exe) was not found.";
             else
             {
@@ -20037,64 +20109,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             };
         }
 
-        /// <summary>The same ffmpeg the scan would use (app dir, cwd, PATH), for self-tests that drive the real pipe; null when absent.</summary>
+        /// <summary>The same ffmpeg the scan would use (beside the exe, then PATH), for self-tests that drive the real pipe; null when absent.</summary>
         internal static string? FindFfmpegForTests() => FindFfmpeg();
 
-        static string? FindFfmpeg()
-        {
-            // Check app dir, working dir
-            var found = FindTool("ffmpeg.exe", AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory);
-            if (found != null) return found;
+        static string? FindFfmpeg() => FindTool("ffmpeg.exe");
 
-            // Check PATH
-            try
-            {
-                var psi = new ProcessStartInfo("where", "ffmpeg.exe")
-                {
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using var proc = Process.Start(psi)!;
-                var output = proc.StandardOutput.ReadToEnd();
-                proc.WaitForExit();
-                if (proc.ExitCode == 0)
-                {
-                    var path = output.Trim().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-                    if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
-                }
-            }
-            catch { }
-
-            return null;
-        }
-
-        static string? FindFfprobe()
-        {
-            var found = FindTool("ffprobe.exe", AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory);
-            if (found != null) return found;
-
-            try
-            {
-                var psi = new ProcessStartInfo("where", "ffprobe.exe")
-                {
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using var proc = Process.Start(psi)!;
-                var output = proc.StandardOutput.ReadToEnd();
-                proc.WaitForExit();
-                if (proc.ExitCode == 0)
-                {
-                    var path = output.Trim().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-                    if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
-                }
-            }
-            catch { }
-
-            return null;
-        }
+        static string? FindFfprobe() => FindTool("ffprobe.exe");
 
         /// <summary>Phase 2.5 — decode 30s mid-track to s32le mono via ffmpeg, walk the
         /// samples once, build a trailing-zeros histogram, derive the bit-usage summary.
@@ -20634,6 +20654,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             AiffHashSelfTest.Run(Assert);
             OggHashSelfTest.Run(Assert);
             GeneratedSelfTest.Run(Assert);                           // generated cases: the duplicate keeper, a catalog read back, the audio hash under tag edits
+            TrustedPlacesSelfTest.Run(Assert);                       // tools from beside the exe or PATH only; SQLite from the system folder; sweeps by exact name
             GeneratedMergeSelfTest.Run(Assert);                      // generated cases: merges, with a store and with none
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
@@ -25733,7 +25754,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Directory.CreateDirectory(linkDir);
                     try
                     {
-                        var leftover = Path.Combine(linkDir, "leftover.flac");
+                        var leftover = Path.Combine(linkDir, Guid.NewGuid().ToString("N") + ".flac");   // a link's name: the sweep removes no other
                         File.WriteAllText(leftover, "x"); File.SetLastWriteTimeUtc(leftover, DateTime.UtcNow.AddDays(-30));
                         using (var claimed = new ManualResetEventSlim(false))
                         using (var release = new ManualResetEventSlim(false))
@@ -25750,7 +25771,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         }
                         BeforeLinkSweepForTest = null;
                         Assert(!File.Exists(leftover), "sweep: an old leftover in that folder is removed by the first use");
-                        var active = Path.Combine(linkDir, "active.flac");
+                        var active = Path.Combine(linkDir, Guid.NewGuid().ToString("N") + ".flac");
                         File.WriteAllText(active, "y"); File.SetLastWriteTimeUtc(active, DateTime.UtcNow.AddDays(-30));
                         SweepLinkFolderOnFirstUse(linkDir, _ => false, () => 0);
                         Assert(File.Exists(active), "sweep: a link made after that, to an old file, is left alone for the rest of the run");
@@ -25759,7 +25780,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         var mine = Path.Combine(linkDir, Guid.NewGuid().ToString("N") + ".flac");
                         NoteLinkOfThisRun(mine);
                         File.WriteAllText(mine, "z"); File.SetLastWriteTimeUtc(mine, DateTime.UtcNow.AddDays(-30));
-                        var stale = Path.Combine(linkDir, "stale.flac");
+                        var stale = Path.Combine(linkDir, Guid.NewGuid().ToString("N") + ".flac");
                         File.WriteAllText(stale, "s"); File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddDays(-30));
                         var alias = linkDir + Path.DirectorySeparatorChar + "." + Path.DirectorySeparatorChar;
                         SweepLinkFolderOnFirstUse(alias, _ => false, () => 0);
@@ -28896,7 +28917,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             int depth = overrideDepth;
             if (rate == 0 || depth == 0)
             {
-                var ffprobe = FindTool("ffprobe.exe", AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory);
+                var ffprobe = FindFfprobe();
                 if (ffprobe != null)
                 {
                     var details = ProbeAudio(ffprobe, inputPath);
@@ -29885,7 +29906,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             string verbFlag = "--" + ResetCommand.FlagOf(verb);
             Console.WriteLine(clear ? "=== Clear ===" : "=== Reset ===");
             // 1. The scan that follows must be able to run: this removes the analysis it would replace.
-            if (FindTool("essentia_streaming_extractor_music.exe", AppDomain.CurrentDomain.BaseDirectory, outputDir, Environment.CurrentDirectory) == null)
+            if (FindTool("essentia_streaming_extractor_music.exe") == null)
             {
                 Console.Error.WriteLine($"Error: {verbFlag} removes this library's analysis and then analyzes it again, and essentia_streaming_extractor_music.exe was not found, so it could not. Nothing was changed.");
                 return 2;

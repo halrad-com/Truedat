@@ -13,7 +13,10 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   also copies `README.md`, `SBOM.md` and `STORE.md` into `dist/truedat/`; never edit those copies by hand.
 - Framework: **.NET Framework 4.8**. No .NET 6/8 APIs, no `ValueTask`, no `init` setters on public types.
 - NuGet: `System.Text.Json` and `TagLibSharp` only, both merged into the exe. No new runtime dependency without asking.
-- Tools beside the exe:
+- Tools. Each is looked for beside the exe, then in the folders of PATH, and nowhere else (`Program.FindTool`, the one
+  lookup for all four): never the current folder, the catalog's, the library's or the audio file's folder, and never
+  through `where` or another child process. A PATH entry that is empty, not a full path, or the current folder is
+  passed over.
   - `essentia_streaming_extractor_music.exe`: required for a scan. Built from `essentia-build/` (WSL2/MinGW; do not run
     its scripts from PowerShell).
   - `ffmpeg.exe`: optional. Multi-channel downmix, decode retry for codecs the extractor lacks (such as `.opus`), the
@@ -24,6 +27,12 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
     `value` table (producer `fpcalc`, the data in `vec`, the length in `num`; a reader takes `txt` when present). Never a
     catalog field. `Truedat/Fpcalc.cs`, `Store/ChromaprintStore.cs`.
 - Identity hashing is managed code; no subprocess.
+- `winsqlite3.dll` is imported from the Windows system folder or from beside the exe only: every import in
+  `Store/SqliteNative.cs` carries `DefaultDllImportSearchPaths(From)`, and a new import must too (pinned by a self-test).
+- The sweeps of leftover temporary files delete only files whose whole name is one truedat writes (`IsStageFileName`
+  for the stage folder, `IsLinkFileName` for a `.truedat-tmp` link folder). A new file name in either folder is added
+  to its test, or it is never swept. A `.truedat-tmp` that is a link to another folder is not swept
+  (`IsLinkToAnotherFolder`).
 
 ## The store
 

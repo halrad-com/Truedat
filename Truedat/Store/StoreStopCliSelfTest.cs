@@ -37,7 +37,10 @@ namespace Truedat.Store
                 string missing = Path.Combine(dir, "absent.flac"), list = Path.Combine(dir, "files.txt");
                 File.WriteAllText(list, missing + Environment.NewLine);
                 // FindTool checks existence. Inputs are absent or proven cache hits; this sentinel must NEVER execute.
-                File.WriteAllText(Path.Combine(dir, "essentia_streaming_extractor_music.exe"), "self-test sentinel; must never execute");
+                // It sits in a folder of the child's PATH: a tool is never taken from the current folder.
+                string tools = Path.Combine(dir, "tools");
+                Directory.CreateDirectory(tools);
+                File.WriteAllText(Path.Combine(tools, "essentia_streaming_extractor_music.exe"), "self-test sentinel; must never execute");
                 Directory.CreateDirectory(Path.Combine(dir, "temp"));
                 var start = new ProcessStartInfo
                 {
@@ -46,6 +49,7 @@ namespace Truedat.Store
                 };
                 start.EnvironmentVariables["TEMP"] = Path.Combine(dir, "temp");
                 start.EnvironmentVariables["TMP"] = Path.Combine(dir, "temp");
+                start.EnvironmentVariables["PATH"] = tools + ";" + Environment.GetEnvironmentVariable("PATH");
                 string Literal(string s) => "'" + s.Replace("'", "''") + "'";
                 string script = "$ErrorActionPreference='Stop'\n"
                     + "$a=[Reflection.Assembly]::LoadFrom(" + Literal(typeof(Program).Assembly.Location) + ")\n"

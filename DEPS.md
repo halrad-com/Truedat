@@ -1,6 +1,6 @@
 # Truedat - External Dependencies
 
-Binary dependencies not built by this project. Place alongside `truedat.exe` in `dist/truedat/`.
+Binary dependencies not built by this project. Place alongside `truedat.exe` in `dist/truedat/`. truedat looks for each one beside `truedat.exe` first, then in the folders of PATH, and nowhere else.
 
 `fpcalc.exe` is in `dist/truedat/` and on the deps branch. The FFmpeg binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
 
@@ -23,7 +23,7 @@ Enables the hi-res resample to 44.1 kHz before analysis (with its libsoxr), mult
 
 ## Chromaprint fpcalc (Optional)
 
-With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` beside `truedat.exe` and a store in force, truedat keeps each analyzed file's Chromaprint fingerprint in the store. The unmodified Windows x86-64 binary from the Chromaprint release.
+With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` beside `truedat.exe` or on PATH, and a store in force, truedat keeps each analyzed file's Chromaprint fingerprint in the store. The unmodified Windows x86-64 binary from the Chromaprint release.
 
 | File | Size | SHA-256 |
 |------|------|---------|

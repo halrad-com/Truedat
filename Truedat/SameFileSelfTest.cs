@@ -67,7 +67,7 @@ namespace Truedat
             try
             {
                 var id = Guid.NewGuid().ToString("N");
-                var ours = new[] { id + ".flac", "truedat_stereo_" + id + ".wav", "truedat_44k_" + id + ".wav", "essentia-" + id + ".json", "essentia-" + id + ".json.frames", ".truedat-write-probe-" + id };
+                var ours = new[] { id + ".flac", "truedat_stereo_" + id + ".wav", "truedat_44k_" + id + ".wav", "essentia-" + id + ".json", "essentia-" + id + ".frames.bin", "essentia-" + id + ".profile.yaml", ".truedat-write-probe-" + id };
                 var theirs = new[] { "my-notes.txt", "photo.jpg", "essentia-results.json", "truedat_notes.txt", "0123456789.flac" };
                 foreach (var n in ours.Concat(theirs)) { var p = Path.Combine(stage, n); File.WriteAllText(p, "x"); File.SetLastWriteTimeUtc(p, DateTime.UtcNow.AddDays(-1)); }
                 var recent = Path.Combine(stage, Guid.NewGuid().ToString("N") + ".mp3"); File.WriteAllText(recent, "x");
