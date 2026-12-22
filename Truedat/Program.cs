@@ -3071,6 +3071,16 @@ namespace Truedat
                 string.Equals(a, "--pause", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(a, "/pause", StringComparison.OrdinalIgnoreCase));
             try { MainCore(args); }
+            catch (CatalogUnreadableException ex)
+            {
+                // The catalog is there and cannot be read whole. Taken as empty, the next save would replace it.
+                try { _progressActive?.Final(ScanProgress.State.Failed, "the catalog could not be read"); } catch { }
+                var kind = AbsentKind(ex.Catalog, root => ProbeRootReachable(root, out _));
+                var sentence = ex.Message + " Nothing was saved.";
+                global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, sentence);
+                Failure.Report(kind, sentence);
+                Environment.ExitCode = Failure.ExitFor(kind);
+            }
             catch (Exception ex)
             {
                 // A store error that no nearer code handled (--stats or --duplicates reading a store SQLite cannot read, a write
@@ -4135,6 +4145,7 @@ namespace Truedat
                 }
                 string targetMoods = seedTarget ?? Path.Combine(
                     Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".", "mbxmoods.json");
+                if (storePath != null && File.Exists(storePath) && RefuseCatalogVerbWithStore(storePath, "--seed-moods", "seed-moods")) return;
                 if (!TakeLibrary("--seed-moods", targetMoods, null)) return;
                 Environment.ExitCode = new SeedCommand(seedCatalog!, xmlPath, targetMoods).Run();
                 return;
@@ -12993,7 +13004,7 @@ namespace Truedat
         /// via LoadExistingMoods) and rewrites the sidecar. Best-effort, same discipline as
         /// SaveResults' sidecar write: the sidecar is a rebuildable cache, so a failure here
         /// must never fail the mode.</summary>
-        static void RegenerateSidecar(string catalogPath)
+        internal static void RegenerateSidecar(string catalogPath)
         {
             try
             {
@@ -13940,6 +13951,9 @@ namespace Truedat
             => !string.IsNullOrEmpty(a.AudioStreamSha256) && !string.IsNullOrEmpty(b.AudioStreamSha256)
                && !SameContentIdentity(a, b, path);
 
+        /// <summary>The exit code for a write that failed: out of disk space, a file held open or not allowed, or 1 for anything else.</summary>
+        internal static int ExitForCause(Exception? cause) => Failure.ExitFor(Failure.KindOf(cause) ?? Failure.Kind.Crash);
+
         internal static int RunStoreBackedVerb(string hubVerb, string flag, string catalogPath, Func<int> runVerb, string? remapOld = null, string? remapNew = null,
             IReadOnlyDictionary<string, string>? remapSources = null)
         {
@@ -13973,7 +13987,7 @@ namespace Truedat
             bool emptyMergeTarget = hubVerb == "merge-moods" && before.IsEmpty;
             if (global::Truedat.Store.StoreScan.PublishOff) global::Truedat.Store.StoreScan.RetirePublishedFiles(catalogPath, archive: true);
             var pubEx = emptyMergeTarget ? null : global::Truedat.Store.StoreScan.Publish(store, catalogPath, out _, force: true);
-            if (pubEx != null) return Fail($"Error: {flag} could not publish the store's state before running ({CheckpointCause.Describe(pubEx)}); nothing was changed.", 1);
+            if (pubEx != null) return Fail($"Error: {flag} could not publish the store's state before running ({CheckpointCause.Describe(pubEx)}); nothing was changed.", ExitForCause(pubEx));
 
             // (3) The explicit remap records which original path won each output key while its existing later-wins loop runs.
             // A hash cannot identify a moved copy (and a hashless copy still has an identity). The caller's local map can.
@@ -13984,7 +13998,20 @@ namespace Truedat
             var after = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             // A merge's result is another library's entries: a copy fact its winning entry does not carry is UNOBSERVED (the import's
             // own rule), never the verb's "every field is exact" (codex 2026-10-24: a winning catalog that omitted smfm wrote NULL over it).
-            if (File.Exists(catalogPath) || File.Exists(catalogPath + ".1")) { if (merge) LoadExistingMoodsForStore(catalogPath, after); else LoadExistingMoods(catalogPath, after); }
+            // A result that is not there or cannot be read says nothing about which tracks the verb removed: nothing of it is written,
+            // and the files are published again from the store below.
+            string? storeError = null; Exception? storeCause = null;
+            try
+            {
+                if (CatalogArchive.CatalogFiles(catalogPath).Count == 0)
+                {
+                    if (!before.IsEmpty) storeError = $"the result is not there: {catalogPath}";
+                }
+                else if (merge) LoadExistingMoodsForStore(catalogPath, after);
+                else LoadExistingMoods(catalogPath, after);
+            }
+            catch (CatalogUnreadableException ex) { storeError = ex.Message; storeCause = ex.InnerException; }
+            if (storeError != null) { after.Clear(); foreach (var kv in before) after[kv.Key] = kv.Value; remapSources = null; }
             var removed = before.Keys.Where(k => !after.ContainsKey(k)).ToList();
             var changed = new Dictionary<string, TrackEntry>(PathComparer.Instance);
             // A verb that RENAMED the path (--remap of a sub-folder, a --fixup reconciliation) leaves no `before` row under the new
@@ -14004,7 +14031,7 @@ namespace Truedat
             // by sha after a rename). A MERGE can put DIFFERENT content at a path, so there the supply is bound to the winner's content
             // identity (sha + hash kind): the merge source's entry first (its non-null values), the destination's row behind it, and
             // neither across identities — a path match alone attached an earlier store's histogram to a later catalog's content.
-            foreach (var kv in remapSources == null ? after : Enumerable.Empty<KeyValuePair<string, TrackEntry>>())
+            foreach (var kv in remapSources == null && storeError == null ? after : Enumerable.Empty<KeyValuePair<string, TrackEntry>>())
             {
                 before.TryGetValue(kv.Key, out var b0);
                 var observedByFile = kv.Value.CopyObserved;   // the merged file's own mask (merge only); WithPolicyCutFrom returns a fresh entry
@@ -14033,7 +14060,7 @@ namespace Truedat
                 changed[kv.Key] = entry;
             }
 
-            string? storeError = null; int moved = 0;
+            int moved = 0;
             long generationBefore = load.Generation;
             try
             {
@@ -14072,7 +14099,7 @@ namespace Truedat
                     finally { global::Truedat.Store.ImportCommand.ExactArrival = false; }
                 }
             }
-            catch (Exception ex) { storeError = CheckpointCause.Describe(ex); }
+            catch (Exception ex) { storeError = CheckpointCause.Describe(ex); storeCause = ex; }
 
             // (4b) a merge from other stores brings their edges too. Edge rows are keyed by audio hash, so they append as they are; the
             // track data above is already in the store, so a failure here is reported as the edges alone.
@@ -14111,9 +14138,9 @@ namespace Truedat
 
             if (storeError != null)
                 return Fail($"Error: {flag} could not write its change to the store ({storeError}); the store is unchanged and the files were re-published from it" +
-                            (pub2 != null ? $" — but that publication ALSO failed ({CheckpointCause.Describe(pub2)}): the catalog on disk may show the verb's change; " + global::Truedat.Store.StoreScan.ScanPublishes : "") + ".", 1);
+                            (pub2 != null ? $" — but that publication ALSO failed ({CheckpointCause.Describe(pub2)}): the catalog on disk may show the verb's change; " + global::Truedat.Store.StoreScan.ScanPublishes : "") + ".", ExitForCause(storeCause));
             if (pub2 != null)
-                return Fail($"Error: {flag} wrote its change to the store but publishing the files failed ({CheckpointCause.Describe(pub2)}); the store is ahead of the files; {ScanPublishesNote}.", 1);
+                return Fail($"Error: {flag} wrote its change to the store but publishing the files failed ({CheckpointCause.Describe(pub2)}); the store is ahead of the files; {ScanPublishesNote}.", ExitForCause(pub2));
             if (edgeError != null)
                 return Fail($"Error: {flag} wrote the tracks to the store and published them, but the edges of the source stores could not be copied ({edgeError}); none of them were. Run the merge again to copy them.", 7);
             Console.WriteLine($"  store: {flag} — {changed.Count} entr{(changed.Count == 1 ? "y" : "ies")} written, {removed.Count} retired{(moved > 0 ? $", root moved ({moved} locations)" : "")}; published at generation {rep2.Generation}");
@@ -14681,7 +14708,8 @@ namespace Truedat
         internal static List<string> NotInCatalogFile(string moodsPath, IEnumerable<KeyValuePair<string, TrackEntry>> current)
         {
             var onDisk = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-            if (File.Exists(moodsPath)) LoadExistingMoods(moodsPath, onDisk);
+            try { if (File.Exists(moodsPath)) LoadExistingMoods(moodsPath, onDisk); }
+            catch (CatalogUnreadableException) { onDisk.Clear(); }   // nothing in it can be counted as saved
             var missing = new List<string>();
             foreach (var kv in current)
                 if (!onDisk.TryGetValue(kv.Key, out var w) || !EntryBytes(kv.Key, w).AsSpan().SequenceEqual(EntryBytes(kv.Key, kv.Value)))
@@ -20106,6 +20134,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
+            CatalogLoadSelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
             WorkFolder.BeginOnFirstUse = null;
             WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from the EV6.2 folder
@@ -20671,11 +20700,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var splParts2 = EnumerateCatalogParts(splMoods);
                     Assert(splParts2.Count >= 2, "transition: split save re-writes the numbered parts");
 
-                    // (d) Incompleteness: drop a part -> reader loads fewer than N (checkable signal).
+                    // (d) Incompleteness: drop a part -> the set is refused, never taken for the whole catalog.
                     File.Delete(splParts2[0].Value);
                     var splPartial = new ConcurrentDictionary<string, TrackEntry>();
-                    int splPartialN = LoadExistingMoods(splMoods, splPartial);
-                    Assert(splPartialN < splN, "split-read: a missing part yields fewer than N tracks (not a false full count)");
+                    bool splRefused = false;
+                    try { LoadExistingMoods(splMoods, splPartial); } catch (CatalogUnreadableException) { splRefused = true; }
+                    Assert(splRefused, "split-read: a set with a missing part is refused");
                 }
                 finally { CatalogMaxBytes = hlSavedMax; }
 
@@ -30727,13 +30757,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 var name = Path.GetFileName(file);
                 if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                var suffix = name.Substring(prefix.Length);
-                if (int.TryParse(suffix, out var n) && n >= 1)
+                if (TryCatalogPartNumber(name.Substring(prefix.Length), out var n))
                     result.Add(new KeyValuePair<int, string>(n, file));
             }
             result.Sort((a, b) => a.Key.CompareTo(b.Key));
             return result;
         }
+
+        /// <summary>Whether a name ends the way truedat numbers a catalog part: 1 to 999, no sign, space or leading zero. Anything
+        /// else, such as a date, is a file somebody else named.</summary>
+        internal static bool TryCatalogPartNumber(string suffix, out int part)
+            => int.TryParse(suffix, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out part)
+               && part >= 1 && part <= 999 && suffix[0] != '0';
 
         /// <summary>Delete numbered catalog parts with index &gt; <paramref name="keepThrough"/>.</summary>
         static void DeleteCatalogParts(string moodsPath, int keepThrough = 0)
@@ -31598,6 +31633,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         internal static int LoadExistingMoodsForStore(string path, ConcurrentDictionary<string, TrackEntry> allTracks) => LoadExistingMoods(path, allTracks, recordCopyObserved: true);
 
+        /// <summary>Opens a catalog file for reading, waiting up to about two seconds for a program that is writing it to finish.</summary>
+        internal static FileStream OpenCatalogToRead(string path)
+        {
+            for (int tries = 1; ; tries++)
+            {
+                try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536); }
+                catch (IOException ex) when (tries < 10 && Failure.KindOf(ex) == Failure.Kind.CannotWrite)
+                {
+                    global::Truedat.Store.StoreLog.Debug($"catalog in use, waiting: {path} ({ex.Message})");
+                    Thread.Sleep(200);
+                }
+            }
+        }
+
         /// <summary>
         /// Load moods file using JsonDocument — compact read-only DOM, much more
         /// memory-efficient than Newtonsoft's JObject tree. All data is extracted
@@ -31611,8 +31660,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 try
                 {
-                    var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-                    using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                    using var fs = OpenCatalogToRead(path);
                     RefuseIfTooLargeToRead(path, fs.Length);
                     // One entry at a time, staged: nothing reaches allTracks unless the whole file reads.
                     var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -31634,26 +31682,23 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         Console.WriteLine("Nothing was written or backed up. If this is not the catalog, pass mbxmoods.json instead; --paths shows what resolved.");
                         Environment.Exit(2);
                     }
-                    var bakPath = path + $".corrupt.{DateTime.Now:yyyyMMdd.HHmmss}";
+                    string? bakPath = path + $".corrupt.{DateTime.Now:yyyyMMdd.HHmmss}";
                     try { File.Copy(path, bakPath); }
                     catch (Exception bakEx)
                     {
                         Console.WriteLine($"WARNING: Could not create backup: {bakEx.Message}");
+                        bakPath = null;
                     }
                     Console.WriteLine();
                     Console.WriteLine($"ERROR: Existing moods file is corrupt: {ex.Message}");
-                    Console.WriteLine($"Backup: {bakPath}");
+                    if (bakPath != null) Console.WriteLine($"Backup: {bakPath}");
                     Console.WriteLine();
                     Console.WriteLine("To start fresh, delete or rename the corrupt file and re-run:");
                     Console.WriteLine($"  del \"{path}\"");
                     Environment.Exit(1);
                     return 0; // unreachable, satisfies compiler
                 }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"WARNING: Could not load existing moods ({ex.Message})");
-                    return 0;
-                }
+                catch (Exception ex) { throw new CatalogUnreadableException(path, ex.Message, ex); }
             }
 
             // No single file -> stitch numbered parts (mbxmoods.json.1, .2, …), if any.
@@ -31821,24 +31866,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>
         /// Load a multi-part catalog. Each part is &lt; 2 GB by construction, so a plain
-        /// JsonDocument.Parse per part is safe. Tolerant like the single-file loader: a corrupt or
-        /// unreadable part is warned and skipped, the rest still load. Verifies completeness —
-        /// indices contiguous 1..K and Σ(part trackCount) == totalTrackCount — and WARNS (never
-        /// throws) when the set is incomplete, loading whatever is present.
+        /// JsonDocument.Parse per part is safe. Throws <see cref="CatalogUnreadableException"/>, after
+        /// loading what it can, when a part cannot be read or the parts hold a different number of
+        /// tracks than totalTrackCount: a caller that saved such a set would drop the missing tracks.
+        /// A gap in the numbers alone is a warning.
         /// </summary>
         static int LoadMoodsParts(List<KeyValuePair<int, string>> parts, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false, bool forDuplicateReport = false)
         {
-            var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             long summedTrackCount = 0;
             long declaredTotal = -1;
             bool haveTotal = false;
+            string? incomplete = null; Exception? cause = null;
             var seen = new List<int>();
 
             foreach (var kv in parts)
             {
                 try
                 {
-                    using var fs = new FileStream(kv.Value, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                    using var fs = OpenCatalogToRead(kv.Value);
                     RefuseIfTooLargeToRead(kv.Value, fs.Length);
                     // One entry at a time, staged per part: a damaged part adds nothing, as it did when the part was parsed whole.
                     var staged = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -31853,17 +31898,23 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"WARNING: catalog part {Path.GetFileName(kv.Value)} could not be loaded ({ex.Message}); remaining parts still load — the set is INCOMPLETE.");
+                    incomplete ??= $"its part {Path.GetFileName(kv.Value)}: {ex.Message}";
+                    cause ??= ex;
                 }
             }
 
             bool contiguous = seen.Count > 0;
             for (int k = 0; k < seen.Count; k++)
                 if (seen[k] != k + 1) { contiguous = false; break; }
+            if (incomplete == null && haveTotal && summedTrackCount != declaredTotal)
+                incomplete = $"its parts hold {summedTrackCount:N0} of {declaredTotal:N0} tracks (parts found: {string.Join(", ", seen)})";
+            if (incomplete != null)
+            {
+                var first = parts[0].Value;
+                throw new CatalogUnreadableException(first.Substring(0, first.LastIndexOf('.')), incomplete, cause);
+            }
             if (!contiguous)
-                Console.WriteLine($"WARNING: catalog parts are not contiguous 1..K (found indices [{string.Join(",", seen)}]); loaded {allTracks.Count} track(s) from what is present — the set is INCOMPLETE.");
-            if (haveTotal && summedTrackCount != declaredTotal)
-                Console.WriteLine($"WARNING: catalog parts summed trackCount {summedTrackCount} != totalTrackCount {declaredTotal}; loaded {allTracks.Count} track(s) — the set is INCOMPLETE.");
+                Console.WriteLine($"WARNING: the catalog's numbered parts have a gap (found {string.Join(", ", seen)}); {allTracks.Count:N0} track(s) loaded from them.");
 
             return allTracks.Count;
         }

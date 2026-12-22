@@ -104,6 +104,7 @@ namespace Truedat.Store
         /// <summary>
         /// T18i: fill <paramref name="target"/> from the store, after the provenance precondition (TDA 106 table, keeper 129):
         /// <list type="bullet">
+        /// <item>a catalog that is there and cannot be read whole: REFUSE (<see cref="CatalogUnreadableException"/>);</item>
         /// <item>no store yet: no catalog = a fresh start; a catalog with entries = REFUSE naming <c>--store-import</c> (the store would
         /// hold only what this scan analyses — ISSUES I3, keeper 116 Q1: explicit import only);</item>
         /// <item>catalog ABSENT (the triple deleted): the store is authoritative — load it; the scan re-derives the files with zero
@@ -127,6 +128,7 @@ namespace Truedat.Store
             // A store that cannot be opened (read-only, not a database, a newer schema) is a refusal like any other here: one
             // sentence and an ordinary exit code, never an exception escaping the scan.
             try { r = LoadAuthoritativeCore(storePath, catalogPath, target, writeLedger); }
+            catch (CatalogUnreadableException ex) { return Refuse(new LoadResult(), "catalog-unreadable", ex.Message + " Nothing was scanned."); }
             catch (StoreException ex)
             {
                 return Refuse(new LoadResult(), "store-unopenable", ex.Message + " Nothing was scanned."

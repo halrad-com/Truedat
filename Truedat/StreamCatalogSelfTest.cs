@@ -146,8 +146,9 @@ namespace Truedat
                     File.WriteAllText(fpCat + ".2", "{\"trackCount\": 1.5, \"tracks\": {\"D:\\\\two.flac\": " + Ok + "}}");
                     var fl = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                     var quiet2 = Console.Out; Console.SetOut(TextWriter.Null);
-                    try { Program.LoadExistingMoodsForStore(fpCat, fl); } finally { Console.SetOut(quiet2); }
-                    assert(fl.Count == 1 && fl.ContainsKey(@"D:\one.flac"), $"stream-catalog F2: a part whose count is not a whole number loads none of its entries, as before ({string.Join(",", fl.Keys)})");
+                    bool fpRefused = false;
+                    try { Program.LoadExistingMoodsForStore(fpCat, fl); } catch (CatalogUnreadableException) { fpRefused = true; } finally { Console.SetOut(quiet2); }
+                    assert(fpRefused && fl.Count == 1 && fl.ContainsKey(@"D:\one.flac"), $"stream-catalog F2: a part whose count is not a whole number loads none of its entries and the set is refused ({(fpRefused ? "refused" : "ACCEPTED")}, {string.Join(",", fl.Keys)})");
                 }
 
                 // All or nothing per part: part 2 cut short adds none of its entries; part 1 loads whole.
@@ -162,9 +163,10 @@ namespace Truedat
                 File.WriteAllBytes(partCat + ".2", two.Take(two.Length * 3 / 4).ToArray());
                 var loaded = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 var quiet = Console.Out; Console.SetOut(TextWriter.Null);
-                try { Program.LoadExistingMoodsForStore(partCat, loaded); } finally { Console.SetOut(quiet); }
-                assert(loaded.Count == 20 && p1.Keys.All(loaded.ContainsKey),
-                    $"stream-catalog: a damaged part adds none of its entries and the whole part beside it loads ({loaded.Count}, want 20)");
+                bool refused = false;
+                try { Program.LoadExistingMoodsForStore(partCat, loaded); } catch (CatalogUnreadableException) { refused = true; } finally { Console.SetOut(quiet); }
+                assert(refused && loaded.Count == 20 && p1.Keys.All(loaded.ContainsKey),
+                    $"stream-catalog: a damaged part adds none of its entries and the set is refused ({(refused ? "refused" : "ACCEPTED")}, {loaded.Count} loaded, want 20)");
             }
             catch (Exception ex) { assert(false, "stream-catalog: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }

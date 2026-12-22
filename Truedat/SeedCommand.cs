@@ -75,7 +75,14 @@ namespace Truedat
                 Console.WriteLine($"  Skipped {videoCount} video file(s)");
 
             // 3. Load existing moods to check confidence
-            var existingMoods = LoadExistingMoods();
+            Dictionary<string, JsonObject> existingMoods;
+            try { existingMoods = LoadExistingMoods(_moodsPath); }
+            catch (Exception ex) when (ex is IOException || ex is JsonException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)
+            {
+                var why = ex is CatalogUnreadableException ? ex.Message : $"The catalog {_moodsPath} could not be read ({ex.Message.TrimEnd('.')}).";
+                Failure.Report(Failure.Kind.Refused, "Error: " + why + " Nothing was written.");
+                return Failure.ExitFor(Failure.Kind.Refused);
+            }
             Console.WriteLine($"Existing moods: {existingMoods.Count:N0} entries");
 
             // 4. Match tracks
@@ -126,7 +133,13 @@ namespace Truedat
             // 5. Write moods
             if (newEntries.Count > 0)
             {
-                WriteMoods(newEntries, existingMoods);
+                try { WriteMoods(newEntries, existingMoods); }
+                catch (Exception ex) when (Failure.KindOf(ex) is { } || ex is CatalogArchive.BackupRefusedException)
+                {
+                    var kind = Failure.KindOf(ex) ?? Failure.Kind.Refused;
+                    Failure.Report(kind, $"Error: {_moodsPath} was not changed ({ex.Message.TrimEnd('.')}).");
+                    return Failure.ExitFor(kind);
+                }
                 Console.WriteLine($"Wrote {newEntries.Count:N0} entries to {_moodsPath}");
             }
             else
@@ -189,35 +202,28 @@ namespace Truedat
         }
 
         /// <summary>
-        /// Load existing mbxmoods.json into a dictionary keyed by file path.
-        /// Returns empty dictionary if file doesn't exist or can't be parsed.
+        /// The entries of the catalog this verb adds to, by file path, read with the options every other verb reads it with.
+        /// Empty when there is no catalog. Throws when there is one and it cannot be read, or when it is kept as numbered
+        /// parts: what is written here replaces the file.
         /// </summary>
-        private Dictionary<string, JsonObject> LoadExistingMoods()
+        internal static Dictionary<string, JsonObject> LoadExistingMoods(string moodsPath)
         {
             var result = new Dictionary<string, JsonObject>(PathComparer.Instance);
-            if (!File.Exists(_moodsPath))
+            if (!File.Exists(moodsPath))
+            {
+                if (Program.EnumerateCatalogParts(moodsPath).Count > 0)
+                    throw new CatalogUnreadableException(moodsPath, "it is kept as numbered parts, which this verb does not write");
                 return result;
-
-            try
-            {
-                var json = File.ReadAllText(_moodsPath, Encoding.UTF8);
-                var doc = JsonNode.Parse(json);
-                if (doc is JsonObject root
-                    && root.ContainsKey("tracks")
-                    && root["tracks"] is JsonObject tracks)
-                {
-                    foreach (var kvp in tracks)
-                    {
-                        if (kvp.Value is JsonObject trackObj)
-                            result[kvp.Key] = trackObj;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Warning: could not parse existing moods file: {ex.Message}");
             }
 
+            var options = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+            JsonNode? doc;
+            using (var fs = Program.OpenCatalogToRead(moodsPath)) doc = JsonNode.Parse(fs, null, options);
+            if (doc is not JsonObject root) throw new CatalogUnreadableException(moodsPath, "it is not a JSON object");
+            if (root["tracks"] is JsonObject tracks)
+                foreach (var kvp in tracks)
+                    if (kvp.Value is JsonObject trackObj)
+                        result[kvp.Key] = trackObj;
             return result;
         }
 
@@ -309,19 +315,22 @@ namespace Truedat
                 mergedTracks[kvp.Key] = kvp.Value.DeepClone();
             }
 
-            var root = new JsonObject
-            {
-                ["tracks"] = mergedTracks
-            };
+            var root = new JsonObject();
+            Program.StampCatalogHeader(root, DateTime.UtcNow.ToString("o"));
+            root["trackCount"] = mergedTracks.Count;
+            root["tracks"] = mergedTracks;
+            if (File.Exists(_moodsPath)) Console.WriteLine($"Backup:  {Program.BackupCatalogCompressed(_moodsPath)}");
 
             // Atomic write: write to temp, then replace. Streamed rather than
             // materialized as one string — a seeded catalog is library-scale.
             var tmpPath = _moodsPath + ".tmp";
-            Program.WriteCatalogDom(root, tmpPath, indented: true);
-            if (File.Exists(_moodsPath))
-                File.Replace(tmpPath, _moodsPath, null);
-            else
-                File.Move(tmpPath, _moodsPath);
+            try
+            {
+                Program.WriteCatalogDom(root, tmpPath, indented: true);
+                Program.AtomicReplace(tmpPath, _moodsPath);
+            }
+            catch { try { File.Delete(tmpPath); } catch { } throw; }
+            Program.RegenerateSidecar(_moodsPath);
         }
     }
 }

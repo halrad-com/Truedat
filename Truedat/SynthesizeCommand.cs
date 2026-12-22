@@ -580,27 +580,15 @@ namespace Truedat
             // Build moods data — keyed by output path
             var moodsDict = new JsonObject();
 
-            // If merging with existing moods file, load it first
-            if (!string.IsNullOrEmpty(_moodsPath) && File.Exists(_moodsPath))
+            // If merging with existing moods file, load it first. One that cannot be read ends the run (Main reports it).
+            if (!string.IsNullOrEmpty(_moodsPath))
             {
                 try
                 {
-                    var existingJson = File.ReadAllText(_moodsPath);
-                    var existingDoc = JsonNode.Parse(existingJson);
-                    if (existingDoc is JsonObject existingObj &&
-                        existingObj.ContainsKey("tracks") &&
-                        existingObj["tracks"] is JsonObject existingTracks)
-                    {
-                        foreach (var kvp in existingTracks)
-                        {
-                            moodsDict[kvp.Key] = kvp.Value?.DeepClone();
-                        }
-                    }
+                    foreach (var kvp in SeedCommand.LoadExistingMoods(_moodsPath!))
+                        moodsDict[kvp.Key] = kvp.Value.DeepClone();
                 }
-                catch
-                {
-                    Console.WriteLine("  Warning: could not parse existing moods file, starting fresh");
-                }
+                catch (JsonException ex) { throw new CatalogUnreadableException(_moodsPath!, ex.Message, ex); }
             }
 
             foreach (var track in allTracks)

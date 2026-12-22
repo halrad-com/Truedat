@@ -240,7 +240,7 @@ namespace Truedat
         {
             catalogName = ""; part = 0;
             int dot = entryName.LastIndexOf('.');
-            if (dot <= 0 || !int.TryParse(entryName.Substring(dot + 1), out part) || part < 1) return false;
+            if (dot <= 0 || !Program.TryCatalogPartNumber(entryName.Substring(dot + 1), out part)) return false;
             catalogName = entryName.Substring(0, dot);
             return catalogName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         }

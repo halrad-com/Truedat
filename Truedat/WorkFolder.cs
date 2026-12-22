@@ -335,9 +335,7 @@ namespace Truedat
         {
             if (string.IsNullOrEmpty(catalogName) || name.Length <= catalogName.Length + 1) return false;
             if (!name.StartsWith(catalogName + ".", StringComparison.OrdinalIgnoreCase)) return false;
-            var rest = name.Substring(catalogName.Length + 1);
-            foreach (var c in rest) if (c < '0' || c > '9') return false;
-            return rest.Length > 0;
+            return Program.TryCatalogPartNumber(name.Substring(catalogName.Length + 1), out _);
         }
 
         // ---- the move back --------------------------------------------------------------------------------

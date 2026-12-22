@@ -442,7 +442,7 @@ namespace Truedat
         }
 
         /// <summary>N5: --inspect --json through the command line keeps stdout one JSON document when the catalog cannot be read:
-        /// the loader's warning goes to stderr.</summary>
+        /// the report itself says why.</summary>
         static void JsonCli(Action<bool, string> assert, string dir)
         {
             var exe = typeof(Program).Assembly.Location;
@@ -461,7 +461,7 @@ namespace Truedat
                 bool parses;
                 try { using (System.Text.Json.JsonDocument.Parse(stdout)) parses = true; } catch { parses = false; }
                 assert(exit == 0 && parses, $"inspect json cli: with the catalog held by another program, stdout is still one JSON document (exit {exit}, starts {(stdout.Length > 40 ? stdout.Substring(0, 40) : stdout).Replace("\r", " ").Replace("\n", " ")})");
-                assert(stderr.Contains("WARNING"), "inspect json cli: and the catalog warning goes to stderr");
+                assert(stdout.Contains("not read"), "inspect json cli: and the report says the catalog was not read");
             }
             catch (Exception ex) { assert(false, "inspect json cli: threw " + ex.GetType().Name + ": " + ex.Message); }
         }
