@@ -136,7 +136,7 @@ With the option enabled, `provisionalRank` starts at 1 per group. `provisionalRe
 
 `--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 8 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. Because it rewrites the catalog, it wants the catalog named with `--moods` or found beside the installed exe; with neither, it is refused rather than act on a catalog in the folder you happen to be in. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
 
-`--backfill-level` picks the tier (default `all`):
+`--backfill-level` picks the tier (default `all`; a word that is not a tier is refused, exit 2):
 
 - `identity` — fast (TagLib and cheap file reads): `audioStreamSha256`, `fingerprint.v1` and its sub-fields, the MP3 LAME tag block, `fileMd5` with `--file-md5`.
 - `features` — slow (about 30 s of ffmpeg decode per applicable track): `bitUsage` on lossless 24-bit files, `hfEnergyRatio` + `hfSpectralStructure` above 44.1 kHz. Skipped without ffmpeg.
@@ -162,11 +162,11 @@ no run. The scan says what it evicted and how far back the history now reaches.
 
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
-`--fixup`, `--migrate` and `--duplicates` stop with exit 2 when there is no catalog where they look. The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
+`--fixup`, `--migrate` and `--duplicates` stop with exit 2 when there is no catalog where they look. The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all); older ones are removed only once the rewritten catalog is in place, so a command that cannot write the catalog (exit 5) leaves every earlier backup. The same count applies to whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
 
-`--snapshot [path]` bundles the catalog, a manifest (track count and SHA-256) and `mbxmoods-exclude.json` into `mbxmoods-snapshot-<ts>.zip`. `--restore <archive>` rebuilds `mbxmoods.json` from a snapshot, a compressed backup, a `.gz` or a plain catalog (detected automatically), and backs up what it replaces. An archive named by file name alone is looked for beside the catalog. A damaged catalog that a restore replaces is kept as `mbxmoods.json.damaged.<ts>.zip`.
+`--snapshot [path]` bundles the catalog, a manifest (track count and SHA-256) and `mbxmoods-exclude.json` into `mbxmoods-snapshot-<ts>.zip`. The path, when given, is the zip to write. A catalog, a library XML or the store typed there is refused (exit 2), and so it is after `--manifest` and `--edges-export`. `--restore <archive>` rebuilds `mbxmoods.json` from a snapshot, a compressed backup, a `.gz` or a plain catalog (detected automatically), and backs up what it replaces. An archive named by file name alone is looked for beside the catalog. A damaged catalog that a restore replaces is kept as `mbxmoods.json.damaged.<ts>.zip`.
 
-**With a store, the snapshot carries the store too**, as a consistent copy with its schema, generation and SHA-256 in the manifest. `--restore` of such an archive restores the store: it stops before replacing anything if the copy will not open, fails its integrity check, or comes from a newer build; it keeps the store it replaces (`truedat.db.bak.<ts>.db`); and it writes `mbxmoods.json`, the sidecar and `mbxedges.v1.json` from the restored store at a new generation, so MBXHub notices. With a store in use, an archive that carries no store is refused.
+**With a store, the snapshot carries the store too**, as a consistent copy with its schema, generation and SHA-256 in the manifest. `--restore` of such an archive restores the store: it stops before replacing anything if the copy will not open, fails its integrity check, or comes from a newer build; it keeps the store it replaces (`truedat.db.bak.<ts>.db`, or `truedat.db.damaged.<ts>.db` when that store is damaged and cannot be copied); and it writes `mbxmoods.json`, the sidecar and `mbxedges.v1.json` from the restored store at a new generation, so MBXHub notices. With a store in use, an archive that carries no store is refused.
 
 ### Starting over (`--clear`, `--reset`)
 
@@ -254,7 +254,7 @@ truedat.exe --duplicates --store
 
 **Edges (`--edges`).** With a store, a scan folds the first and last 30 seconds of each track it analyzes into the store: loudness, beats and tempo, a key vote, texture, fades and silence, and (with ffmpeg) the RMS crest and the transition into silence. Edges come on with a store. `--no-edges` skips one run. Config `edges false` keeps them off until you set it back, and the edges already in the store stay; after that, `truedat --refresh` adds edges for the tracks analyzed in between. They need extractor build `output-x64.5` or later; a typed `--edges` on an older one stops the run, otherwise edges are skipped with a note. Nothing is written to `mbxmoods.json`. By default the store keeps the edge's scalars and chroma; `--edge-arrays` (config `edge-arrays`) also keeps the series, beats and vectors, and what was captured stays until `--purge edge-arrays [--dry-run]`. In `--analyze-file` and `--file-list`, edges need `--moods`.
 
-Edges can only be folded while the extractor reads the audio, so a cache hit folds nothing. **`--refresh`** closes the gap: tracks the store lists without edges are analyzed again by the normal scan. `--budget 90s|30m|2h|1h30m` makes a library scan finish the tracks in hand, save and exit after that long; run the same command again to continue.
+Edges can only be folded while the extractor reads the audio, so a cache hit folds nothing. **`--refresh`** closes the gap: tracks the store lists without edges are analyzed again by the normal scan. `--budget 90s|30m|2h|1h30m` makes a library scan finish the tracks in hand, save and exit after that long; run the same command again to continue. A run that ends this way with tracks left is a stopped run: its record says `interrupted`, and a post-scan fixup waits for a scan that finishes.
 
 **`mbxedges.v1.json`** carries the edges for a reader that does not open the store: per track, keyed by `audioStreamSha256`, the head and tail rows. It is written from the store after a scan that added edge rows, and by `--edges-export [path]`.
 
@@ -351,8 +351,10 @@ Checking and repairing a catalog
   --backfill-level <name> all (default) | identity | features | fingerprint
   --fixup                 Check and repair paths in mbxmoods.json without analyzing. Stops, changing
                           nothing, when a library root cannot be reached.
-  --remap <old>=<new>     With --fixup: swap a path prefix on every entry (no XML needed). Example:
-                          truedat --fixup --remap "D:\Music\=\\nas\share\Music\" mbxmoods.json
+  --remap <old>=<new>     With --fixup: swap a path prefix on every entry (no XML needed). A prefix names
+                          a whole folder: D:\Music moves D:\Music and leaves D:\Music2 alone. Leave off its
+                          last backslash: before a closing quote it takes the quote with it. Example:
+                          truedat --fixup --remap "D:\Music=\\nas\share\Music" mbxmoods.json
   --migrate               Strip legacy fields and rename old SMFM keys. Never removes an entry.
   --strip-smfm [path]     Remove the SMFM fields from every entry (the entries stay). --dry-run reports only.
   --prune-excluded [path] Remove entries an exclusion rule now covers. --dry-run lists them.
@@ -364,7 +366,8 @@ Checking and repairing a catalog
   --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --log-max-mb N          With a store: MB its log may take (default 200, 0 = no cap)
   --no-scan-summary       Do not save this scan's summary beside the catalog
-  --snapshot [path]       Bundle the catalog (and the store) into a restorable zip
+  --snapshot [path]       Bundle the catalog (and the store) into a restorable zip. The path is the zip to
+                          write; name the catalog with --moods
   --restore <archive>     Restore from a snapshot, backup, .gz or plain catalog
   --clear / --reset       Start over (see Starting over); --imeanit confirms without the typed word
 
@@ -389,7 +392,8 @@ Reports (read-only)
   --provisional-rank      With --duplicates, compare all catalog copies without changing keeper picks or playlists.
   --losers-m3u [path]     With --duplicates, list matched non-keepers in a playlist to review in MusicBee.
   --html [path]           With --duplicates: a self-contained review page
-  --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
+  --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows. The path is
+                          the file to write
   --inspect <file>        Everything one file says about itself: header facts, every tag block and item with
                           its encoding, pictures, a FLAC's audio MD5, a Sony SMFM payload and its blocks,
                           the identity a scan records, and the
@@ -450,7 +454,7 @@ REM Repair paths without analyzing (for example after moving files)
 truedat.exe "iTunes Music Library.xml" --fixup
 
 REM Re-key a catalog from one root to another
-truedat.exe --fixup --remap "D:\Music\=\\nas\share\Music\" mbxmoods.json
+truedat.exe --fixup --remap "D:\Music=\\nas\share\Music" mbxmoods.json
 
 REM Take the finished store of another computer that scanned the same music
 truedat.exe --adopt-store "\\other\Library" --remap "E:\music=D:\music"
@@ -491,9 +495,9 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 
 **One writer of a library at a time.** While a scan is running, a second scan of the same library stops at once with exit code 5, says what is already running, and changes nothing. So does every command that changes the catalog, the store or the review list, such as `--fixup`, `--clear`, `--restore`, `--store-vacuum` or `--review-ignore`. It works the other way round too: a scan stops while one of those is running. `--dry-run` beside a command that has no dry run is refused (exit 2), so a trial run never changes a file. Two catalogs that share a store count as one library. Commands that only read still run, and so do scans of other libraries.
 
-**Temporary files.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. If you need two runs at once, give each its own `--stage-dir`. To use several machines on one library, use `--chunk M/N`, one part on each machine, and `--merge-moods`.
+**Temporary files.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. Only files with the names truedat gives its own are removed, so other files in a shared `--stage-dir` stay, and a `.truedat-tmp` folder that is a link to another folder is not touched. If you need two runs at once, give each its own `--stage-dir`. To use several machines on one library, use `--chunk M/N`, one part on each machine, and `--merge-moods`.
 
-**Optional tools**, beside `truedat.exe` or on PATH:
+**Optional tools**, beside `truedat.exe` or on PATH. truedat looks beside the exe first, then in each folder of PATH. It never takes a tool from the current folder, the library's folder or a music folder, and it passes over a PATH entry that is not a full path (such as `.`) or that is the current folder.
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
 - `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files, and `--verify --backfill` computes the ones still missing. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. Config `chromaprint false` turns it off for scans and a plain backfill, and keeps the fingerprints already in the store. truedat sends it nowhere.
@@ -526,6 +530,7 @@ truedat.exe "iTunes Music Library.xml" --progress C:\caller\scan.json --control 
 ```
 
 - `state` is `running`, `pausing`, `paused` or `stopping` while it runs, and `finished`, `stopped` or `failed` once it has exited.
+- A scan ended from outside (its window closed, logoff, shutdown, Ctrl+C) saves what it has and leaves `stopped`, or `failed` when that save did not work. A library scan whose `--budget` ran out with tracks left also leaves `stopped`.
 - `phase` is which part of the work is running: `preparing`, `analyzing`, `saving`, `publishing`.
 - `etaSeconds` is null while the scan has no honest estimate yet — never a guessed zero.
 - `updatedUtc` keeps moving while the scan is paused, so a reader can tell a paused scan from one that has died.
@@ -716,6 +721,8 @@ truedat.exe --synthesize --catalog data\synthlib-catalog.jsonl.gz --synth-output
 
 Flags: `--synthesize`, `--catalog <path>`, `--synth-output <dir>`, `--count <n>` (default 430000), `--album-ratio <r>` (default 0.5), `--synth-moods <path>`, `--seed <n>` (default 42), `--dry-run`.
 
+Without `--synth-moods` the run writes `mbxmoods.json` in the output folder, holding the synthetic entries alone. It is refused (exit 2) when that folder holds a catalog `--synthesize` did not write; add `--synth-moods <that catalog>` to add the entries to it.
+
 ### `--seed-moods` — mood seeding from AcousticBrainz
 
 Fills `mbxmoods.json` with pre-computed features matched by normalized artist and title. Seeded entries carry `_confidence: 0.6` / `_source: "ab-metadata"`; an entry from local analysis (`_confidence: 1.0`) is never overwritten.
@@ -734,7 +741,7 @@ Put `truedat.exe` and the tools in one folder. Nothing else is needed on Windows
 
 ### Dependencies
 
-Truedat runs these tools as subprocesses, from beside `truedat.exe` or from PATH.
+Truedat runs these tools as subprocesses, from beside `truedat.exe` first, then from a folder of PATH. A file with a tool's name anywhere else, such as the current folder or a music folder, is never started.
 
 | Tool                                                                           | Enables                                                                                     | License  | Source                                                                                                            |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
