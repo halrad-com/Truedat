@@ -101,6 +101,7 @@ namespace Truedat
                 using (var p = Process.Start(psi))
                 {
                     if (p == null) { error = "could not start " + ExeName; return null; }
+                    Program.PrepareChildProcess(p);
                     var stderr = new StringBuilder();
                     p.ErrorDataReceived += (_, e) => { if (e.Data != null && stderr.Length < 2000) stderr.AppendLine(e.Data); };
                     p.BeginErrorReadLine();

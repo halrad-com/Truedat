@@ -24,6 +24,7 @@ namespace Truedat
             TestBackfillScope(assert);
             TestAdoptedPrimary(assert);
             TestBadLength(assert);
+            TestTagHeaders(assert);
             TestCachedFolderCli(assert);
             TestEveryHitRule(assert);
             TestHitKeepsDecodedValues(assert);
@@ -758,6 +759,43 @@ namespace Truedat
                 assert(os.Db.ExecScalar("SELECT count(*) FROM smfm_copy;") == "2", "smfm store: a batch with a malformed payload commits both copies' blocks");
             }
             catch (Exception ex) { assert(false, "smfm bad length: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        /// <summary>The payload is found behind the optional parts of an ID3v2 tag: a whole tag in front of a FLAC, and the
+        /// extended header of an MP3's tag. A block with a stated length near 2^31 does not hide the blocks before it.</summary>
+        static void TestTagHeaders(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var payload = Payload();
+                byte[] Join(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
+                byte[] Synch(int n) => new[] { (byte)((n >> 21) & 0x7F), (byte)((n >> 14) & 0x7F), (byte)((n >> 7) & 0x7F), (byte)(n & 0x7F) };
+                byte[] Plain(int n) => new[] { (byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n };
+                byte[] Tag(byte version, byte flags, byte[] body) => Join(Encoding.ASCII.GetBytes("ID3"), new byte[] { version, 0, flags }, Synch(body.Length), body);
+                void Reads(string name, byte[] file, string what)
+                {
+                    var path = Path.Combine(dir, name);
+                    File.WriteAllBytes(path, file);
+                    var got = SmfmReader.ReadPayload(path, out _, out bool failed);
+                    assert(got != null && got.SequenceEqual(payload), $"smfm: the payload is read from {what} ({(failed ? "read failed" : got == null ? "none found" : got.Length + " bytes")})");
+                }
+                Reads("prefix.flac", Join(Tag(4, 0, new byte[300]), Flac(payload)), "a FLAC with an ID3v2 tag in front");
+                Reads("footer.flac", Join(Tag(4, 0x10, new byte[300]), new byte[10], Flac(payload)), "a FLAC with an ID3v2 tag that has a footer in front");
+
+                var content = Join(new byte[] { 0 }, Encoding.ASCII.GetBytes("application/SMFMF"), new byte[] { 0, 0, 0 }, payload);
+                byte[] Frame(byte[] size) => Join(Encoding.ASCII.GetBytes("GEOB"), size, new byte[2], content);
+                Reads("plain3.mp3", Tag(3, 0, Frame(Plain(content.Length))), "an MP3 with no extended header");
+                Reads("ext3.mp3", Tag(3, 0x40, Join(Plain(6), new byte[6], Frame(Plain(content.Length)))), "an MP3 with an ID3v2.3 extended header");
+                Reads("ext4.mp3", Tag(4, 0x40, Join(Synch(6), new byte[] { 1, 0 }, Frame(Synch(content.Length)))), "an MP3 with an ID3v2.4 extended header");
+
+                var gbpm = BitConverter.GetBytes(120.5f); Array.Reverse(gbpm);
+                var huge = Block("STMM", new byte[3]);
+                huge[16] = 0x7f; huge[17] = 0xff; huge[18] = 0xff; huge[19] = 0xff;
+                assert(SmfmReader.Decode(Join(Block("GBPM", gbpm), Block("STMO", Bytes(160, 3)), huge))?.Bpm == 120.5f, "smfm: a stated length past the end does not hide the blocks before it");
+            }
+            catch (Exception ex) { assert(false, "smfm tag headers: " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 

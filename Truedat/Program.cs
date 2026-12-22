@@ -1929,7 +1929,7 @@ namespace Truedat
 
         // Job Object APIs for CPU rate limiting child processes
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
+        internal static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
@@ -1948,7 +1948,7 @@ namespace Truedat
             public uint CpuRate; // in hundredths of a percent (e.g. 2000 = 20%)
         }
 
-        static IntPtr _jobHandle = IntPtr.Zero;
+        internal static IntPtr _jobHandle = IntPtr.Zero;
 
         /// <summary>
         /// Create a Job Object with a hard CPU rate cap. Call once during init.
@@ -19298,7 +19298,7 @@ function esc(s){return(s==null?'':''+s).replace(/&/g,'&amp;').replace(/</g,'&lt;
 function bytes(n){if(!n)return '';const u=['B','KB','MB','GB'];let i=0,x=n;while(x>=1024&&i<3){x/=1024;i++;}return x.toFixed(i?1:0)+' '+u[i];}
 function dur(ms){if(!ms)return '';const s=Math.round(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function folderOf(p){const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));return i<0?p:p.slice(0,i);}
-function folderUrl(p){return 'file:///'+encodeURI(p.replace(/\\/g,'/'));}
+function folderUrl(p){return 'file:///'+encodeURI(p.replace(/\\/g,'/')).replace(/#/g,'%23').replace(/\?/g,'%3F');}
 function fileOf(p){const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));return i<0?p:p.slice(i+1);}
 // Case-insensitive, separator-normalized folder identity, mirroring the C#
 // PathComparer. Windows paths are case-insensitive, so D:\Music\x and
@@ -19802,7 +19802,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (ShouldRetryUnderDecode(features?.AnalyzedLengthSec, refDurSec, DecodeCoverageMinFraction)
                     && _ffmpegPath.Value != null)
                 {
-                    var wavPath = DownmixToStereo(readPath);
+                    var wavPath = DownmixToStereo(readPath, ct);
                     if (wavPath != null)
                     {
                         try
@@ -28617,10 +28617,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// Downmix a multi-channel audio file to stereo using ffmpeg.
         /// Returns path to temp WAV file, or null on failure. Caller must delete the temp file.
         /// </summary>
-        static string? DownmixToStereo(string audioPath)
+        internal static string? DownmixToStereo(string audioPath, CancellationToken ct)
         {
             var ffmpeg = _ffmpegPath.Value;
-            if (ffmpeg == null) return null;
+            if (ffmpeg == null || ct.IsCancellationRequested) return null;
 
             // Into the STAGE DIR, not %TEMP% (I-3). The startup sweep deletes
             // truedat_stereo_*.wav, and while the producer hard-coded %TEMP% a second
@@ -28649,11 +28649,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 DisableEcoQos(proc.Handle);
                 var stdoutTask = proc.StandardOutput.ReadToEndAsync();
                 var stderrTask = proc.StandardError.ReadToEndAsync();
-                var downmixWait = WaitForConversion(proc, audioPath);
+                var downmixWait = WaitForConversion(proc, audioPath, ct);
                 if (downmixWait != SubprocessWait.Outcome.Exited)
                 {
                     try { proc.Kill(); proc.WaitForExit(5000); } catch { }
-                    Console.Error.WriteLine(downmixWait == SubprocessWait.Outcome.Overran
+                    if (downmixWait != SubprocessWait.Outcome.Cancelled) Console.Error.WriteLine(downmixWait == SubprocessWait.Outcome.Overran
                         ? $"  WARNING: downmix to stereo stopped — it ran longer than the track could last  [{Path.GetFileName(audioPath)}]"
                         : $"  WARNING: downmix to stereo stalled (no progress for {EssentiaPollSeconds * EssentiaStallIdlePolls} s)  [{Path.GetFileName(audioPath)}]");
                     try { File.Delete(tempPath); } catch { }
@@ -28728,7 +28728,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             string sampleFmt = depth == 16 ? "s16" : "s32";
             string bitsArg = depth == 24 ? "-bits_per_raw_sample 24 " : "";
 
-            try { var dir = Path.GetDirectoryName(outputPath); if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir); } catch { }
+            // Written under another name and renamed when it is whole, so a run that fails leaves a file already there as it was.
+            string part;
+            try
+            {
+                string from = Path.GetFullPath(inputPath), to = Path.GetFullPath(outputPath);
+                if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.Error.WriteLine("Error: --transcode-out names the source file itself. Give another name.");
+                    return Failure.ExitFor(Failure.Kind.Refused);
+                }
+                part = Path.Combine(Path.GetDirectoryName(to) ?? ".", $"{Path.GetFileNameWithoutExtension(to)}.{Guid.NewGuid():N}.part{Path.GetExtension(to)}");   // the extension is how ffmpeg picks the container
+                Directory.CreateDirectory(Path.GetDirectoryName(to) ?? ".");
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Error: transcode failed: {ex.Message}");
+                return RefusedExitFor(ex);
+            }
 
             Console.WriteLine($"Transcoding: {inputPath}");
             Console.WriteLine($"  -> {outputPath}");
@@ -28737,7 +28754,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpeg,
-                Arguments = $"-i {PathHelper.QuoteArg(inputPath)} -c:a flac -compression_level {compressionLevel} -ar {rate} -sample_fmt {sampleFmt} {bitsArg}-y {PathHelper.QuoteArg(outputPath)}",
+                Arguments = $"-i {PathHelper.QuoteArg(inputPath)} -c:a flac -compression_level {compressionLevel} -ar {rate} -sample_fmt {sampleFmt} {bitsArg}-y {PathHelper.QuoteArg(part)}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -28767,20 +28784,25 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Console.Error.WriteLine($"ffmpeg exit {proc.ExitCode}:\n{tail}");
                     return proc.ExitCode == 0 ? 1 : proc.ExitCode;
                 }
-                if (!File.Exists(outputPath))
+                if (!File.Exists(part))
                 {
                     Console.Error.WriteLine("Error: ffmpeg reported success but output file is missing.");
                     return 1;
                 }
+                if (File.Exists(outputPath)) File.Replace(part, outputPath, null); else File.Move(part, outputPath);
                 Console.WriteLine($"OK ({new FileInfo(outputPath).Length / 1024} KB)");
                 return 0;
             }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error: transcode failed: {ex.Message}");
-                return 1;
+                return ExitForCause(ex);
             }
-            finally { KeepAwakeRelease(); }
+            finally
+            {
+                KeepAwakeRelease();
+                try { File.Delete(part); } catch { }
+            }
         }
 
         /// <summary>ffprobe codec_name values that are lossless and worth re-encoding to FLAC
@@ -30669,6 +30691,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
+        /// <summary>One row of the errors file; its numbers have a decimal point on every computer.</summary>
+        internal static string ErrorsCsvRow(string error, string artist, string title, string filePath, double sizeMb, double durationSecs, string failedComponents)
+            => FormattableString.Invariant($"{CsvEscape(error)},{CsvEscape(artist)},{CsvEscape(title)},{CsvEscape(filePath)},{sizeMb:F1},{durationSecs:F1},{CsvEscape(failedComponents)}");
+
         static void AppendError(string errorsPath, string filePath, string artist, string title,
             string error, double sizeMb, double durationSecs, string failedComponents, object lockObj)
         {
@@ -30689,7 +30715,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                             // exception) — "no silent failures". Old files lack the column;
                             // readers key by header, and the loader only reads Error+FilePath.
                             if (needsHeader) writer.WriteLine("Error,Artist,Title,FilePath,SizeMB,Duration,FailedComponents");
-                            writer.WriteLine($"{CsvEscape(error)},{CsvEscape(artist)},{CsvEscape(title)},{CsvEscape(filePath)},{sizeMb:F1},{durationSecs:F1},{CsvEscape(failedComponents)}");
+                            writer.WriteLine(ErrorsCsvRow(error, artist, title, filePath, sizeMb, durationSecs, failedComponents));
                         }
                         return;
                     }
@@ -32632,7 +32658,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // Multi-channel files: downmix to stereo and retry
             if (result.Features == null && result.Error != null && result.Error.Contains("more than 2 channels"))
             {
-                var stereoPath = DownmixToStereo(audioPath);
+                var stereoPath = DownmixToStereo(audioPath, ct);
                 if (stereoPath != null)
                 {
                     try
@@ -32667,7 +32693,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (result.Features == null && result.Error != null
                 && (result.Error.Contains("Unsupported codec") || result.Error.Contains("pcmMetadata")))
             {
-                var wavPath = DownmixToStereo(audioPath);
+                var wavPath = DownmixToStereo(audioPath, ct);
                 if (wavPath != null)
                 {
                     try

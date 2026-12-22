@@ -414,7 +414,7 @@ function bytes(n){if(!n)return '0 B';const u=['B','KB','MB','GB','TB'];let i=0,x
 function hms(s){if(s==null||s<0)return '—';s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+'h'+String(m).padStart(2,'0')+'m':(m?m+'m'+String(s%60).padStart(2,'0')+'s':s+'s');}
 function num(n){return(n==null?0:n).toLocaleString();}
 function folderOf(p){const i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));return i<0?p:p.slice(0,i);}
-function folderUrl(p){return 'file:///'+encodeURI(p.replace(/\\/g,'/'));}
+function folderUrl(p){return 'file:///'+encodeURI(p.replace(/\\/g,'/')).replace(/#/g,'%23').replace(/\?/g,'%3F');}
 // Ancestor fragments for a path, leaf-first: \Leaf\** , \Parent\** , ... so the operator
 // names the subtree to exclude rather than the page guessing a level.
 function ancestors(p){const parts=folderOf(p).split(/[\\/]/).filter(Boolean);const out=[];for(let i=parts.length-1;i>=1;i--)out.push('\\'+parts[i]+'\\**');return out;}

@@ -211,6 +211,15 @@ namespace Truedat
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096);
             var buf = new byte[4];
             if (fs.Read(buf, 0, 4) < 4) return null;
+            if (buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3')
+            {
+                // An ID3v2 tag in front of the FLAC: ten bytes, the tag's stated size, and ten more when it has a footer.
+                var rest = new byte[6];
+                if (fs.Read(rest, 0, 6) < 6) return null;
+                int size = ((rest[2] & 0x7F) << 21) | ((rest[3] & 0x7F) << 14) | ((rest[4] & 0x7F) << 7) | (rest[5] & 0x7F);
+                fs.Seek(10L + size + ((rest[1] & 0x10) != 0 ? 10 : 0), SeekOrigin.Begin);
+                if (fs.Read(buf, 0, 4) < 4) return null;
+            }
             if (buf[0] != 'f' || buf[1] != 'L' || buf[2] != 'a' || buf[3] != 'C') return null;
 
             var hdr = new byte[4];
@@ -236,7 +245,7 @@ namespace Truedat
         static byte[]? ReadMp3(string path)
         {
             byte[] tagData;
-            bool syncsafeFrames;
+            bool syncsafeFrames, extendedHeader;
 
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096))
             {
@@ -246,6 +255,7 @@ namespace Truedat
                 int version = hdr[3];
                 if (version != 3 && version != 4) return null;
                 syncsafeFrames = (version == 4);
+                extendedHeader = (hdr[5] & 0x40) != 0;
                 // Tag size is a syncsafe int28 (7 bits per byte)
                 int tagSize = (hdr[6] << 21) | (hdr[7] << 14) | (hdr[8] << 7) | hdr[9];
                 if (tagSize <= 0 || tagSize > 64 * 1024 * 1024) return null;
@@ -259,16 +269,26 @@ namespace Truedat
                 }
             }
 
-            return WalkId3FramesForSmfm(tagData, syncsafeFrames);
+            return WalkId3FramesForSmfm(tagData, syncsafeFrames, extendedHeader);
         }
 
         /// <summary>Walks the ID3v2 frame list in <paramref name="tagData"/> (the tag body, after the
         /// 10-byte ID3 header), returning the SMFM GEOB object or null. Shared by the MP3 reader and
         /// the M4A reader (which finds an ID3v2 tag embedded in an MP4 ID32 box). <paramref name="syncsafeFrames"/>
-        /// selects ID3v2.4 syncsafe frame sizes vs ID3v2.3 plain sizes. Never throws.</summary>
-        static byte[]? WalkId3FramesForSmfm(byte[] tagData, bool syncsafeFrames)
+        /// selects ID3v2.4 syncsafe frame sizes vs ID3v2.3 plain sizes; <paramref name="extendedHeader"/> says the frames
+        /// start after an extended header, whose stated size counts its own four size bytes in ID3v2.4 and not in 2.3. Never throws.</summary>
+        static byte[]? WalkId3FramesForSmfm(byte[] tagData, bool syncsafeFrames, bool extendedHeader)
         {
             int p = 0;
+            if (extendedHeader)
+            {
+                if (tagData.Length < 4) return null;
+                long size = syncsafeFrames
+                    ? (tagData[0] << 21) | (tagData[1] << 14) | (tagData[2] << 7) | tagData[3]
+                    : 4L + (((uint)tagData[0] << 24) | ((uint)tagData[1] << 16) | ((uint)tagData[2] << 8) | tagData[3]);
+                if (size > tagData.Length) return null;
+                p = (int)size;
+            }
             while (p + 10 <= tagData.Length)
             {
                 if (tagData[p] == 0) break; // padding
@@ -354,7 +374,7 @@ namespace Truedat
             }
             if (read < tagSize) return null;
 
-            return WalkId3FramesForSmfm(tagData, syncsafeFrames);
+            return WalkId3FramesForSmfm(tagData, syncsafeFrames, (hdr[5] & 0x40) != 0);
         }
 
         struct Mp4Box { public string Type; public long PayloadStart; public long PayloadEnd; }
@@ -561,7 +581,7 @@ namespace Truedat
                 // Length at p+16, big-endian uint32
                 int plen = (payload[p + 16] << 24) | (payload[p + 17] << 16)
                          | (payload[p + 18] << 8)  |  payload[p + 19];
-                if (p + 20 + plen > payload.Length) break;
+                if (plen < 0 || plen > payload.Length - p - 20) break;   // by subtraction: a stated length near 2^31 overflows the sum
 
                 var blockData = new byte[plen];
                 Buffer.BlockCopy(payload, p + 20, blockData, 0, plen);

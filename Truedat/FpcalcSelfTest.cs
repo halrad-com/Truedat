@@ -17,9 +17,31 @@ namespace Truedat
             {
                 Directory.CreateDirectory(root);
                 using (StoreLog.Quiet()) { Stored(assert, root); Packed(assert, root); }
+                Limited(assert, root);
             }
             catch (Exception ex) { assert(false, "chromaprint: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool QueryInformationJobObject(IntPtr job, int infoClass, byte[] info, int size, IntPtr returned);
+
+        /// <summary>fpcalc runs in the job that holds the CPU limit, as every other tool does.</summary>
+        static void Limited(Action<bool, string> assert, string root)
+        {
+            if (Fpcalc.Path == null) { Console.WriteLine("  NOT RUN  chromaprint: the CPU limit needs fpcalc.exe beside the test binary"); return; }
+            var tone = Path.Combine(root, "tone.wav");
+            SafeWriteSelfTest.WriteTone(tone);
+            var was = Program._jobHandle;
+            var info = new byte[48];   // JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: four 8-byte times, then page faults, then processes ever in the job
+            try
+            {
+                Program._jobHandle = Program.CreateJobObject(IntPtr.Zero, null);
+                Fpcalc.Run(tone, out _);
+                bool read = QueryInformationJobObject(Program._jobHandle, 1, info, info.Length, IntPtr.Zero);
+                assert(read && BitConverter.ToInt32(info, 36) >= 1, $"chromaprint: fpcalc runs under the CPU limit ({BitConverter.ToInt32(info, 36)} processes in the limited job)");
+            }
+            finally { Program._jobHandle = was; }
         }
 
         static void Output(Action<bool, string> assert)

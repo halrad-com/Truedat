@@ -131,3 +131,13 @@ for (const provisional of [false, true]) {
         assert.deepEqual(await reopened.playlist(), ['B/01.mp3', 'B/02.mp3']);
     });
 }
+
+const preview = fs.readFileSync(path.join(__dirname, '../../Truedat/PreviewWriter.cs'), 'utf8');
+for (const [name, source] of [['duplicate review', script], ['preview', preview]]) {
+    test('the ' + name + ' page links to a folder with # or ? in its name', () => {
+        const folderUrl = vm.runInNewContext('(' + source.match(/^function folderUrl\(p\)\{.*\}$/m)[0].replace(/""/g, '"') + ')');
+        const url = new URL(folderUrl('D:\\Music\\#1 Hits?\\100% café'));
+        assert.equal(url.hash + url.search, '');
+        assert.equal(decodeURIComponent(url.pathname), '/D:/Music/#1 Hits?/100% café');
+    });
+}

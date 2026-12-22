@@ -24,7 +24,7 @@ namespace Truedat
                 foreach (var (name, test) in new (string, Action<Action<bool, string>, string>)[]
                 {
                     ("numbered", Numbered), ("held", Held), ("review", Review), ("store", StoreVerbs), ("adopt", Adopt), ("clear", Clear),
-                    ("ladder", Ladder), ("convert", Convert), ("small", Small),
+                    ("ladder", Ladder), ("convert", Convert), ("transcode", Transcode), ("downmix", Downmix), ("small", Small),
                 })
                 {
                     var dir = Path.Combine(root, name);
@@ -215,8 +215,51 @@ namespace Truedat
             }
         }
 
+        static void Transcode(Action<bool, string> assert, string dir)
+        {
+            if (!File.Exists(Path.Combine(Path.GetDirectoryName(Exe) ?? ".", "ffmpeg.exe")))
+            { Console.WriteLine("  NOT RUN  verb: --transcode needs ffmpeg.exe beside the test binary"); return; }
+            string input = Path.Combine(dir, "in.wav"), output = Path.Combine(dir, "out.flac");
+            SafeWriteSelfTest.WriteTone(input);
+            string Run(string args, out int code) => ListRecordSelfTest.RunChild(Exe, dir, $"--no-config --transcode {Q(input)} {args}", out code);
+
+            File.WriteAllText(output, "the file from before");
+            var log = Run($"--transcode-out {Q(output)} --bit-depth 16 --sample-rate 2000000", out int exit);   // a rate FLAC cannot hold
+            assert(exit != 0 && File.ReadAllText(output) == "the file from before" && Directory.GetFiles(dir).Length == 2,
+                $"verb: a --transcode that fails leaves the file already there, and no part of its own (exit {exit}, {new FileInfo(output).Length} bytes, {Directory.GetFiles(dir).Length} files)");
+
+            log = Run($"--transcode-out {Q(output)} --bit-depth 16", out exit);
+            var head = File.ReadAllBytes(output);
+            assert(exit == 0 && head.Length > 4 && head[0] == 'f' && head[1] == 'L' && Directory.GetFiles(dir).Length == 2, $"verb: one that works replaces it (exit {exit}, {Directory.GetFiles(dir).Length} files) {(exit == 0 ? "" : log)}");
+
+            var before = File.ReadAllBytes(input);
+            log = Run($"--transcode-out {Q(Path.Combine(dir, "IN.wav"))} --bit-depth 16", out exit);
+            assert(exit == Refused && File.ReadAllBytes(input).SequenceEqual(before), $"verb: --transcode onto its own source is refused (exit {exit})");
+        }
+
+        static void Downmix(Action<bool, string> assert, string dir)
+        {
+            var tone = Path.Combine(dir, "tone.wav");
+            SafeWriteSelfTest.WriteTone(tone);
+            var made = Program.DownmixToStereo(tone, System.Threading.CancellationToken.None);
+            if (made == null) { Console.WriteLine("  NOT RUN  verb: stopping a downmix needs ffmpeg.exe beside the test binary"); return; }
+            File.Delete(made);
+            made = Program.DownmixToStereo(tone, new System.Threading.CancellationToken(true));
+            assert(made == null, "verb: a downmix does not run on once the scan is stopped");
+            if (made != null) File.Delete(made);
+        }
+
         static void Small(Action<bool, string> assert, string dir)
         {
+            var culture = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+                var line = Program.ErrorsCsvRow("bad file", "A", "T", @"D:\a.wav", 1.5, 2.25, "essentia");
+                assert(line.Split(',').Length == 7 && line.Contains(",1.5,"), $"verb: a row of the errors file has seven fields whatever the computer's number format ({line})");
+            }
+            finally { System.Threading.Thread.CurrentThread.CurrentCulture = culture; }
+
             var row = Program.HashErrorRow(@"D:\a.wav", "Illegal characters.\r\nParameter name: path\tx");
             assert(row == "D:\\a.wav\tIllegal characters. Parameter name: path x", $"verb: an error over several lines is one row of the --hash-only error table ({row.Replace("\n", "\\n")})");
 
