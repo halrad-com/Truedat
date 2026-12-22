@@ -4230,7 +4230,7 @@ namespace Truedat
                     int walkExit = 0;
                     Environment.ExitCode = RunStoreBackedVerb("backfill", "--verify --backfill", verifyPath!,
                         () => walkExit = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));   // store-v3 T06
-                    FinishChromaprintBackfill(walkExit);   // after the verb has closed the store
+                    Environment.ExitCode = ExitAfterBackfill(Environment.ExitCode, FinishChromaprintBackfill(walkExit));   // after the verb has closed the store
                 }
                 else
                     Environment.ExitCode = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal);
@@ -4689,6 +4689,16 @@ namespace Truedat
                     {
                         Console.WriteLine($"  (exclusion rules unreadable, so no prune count: {statsExclErr})");
                         statsExclusions = null;
+                    }
+                    else
+                    {
+                        // The same rules --prune-excluded acts on, playlists included, so the two counts agree.
+                        statsExclusions = ApplyExcludePlaylist(statsExclusions, Path.GetDirectoryName(statsExclFile) ?? ".", out _, out _, out _, out var statsListErr);
+                        if (statsListErr != null)
+                        {
+                            Console.WriteLine($"  (an exclusion playlist is unreadable, so no prune count: {statsListErr})");
+                            statsExclusions = null;
+                        }
                     }
                 }
                 ReportCatalog(statsPath!, statsTracks.Values, statsDetailThreshold, null, null, statsExclusions);
@@ -11907,11 +11917,16 @@ namespace Truedat
 
         /// <summary>After the walk: writes what the backfill computed into the store. A run that refused because the library went
         /// away (exit 3) writes nothing, like the rest of that run.</summary>
-        static void FinishChromaprintBackfill(int verifyExit)
+        /// <summary>A backfill whose last store write failed ends with that failure's code. A walk that had already failed keeps its own.</summary>
+        internal static int ExitAfterBackfill(int walk, Exception? writeFailure)
+            => writeFailure == null || (walk != 0 && walk != VerifyFoundExit) ? walk : ExitForCause(writeFailure);
+
+        internal static Exception? FinishChromaprintBackfill(int verifyExit)
         {
+            Exception? failed = null;
             var lacking = _chromaprintLacking;
             _chromaprintLacking = null;
-            if (_storePath == null || verifyExit == 3) { _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear(); _smfmBackfilled.Clear(); return; }
+            if (_storePath == null || verifyExit == 3) { _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear(); _smfmBackfilled.Clear(); return null; }
             if (_smfmBackfilled.Count > 0)
             {
                 try
@@ -11919,7 +11934,7 @@ namespace Truedat
                     int changed = global::Truedat.Store.SmfmStore.WriteByPath(_storePath, _smfmBackfilled);
                     if (changed > 0) Console.WriteLine($"SMFM: the store's blocks were updated for {changed:N0} file(s)");
                 }
-                catch (Exception ex) { Console.WriteLine($"ERROR: the SMFM blocks were not written to the store: {ex.Message}"); }
+                catch (Exception ex) { failed ??= ex; Console.WriteLine($"ERROR: the SMFM blocks were not written to the store: {ex.Message}"); }
                 _smfmBackfilled.Clear();
             }
             if (_tagFactsBackfilled.Count > 0)
@@ -11929,15 +11944,16 @@ namespace Truedat
                     int changed = global::Truedat.Store.TagFactStore.WriteByPath(_storePath, _tagFactsBackfilled);
                     if (changed > 0) Console.WriteLine($"Tags: what {changed:N0} file(s) declare was updated in the store");
                 }
-                catch (Exception ex) { Console.WriteLine($"ERROR: what the files' tags declare was not written to the store: {ex.Message}"); }
+                catch (Exception ex) { failed ??= ex; Console.WriteLine($"ERROR: what the files' tags declare was not written to the store: {ex.Message}"); }
                 _tagFactsBackfilled.Clear();
             }
-            if (lacking == null) return;
+            if (lacking == null) return failed;
             int written = 0;
             try { if (_chromaprintBackfilled.Count > 0) written = global::Truedat.Store.ChromaprintStore.WriteByPath(_storePath, _chromaprintBackfilled, "backfill"); }
-            catch (Exception ex) { Console.WriteLine($"ERROR: the fingerprints were not written to the store: {ex.Message}"); _chromaprintBackfilled.Clear(); return; }
+            catch (Exception ex) { failed ??= ex; Console.WriteLine($"ERROR: the fingerprints were not written to the store: {ex.Message}"); _chromaprintBackfilled.Clear(); return failed; }
             Console.WriteLine($"Fingerprints: {written:N0} computed and written to the store; {lacking.Count - written:N0} file(s) still have none");
             _chromaprintBackfilled.Clear();
+            return failed;
         }
 
         /// <summary>Identity-tier backfill (Tier A fileMd5, Tier B whole fingerprint.v1,
@@ -12218,7 +12234,7 @@ namespace Truedat
             timing.NoteFileSize("catalog out", outputPath);
             timing.NoteFileSize("sidecar", Path.ChangeExtension(outputPath, ".mbxs"));
 
-            MergeShardLedgers(sources, outputPath, timing, phase);
+            MergeShardLedgers(sources, outputPath, mergedTracks, timing, phase);
 
             timing.Report();
             Console.WriteLine();
@@ -12249,13 +12265,24 @@ namespace Truedat
         /// dropping a shard's records would leave a merged ledger that looks complete and is
         /// not, which is exactly the failure mode this whole artefact exists to remove.
         /// </summary>
-        static void MergeShardLedgers(List<string> sources, string outputPath,
+        /// <summary>The review list a merge writes: every shard's, over the one already there. A failure already listed leaves
+        /// when the merged catalog holds the file; what a person decided stays.</summary>
+        internal static ReviewLedger FoldReviewLists(ReviewLedger there, IEnumerable<ReviewLedger> shards, Func<string, bool> inMergedCatalog)
+        {
+            var merged = new ReviewLedger();
+            merged.MergeFrom(there);
+            foreach (var r in there.Records)
+                if (r.State != ReviewState.Ignore && inMergedCatalog(r.Path)) merged.Remove(r.Path);
+            foreach (var shard in shards) merged.MergeFrom(shard);
+            return merged;
+        }
+
+        static void MergeShardLedgers(List<string> sources, string outputPath, JsonObject mergedTracks,
             PhaseReport timing, Stopwatch phase)
         {
             try
             {
-                var merged = new ReviewLedger();
-                int found = 0;
+                var shards = new List<ReviewLedger>();
                 var unreadable = new List<string>();
                 foreach (var source in sources)
                 {
@@ -12268,22 +12295,29 @@ namespace Truedat
                     if (!File.Exists(candidate)) continue;
                     var shard = ReviewLedger.Load(candidate, out var shardErr);
                     if (shardErr != null) { unreadable.Add($"{Path.GetFileName(candidate)}: {shardErr}"); continue; }
-                    merged.MergeFrom(shard);
-                    found++;
+                    shards.Add(shard);
                 }
 
                 foreach (var u in unreadable)
                     Console.Error.WriteLine($"WARNING: shard ledger unreadable, its records are NOT in the merge — {u}");
 
-                if (found == 0) return;
+                if (shards.Count == 0) return;
 
                 phase.Restart();
                 var outDir = Path.GetDirectoryName(Path.GetFullPath(outputPath)) ?? ".";
                 var mergedPath = Path.Combine(outDir, ReviewLedger.FileName);
+                var there = ReviewLedger.Load(mergedPath, out var thereErr);
+                if (thereErr != null)
+                {
+                    Console.Error.WriteLine($"WARNING: {mergedPath} could not be read, so it was left as it is and the shards' records are not in it: {thereErr}");
+                    return;
+                }
+                var listed = new HashSet<string>(mergedTracks.Select(t => t.Key), PathComparer.Instance);
+                var merged = FoldReviewLists(there, shards, listed.Contains);
                 if (SaveReviewLedger(merged, mergedPath, out var saveErr))
                 {
                     timing.Mark("merge review ledgers", phase);
-                    Console.WriteLine($"Review:     {merged.Count:N0} records merged from {found} shard ledger(s)"
+                    Console.WriteLine($"Review:     {merged.Count:N0} records after merging {shards.Count} shard ledger(s)"
                                       + (merged.NeedsReviewCount > 0 ? $", {merged.NeedsReviewCount:N0} need review" : ""));
                 }
                 else
@@ -20344,6 +20378,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TagReadSelfTest.Run(Assert);
             SameFileSelfTest.Run(Assert);
             ScanEndSelfTest.Run(Assert);
+            ReviewKeptSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 

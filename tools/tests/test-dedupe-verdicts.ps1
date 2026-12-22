@@ -303,6 +303,40 @@ Assert ($unknownEntry.Count -eq 1) 'unknown-verdict: skip-unknown-verdict plan e
 Assert ($null -eq $unknownEntry[0].from -and $null -eq $unknownEntry[0].to) 'unknown-verdict: plan entry carries null from/to (no path to act on)'
 Assert (($warnRecords.Count -ge 1) -and ($warnRecords[0].Message -like "*$keyBad*") -and ($warnRecords[0].Message -like '*reslove*')) 'unknown-verdict: warning names the offending key and the bad verdict value'
 
+# ── The keeper must be one of the group's copies, in a file that has not changed ──
+# The names hold what PowerShell reads specially: square brackets, and letters outside ASCII in a file without a BOM.
+$noBom = New-Object System.Text.UTF8Encoding($false)
+$accent = 'caf' + [char]0xE9
+$case = Join-Path $work 'keeper'
+$caseRoot = Join-Path $case 'lib'
+function Invoke-Case([string]$name, $members, [string]$keepPath, [string[]]$files) {
+    $dir = Join-Path $caseRoot $name
+    [IO.Directory]::CreateDirectory($dir) | Out-Null
+    foreach ($f in $files) { [IO.File]::WriteAllText((Join-Path $dir $f), 'x') }
+    $man = Join-Path $case "$name.json"; $ver = Join-Path $case "$name.verdicts.json"
+    [IO.File]::WriteAllText($man, (@{ groups = @(@{ key='k'; tier='exact'; members=$members }) } | ConvertTo-Json -Depth 8), $noBom)
+    [IO.File]::WriteAllText($ver, (@{ verdicts = @(@{ key='k'; tier='exact'; verdict='resolve'; keepPath=$keepPath }) } | ConvertTo-Json -Depth 8), $noBom)
+    & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver -ManifestRoot 'R:\lib' -Root $caseRoot -Apply
+}
+$p = Invoke-Case 'stale' @(@{path='R:\lib\stale\b.flac'}, @{path='R:\lib\stale\c.flac'}) 'R:\lib\stale\a.flac' @('a.flac','b.flac','c.flac')
+Assert ((Test-Path (Join-Path $caseRoot 'stale\b.flac')) -and (Test-Path (Join-Path $caseRoot 'stale\c.flac'))) 'keeper: a keeper that is no longer in the group moves none of its copies'
+Assert (@($p | Where-Object { $_.action -eq 'skip-keeper-not-in-group' }).Count -eq 1) 'keeper: and the plan says why'
+
+$p = Invoke-Case 'changed' @(@{path='R:\lib\changed\a.flac';fileState='updated'}, @{path='R:\lib\changed\b.flac';fileState='matched'}) 'R:\lib\changed\a.flac' @('a.flac','b.flac')
+Assert (Test-Path (Join-Path $caseRoot 'changed\b.flac')) 'keeper: a keeper that changed since its analysis moves none of its copies'
+Assert (@($p | Where-Object { $_.action -eq 'skip-file-changed' }).Count -eq 1) 'keeper: and the plan says the file changed'
+
+$p = Invoke-Case 'loser' @(@{path='R:\lib\loser\a.flac';fileState='matched'}, @{path='R:\lib\loser\b.flac';fileState='updated'}, @{path='R:\lib\loser\c.flac';fileState='matched'}) 'R:\lib\loser\a.flac' @('a.flac','b.flac','c.flac')
+Assert ((Test-Path (Join-Path $caseRoot 'loser\b.flac')) -and -not (Test-Path (Join-Path $caseRoot 'loser\c.flac'))) 'copies: one that changed since its analysis stays, and an unchanged one is moved'
+
+$p = Invoke-Case 'names' @(@{path="R:\lib\names\$accent [live].flac"}, @{path="R:\lib\names\$accent [live] (1).flac"}) "R:\lib\names\$accent [live].flac" @("$accent [live].flac","$accent [live] (1).flac")
+Assert ((Test-Path -LiteralPath (Join-Path $caseRoot "names\$accent [live].flac")) -and -not (Test-Path -LiteralPath (Join-Path $caseRoot "names\$accent [live] (1).flac"))) 'names: brackets and accents are read as they are written'
+
+$man = Join-Path $case 'names.json'; $ver = Join-Path $case 'fresh [1].verdicts.json'
+& (Join-Path $tools 'init-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver
+& (Join-Path $tools 'init-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver
+Assert ((Test-Path -LiteralPath $ver) -and ([IO.File]::ReadAllText($man).Contains($accent))) 'names: init writes a verdict file whose own name has brackets, twice'
+
 Write-Host ''
 if ($script:failures -gt 0) { Write-Host "$($script:failures) FAILURES" -ForegroundColor Red; exit 1 }
 Write-Host 'ALL PASS'; exit 0

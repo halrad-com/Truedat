@@ -261,11 +261,12 @@ namespace Truedat
             {
                 var obj = new JsonObject
                 {
-                    ["kind"] = r.Kind == ExclusionKind.Folder ? "folder" : r.Kind == ExclusionKind.Genre ? "genre" : "file",
+                    ["kind"] = r.Kind == ExclusionKind.Folder ? "folder" : r.Kind == ExclusionKind.Genre ? "genre" : r.Kind == ExclusionKind.Playlist ? "playlist" : "file",
                     ["action"] = r.Action == ExclusionAction.Include ? "include" : "exclude",
                 };
                 if (r.Kind == ExclusionKind.Folder) obj["pattern"] = r.Value;
                 else if (r.Kind == ExclusionKind.Genre) obj["value"] = r.Value;
+                else if (r.Kind == ExclusionKind.Playlist) obj["playlist"] = r.Value;
                 else obj["path"] = r.Value;
                 if (!string.IsNullOrEmpty(r.Sha)) obj["audioStreamSha256"] = r.Sha;
                 if (!string.IsNullOrEmpty(r.Note)) obj["note"] = r.Note;

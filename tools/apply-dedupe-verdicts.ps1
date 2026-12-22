@@ -14,6 +14,11 @@
      move                  - loser present in root, planned/executed move to quarantine
      skip-already-moved    - loser already in quarantine (or absent both places); nothing to do
      skip-keeper-missing   - resolve verdict but the keeper path isn't on disk; group skipped
+     skip-keeper-not-in-group - the keeper is on disk but is not one of the group's copies, so nothing
+                             says it holds the same audio; group skipped
+     skip-file-changed     - the manifest says the file changed since its analysis (fileState
+                             'updated') or could not be read ('error'), so it may no longer be a
+                             copy. The keeper: group skipped. Another copy: that copy stays
      skip-single-copy      - fewer than 2 copies present in root and no loser in quarantine
      conflict-dest-exists  - quarantine destination already occupied by a different file;
                              move is REFUSED to avoid clobbering it (from=root path, to=quarantine path)
@@ -35,8 +40,9 @@ function Re-Root([string]$path) {
     if (-not $path.StartsWith($mr, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
     return (Join-Path $Root $path.Substring($mr.Length))
 }
-$m = Get-Content -Path $Manifest -Raw | ConvertFrom-Json
-$v = Get-Content -Path $Verdicts -Raw | ConvertFrom-Json
+$m = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+$v = Get-Content -LiteralPath $Verdicts -Raw -Encoding UTF8 | ConvertFrom-Json
+$changedStates = @('updated', 'error')
 $byKey = @{}; foreach ($e in $v.verdicts) { $byKey[$e.key] = $e }
 $plan = New-Object System.Collections.ArrayList
 $stats = @{ resolve=0; expected=0; uncurated=0; moves=0; skipped=0; conflicts=0; unknownVerdicts=0 }
@@ -52,8 +58,17 @@ foreach ($g in $m.groups) {
     }
     $stats.resolve++
     $keep = Re-Root $e.keepPath
-    if (-not $keep -or -not (Test-Path $keep)) {
+    if (-not $keep -or -not (Test-Path -LiteralPath $keep)) {
         [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$e.keepPath; to=$null; action='skip-keeper-missing' })
+        $stats.skipped++; continue
+    }
+    $keeperMember = @($g.members | Where-Object { (Re-Root $_.path) -eq $keep })
+    if ($keeperMember.Count -eq 0) {
+        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$e.keepPath; to=$null; action='skip-keeper-not-in-group' })
+        $stats.skipped++; continue
+    }
+    if ($changedStates -contains $keeperMember[0].fileState) {
+        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$e.keepPath; to=$null; action='skip-file-changed' })
         $stats.skipped++; continue
     }
 
@@ -68,16 +83,16 @@ foreach ($g in $m.groups) {
         $tp = Re-Root $mem.path
         if (-not $tp) { continue }
         $isKeep = ($tp -eq $keep)
-        $inRoot = Test-Path $tp
+        $inRoot = Test-Path -LiteralPath $tp
         if ($inRoot) { $presentInRootCount++ }
         $qp = $null; $inQuarantine = $false
         if (-not $isKeep) {
             $rel = $tp.Substring(($Root.TrimEnd('\') + '\').Length)
             $qp = Join-Path $QuarantineRoot $rel
-            $inQuarantine = Test-Path $qp
+            $inQuarantine = Test-Path -LiteralPath $qp
             if ($inQuarantine) { $anyLoserInQuarantine = $true }
         }
-        [void]$classified.Add([pscustomobject]@{ tp=$tp; isKeep=$isKeep; inRoot=$inRoot; qp=$qp; inQuarantine=$inQuarantine })
+        [void]$classified.Add([pscustomobject]@{ tp=$tp; isKeep=$isKeep; inRoot=$inRoot; qp=$qp; inQuarantine=$inQuarantine; changed=($changedStates -contains $mem.fileState) })
     }
 
     if ($presentInRootCount -lt 2 -and -not $anyLoserInQuarantine) {
@@ -88,7 +103,12 @@ foreach ($g in $m.groups) {
     foreach ($c in $classified) {
         if ($c.isKeep) { continue }
         if ($c.inRoot) {
-            if (Test-Path $c.qp) {
+            if ($c.changed) {
+                [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$null; action='skip-file-changed' })
+                $stats.skipped++
+                continue
+            }
+            if (Test-Path -LiteralPath $c.qp) {
                 # Quarantine destination is already occupied (e.g. loser was
                 # quarantined on a prior run and a different file has since
                 # reappeared at the same root path). Never overwrite it -
@@ -100,7 +120,7 @@ foreach ($g in $m.groups) {
             [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$c.qp; action='move' })
             $stats.moves++
             if ($Apply) {
-                New-Item -ItemType Directory -Path (Split-Path $c.qp) -Force | Out-Null
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($c.qp)) | Out-Null
                 Move-Item -LiteralPath $c.tp -Destination $c.qp
             }
         } else {
@@ -118,9 +138,9 @@ if ($stats.unknownVerdicts -gt 0) { $summary += (" unknownVerdicts={0}" -f $stat
 Write-Host $summary
 if ($LogCsv) {
     $logDir = Split-Path -Parent $LogCsv
-    if ($logDir -and -not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+    if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
     $stamp = (Get-Date).ToUniversalTime().ToString('o')
     $plan | Select-Object @{n='timestampUtc';e={$stamp}}, @{n='mode';e={$mode}}, key, from, to, action |
-        Export-Csv -Path $LogCsv -NoTypeInformation -Append
+        Export-Csv -LiteralPath $LogCsv -NoTypeInformation -Append -Encoding UTF8
 }
 $plan

@@ -10,10 +10,10 @@ param(
     [Parameter(Mandatory=$true)][string]$Verdicts
 )
 $ErrorActionPreference = 'Stop'
-$m = Get-Content -Path $Manifest -Raw | ConvertFrom-Json
+$m = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $existing = @{}
-if (Test-Path $Verdicts) {
-    $v = Get-Content -Path $Verdicts -Raw | ConvertFrom-Json
+if (Test-Path -LiteralPath $Verdicts) {
+    $v = Get-Content -LiteralPath $Verdicts -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($e in $v.verdicts) { $existing[$e.key] = $e }
 }
 $out = @()
@@ -28,6 +28,6 @@ foreach ($k in $existing.Keys) {
     if (-not ($m.groups | Where-Object { $_.key -eq $k })) { $out += $existing[$k] }
 }
 $doc = [pscustomobject]@{ version = 1; verdicts = $out }
-$doc | ConvertTo-Json -Depth 5 | Set-Content -Path $Verdicts -Encoding UTF8
+$doc | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $Verdicts -Encoding UTF8
 $counts = ($out | Group-Object { if ($null -eq $_.verdict) { 'uncurated' } else { $_.verdict } })
 Write-Host ("init-dedupe-verdicts: entries={0} ({1})" -f $out.Count, (($counts | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' '))
