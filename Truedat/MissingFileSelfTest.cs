@@ -18,6 +18,7 @@ namespace Truedat
             Guard(assert, "fixup target", TestFixupKeepsOwnEntry);
             Guard(assert, "dry run", TestDryRunRefused);
             Guard(assert, "no catalog", TestNoCatalog);
+            Guard(assert, "one file", TestAnalyzeFileExits);
         }
 
         static void Guard(Action<bool, string> assert, string label, Action<Action<bool, string>, string> test)
@@ -132,6 +133,27 @@ namespace Truedat
 
             var two = Child(dir, "--fixup --moods " + Q(catalog) + " --remap " + Q(dir + "=Z:\\one") + " --remap " + Q("Y:\\none=Y:\\two"), out int remap);
             assert(remap == 2 && Same() && two.Contains("--remap"), $"missing file: --fixup with two --remap is refused, not run with the last one (exit {remap}, {(Same() ? "unchanged" : "CHANGED")})");
+        }
+
+        static void TestAnalyzeFileExits(Action<bool, string> assert, string dir)
+        {
+            var catalog = Path.Combine(dir, "mbxmoods.json"); var skipped = Path.Combine(dir, "mbxmoods-skipped.csv"); var record = Path.Combine(dir, "store-result.json");
+            string Analyze(string file, out int exit) => Child(dir, "--analyze-file " + Q(file) + " --moods " + Q(catalog), out exit);
+            string Record() => File.Exists(record) ? File.ReadAllText(record) : "";
+            var offline = Enumerable.Range('A', 26).Select(i => (char)i + @":\").FirstOrDefault(r => !Environment.GetLogicalDrives().Contains(r, StringComparer.OrdinalIgnoreCase));
+            if (offline != null)
+            {
+                Analyze(offline + "x.flac", out int away);
+                assert(away == 3 && !File.Exists(skipped) && Record().Contains("failure:source-unreachable"),
+                    $"missing file: --analyze-file on a drive that does not answer ends with exit 3 and records no skip (exit {away}, skip recorded: {File.Exists(skipped)})");
+            }
+            Analyze(Path.Combine(dir, "gone.flac"), out int gone);
+            assert(gone == 0 && File.Exists(skipped) && File.ReadAllText(skipped).Contains("gone.flac"), $"missing file: --analyze-file on a file that is not there is a skip (exit {gone})");
+
+            if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "essentia_streaming_extractor_music.exe"))) return;
+            var bad = Path.Combine(dir, "bad.mp3"); File.WriteAllBytes(bad, Enumerable.Range(0, 20000).Select(i => (byte)(i * 7 % 251)).ToArray());
+            Analyze(bad, out int failed);
+            assert(failed == 6 && Record().Contains("failure:tracks-failed"), $"missing file: --analyze-file on a file that cannot be decoded ends with exit 6, as a scan of it does (exit {failed})");
         }
 
         static void TestNoCatalog(Action<bool, string> assert, string dir)

@@ -694,7 +694,7 @@ under an id beginning `failure:` — and prints the same sentence.
 | 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. |
 | 4 | A disk ran out of room. The run names each volume it writes to, what of truedat's sits there and how much room was left when it looked. |
 | 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
-| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. |
+| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. With `--analyze-file`, the one file failed and nothing was saved. |
 | 7 | The library's store could not be used. The message says how to rebuild it. |
 | 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. |
 | 130 | Ctrl+C. The analyses that had finished are saved. |

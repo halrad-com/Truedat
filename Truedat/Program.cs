@@ -5315,6 +5315,19 @@ namespace Truedat
                 try { afStat = new FileInfo(analyzeFilePath!); } catch { }
                 if (afStat == null || !afStat.Exists)
                 {
+                    // A drive or share that does not answer says nothing about the file: no skip is recorded.
+                    Exception? afAsked = null;
+                    string afRootWhy = "";
+                    try { _ = File.GetAttributes(ExtendedLengthPath(analyzeFilePath!)); } catch (Exception ex) { afAsked = ex; }
+                    if (AbsentKind(analyzeFilePath!, root => ProbeRootReachable(root, out afRootWhy), afAsked) == Failure.Kind.SourceUnreachable)
+                    {
+                        var afAway = $"Could not reach {analyzeFilePath}. {(afRootWhy.Length > 0 ? afRootWhy : afAsked?.Message ?? "").Trim().TrimEnd('.')}. Nothing was analyzed.";
+                        Console.Error.WriteLine("Error: " + afAway);
+                        global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, afAway);
+                        Failure.Note(Failure.Kind.SourceUnreachable, afAway);
+                        Environment.ExitCode = Failure.ExitFor(Failure.Kind.SourceUnreachable);
+                        return;
+                    }
                     // Missing is a structural skip, not an analysis failure — the same call the
                     // M6 fix made for --file-list, which the very same plugin workflow invokes.
                     // CLAUDE.md:98 requires the skipped.csv row on ALL scan modes, and a piped
@@ -5638,7 +5651,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {afResults.EssentiaError}");
                         global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, "analysis failed: " + afResults.EssentiaError);
-                        Environment.ExitCode = 3;
+                        AnalyzeFileFailed(analyzeFilePath!, $"{analyzeFilePath} could not be analyzed: {afResults.EssentiaError}");
                         return;
                     }
 
@@ -5662,7 +5675,8 @@ namespace Truedat
                         {
                             var comps = string.Join(";", healthFailed);
                             Console.Error.WriteLine($"FAILED: analysis incomplete: {comps}{TagsFailDetail(healthFailed, afTags)}  [{Path.GetFileName(analyzeFilePath)}]");
-                            Environment.ExitCode = 1;
+                            global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, "analysis incomplete: " + comps);
+                            AnalyzeFileFailed(analyzeFilePath!, $"The analysis of {analyzeFilePath} is incomplete: {comps}. Nothing was saved.");
                             return;
                         }
                     }
@@ -9623,6 +9637,15 @@ namespace Truedat
             if (root.Length > 0 && !rootAnswers(root)) return Failure.Kind.SourceUnreachable;
             bool notThere = asked == null || asked is FileNotFoundException || asked is DirectoryNotFoundException;
             return !notThere && (asked is IOException || asked is UnauthorizedAccessException) ? Failure.Kind.SourceUnreachable : Failure.Kind.Refused;
+        }
+
+        /// <summary>--analyze-file could not analyze its file: source unreachable when the file's drive or share has stopped
+        /// answering, otherwise a track that failed, as in any other scan.</summary>
+        static void AnalyzeFileFailed(string file, string sentence)
+        {
+            var kind = AbsentKind(file, root => ProbeRootReachable(root, out _)) == Failure.Kind.SourceUnreachable ? Failure.Kind.SourceUnreachable : Failure.Kind.TracksFailed;
+            Failure.Note(kind, sentence);
+            Environment.ExitCode = Failure.ExitFor(kind);
         }
 
         /// <summary>The one sentence for a selected folder that cannot be scanned.</summary>
@@ -18085,7 +18108,7 @@ namespace Truedat
             => g.NamingStyle != 0 && Math.Sign(NumberedName(path)) != g.NamingStyle;
 
         /// <summary>Pick the recommended keeper in a duplicate group: lossless codec >
-        /// <see cref="IsFakeHires"/> > <see cref="IsPaddedDepth"/> > bitDepth > sampleRate > bitrate
+        /// <see cref="IsFakeHires"/> > <see cref="IsPaddedDepth"/> > (both lossy: bitrate) > bitDepth > sampleRate > bitrate
         /// > HasSmfm > fileSize > folder numbering > shortest path, ordinal compare as the
         /// deterministic final tie-break. Members missing a field rank below members that have it
         /// (missing == 0). Pure annotation — truedat never acts on it.</summary>
