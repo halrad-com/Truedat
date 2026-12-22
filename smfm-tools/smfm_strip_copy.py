@@ -36,6 +36,7 @@ import hashlib
 import os
 import struct
 import sys
+import tempfile
 
 SUPPORTED = {'.flac', '.mp3'}
 KNOWN_UNSUPPORTED = {'.wma': 'ASF Extended Content Description',
@@ -211,6 +212,13 @@ HANDLERS = {
 }
 
 
+def same_file(a, b):
+    """The same file on disk: by its path, whatever its letter case, or through a link."""
+    if os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b)):
+        return True
+    return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
+
+
 def strip_copy(src, dest, force=False):
     """Write a SMFM-free copy of src at dest. Returns True when one was written.
 
@@ -225,7 +233,7 @@ def strip_copy(src, dest, force=False):
     if ext not in HANDLERS:
         print(f"REFUSED {src}: unsupported container {ext or '(none)'}")
         return False
-    if os.path.abspath(src) == os.path.abspath(dest):
+    if same_file(src, dest):
         print(f"REFUSED: dest is the source - this tool never edits in place")
         return False
     if os.path.exists(dest) and not force:
@@ -349,6 +357,26 @@ def self_test():
     clean = _synth_mp3(with_smfm=False)
     check(not mp3_has_smfm(clean), 'mp3: a clean file reports no SMFM')
     check(mp3_strip(clean) == (None, 0), 'mp3: nothing to strip -> no copy')
+
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'song.flac')
+        data = _synth_flac(with_smfm=True)
+        with open(path, 'wb') as f:
+            f.write(data)
+        others = [('itself', path)]
+        if os.path.exists(os.path.join(d, 'SONG.FLAC')):
+            others.append(('itself in other letter case', os.path.join(d, 'SONG.FLAC')))
+        try:
+            os.link(path, os.path.join(d, 'link.flac'))
+            others.append(('a link to itself', os.path.join(d, 'link.flac')))
+        except OSError:
+            pass
+        for name, dest in others:
+            wrote = strip_copy(path, dest, force=True)
+            with open(path, 'rb') as f:
+                same = f.read() == data
+            check(not wrote and same, f'source: a copy onto {name} is refused, even with --force')
+        check(strip_copy(path, os.path.join(d, 'copy.flac')), 'source: a copy to another name is written')
 
     print()
     if failures:

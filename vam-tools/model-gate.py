@@ -155,6 +155,10 @@ def main():
 
     inc = score(load(args.incumbent), labels, resolve)
     cand = score(load(args.candidate), labels, resolve)
+    if cand["n"] < 2:
+        print("GATE: FAIL - %d of %d labels match a track in %s, so nothing was compared; do NOT ship"
+              % (cand["n"], len(labels), args.moods), file=sys.stderr)
+        sys.exit(1)
 
     def row(name, s):
         return "%-12s n=%3d  VAL r=%+.3f rmse=%.3f   ARO r=%+.3f rmse=%.3f" % (
