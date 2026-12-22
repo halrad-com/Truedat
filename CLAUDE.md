@@ -34,7 +34,7 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   create a store. A new store over an existing catalog is seeded from it (`ImportCommand`, no audio read) and the catalog
   is published from it; nothing is analyzed again. If SQLite is unavailable or the seed fails, the scan runs without a
   store and says so; a failed seed deletes its half-built files. `--no-store` / `--no-edges` skip one run. Config
-  `store false` is only the default for a library with no store. Never in a
+  `store false` is only the default for a library with no store; a `--store` typed on the run makes one. Never in a
   per-file mode without `--moods`. A `--chunk` library scan uses its own store:
   `StoreLocation.ShardSuffix` (`ShardSuffixFor`, set once every argument is read) names it `truedat.<host>.db`, and its
   edges file and run record carry the same suffix, so a shard never writes the library's files. `--verify --chunk`
