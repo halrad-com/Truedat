@@ -318,8 +318,8 @@ namespace Truedat
         /// ones. Rotation, never truncation: keepN &lt;= 0 keeps everything. The
         /// transient SaveResults ".bak" (no timestamp) and the live catalog are never
         /// matched — the prefix requires the trailing dot that only timestamped backups
-        /// carry. Returns how many were deleted.</summary>
-        internal static int RotateBackups(string catalogPath, int keepN)
+        /// carry. <paramref name="protect"/> is never deleted. Returns how many were deleted.</summary>
+        internal static int RotateBackups(string catalogPath, int keepN, string? protect = null)
         {
             if (keepN <= 0) return 0;
             var dir = Path.GetDirectoryName(Path.GetFullPath(catalogPath));
@@ -344,9 +344,10 @@ namespace Truedat
             long largest = backups.Max(b => b.Bytes!.Value);
             var keep = new HashSet<string>(backups.Take(keepN).Select(b => b.Path), StringComparer.OrdinalIgnoreCase);
             foreach (var b in backups.Where(b => b.Bytes!.Value * 2 >= largest).Take(keepN)) keep.Add(b.Path);
+            var spared = protect == null ? null : Path.GetFullPath(protect);
 
             int deleted = 0;
-            foreach (var old in backups.Where(b => !keep.Contains(b.Path)))
+            foreach (var old in backups.Where(b => !keep.Contains(b.Path) && !string.Equals(Path.GetFullPath(b.Path), spared, StringComparison.OrdinalIgnoreCase)))
             {
                 try { File.Delete(old.Path); deleted++; } catch { }
             }
@@ -454,6 +455,39 @@ namespace Truedat
                     fs.CopyTo(dest);
                     break;
             }
+        }
+
+        /// <summary>Why the catalog taken out of an archive must not be installed, or null when it may be: it does not read as a catalog
+        /// to its end, or it is not the one the archive's own manifest describes.</summary>
+        internal static string? NotInstallable(string archivePath, string extracted)
+        {
+            try
+            {
+                using var fs = new FileStream(extracted, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                if (!Program.StreamCatalog(fs, (_, __) => { }, new Dictionary<string, string?>())) return "it holds no track list";
+            }
+            catch (Exception ex) when (ex is JsonException || ex is InvalidOperationException || ex is InvalidDataException || ex is FormatException) { return ex.Message.TrimEnd('.'); }
+            var described = ManifestCatalogHash(archivePath);
+            if (described == null) return null;
+            using (var fs = new FileStream(extracted, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+            using (var sha = SHA256.Create())
+                return string.Equals(Hex(sha.ComputeHash(fs)), described, StringComparison.OrdinalIgnoreCase) ? null : "it is not the catalog the archive's manifest describes";
+        }
+
+        /// <summary>The catalog hash a snapshot's manifest records; null for an archive without one.</summary>
+        static string? ManifestCatalogHash(string archivePath)
+        {
+            if (SniffFile(archivePath) != CatalogFormat.Zip) return null;
+            using var zip = ZipFile.OpenRead(archivePath);
+            var entry = zip.GetEntry(ManifestEntryName);
+            if (entry == null || zip.GetEntry(CatalogEntryName) == null) return null;
+            try
+            {
+                using var es = entry.Open();
+                using var doc = JsonDocument.Parse(es);
+                return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("contentSha256", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+            }
+            catch (JsonException) { return null; }
         }
 
         /// <summary>True when a ZIP archive carries an mbxmoods-exclude.json entry.</summary>

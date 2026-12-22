@@ -4306,6 +4306,14 @@ namespace Truedat
                         return 1;
                     }
                 }
+                // --restore OVERWRITES the destination catalog, from a store as well as from a file. Never let it pick that
+                // destination out of the current directory (see IsBareCwdCatalog).
+                if (IsBareCwdCatalog(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog()))
+                {
+                    Console.Error.WriteLine(BareCwdRefusal("--restore", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
+                    Environment.ExitCode = 1;
+                    return;
+                }
                 // store-v3 T09/T06: a snapshot that carries the store restores the STORE and republishes the files from
                 // it; a catalog-only archive still refuses, because restoring the derived files alone would leave the
                 // authority holding something else.
@@ -4325,14 +4333,6 @@ namespace Truedat
                     return;
                 }
                 if (RefuseCatalogVerbWithStore(_storePath, "--restore", "restore")) return;   // store-v3 T06 Step 0
-                // --restore OVERWRITES the destination catalog. Never let it pick that
-                // destination out of the current directory (see IsBareCwdCatalog).
-                if (IsBareCwdCatalog(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog()))
-                {
-                    Console.Error.WriteLine(BareCwdRefusal("--restore", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
-                    return;
-                }
                 string? destCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var restoreRefusal,
                     includeMarkerScan: false);   // must match the anchor ladder guarded on above
                 if (restoreRefusal != null)
@@ -12966,8 +12966,15 @@ namespace Truedat
         /// exception is <paramref name="keepDamaged"/> — a --restore replacing a catalog that may BE the damaged one: refusing would
         /// block the recovery, so the damaged file is kept aside as <c>.damaged.&lt;time&gt;.zip</c>, a name rotation never matches
         /// or counts.</remarks>
-        internal static string BackupCatalogCompressed(string catalogPath, bool keepDamaged = false)
+        /// <param name="rotate">False when what is being backed up is not replaced yet: older backups go only once it is, through
+        /// <see cref="RotateCatalogBackups"/>.</param>
+        internal static string BackupCatalogCompressed(string catalogPath, bool keepDamaged = false, bool rotate = true)
         {
+            // A catalog kept as numbered files is backed up whole, each under its own name.
+            var files = CatalogArchive.CatalogFiles(catalogPath);
+            if (files.Count == 0) files.Add(catalogPath);
+            var entries = files.Count == 1 && string.Equals(files[0], catalogPath, StringComparison.Ordinal)
+                ? new[] { (catalogPath, CatalogArchive.CatalogEntryName) } : files.Select(f => (f, Path.GetFileName(f))).ToArray();
             var timestamp = DateTime.Now.ToString("yyyyMMdd.HHmmss");
             // Backups are working files: named after the catalog, written to its library's work folder.
             var catalogName = Path.GetFileName(catalogPath);
@@ -12975,12 +12982,12 @@ namespace Truedat
             string Named(string suffix) => WorkFolder.Write(catalogDir, catalogName + suffix);
             if (keepDamaged)
             {
-                try { CatalogArchive.RequireWholeDocument(catalogPath); }
+                try { foreach (var f in files) CatalogArchive.RequireWholeDocument(f); }
                 catch (CatalogArchive.BackupRefusedException ex)
                 {
                     var dmg = Named($".damaged.{timestamp}.zip");
                     for (int n = 2; File.Exists(dmg); n++) dmg = Named($".damaged.{timestamp}-{n}.zip");
-                    CatalogArchive.WriteZipBackup(new[] { (catalogPath, CatalogArchive.CatalogEntryName) }, dmg, requireWholeDocuments: false);
+                    CatalogArchive.WriteZipBackup(entries, dmg, requireWholeDocuments: false);
                     Console.WriteLine($"Damaged: the catalog being replaced is not a whole document; kept aside as {dmg}, not counted as a backup");
                     if (_audit) Console.Error.WriteLine($"  [audit] {ex.Message}");
                     return dmg;
@@ -12988,11 +12995,17 @@ namespace Truedat
             }
             var bakPath = Named($".bak.{timestamp}.zip");
             for (int n = 2; File.Exists(bakPath) || File.Exists(Path.Combine(catalogDir, Path.GetFileName(bakPath))); n++) bakPath = Named($".bak.{timestamp}-{n}.zip");
-            CatalogArchive.WriteZipBackup(catalogPath, bakPath);
-            var removed = CatalogArchive.RotateBackups(catalogPath, _keepBackups);
+            CatalogArchive.WriteZipBackup(entries, bakPath);
+            if (rotate) RotateCatalogBackups(catalogPath);
+            return bakPath;
+        }
+
+        /// <summary>Removes the catalog's older backups past --keep-backups, never <paramref name="protect"/>.</summary>
+        static void RotateCatalogBackups(string catalogPath, string? protect = null)
+        {
+            var removed = CatalogArchive.RotateBackups(catalogPath, _keepBackups, protect);
             if (removed > 0)
                 Console.WriteLine($"Rotated: removed {removed} old backup(s), keeping the newest {_keepBackups}.");
-            return bakPath;
         }
 
         /// <summary>Rebuild the .mbxs sidecar beside a just-rewritten catalog. The mutating
@@ -13273,7 +13286,7 @@ namespace Truedat
 
             CatalogArchive.CatalogFormat fmt;
             try { fmt = CatalogArchive.SniffFile(archivePath); }
-            catch (Exception ex) { Console.Error.WriteLine($"Error: cannot read archive: {ex.Message}"); return 1; }
+            catch (Exception ex) { Console.Error.WriteLine($"Error: cannot read archive: {ex.Message}"); return ExitForCause(ex); }
             Console.WriteLine($"  Format:      {fmt.ToString().ToLowerInvariant()}");
 
             // Review #1: a zip's catalog is found by NAME (CatalogArchive.CatalogEntryCandidates), never by position. A zip with
@@ -13281,7 +13294,7 @@ namespace Truedat
             // rule files back, and the catalog is never staged, backed up or replaced. A zip with neither is refused.
             bool holdsCatalog;
             try { holdsCatalog = CatalogArchive.HoldsCatalog(archivePath, Path.GetFileName(destCatalog)); }
-            catch (Exception ex) { Console.Error.WriteLine($"Error: cannot read archive: {ex.Message}"); return 1; }
+            catch (Exception ex) { Console.Error.WriteLine($"Error: cannot read archive: {ex.Message}"); return ExitForCause(ex); }
             if (!holdsCatalog)
             {
                 var rules = ResetCommand.RuleEntries(archivePath);
@@ -13309,25 +13322,38 @@ namespace Truedat
             {
                 Console.Error.WriteLine($"Error: restore failed while extracting: {ex.Message}");
                 try { File.Delete(tmp); } catch { }
-                return 1;
+                return ExitForCause(ex);
             }
 
-            // Back up the catalog we are about to replace (compressed + rotated), so a
-            // restore is itself reversible.
-            if (File.Exists(destCatalog))
+            var notCatalog = CatalogArchive.NotInstallable(archivePath, tmp);
+            if (notCatalog != null)
             {
-                // keepDamaged: the catalog a restore replaces may BE the damaged one — kept aside, never a refusal that blocks the recovery
-                var bak = BackupCatalogCompressed(destCatalog, keepDamaged: true);
-                if (!bak.Contains(".damaged.")) Console.WriteLine($"Backup: {bak}");
+                Console.Error.WriteLine($"Error: {archivePath} does not restore as a catalog ({notCatalog}). Nothing was changed.");
+                try { File.Delete(tmp); } catch { }
+                return Failure.ExitFor(Failure.Kind.Refused);
             }
 
-            try { Program.AtomicReplace(tmp, destCatalog); }
+            // The catalog about to be replaced is backed up first, so a restore is itself reversible. Older backups are removed only
+            // once the restored catalog is in place, and never the archive it came from: that is usually one of them.
+            var replaced = CatalogArchive.CatalogFiles(destCatalog);
+            try
+            {
+                if (replaced.Count > 0)
+                {
+                    // keepDamaged: the catalog a restore replaces may BE the damaged one — kept aside, never a refusal that blocks the recovery
+                    var bak = BackupCatalogCompressed(destCatalog, keepDamaged: true, rotate: false);
+                    if (!bak.Contains(".damaged.")) Console.WriteLine($"Backup: {bak}");
+                }
+                Program.AtomicReplace(tmp, destCatalog);
+            }
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error: restore failed while installing the catalog: {ex.Message}");
                 try { File.Delete(tmp); } catch { }
-                return 1;
+                return ExitForCause(ex);
             }
+            DeleteCatalogParts(destCatalog);   // in the backup above; one file or numbered files, never both
+            RotateCatalogBackups(destCatalog, protect: archivePath);
 
             RegenerateSidecar(destCatalog);
 
@@ -13352,7 +13378,7 @@ namespace Truedat
                     Console.WriteLine("  The archive also holds a store, which was not restored: run the same command with --store to restore it and publish the catalog from it.");
             }
             catch { }
-            if (CatalogArchive.SniffFile(archivePath) == CatalogArchive.CatalogFormat.Zip && SnapshotKeepsExclude(archivePath))
+            if (SnapshotKeepsExclude(archivePath))
                 Console.WriteLine($"Note: the archive also contains {CatalogArchive.ExcludeEntryName}; restore left it untouched. Extract it manually to roll policy back too.");
             return 0;
         }
@@ -13393,8 +13419,8 @@ namespace Truedat
                 filesGeneration = Math.Max(filesGeneration, destComp.Generation);
             global::Truedat.Store.StoreTransfer.RestoreResult restored;
             try { restored = global::Truedat.Store.StoreTransfer.RestoreStore(archivePath, storePath, _keepBackups, filesGeneration, adopt); }
-            catch (global::Truedat.Store.StoreException ex) { return Fail(adopt == null ? "Error: restore refused: " + ex.Message : AdoptRefused(ex.Message), 1); }
-            catch (Exception ex) { return Fail($"Error: {(adopt == null ? "restore" : "--adopt-store")} failed: {ex.Message}", 1); }
+            catch (global::Truedat.Store.StoreException ex) { return Fail(adopt == null ? "Error: restore refused: " + ex.Message : AdoptRefused(ex.Message), ExitForCause(ex)); }
+            catch (Exception ex) { return Fail($"Error: {(adopt == null ? "restore" : "--adopt-store")} failed: {ex.Message}", ExitForCause(ex)); }
             if (adopt != null) PrintAdopted(adopt);
 
             if (restored.BackupPath != null) Console.WriteLine($"Backup: {restored.BackupPath}");
@@ -13421,7 +13447,7 @@ namespace Truedat
             };
             if (pubEx != null)
                 return Fail($"Error: the store was restored but publishing the files failed ({CheckpointCause.Describe(pubEx)}); "
-                    + "the store is ahead of the files; " + global::Truedat.Store.StoreScan.ScanPublishes + ".", 1);
+                    + "the store is ahead of the files; " + global::Truedat.Store.StoreScan.ScanPublishes + ".", ExitForCause(pubEx));
 
             Console.WriteLine($"Published: {rep.Entries:N0} entries at generation {rep.Generation} "
                 + $"(catalog + sidecar{(rep.Companion ? " + " + global::Truedat.Edges.EdgeCompanion.FileName : "")})");
@@ -20135,6 +20161,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SelfTestTempSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
             CatalogLoadSelfTest.Run(Assert);
+            RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
             WorkFolder.BeginOnFirstUse = null;

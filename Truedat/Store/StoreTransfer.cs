@@ -199,7 +199,7 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 DeleteStaged(staged);
-                throw new StoreException($"{(adopt == null ? "the archive" : "the store")} could not be read ({ex.Message}): {archivePath}; nothing was replaced.");
+                throw new StoreException($"{(adopt == null ? "the archive" : "the store")} could not be read ({ex.Message}): {archivePath}; nothing was replaced.", ex);
             }
             try
             {
@@ -231,7 +231,7 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 DeleteStaged(staged);
-                throw new StoreException($"the store{inArchive} cannot be opened by this build ({ex.Message}); nothing was replaced.");
+                throw new StoreException($"the store{inArchive} cannot be opened by this build ({ex.Message}); nothing was replaced.", ex);
             }
 
             if (dryRun) { DeleteStaged(staged); return new RestoreResult(candidate, null, generation, installedSchema); }
@@ -249,12 +249,11 @@ namespace Truedat.Store
                 try
                 {
                     replacedGeneration = VacuumInto(store, backup).Generation;
-                    RotateStoreBackups(store, keepBackups, protect: backup);   // never the snapshot this restore just made (codex #4)
                 }
                 catch (Exception ex)
                 {
                     DeleteStaged(staged);
-                    throw new StoreException($"could not snapshot the store being replaced ({ex.Message}); nothing was replaced.");
+                    throw new StoreException($"could not snapshot the store being replaced ({ex.Message}); nothing was replaced.", ex);
                 }
             }
 
@@ -263,8 +262,10 @@ namespace Truedat.Store
             {
                 DeleteStaged(staged);
                 throw new StoreException($"could not install the restored store ({ex.Message}); the store was left as it was"
-                    + (backup != null ? $" and its snapshot is {backup}" : "") + ".");
+                    + (backup != null ? $" and its snapshot is {backup}" : "") + ".", ex);
             }
+            // Older copies go only now that the restored store is in place, and never the one just made or the one restored.
+            if (backup != null) RotateStoreBackups(store, keepBackups, backup, archivePath);
             // A WAL/-shm pair left from the replaced store describes a database that is gone, and SQLite would read it
             // as this file's, so they go with it.
             foreach (var side in new[] { store + "-wal", store + "-shm" })
@@ -332,7 +333,7 @@ namespace Truedat.Store
             return removed;
         }
 
-        internal static int RotateStoreBackups(string storePath, int keepN, string? protect = null)
+        internal static int RotateStoreBackups(string storePath, int keepN, params string?[] protect)
         {
             if (keepN <= 0) return 0;
             var dir = Path.GetDirectoryName(Path.GetFullPath(storePath));
@@ -354,7 +355,7 @@ namespace Truedat.Store
             long largest = backups.Max(b => b.Bytes!.Value);
             var keep = new HashSet<string>(backups.Take(keepN).Select(b => Path.GetFullPath(b.Path)), StringComparer.OrdinalIgnoreCase);
             foreach (var b in backups.Where(b => b.Bytes!.Value * 2 >= largest).Take(keepN)) keep.Add(Path.GetFullPath(b.Path));
-            if (protect != null) keep.Add(Path.GetFullPath(protect));
+            foreach (var p in protect) if (p != null) keep.Add(Path.GetFullPath(p));
             int deleted = 0;
             foreach (var old in backups.Where(b => !keep.Contains(Path.GetFullPath(b.Path))))
                 try { File.Delete(old.Path); deleted++; } catch { }
