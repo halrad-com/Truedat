@@ -506,7 +506,7 @@ namespace Truedat
             }
             assert(faults.Count == 0, $"generated audio hash: over {edits} tag edits of {files} files the audio hash stays as it was while the decoded sound does, and other sound gives another hash" +
                                       (faults.Count == 0 ? "" : ": " + string.Join(" // ", faults)));
-            const string wanted = "flac=flac-frames, mp3=invariant, m4a=invariant, m4a (alac)=invariant, ogg=invariant, opus=invariant, wav=invariant, aiff=whole-file, wma=invariant, wv=invariant";
+            const string wanted = "flac=flac-frames, mp3=invariant, m4a=invariant, m4a (alac)=invariant, ogg=invariant, opus=invariant, wav=invariant, aiff=invariant, wma=invariant, wv=invariant";
             string got = string.Join(", ", sources);
             assert(got == wanted, $"generated audio hash: each kind of file, as made with no tags, is hashed over the part of it recorded here ({got})");
         }

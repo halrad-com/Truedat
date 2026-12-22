@@ -77,6 +77,12 @@ audio again. Such fields are not in the re-extract canary.
     place (`audioStreamSha256-upgraded`). A FLAC retagged before upgrading matches neither; `--verify --backfill
     --accept-flac-tag-drift` re-keys it when the audio properties still match. `fingerprint.v1.audioHead64kMd5` uses
     the same anchor (`audioHead64kMd5Source`); `IsTagsOnlyChange` requires matching sources.
+    AIFF hashes cover the sound chunk only (`GetAiffSoundRegionCore`; no source word, as for any hash of the region no
+    tag edit moves). TagLib# names no region for an AIFF with no tags and names the tag chunk for one with tags, so
+    earlier builds hashed the whole file or the tags. That earlier value is computed in the same read and upgraded in
+    place when it matches the entry of the same path (cache tiers, `--verify --backfill`). It never finds another
+    path's entry (`EarlierHashOfAudio`): two files with the same tags had the same earlier hash. In a store, edges kept
+    under the earlier hash do not follow the upgrade; `--refresh` makes them again.
 - **Sony SMFM (12-TONE)** (nullable; off by default): read only under `--smfm`, config `smfm` or `--refresh-smfm`
   (`ResolveNoSmfm`); `--no-smfm` overrides, and a typed `--smfm` beats a config `no-smfm` (`DropConfigArgsOverriddenBy`).
   Read on a cache miss by `SmfmReader`; on a cache hit `RebuildCacheEntryCore` carries the block forward (an unchanged

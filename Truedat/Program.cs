@@ -5574,7 +5574,7 @@ namespace Truedat
                                     var freshTags = TagsForHit(afStagedPath, afEx);
                                     trackEntry = afLegacyHit
                                         ? RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
-                                            freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp, recompSha, "flac-frames")
+                                            freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp, recompSha, afHashes.src)
                                         : RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
                                             freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp);
                                     RefreshedMd5Rule(trackEntry, afEx.FileMd5, refreshedMd5);
@@ -5597,13 +5597,13 @@ namespace Truedat
                         (TrackEntry Entry, string OldKey) xs = default;
                         if (afOneTrack)
                         {
-                            global::Truedat.Store.StoreScan.LoadSameAudio(_storePath!, new[] { localSha, afXHashes.prev, afXHashes.leg }, afMoodsTracks);
+                            global::Truedat.Store.StoreScan.LoadSameAudio(_storePath!, new[] { localSha, afXHashes.prev, EarlierHashOfAudio(afXHashes.leg, afXHashes.src) }, afMoodsTracks);
                             // Tracks met only now: one from before a store's upgrade must be seen as such before it is reused.
                             if (!_refreshChroma) NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: false);
                             afMoodShaIndex = BuildHashIndex(afMoodsTracks, e => e.AudioStreamSha256);
                         }
                         bool afXHit = FindSameAudio(afMoodShaIndex, localSha, afXHashes.prev, out xs);
-                        bool afXLegacyHit = !afXHit && !string.IsNullOrEmpty(afXHashes.leg)
+                        bool afXLegacyHit = !afXHit && !string.IsNullOrEmpty(EarlierHashOfAudio(afXHashes.leg, afXHashes.src))
                             && afMoodShaIndex != null && afMoodShaIndex.TryGetValue(afXHashes.leg!, out xs);
                         if ((afXHit || afXLegacyHit)
                             && xs.Entry != null && HasCurrentEntry(xs.Entry))
@@ -6584,7 +6584,7 @@ namespace Truedat
                                         var flShaPathEntry = flLegacyHit
                                             ? RebuildCacheEntryFromTags(
                                                 fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
-                                                freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp, recomputedSha, "flac-frames")
+                                                freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp, recomputedSha, flHashes.src)
                                             : RebuildCacheEntryFromTags(
                                                 fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                                 freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp);
@@ -6611,7 +6611,7 @@ namespace Truedat
                                 var localSha = flXHashes.sha;
                                 (TrackEntry Entry, string OldKey) xs = default;
                                 bool flXHit = FindSameAudio(flMoodShaIndex, localSha, flXHashes.prev, out xs);
-                                bool flXLegacyHit = !flXHit && !string.IsNullOrEmpty(flXHashes.leg) && flMoodShaIndex != null
+                                bool flXLegacyHit = !flXHit && !string.IsNullOrEmpty(EarlierHashOfAudio(flXHashes.leg, flXHashes.src)) && flMoodShaIndex != null
                                     && flMoodShaIndex.TryGetValue(flXHashes.leg!, out xs);
                                 if (!((flXHit || flXLegacyHit) && xs.Entry != null && HasCurrentEntry(xs.Entry))
                                     && !string.IsNullOrEmpty(localSha) && !string.IsNullOrEmpty(analyzeFileMoods))
@@ -8148,7 +8148,7 @@ namespace Truedat
                                                 var refreshedMd5 = bodyHashes.md5;
                                                 var refreshedFp = msQuickFp ?? ComputeFingerprintV1(msStagedPath, msSourceSize, t.Location, out _);
                                                 var shaPathEntry = legacyHit
-                                                    ? RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp, recomputedSha, "flac-frames")
+                                                    ? RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp, recomputedSha, bodyHashes.src)
                                                     : RebuildCacheEntry(existing, t, currentLastMod, refreshedMd5, refreshedFp);
                                                 RefreshedMd5Rule(shaPathEntry, existing.FileMd5, refreshedMd5);
                                                 var shaPathSmfmTag = ReadSmfmOnHit(shaPathEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
@@ -8173,7 +8173,7 @@ namespace Truedat
                                             // (same rule as --verify's --accept-flac-tag-drift, now
                                             // automatic in the default scan). Fires only for
                                             // transition-era entries — self-extinguishing.
-                                            if (bodyHashes.leg != null   // current file is FLAC (legacy sha computed)
+                                            if (EarlierHashOfAudio(bodyHashes.leg, bodyHashes.src) != null   // current file is FLAC (legacy sha computed)
                                                 && (existing.AudioStreamSha256Source ?? "invariant") != "flac-frames"
                                                 && existing.FingerprintV1 != null
                                                 && !string.IsNullOrEmpty(recomputedSha))
@@ -8228,7 +8228,7 @@ namespace Truedat
                                 // the legacy TagLib-region sha, so look up both forms.
                                 (TrackEntry Entry, string OldKey) xs = default;
                                 bool crossHit = FindSameAudio(moodShaIndex, localSha, crossHashes.prev, out xs);
-                                bool crossLegacyHit = !crossHit && !string.IsNullOrEmpty(crossHashes.leg) && moodShaIndex != null
+                                bool crossLegacyHit = !crossHit && !string.IsNullOrEmpty(EarlierHashOfAudio(crossHashes.leg, crossHashes.src)) && moodShaIndex != null
                                     && moodShaIndex.TryGetValue(crossHashes.leg!, out xs);
                                 // No current entry for this audio in the catalog: one analyzed in this run, or about to be, is just as good.
                                 if (!((crossHit || crossLegacyHit) && HasCurrentEntry(xs.Entry)) && !string.IsNullOrEmpty(localSha))
@@ -20440,6 +20440,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SafeWriteSelfTest.Run(Assert);
             VerbExitSelfTest.Run(Assert);
             FlacTailSelfTest.Run(Assert);
+            AiffHashSelfTest.Run(Assert);
             GeneratedSelfTest.Run(Assert);                           // generated cases: the duplicate keeper, a catalog read back, the audio hash under tag edits
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
@@ -34463,6 +34464,55 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
+        /// <summary>Where an AIFF file's sound is: the bytes of its SSND chunk. Start is -1 when the file is not AIFF or has no
+        /// such chunk. A chunk that says it runs past the end of the file ends at the end of the file. Reads chunk headers only.
+        /// The tag library names no audio region for an AIFF file with no tags, and names the tag chunk for one that has
+        /// them, so a hash over its region is of the whole file or of the tags.</summary>
+        internal static (long Start, long End) GetAiffSoundRegionCore(Stream fs)
+        {
+            var h = new byte[12];
+            bool Read(int count)
+            {
+                for (int n = 0, r; n < count; n += r)
+                    if ((r = fs.Read(h, n, count - n)) <= 0) return false;
+                return true;
+            }
+            fs.Seek(0, SeekOrigin.Begin);
+            if (!Read(12) || h[0] != 'F' || h[1] != 'O' || h[2] != 'R' || h[3] != 'M'
+                || h[8] != 'A' || h[9] != 'I' || h[10] != 'F' || (h[11] != 'F' && h[11] != 'C')) return (-1, -1);
+            long pos = 12;
+            while (pos + 8 <= fs.Length)
+            {
+                fs.Seek(pos, SeekOrigin.Begin);
+                if (!Read(8)) return (-1, -1);
+                long size = ((long)h[4] << 24) | ((long)h[5] << 16) | ((long)h[6] << 8) | h[7];
+                long data = pos + 8;
+                if (h[0] == 'S' && h[1] == 'S' && h[2] == 'N' && h[3] == 'D')
+                    return data < fs.Length ? (data, Math.Min(data + size, fs.Length)) : (-1, -1);
+                pos = data + size + (size & 1);   // a chunk of odd length is followed by a pad byte
+            }
+            return (-1, -1);
+        }
+
+        /// <summary>Where the audio is in a file whose layout this build reads for itself: the frames of a FLAC file
+        /// (<see cref="GetFlacAudioRegion"/>) or the sound chunk of an AIFF file. Start is -1 for any other file. One open.</summary>
+        static (long Start, long End, bool Aiff) GetOwnAudioRegion(string filePath)
+        {
+            try
+            {
+                using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan);
+                long start = GetFlacAudioStartCore(fs);
+                if (start >= 0) return (start, GetFlacAudioEndCore(fs, start), false);
+                var sound = GetAiffSoundRegionCore(fs);
+                return sound.End > sound.Start && sound.Start >= 0 ? (sound.Start, sound.End, true) : (-1, -1, false);
+            }
+            catch { return (-1, -1, false); }
+        }
+
+        /// <summary>The earlier hash, where it is proof of the same audio in any file. A FLAC file's earlier hash covered its
+        /// audio. An AIFF file's covered its tags when it had any, so it is taken only for the file at the same path.</summary>
+        static string? EarlierHashOfAudio(string? earlier, string source) => source == "flac-frames" ? earlier : null;
+
         /// <summary>Whether a stored hash is of this audio: the hash itself, or the one an earlier build gave the same bytes.</summary>
         static bool SameAudioHash(string? stored, string? sha, string? earlier)
             => !string.IsNullOrEmpty(stored)
@@ -34589,12 +34639,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // metadata blocks, so a tag write would drift the head hash (see
                 // GetFlacAudioRegion). Source "flac-frames" keeps old/new heads from
                 // being compared across algorithms in IsTagsOnlyChange.
-                var (flacStart, flacEnd) = GetFlacAudioRegion(filePath);
-                if (flacStart >= 0 && flacStart < fileSize)
+                var (ownStart, ownEnd, aiff) = GetOwnAudioRegion(filePath);
+                if (ownStart >= 0 && ownStart < fileSize)
                 {
-                    invStart = flacStart;
-                    invEnd = Math.Min(flacEnd, fileSize);
-                    headSource = "flac-frames";
+                    invStart = ownStart;
+                    invEnd = Math.Min(ownEnd, fileSize);
+                    headSource = aiff ? "invariant" : "flac-frames";   // an AIFF file's sound chunk is its region that no tag edit moves
                 }
 
                 // identityPath, never filePath: the tail NAMES the track, so a staged copy's
@@ -34819,7 +34869,26 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 // FLAC: frame-anchored region (see GetFlacAudioRegion). The legacy
                 // TagLib region is hashed in the same read for transition compares.
-                var (flacStart, flacEnd) = GetFlacAudioRegion(filePath);
+                var (ownStart, ownEnd, aiff) = GetOwnAudioRegion(filePath);
+                long flacStart = aiff ? -1 : ownStart, flacEnd = aiff ? -1 : ownEnd;
+                if (aiff && ownStart < fileSize)
+                {
+                    // AIFF: the sound chunk. What an earlier build hashed, the tag library's region or the whole file, is
+                    // hashed in the same read.
+                    long oldStart = 0, oldEnd = 0;
+                    try
+                    {
+                        using var tfile = TagLib.File.Create(filePath);
+                        oldStart = tfile.InvariantStartPosition;
+                        oldEnd = tfile.InvariantEndPosition;
+                        if (oldEnd <= oldStart || oldStart < 0 || oldEnd > fileSize) { oldStart = 0; oldEnd = fileSize; }
+                    }
+                    catch { }
+                    var (_, sound) = ComputeMd5AndShas(filePath, fileSize, false, out error, out failure,
+                        (ownStart, Math.Min(ownEnd, fileSize)), (oldStart, oldEnd));
+                    legacySha = sound[1];
+                    return (sound[0], sound[0] != null ? "invariant" : "");
+                }
                 if (flacStart >= 0 && flacStart < fileSize)
                 {
                     long legStart = -1, legEnd = -1;
@@ -34887,7 +34956,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             previousSha = null;
             long invStart = 0, invEnd = 0;   // stays invalid on TagLib failure → md5-only
             string source = "invariant";
-            var (flacStart, flacEnd) = GetFlacAudioRegion(filePath);
+            var (ownStart, ownEnd, aiff) = GetOwnAudioRegion(filePath);
+            long flacStart = aiff ? -1 : ownStart, flacEnd = aiff ? -1 : ownEnd;
             try
             {
                 using (var tfile = TagLib.File.Create(filePath))
@@ -34912,6 +34982,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 error = ex.Message;
                 invStart = 0;
                 invEnd = 0;
+            }
+            if (aiff && ownStart < fileSize)
+            {
+                // AIFF: the sound chunk. The region above is what an earlier build hashed: the tags, or the whole file when
+                // there were none. Its hash rides the same read.
+                var (md5A, sound) = ComputeMd5AndShas(filePath, fileSize, wantMd5, out var aiffErr, out _,
+                    (ownStart, Math.Min(ownEnd, fileSize)), (invStart, invEnd));
+                if (aiffErr != null) error = aiffErr;
+                legacySha = sound[1];
+                return (md5A, sound[0], sound[0] != null ? "invariant" : "");
             }
             if (flacStart >= 0 && flacStart < fileSize)
             {
