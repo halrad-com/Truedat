@@ -383,12 +383,12 @@ namespace Truedat
         // ---- The audio hash under tag edits ----
 
         /// <summary>The files made for the check: the name, ffmpeg's encoder arguments, and whether tags may grow large.
-        /// Ogg and Opus tags stay small here: a comment that fills more pages of the file changes the hash. WMA tags stay small
-        /// too: a text of more than 65,535 bytes makes a file whose tags cannot be read again, and such a file gets no hash.</summary>
+        /// WMA tags stay small here: a text of more than 65,535 bytes makes a file whose tags cannot be read again, and such
+        /// a file gets no hash.</summary>
         static readonly (string File, string Encode, bool LargeTags)[] Formats =
         {
             ("tone.flac", "-c:a flac", true), ("tone.mp3", "-c:a libmp3lame -b:a 128k", true), ("tone.m4a", "-c:a aac -b:a 128k", true),
-            ("lossless.m4a", "-c:a alac", true), ("tone.ogg", "-c:a libvorbis", false), ("tone.opus", "-c:a libopus -ar 48000", false),
+            ("lossless.m4a", "-c:a alac", true), ("tone.ogg", "-c:a libvorbis", true), ("tone.opus", "-c:a libopus -ar 48000", true),
             ("tone.wav", "-c:a pcm_s16le", true), ("tone.aiff", "-c:a pcm_s16be", true), ("tone.wma", "-c:a wmav2", false), ("tone.wv", "-c:a wavpack", true),
         };
 

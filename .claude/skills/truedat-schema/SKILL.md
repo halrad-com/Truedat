@@ -83,6 +83,12 @@ audio again. Such fields are not in the re-extract canary.
     place when it matches the entry of the same path (cache tiers, `--verify --backfill`). It never finds another
     path's entry (`EarlierHashOfAudio`): two files with the same tags had the same earlier hash. In a store, edges kept
     under the earlier hash do not follow the upgrade; `--refresh` makes them again.
+    Ogg Vorbis and Opus hashes cover what the pages carry, less the comment packet (`OggPacketHasher`, fed in the same
+    read; no source word). TagLib#'s region holds the page headers, and a comment that grows onto another page
+    renumbers every page after it, so the hash earlier builds took over that region changed with such an edit. That
+    earlier value is computed in the same read and treated as the FLAC one with a tag at the end is: it counts as the
+    same audio everywhere and is never replaced in place. A new analysis replaces it. Any other Ogg stream (Speex, FLAC
+    in Ogg) is hashed over TagLib#'s region as before. `fingerprint.v1.audioHead64kMd5` still starts at that region.
 - **Sony SMFM (12-TONE)** (nullable; off by default): read only under `--smfm`, config `smfm` or `--refresh-smfm`
   (`ResolveNoSmfm`); `--no-smfm` overrides, and a typed `--smfm` beats a config `no-smfm` (`DropConfigArgsOverriddenBy`).
   Read on a cache miss by `SmfmReader`; on a cache hit `RebuildCacheEntryCore` carries the block forward (an unchanged

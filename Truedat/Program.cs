@@ -5892,7 +5892,9 @@ namespace Truedat
                         string? streamSource = null;
                         if (hashLevel == "stream")
                         {
-                            streamSha = ComputeAudioStreamSha256(filePath, fpV1.InvariantStart, fpV1.InvariantEnd, out var shaErr);
+                            string? shaErr;
+                            if (fpV1.AudioIsInPackets) (streamSha, _) = ComputeAudioStreamSha256FromFile(filePath, fi.Length, out shaErr);
+                            else streamSha = ComputeAudioStreamSha256(filePath, fpV1.InvariantStart, fpV1.InvariantEnd, out shaErr);
                             if (streamSha == null)
                             {
                                 Interlocked.Increment(ref hoFailed);
@@ -20441,6 +20443,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             VerbExitSelfTest.Run(Assert);
             FlacTailSelfTest.Run(Assert);
             AiffHashSelfTest.Run(Assert);
+            OggHashSelfTest.Run(Assert);
             GeneratedSelfTest.Run(Assert);                           // generated cases: the duplicate keeper, a catalog read back, the audio hash under tag edits
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
@@ -33856,6 +33859,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public byte Mp3InfoTagRevision;   // LAME tag revision byte (high nibble of rev/vbr byte)
             public string AudioHead64kMd5 = "";
             public string AudioHead64kMd5Source = "invariant"; // "invariant" | "whole-file-start"
+            /// <summary>Not saved. True for an Ogg file: its audio hash is of the packets its pages carry, which no one region holds.</summary>
+            internal bool AudioIsInPackets;
             public long InvariantStart;
             public long InvariantEnd;
         }
@@ -34494,19 +34499,70 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return (-1, -1);
         }
 
+        /// <summary>A kind of file whose audio this build finds for itself.</summary>
+        internal enum OwnLayout { None, Flac, Aiff, Ogg }
+
         /// <summary>Where the audio is in a file whose layout this build reads for itself: the frames of a FLAC file
-        /// (<see cref="GetFlacAudioRegion"/>) or the sound chunk of an AIFF file. Start is -1 for any other file. One open.</summary>
-        static (long Start, long End, bool Aiff) GetOwnAudioRegion(string filePath)
+        /// (<see cref="GetFlacAudioRegion"/>) or the sound chunk of an AIFF file. An Ogg file is named as one and has no
+        /// region: its audio is in the packets its pages carry (<see cref="OggPacketHasher"/>). Start is -1 for any other
+        /// file. One open.</summary>
+        static (long Start, long End, OwnLayout Layout) GetOwnAudioRegion(string filePath)
         {
             try
             {
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan);
                 long start = GetFlacAudioStartCore(fs);
-                if (start >= 0) return (start, GetFlacAudioEndCore(fs, start), false);
+                if (start >= 0) return (start, GetFlacAudioEndCore(fs, start), OwnLayout.Flac);
                 var sound = GetAiffSoundRegionCore(fs);
-                return sound.End > sound.Start && sound.Start >= 0 ? (sound.Start, sound.End, true) : (-1, -1, false);
+                if (sound.End > sound.Start && sound.Start >= 0) return (sound.Start, sound.End, OwnLayout.Aiff);
+                var magic = new byte[4];
+                fs.Seek(0, SeekOrigin.Begin);
+                bool ogg = fs.Read(magic, 0, 4) == 4 && magic[0] == 'O' && magic[1] == 'g' && magic[2] == 'g' && magic[3] == 'S';
+                return (-1, -1, ogg ? OwnLayout.Ogg : OwnLayout.None);
             }
-            catch { return (-1, -1, false); }
+            catch { return (-1, -1, OwnLayout.None); }
+        }
+
+        /// <summary>One read of an Ogg file for its MD5 (when wanted), the hash of its packets, and the hash of a region: the
+        /// one an earlier build hashed. A null in the packets' place means the file is not one <see cref="OggPacketHasher"/>
+        /// hashes; a null in the region's place means the region is empty or not inside the file.</summary>
+        static (string? md5, string? packets, string? region) ComputeOggHashes(string filePath, long fileSize, bool wantMd5,
+            (long Start, long End) region, out string? error, out Exception? failure)
+        {
+            error = null;
+            failure = null;
+            try
+            {
+                bool regionValid = region.End > region.Start && region.Start >= 0 && region.End <= fileSize;
+                using var md5 = wantMd5 ? MD5.Create() : null;
+                using var sha = regionValid ? new SHA256Cng() : null;
+                using var packets = new OggPacketHasher();
+                using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
+                var buf = new byte[81920];
+                long pos = 0;
+                int r;
+                while ((r = fs.Read(buf, 0, buf.Length)) > 0)
+                {
+                    md5?.TransformBlock(buf, 0, r, null, 0);
+                    long s = Math.Max(pos, region.Start), e = Math.Min(pos + r, region.End);
+                    if (e > s) sha?.TransformBlock(buf, (int)(s - pos), (int)(e - s), null, 0);
+                    packets.Feed(buf, 0, r);
+                    pos += r;
+                }
+                string? Finish(HashAlgorithm? h)
+                {
+                    if (h == null) return null;
+                    h.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    return HexLower(h.Hash!);
+                }
+                return (Finish(md5), packets.Finish(), Finish(sha));
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                failure = ex;
+                return (null, null, null);
+            }
         }
 
         /// <summary>The earlier hash, where it is proof of the same audio in any file. A FLAC file's earlier hash covered its
@@ -34639,12 +34695,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // metadata blocks, so a tag write would drift the head hash (see
                 // GetFlacAudioRegion). Source "flac-frames" keeps old/new heads from
                 // being compared across algorithms in IsTagsOnlyChange.
-                var (ownStart, ownEnd, aiff) = GetOwnAudioRegion(filePath);
+                var (ownStart, ownEnd, layout) = GetOwnAudioRegion(filePath);
                 if (ownStart >= 0 && ownStart < fileSize)
                 {
                     invStart = ownStart;
                     invEnd = Math.Min(ownEnd, fileSize);
-                    headSource = aiff ? "invariant" : "flac-frames";   // an AIFF file's sound chunk is its region that no tag edit moves
+                    headSource = layout == OwnLayout.Aiff ? "invariant" : "flac-frames";   // an AIFF file's sound chunk is its region that no tag edit moves
                 }
 
                 // identityPath, never filePath: the tail NAMES the track, so a staged copy's
@@ -34696,6 +34752,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     AudioHead64kMd5Source = headSource,
                     InvariantStart = invStart,
                     InvariantEnd = invEnd,
+                    AudioIsInPackets = layout == OwnLayout.Ogg,
                 };
 
                 // Phase 2 — MP3 LAME tag extraction. Only attempted for codec=mp3; failure is silent.
@@ -34869,8 +34926,25 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 // FLAC: frame-anchored region (see GetFlacAudioRegion). The legacy
                 // TagLib region is hashed in the same read for transition compares.
-                var (ownStart, ownEnd, aiff) = GetOwnAudioRegion(filePath);
+                var (ownStart, ownEnd, layout) = GetOwnAudioRegion(filePath);
+                bool aiff = layout == OwnLayout.Aiff;
                 long flacStart = aiff ? -1 : ownStart, flacEnd = aiff ? -1 : ownEnd;
+                if (layout == OwnLayout.Ogg)
+                {
+                    // Ogg: the packets. What an earlier build hashed, the tag library's region, is hashed in the same read:
+                    // an entry made then keeps that hash and is known by it.
+                    long regStart, regEnd; string regSource = "invariant";
+                    using (var tfile = TagLib.File.Create(filePath))
+                    {
+                        regStart = tfile.InvariantStartPosition;
+                        regEnd = tfile.InvariantEndPosition;
+                    }
+                    if (regEnd <= regStart || regStart < 0 || regEnd > fileSize) { regStart = 0; regEnd = fileSize; regSource = "whole-file"; }
+                    var ogg = ComputeOggHashes(filePath, fileSize, false, (regStart, regEnd), out error, out failure);
+                    if (ogg.packets == null) return (ogg.region, ogg.region != null ? regSource : "");   // not Vorbis or Opus: the region, as before
+                    previousSha = ogg.region;
+                    return (ogg.packets, "invariant");
+                }
                 if (aiff && ownStart < fileSize)
                 {
                     // AIFF: the sound chunk. What an earlier build hashed, the tag library's region or the whole file, is
@@ -34956,7 +35030,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             previousSha = null;
             long invStart = 0, invEnd = 0;   // stays invalid on TagLib failure → md5-only
             string source = "invariant";
-            var (ownStart, ownEnd, aiff) = GetOwnAudioRegion(filePath);
+            var (ownStart, ownEnd, layout) = GetOwnAudioRegion(filePath);
+            bool aiff = layout == OwnLayout.Aiff;
             long flacStart = aiff ? -1 : ownStart, flacEnd = aiff ? -1 : ownEnd;
             try
             {
@@ -34982,6 +35057,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 error = ex.Message;
                 invStart = 0;
                 invEnd = 0;
+            }
+            if (layout == OwnLayout.Ogg)
+            {
+                // Ogg: the packets. The region above is what an earlier build hashed; its hash rides the same read, and an
+                // entry made then keeps that hash and is known by it.
+                var ogg = ComputeOggHashes(filePath, fileSize, wantMd5, (invStart, invEnd), out var oggErr, out _);
+                if (oggErr != null) error = oggErr;
+                if (ogg.packets == null) return (ogg.md5, ogg.region, ogg.region != null ? source : "");   // not Vorbis or Opus: the region, as before
+                previousSha = ogg.region;
+                return (ogg.md5, ogg.packets, "invariant");
             }
             if (aiff && ownStart < fileSize)
             {
@@ -35159,7 +35244,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
-        static string HexLower(byte[] bytes)
+        internal static string HexLower(byte[] bytes)
         {
             var sb = new StringBuilder(bytes.Length * 2);
             for (int i = 0; i < bytes.Length; i++) sb.Append(bytes[i].ToString("x2"));
