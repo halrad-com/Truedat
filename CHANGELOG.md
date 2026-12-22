@@ -11,6 +11,22 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Fixed
 
 - The audio hash for AIFF, Ogg Vorbis and Opus files is persistent after tag changes.
+- A tag at the end of a FLAC file is not part of its audio hash.
+- A catalog that cannot be read stops the run. Before, it counted as empty.
+- A stopped scan or a lost drive no longer marks good tracks as failed.
+- A file whose audio changes no longer gives its values to a copy that did not change.
+- A failed tag read keeps the tags the store already has.
+- `--restore` keeps the archive and older backups until the restored catalog is in place.
+- `--fixup` no longer treats a long path as a missing file.
+- `--transcode` writes its output whole, and no command writes over a file it did not make.
+- A merge and an apply keep what a person decided.
+- Of two lossy copies, `--duplicates` keeps the one with the higher bitrate.
+- One file under two names is not reported as its own duplicate.
+- `--analyze-file` ends with the same exit codes as any other scan.
+- The verbs outside a scan take a numbered catalog, end with the right exit code and use the right store.
+- A saved post-scan fixup no longer blocks `--paths`.
+- `--analyze-file` reads a changed SMFM tag, and SMFM is found behind optional tag parts.
+- The merged exe no longer holds the path of the folder it was built in.
 
 ## [0.5.5.5-EV4.1] — 2026-12-20
 
