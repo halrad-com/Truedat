@@ -2316,7 +2316,7 @@ namespace Truedat
 
         internal static void NoteLinkOfThisRun(string path) => _linksThisRun[Path.GetFileName(path)] = 0;
 
-        internal static int SweepAged(string dir, string pattern, string label, Func<string, bool>? keep = null)
+        internal static int SweepAged(string dir, string pattern, string label, Func<string, bool>? keep = null, Func<string, bool>? ours = null)
         {
             int skipped = 0, deleted = 0;
             var now = DateTime.UtcNow;
@@ -2324,6 +2324,7 @@ namespace Truedat
             {
                 try
                 {
+                    if (ours != null && !ours(f)) continue;
                     if (keep != null && keep(f)) { skipped++; continue; }
                     if (!IsSweepableOrphan(File.GetLastWriteTimeUtc(f), now)) { skipped++; continue; }
                     File.Delete(f);
@@ -2402,21 +2403,24 @@ namespace Truedat
             try
             {
                 var stageDir = _stageOpts.StageDir;
-                if (Directory.Exists(stageDir))
-                {
-                    // One pass, not one per kind: a second glob over the same directory would
-                    // report the same recent file twice in the "left alone" line.
-                    if (SweepAged(stageDir, "*", "staged/downmix/extractor file(s)") == 0)
-                        try { Directory.Delete(stageDir); } catch { }
-                }
+                if (Directory.Exists(stageDir)) SweepStageFolder(stageDir, "staged/downmix/extractor file(s)");
                 // The default stage dir is CreateExtractorOutputPath's fallback when --stage-dir is unusable (review M5): sweep it too.
                 if (!string.Equals(stageDir, DefaultStageDir, StringComparison.OrdinalIgnoreCase) && Directory.Exists(DefaultStageDir))
-                {
-                    if (SweepAged(DefaultStageDir, "*", "fallback extractor file(s)") == 0)
-                        try { Directory.Delete(DefaultStageDir); } catch { }
-                }
+                    SweepStageFolder(DefaultStageDir, "fallback extractor file(s)");
             }
             catch { }
+        }
+
+        /// <summary>The names truedat gives what it writes into the stage folder: a new GUID, alone or behind one of its prefixes.</summary>
+        static readonly System.Text.RegularExpressions.Regex _stageFileName = new System.Text.RegularExpressions.Regex(@"^(?:truedat_stereo_|truedat_44k_|essentia-|\.truedat-write-probe-)?[0-9a-f]{32}(?![0-9a-f])",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>Remove what an earlier run left in a stage folder. <c>--stage-dir</c> can name any folder, so a file with a
+        /// name truedat does not write is somebody else's and is never touched.</summary>
+        internal static void SweepStageFolder(string dir, string label)
+        {
+            if (SweepAged(dir, "*", label, ours: f => _stageFileName.IsMatch(Path.GetFileName(f))) == 0)
+                try { Directory.Delete(dir); } catch { }   // only when empty
         }
 
         /// <summary>
@@ -5495,7 +5499,7 @@ namespace Truedat
                         // Tier 1: path, time and recorded size. No body read — staging not opened.
                         if (SameFileMetadata(afEx, afCurrentLastMod, afFileSize))
                         {
-                            var freshTags = ExtractFileTags(analyzeFilePath!);
+                            var freshTags = TagsForHit(analyzeFilePath!, afEx);
                             trackEntry = RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
                                 freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, null, null);
                             afHitTag = "cached";
@@ -5519,7 +5523,7 @@ namespace Truedat
                                 afQuickFp = ComputeFingerprintV1(analyzeFilePath!, afFileSize, analyzeFilePath!, out _);
                                 if (afQuickFp != null && IsTagsOnlyChange(afQuickFp, afEx.FingerprintV1))
                                 {
-                                    var freshTags = ExtractFileTags(analyzeFilePath!);
+                                    var freshTags = TagsForHit(analyzeFilePath!, afEx);
                                     trackEntry = RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
                                         freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, null, afQuickFp);
                                     trackEntry.FileMd5 = null;  // stale whole-file MD5; --verify --backfill refills
@@ -5547,7 +5551,7 @@ namespace Truedat
                                 {
                                     var refreshedMd5 = afHashes.md5;
                                     var refreshedFp = afQuickFp ?? ComputeFingerprintV1(afStagedPath, afFileSize, analyzeFilePath!, out _);
-                                    var freshTags = ExtractFileTags(afStagedPath);
+                                    var freshTags = TagsForHit(afStagedPath, afEx);
                                     trackEntry = afLegacyHit
                                         ? RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
                                             freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp, recompSha, "flac-frames")
@@ -5586,7 +5590,7 @@ namespace Truedat
                         {
                             var refreshedMd5 = afXHashes.md5;
                             var refreshedFp = ComputeFingerprintV1(afStagedPath, afFileSize, analyzeFilePath!, out _);
-                            var freshTags = ExtractFileTags(afStagedPath);
+                            var freshTags = TagsForHit(afStagedPath, xs.Entry);
                             trackEntry = afXLegacyHit
                                 ? RebuildCacheEntryFromTags(xs.Entry, freshTags.Artist, freshTags.Title,
                                     freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp, localSha, "flac-frames")
@@ -6486,7 +6490,7 @@ namespace Truedat
                             {
                                 if (SameFileMetadata(fEx, currentLastMod, flFileSize))
                                 {
-                                    var freshTags = ExtractFileTags(filePath);
+                                    var freshTags = TagsForHit(filePath, fEx);
                                     var flMtimeEntry = RebuildCacheEntryFromTags(
                                         fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                         freshTags.Genre, fullPath, currentLastMod, null, null);
@@ -6514,7 +6518,7 @@ namespace Truedat
                                     flQuickFp = ComputeFingerprintV1(filePath, flFileSize, filePath, out _);
                                     if (flQuickFp != null && IsTagsOnlyChange(flQuickFp, fEx.FingerprintV1))
                                     {
-                                        var freshTags = ExtractFileTags(filePath);
+                                        var freshTags = TagsForHit(filePath, fEx);
                                         var flHeadEntry = RebuildCacheEntryFromTags(
                                             fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                             freshTags.Genre, fullPath, currentLastMod, null, flQuickFp);
@@ -6547,7 +6551,7 @@ namespace Truedat
                                     {
                                         var refreshedMd5 = flHashes.md5;
                                         var refreshedFp = flQuickFp ?? ComputeFingerprintV1(flStagedPath, flFileSize, filePath, out _);
-                                        var freshTags = ExtractFileTags(flStagedPath);
+                                        var freshTags = TagsForHit(flStagedPath, fEx);
                                         var flShaPathEntry = flLegacyHit
                                             ? RebuildCacheEntryFromTags(
                                                 fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
@@ -6591,7 +6595,7 @@ namespace Truedat
                                 {
                                     var refreshedMd5 = flXHashes.md5;
                                     var refreshedFp = ComputeFingerprintV1(flStagedPath, flFileSize, filePath, out _);
-                                    var freshTags = ExtractFileTags(flStagedPath);
+                                    var freshTags = TagsForHit(flStagedPath, xs.Entry);
                                     var flCrossShaEntry = flXLegacyHit
                                         ? RebuildCacheEntryFromTags(
                                             xs.Entry, freshTags.Artist, freshTags.Title, freshTags.Album,
@@ -18040,15 +18044,13 @@ namespace Truedat
             var probableGroups = byKey.Where(g => g.Value.Count > 1).ToList();
 
             // ---- Unified group records: keeper + scope, deterministic order ----
-            string DirOf(string p) { try { return Path.GetDirectoryName(p) ?? ""; } catch { return ""; } }
             DupGroup Build(string tier, string key, List<string> paths)
             {
                 var ordered = paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
-                bool same = ordered.Select(DirOf).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
                 return new DupGroup
                 {
                     Tier = tier,
-                    Scope = same ? "same-folder" : "cross-folder",
+                    Scope = DupScope(ordered),
                     Key = tier == "exact" ? key.Substring(0, Math.Min(16, key.Length)) : key,
                     Paths = ordered,
                 };
@@ -18088,9 +18090,12 @@ namespace Truedat
         internal static int RunDuplicatesForStore(string moodsPath, IDictionary<string, TrackEntry> tracks) => RunDuplicates(moodsPath, tracks);
 
         // Observations come from the file check. Ranking consumes only the recorded evidence.
-        static void CheckDuplicateFiles(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks,
+        // Returns how many paths were left out because they are another name of a file already in their group.
+        static int CheckDuplicateFiles(List<DupGroup> groups, IDictionary<string, TrackEntry> tracks,
             Func<string, DateTime, long, string> check, bool provisionalRank = false)
         {
+            int secondNames = 0;
+            var checkedStates = new Dictionary<DupGroup, Dictionary<string, string>>();
             foreach (var group in groups)
             {
                 var states = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -18099,8 +18104,42 @@ namespace Truedat
                     var entry = tracks[path];
                     states[path] = check(path, entry.LastModified, entry.FingerprintV1?.FileSize ?? entry.ReportFileSize);
                 }
-                group.Result = DuplicateRanking.Evaluate(group.Paths, p => tracks[p], states, group.NamingStyle, provisionalRank);
+                checkedStates[group] = states;
+                secondNames += DropSecondNames(group, states);
             }
+            if (secondNames > 0)
+            {
+                groups.RemoveAll(g => g.Paths.Count < 2);
+                foreach (var g in groups) g.NumberingVotes = null;
+                CollectNumberingVotes(groups, tracks);
+                for (int i = 0; i < groups.Count; i++) groups[i].Id = i + 1;
+            }
+            foreach (var group in groups)
+                group.Result = DuplicateRanking.Evaluate(group.Paths, p => tracks[p], checkedStates[group], group.NamingStyle, provisionalRank);
+            return secondNames;
+        }
+
+        /// <summary>One file can be in the catalog under two names: a drive letter and its network path, or a folder and a link to
+        /// it. Removing "the other copy" would remove the only one, so a file stays in its group once, under the name that
+        /// matched the catalog when one did. Returns how many names were taken out.</summary>
+        static int DropSecondNames(DupGroup group, Dictionary<string, string> states)
+        {
+            var seen = new HashSet<(uint, ulong)>();
+            var second = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var path in group.Paths.OrderBy(p => states[p] == QuickVerify.Matched ? 0 : 1))
+                if (states[path] != QuickVerify.Missing && states[path] != QuickVerify.Unavailable
+                    && WorkFolder.TryIdentity(PathForFileIO(path), out var id) && !seen.Add(id))
+                    second.Add(path);
+            if (second.Count == 0) return 0;
+            group.Paths.RemoveAll(second.Contains);
+            group.Scope = DupScope(group.Paths);
+            return second.Count;
+        }
+
+        static string DupScope(List<string> paths)
+        {
+            string DirOf(string p) { try { return Path.GetDirectoryName(p) ?? ""; } catch { return ""; } }
+            return paths.Select(DirOf).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1 ? "same-folder" : "cross-folder";
         }
 
         // Keep the stable rule codes in the data. These labels are shared by console and review pages.
@@ -18188,11 +18227,12 @@ namespace Truedat
 
             var (groups, noHash, noFeatures) = BuildDuplicateGroups(tracks);
             var check = new QuickVerify();
-            CheckDuplicateFiles(groups, tracks, check.Check, provisionalRank);
+            int secondNames = CheckDuplicateFiles(groups, tracks, check.Check, provisionalRank);
             if (groups.Count > 0) Console.WriteLine("Files checked against the catalog (size and modification time only):");
             QuickVerify.Summary(groups.SelectMany(g => g.Paths.Select(g.StateOf)));
             Console.WriteLine($"  Keeper policy {DuplicateRanking.Policy} uses matched copies only.");
             if (provisionalRank) Console.WriteLine("  Provisional ranks compare catalog entries only. They never affect keepers or playlists.");
+            if (secondNames > 0) Console.WriteLine($"  Left out as a second name for a file already listed: {secondNames:N0}");
 
             if (groups.Count == 0)
             {
@@ -20202,6 +20242,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             QuickVerifySelfTest.Run(Assert);
             CatalogLoadSelfTest.Run(Assert);
             MissingFileSelfTest.Run(Assert);
+            TagReadSelfTest.Run(Assert);
+            SameFileSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
@@ -33634,8 +33676,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public int MusicCrc;
         }
 
-        /// <summary>Pure-managed MP3 Xing/Info+LAME tag reader. Reads ~4 KB from the
-        /// start of the file, skips any ID3v2 header, finds the first MPEG frame,
+        /// <summary>Pure-managed MP3 Xing/Info+LAME tag reader. Skips any ID3v2 tag,
+        /// whatever its size, reads 8 KB from there, finds the first MPEG frame,
         /// parses the side-info length, locates the Xing/Info magic, walks the
         /// optional fields, and reads the LAME tag bytes appended after.
         ///
@@ -33658,7 +33700,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 try
                 {
                     using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.SequentialScan);
-                    buf = new byte[Math.Min(8192, fs.Length)];
+                    long start = 0;
+                    var id3 = new byte[10];
+                    while (fs.Read(id3, 0, 10) == 10 && id3[0] == 'I' && id3[1] == 'D' && id3[2] == '3')
+                    {
+                        int size = ((id3[6] & 0x7F) << 21) | ((id3[7] & 0x7F) << 14) | ((id3[8] & 0x7F) << 7) | (id3[9] & 0x7F);
+                        start += 10 + size + (((id3[5] & Id3v2FooterFlag) != 0) ? 10 : 0);
+                        if (start >= fs.Length) return null;
+                        fs.Position = start;
+                    }
+                    fs.Position = start;
+                    buf = new byte[Math.Min(8192, fs.Length - start)];
                     int total = 0;
                     while (total < buf.Length)
                     {
@@ -33671,20 +33723,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 catch { return null; }
 
-                int p = 0;
-                // Skip ID3v2 tag if present at file start.
-                if (buf.Length >= 10 && buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3')
-                {
-                    int size = ((buf[6] & 0x7F) << 21) | ((buf[7] & 0x7F) << 14) | ((buf[8] & 0x7F) << 7) | (buf[9] & 0x7F);
-                    int tagLen = 10 + size + (((buf[5] & Id3v2FooterFlag) != 0) ? 10 : 0);
-                    p = tagLen;
-                    if (p >= buf.Length) return null;  // ID3 tag larger than what we read; LAME tag (if any) is beyond our 8K window
-                }
 
                 // Scan forward for the first MPEG frame sync (11 set bits): byte[p]==0xFF AND (byte[p+1] & 0xE0) == 0xE0.
                 int frame = -1;
-                int scanEnd = Math.Min(p + 4096, buf.Length - 4);
-                for (int i = p; i < scanEnd; i++)
+                int scanEnd = Math.Min(4096, buf.Length - 4);
+                for (int i = 0; i < scanEnd; i++)
                 {
                     if (buf[i] == 0xFF && (buf[i + 1] & 0xE0) == 0xE0)
                     {
@@ -33711,13 +33754,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 bool isMono = channelMode == 0x03;
                 int sideInfoLen = isMpeg1 ? (isMono ? 17 : 32) : (isMono ? 9 : 17);
 
-                int xingOffset = frame + 4 + (protection ? 2 : 0) + sideInfoLen;
-                if (xingOffset + 8 > buf.Length) return null;
-
-                // Magic must be "Xing" or "Info".
-                bool isXing = buf[xingOffset] == 'X' && buf[xingOffset + 1] == 'i' && buf[xingOffset + 2] == 'n' && buf[xingOffset + 3] == 'g';
-                bool isInfo = buf[xingOffset] == 'I' && buf[xingOffset + 1] == 'n' && buf[xingOffset + 2] == 'f' && buf[xingOffset + 3] == 'o';
-                if (!isXing && !isInfo) return null;
+                // Magic must be "Xing" or "Info". It sits at the same place whether or not the frame has a CRC; a writer that
+                // counted the CRC's two bytes put it two bytes later.
+                bool MagicAt(int at)
+                {
+                    if (at + 8 > buf.Length) return false;
+                    var magic = Encoding.ASCII.GetString(buf, at, 4);
+                    return magic == "Xing" || magic == "Info";
+                }
+                int xingOffset = frame + 4 + sideInfoLen;
+                if (protection && !MagicAt(xingOffset)) xingOffset += 2;
+                if (!MagicAt(xingOffset)) return null;
 
                 // Flags (BE uint32) tells us which optional Xing fields follow.
                 uint flags = ((uint)buf[xingOffset + 4] << 24) | ((uint)buf[xingOffset + 5] << 16) | ((uint)buf[xingOffset + 6] << 8) | buf[xingOffset + 7];
@@ -33893,6 +33940,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string Album = "";
             public string Genre = "";
             public int DurationMs;
+            /// <summary>The read failed, so the empty text says nothing about the file.</summary>
+            public bool Unread;
             /// <summary>Why DurationMs is 0, when it is: what TagLib threw, or that it
             /// parsed the file and still reported no duration. The health gate fails a
             /// track on DurationMs==0 alone, and until this field existed the ledger could
@@ -33921,6 +33970,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// reports no duration is deterministic, and a missing or access-denied file will
         /// never succeed — retrying those burns four opens per file to reach the same answer,
         /// which is the mistake the staged ladder explicitly avoided.</summary>
+        /// <summary>The text of an entry whose audio has not changed: what the file's tags say now, or what the entry already
+        /// holds when the file could not be read. A read that worked and found no tags is an answer, and clears them.</summary>
+        internal static FileTags TagsForHit(string readPath, TrackEntry stored)
+        {
+            var tags = ExtractFileTags(readPath);
+            if (!tags.Unread || stored.Features == null) return tags;
+            tags.Artist = stored.Features.Artist ?? ""; tags.Title = stored.Features.Title ?? "";
+            tags.Album = stored.Features.Album ?? ""; tags.Genre = stored.Features.Genre ?? "";
+            return tags;
+        }
+
         static FileTags ExtractFileTags(string filePath)
         {
             int retried = 0;
@@ -33988,6 +34048,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch (Exception ex)
             {
                 failure = ex;
+                m.Unread = true;
                 m.Detail = $"TagLib threw {ex.GetType().Name}: {ex.Message}";
             }
             return m;
@@ -35038,6 +35099,26 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return RebuildCacheEntryCore(source, source.Features.TrackId, artist, title, album, genre, filePath, newLastMod, refreshedFileMd5, refreshedFp, refreshedSha, refreshedShaSource);
         }
 
+        /// <summary>The LAME tag is part of the audio, so unchanged audio still has the one it had when this read found none.</summary>
+        static FingerprintV1? CarryLameTag(FingerprintV1? fresh, FingerprintV1? stored)
+        {
+            bool Has(FingerprintV1 f) => !string.IsNullOrEmpty(f.Mp3LameVersion) || f.Mp3LowpassHz != 0 || f.Mp3VbrMethodCode != 0;
+            if (fresh == null || stored == null || fresh.Codec != "mp3" || stored.Codec != "mp3" || Has(fresh) || !Has(stored)) return fresh;
+            fresh.Mp3LameVersion = stored.Mp3LameVersion;
+            fresh.Mp3InfoTagRevision = stored.Mp3InfoTagRevision;
+            fresh.Mp3VbrMethodCode = stored.Mp3VbrMethodCode;
+            fresh.Mp3VbrMethod = stored.Mp3VbrMethod;
+            fresh.Mp3LowpassHz = stored.Mp3LowpassHz;
+            fresh.Mp3EncoderDelay = stored.Mp3EncoderDelay;
+            fresh.Mp3EncoderPadding = stored.Mp3EncoderPadding;
+            fresh.Mp3MusicCrc = stored.Mp3MusicCrc;
+            return fresh;
+        }
+
+        /// <summary>Self-test only: a cache hit on <paramref name="source"/> with a freshly read fingerprint.</summary>
+        internal static TrackEntry RebuildCacheEntryForTest(TrackEntry source, FingerprintV1 fresh)
+            => RebuildCacheEntryCore(source, 0, "", "", "", "", "x", DateTime.UtcNow, null, fresh);
+
         static TrackEntry RebuildCacheEntryCore(
             TrackEntry source,
             int trackId,
@@ -35165,7 +35246,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 FileMd5 = refreshedFileMd5 ?? source.FileMd5,
                 AudioStreamSha256 = refreshedSha ?? source.AudioStreamSha256,
                 AudioStreamSha256Source = refreshedShaSource ?? source.AudioStreamSha256Source,
-                FingerprintV1 = refreshedFp ?? source.FingerprintV1,
+                FingerprintV1 = CarryLameTag(refreshedFp, source.FingerprintV1) ?? source.FingerprintV1,
             };
         }
 
