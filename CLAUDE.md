@@ -239,7 +239,10 @@ the hub's maintainers first.
 - **`--progress <path>` and `--control <path>`.** The progress document's field names and states (`running`, `pausing`,
   `paused`, `stopping`, `finished`, `stopped`, `failed`) and the control words (`pause`, `continue`, `stop`) are fixed.
   `etaSeconds` is null when there is no honest estimate. `updatedUtc` keeps moving while paused. Each write goes to a
-  temp name and is renamed; the file is left in a final state on every exit path. The control file is read once and
+  temp name and is renamed; the file is left in a final state on every exit path. A stop that ends the process (console
+  closed, logoff, Ctrl+C) writes `stopped`, or `failed` when its save failed, before it returns (`ScanStop.Fire`,
+  `Program.EndProgressForStop`); a library scan its `--budget` ended with tracks left is `stopped` too, recorded as
+  `interrupted`, with no post-scan fixup. The control file is read once and
   removed; a word older than the process is ignored. Pause and stop drain: no new tracks start, running ones finish and
   save (`ScanGate.Apply`). Neither flag may become a config key.
 - **One writer per library** (`WriterLock`, exit 5). Every scan and every verb that changes the catalog, the store or the

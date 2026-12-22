@@ -46,6 +46,7 @@ namespace Truedat
         static string _finalResult = FinalSavedIt;               // what the final writes did, for every stop that joins or follows them
         static Exception? _finalError;                           // the final writes' failure, so a later seal says FAILED with its cause (C4)
         static ManualResetEventSlim? _sealEvent;                 // set when a seal started AFTER the final writes has been written
+        static bool _stopSaveFailed, _finalSaveFailed;           // the stop's own save, or the final writes, did not reach the disk
         /// <summary>Self-test seams: fired between EndFinal's two gate holds (the window codex recheck C3 names); seals attempted so far.</summary>
         internal static Action? BetweenFinalLocksForTest;
         internal static int SealsForTest;
@@ -60,6 +61,7 @@ namespace Truedat
             {
                 _save = saveNow; _ctrlC = handleCtrlC; _state = State.Active; _result = null; _stopJoinedFinal = false; _joinedExit = null;
                 _finalSettled = false; _sealed = false; _finalResult = FinalSavedIt; _finalError = null;
+                _stopSaveFailed = false; _finalSaveFailed = false;
                 _sealEvent?.Dispose(); _sealEvent = null;
                 _done?.Dispose(); _done = new ManualResetEventSlim(false);
                 if (_routine != null) return;
@@ -96,8 +98,10 @@ namespace Truedat
         /// gets that answer. A stop that JOINED the final writes is about to end the process without Main's finally, so the scan's record
         /// is sealed here first — the final flush's facts and publication, interrupted (failed when the writes failed or the scan noted a
         /// failure), the exit code the stop knows — and only then is that caller released (codex R7 acceptance). The seal happens while
-        /// the session is still FinalOwned, so a stop arriving mid-seal waits for it as well.</summary>
-        internal static void EndFinal(Exception? error = null)
+        /// the session is still FinalOwned, so a stop arriving mid-seal waits for it as well. <paramref name="saveFailed"/> says the
+        /// final writes, or a checkpoint before them, did not reach the disk: a stop that joins or follows them leaves the progress
+        /// file saying failed.</summary>
+        internal static void EndFinal(Exception? error = null, bool saveFailed = false)
         {
             ManualResetEventSlim? done;
             lock (_gate)
@@ -105,6 +109,7 @@ namespace Truedat
                 if (_done == null) return;   // never armed
                 if (_state != State.FinalOwned) { _save = null; return; }   // a stop owned it, or already ended
                 _finalError = error;   // kept for a stop that arrives after the settle (codex recheck C4)
+                _finalSaveFailed = error != null || saveFailed;
                 _finalResult = error == null ? FinalSavedIt : $"the scan's final writes failed ({error.Message}); the periodic saves hold what they wrote";
             }
             BetweenFinalLocksForTest?.Invoke();
@@ -142,6 +147,17 @@ namespace Truedat
                 global::Truedat.Store.StoreResult.FinishStoppedAfterFinal(exitCode, reason);
             }
             catch (Exception ex) { Console.Error.WriteLine($"  note: the scan record was not sealed for the stop ({ex.Message})"); }
+            bool saveFailed; lock (_gate) saveFailed = _finalSaveFailed;
+            EndProgress(saveFailed);
+        }
+
+        /// <summary>The progress file's last line for a stop (`--progress`): stopped, or failed when the save did not reach the disk.
+        /// Written after the save and before any waiter is released, because the process ends once the stop returns and the scan's
+        /// own last line is never reached. Never throws.</summary>
+        static void EndProgress(bool saveFailed)
+        {
+            try { Program.EndProgressForStop(saveFailed); }
+            catch (Exception ex) { Console.Error.WriteLine($"  note: the progress file was not given its last line for the stop ({ex.Message})"); }
         }
 
         /// <summary>A stop signal. The first one in an Active session runs the armed save and settles the session; every later caller
@@ -173,7 +189,8 @@ namespace Truedat
             {
                 string? r;
                 try { r = save?.Invoke(exitCode) ?? "nothing to save"; }
-                catch (Exception ex) { r = $"save failed: {ex.Message}"; }
+                catch (Exception ex) { r = $"save failed: {ex.Message}"; _stopSaveFailed = true; }
+                EndProgress(_stopSaveFailed);   // before the final writes are released: their last line must not come first
                 lock (_gate) { _result = r; _state = State.Settled; }
                 done!.Set();
                 return r;
@@ -207,6 +224,7 @@ namespace Truedat
                 var pf = p.PersistentFailure;
                 report = "not saved: checkpoints stopped on an earlier failure" + (pf != null ? $" (stage {pf.Stage}: {CheckpointCause.Describe(pf.Error)})" : " (see above)");
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, report);
+                _stopSaveFailed = true;
             }
             else if (outcome.IsDurable)
             {
@@ -217,6 +235,7 @@ namespace Truedat
             {
                 report = $"save failed at stage {outcome.Stage}: {CheckpointCause.Describe(outcome.Error)}";
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, report);
+                _stopSaveFailed = true;
             }
             try { seal?.Invoke(exitCode, report); }
             catch (Exception ex) { report += $" (the scan record was not written: {ex.Message})"; }

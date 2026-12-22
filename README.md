@@ -254,7 +254,7 @@ truedat.exe --duplicates --store
 
 **Edges (`--edges`).** With a store, a scan folds the first and last 30 seconds of each track it analyzes into the store: loudness, beats and tempo, a key vote, texture, fades and silence, and (with ffmpeg) the RMS crest and the transition into silence. Edges come on with a store. `--no-edges` skips one run. Config `edges false` keeps them off until you set it back, and the edges already in the store stay; after that, `truedat --refresh` adds edges for the tracks analyzed in between. They need extractor build `output-x64.5` or later; a typed `--edges` on an older one stops the run, otherwise edges are skipped with a note. Nothing is written to `mbxmoods.json`. By default the store keeps the edge's scalars and chroma; `--edge-arrays` (config `edge-arrays`) also keeps the series, beats and vectors, and what was captured stays until `--purge edge-arrays [--dry-run]`. In `--analyze-file` and `--file-list`, edges need `--moods`.
 
-Edges can only be folded while the extractor reads the audio, so a cache hit folds nothing. **`--refresh`** closes the gap: tracks the store lists without edges are analyzed again by the normal scan. `--budget 90s|30m|2h|1h30m` makes a library scan finish the tracks in hand, save and exit after that long; run the same command again to continue.
+Edges can only be folded while the extractor reads the audio, so a cache hit folds nothing. **`--refresh`** closes the gap: tracks the store lists without edges are analyzed again by the normal scan. `--budget 90s|30m|2h|1h30m` makes a library scan finish the tracks in hand, save and exit after that long; run the same command again to continue. A run that ends this way with tracks left is a stopped run: its record says `interrupted`, and a post-scan fixup waits for a scan that finishes.
 
 **`mbxedges.v1.json`** carries the edges for a reader that does not open the store: per track, keyed by `audioStreamSha256`, the head and tail rows. It is written from the store after a scan that added edge rows, and by `--edges-export [path]`.
 
@@ -530,6 +530,7 @@ truedat.exe "iTunes Music Library.xml" --progress C:\caller\scan.json --control 
 ```
 
 - `state` is `running`, `pausing`, `paused` or `stopping` while it runs, and `finished`, `stopped` or `failed` once it has exited.
+- A scan ended from outside (its window closed, logoff, shutdown, Ctrl+C) saves what it has and leaves `stopped`, or `failed` when that save did not work. A library scan whose `--budget` ran out with tracks left also leaves `stopped`.
 - `phase` is which part of the work is running: `preparing`, `analyzing`, `saving`, `publishing`.
 - `etaSeconds` is null while the scan has no honest estimate yet — never a guessed zero.
 - `updatedUtc` keeps moving while the scan is paused, so a reader can tell a paused scan from one that has died.

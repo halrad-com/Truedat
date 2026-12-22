@@ -117,15 +117,48 @@ namespace Truedat
         /// sparse instrumental, live and ambient music; auto-skipping on it would silently
         /// stop analyzing real music with nothing surfacing that it happened.
         /// </summary>
-        internal static string? AutoConclusion(string reason, long sizeBytes, int attempts)
+        internal static string? AutoConclusion(string reason, long sizeBytes, int attempts, string? path = null)
         {
             if (sizeBytes > 0 && sizeBytes <= TinyFileBytes)
                 return $"file is {sizeBytes} bytes — too small to hold analyzable audio";
-            if (!string.IsNullOrEmpty(reason) && reason.IndexOf("silent", StringComparison.OrdinalIgnoreCase) >= 0)
+            if (ExtractorSaysSilent(reason, path))
                 return "the extractor identified the content as silent";
             if (attempts > TooManyAttempts)
                 return $"attempted {attempts} times, failing each time";
             return null;
+        }
+
+        /// <summary>The words the extractor ends on for a file with no signal: "File looks like a completely silent file".</summary>
+        internal const string ExtractorSilentWords = "completely silent file";
+
+        /// <summary>
+        /// Does the failure text hold the extractor's own sentence for a file with no signal?
+        ///
+        /// A failure text names the file it is about, and a file or folder can be called anything ("Silent Night"), so the
+        /// word alone proves nothing. The extractor's sentence is looked for, and only after the file's path, its folder and
+        /// its name are taken out of the text.
+        /// </summary>
+        internal static bool ExtractorSaysSilent(string? reason, string? path)
+        {
+            if (string.IsNullOrEmpty(reason)) return false;
+            string text = reason!;
+            if (!string.IsNullOrEmpty(path))
+            {
+                string? folder = null, name = null;
+                try { folder = Path.GetDirectoryName(path); name = Path.GetFileName(path); } catch (ArgumentException) { }
+                foreach (var part in new[] { path, folder, name })
+                    if (!string.IsNullOrEmpty(part)) text = Without(text, part!);
+            }
+            return text.IndexOf(ExtractorSilentWords, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary><paramref name="text"/> with every occurrence of <paramref name="part"/> removed, whatever its case.</summary>
+        static string Without(string text, string part)
+        {
+            int at;
+            while ((at = text.IndexOf(part, StringComparison.OrdinalIgnoreCase)) >= 0)
+                text = text.Remove(at, part.Length);
+            return text;
         }
 
         /// <summary>The review queue is what a human still has to look at. `ignore` was
@@ -279,7 +312,7 @@ namespace Truedat
         static void ApplyAuto(ReviewRecord r)
         {
             long bytes = r.SizeMb.HasValue ? (long)(r.SizeMb.Value * 1024 * 1024) : 0;
-            var why = ReviewLedgerRules.AutoConclusion(r.Reason, bytes, r.Attempts);
+            var why = ReviewLedgerRules.AutoConclusion(r.Reason, bytes, r.Attempts, r.Path);
             if (why == null) return;
             r.State = ReviewState.Auto;
             r.StateReason = why;

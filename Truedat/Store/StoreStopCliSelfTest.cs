@@ -283,12 +283,15 @@ namespace Truedat.Store
             }
             var entry = Entry("Prior cached title");
             entry.Features!.DynamicRange = 1; entry.Features.LoudnessMomentary = -14;
-            entry.LastModified = File.GetLastWriteTimeUtc(path);
+            // The file was retagged after the catalog recorded it: a later time over the same audio, which is the hit that
+            // reads the file's tags again. A file whose time and size did not change is not opened.
+            entry.FingerprintV1 = Program.ComputeFingerprintV1(path, new FileInfo(path).Length, path, out _);
+            entry.LastModified = File.GetLastWriteTimeUtc(path).AddMinutes(-5);
             Program.SaveResultsForStore(catalog, new ConcurrentDictionary<string, TrackEntry>(new[] { new KeyValuePair<string, TrackEntry>(path, entry) }));
             PeriodicSave? periodic = null; string? stoppedHash = null; FileStream? heldCatalog = null; int observed = 0;
             void Observe(string line)
             {
-                if (!line.StartsWith("[CACHED]", StringComparison.Ordinal) || Interlocked.Exchange(ref observed, 1) != 0) return;
+                if (!line.StartsWith("[CACHED", StringComparison.Ordinal) || Interlocked.Exchange(ref observed, 1) != 0) return;
                 report["cached"] = true.ToString();
                 var save = (Delegate?)typeof(ScanStop).GetField("_save", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null);
                 var target = save?.Target ?? throw new InvalidOperationException("Main did not arm the no-store checkpoint.");
@@ -302,7 +305,7 @@ namespace Truedat.Store
                 bool found = loaded.TryGetValue(path, out var saved);
                 report["savedAtReturn"] = (found && saved!.Features?.Title == "Refreshed cached title").ToString();
                 report["preserved"] = (found && saved!.AudioStreamSha256 == entry.AudioStreamSha256
-                    && saved.Features?.Mfcc?.SequenceEqual(entry.Features.Mfcc!) == true && saved.LastModified == entry.LastModified).ToString();
+                    && saved.Features?.Mfcc?.SequenceEqual(entry.Features.Mfcc!) == true).ToString();
                 stoppedHash = Publication.Sha256Hex(catalog);
                 // Deny replacement until Main returns: even a byte-identical second write must fail the fixture.
                 heldCatalog = new FileStream(catalog, FileMode.Open, FileAccess.Read, FileShare.Read);

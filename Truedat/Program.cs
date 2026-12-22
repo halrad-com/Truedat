@@ -5643,7 +5643,7 @@ namespace Truedat
                         // Tier 1: path, time and recorded size. No body read — staging not opened.
                         if (SameFileMetadata(afEx, afCurrentLastMod, afFileSize))
                         {
-                            var freshTags = TagsForHit(analyzeFilePath!, afEx);
+                            var freshTags = StoredTags(afEx);   // the file did not change: it is not opened for its tags
                             trackEntry = RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
                                 freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, null, null);
                             afHitTag = "cached";
@@ -6524,7 +6524,8 @@ namespace Truedat
                     // Now served from the folder's one enumeration when a sibling already paid
                     // for it (DirStatCache) — an album piped in by the plugin costs ~one round
                     // trip, not one per file — with a direct FileInfo as the fallback. The
-                    // folder walk seeds this too, so --folder's re-stat is free.
+                    // folder walk does not seed it: a file removed after the walk is found missing
+                    // here, at its turn, and is a skip.
                     var flStat = _dirStats.Stat(filePath);
                     if (!flStat.Exists)
                     {
@@ -6585,7 +6586,14 @@ namespace Truedat
                         // copy on UNC) every single run for nothing. Matched on fullPath
                         // (not the raw filePath) so a relative file-list entry can't dodge
                         // an absolute file rule or a folder fragment.
-                        var flGenre = (!_noExclusions && _exclusions.HasGenreRules) ? ReadGenreForExclusion(fullPath) : null;
+                        string? flGenre = null;
+                        if (!_noExclusions && _exclusions.HasGenreRules)
+                        {
+                            flMoodsTracks.TryGetValue(fullPath, out var flGenreEntry);
+                            DateTime flGenreModified = DateTime.MinValue; long flGenreSize = 0;
+                            try { flGenreModified = flStat.LastWriteTimeUtc; flGenreSize = flStat.Length; } catch { }
+                            flGenre = GenreForExclusion(fullPath, flGenreEntry, flGenreModified, flGenreSize);
+                        }
                         if (!_noExclusions && _exclusions.IsExcluded(fullPath, flGenre, out var flExclReason))
                         {
                             AppendSkipped(flSkippedPath, filePath, GetExtensionSafe(filePath), $"excluded (rule: {flExclReason})");
@@ -6649,7 +6657,7 @@ namespace Truedat
                             {
                                 if (SameFileMetadata(fEx, currentLastMod, flFileSize))
                                 {
-                                    var freshTags = TagsForHit(filePath, fEx);
+                                    var freshTags = StoredTags(fEx);   // the file did not change: it is not opened for its tags
                                     var flMtimeEntry = RebuildCacheEntryFromTags(
                                         fEx, freshTags.Artist, freshTags.Title, freshTags.Album,
                                         freshTags.Genre, fullPath, currentLastMod, null, null);
@@ -7027,7 +7035,8 @@ namespace Truedat
                 }
                 catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure (codex Cli.Exception)
                 NoteFinalOutcomeForStop(flCheckpointFailure, flFinal);
-                ScanStop.EndFinal(flFinal.CatalogSentence == null ? null : flFinal.CatalogError);   // a stop waiting on a last save that did not happen is told so
+                // A stop waiting on a last save that did not happen is told so, and leaves the progress file saying failed.
+                ScanStop.EndFinal(flFinal.CatalogSentence == null ? null : flFinal.CatalogError, SaveFailed(flFinal, flCheckpointFailure));
                 KeepAwakeRelease();   // scan phase (incl. save) is over; nothing left to hold awake for
 
                 int flCachedTotal = flCachedByMtime + flCachedByHeadPath + flCachedByShaPath + flCachedByShaCross;
@@ -7925,6 +7934,7 @@ namespace Truedat
             // Not cts.Cancel(): that kills the in-flight extractors and records those tracks as FAILED "Cancelled", which later runs
             // then skip until --retry-errors. The budget only stops new tracks starting; the in-flight ones finish and save normally.
             int budgetStop = 0;
+            int budgetLeft = 0;   // tracks not started because the budget was spent: above zero, the run is a stopped one
             System.Threading.Timer? budgetTimer = null;
             if (workBudgetText != null && ParseBudget(workBudgetText) is TimeSpan budget)
             {
@@ -7952,7 +7962,8 @@ namespace Truedat
                 // this lambda.
                 Action<ITunesTrack> processAdmitted = t =>
                 {
-                    if (cts.IsCancellationRequested || Volatile.Read(ref budgetStop) != 0) return;   // --budget: no new tracks once the time is up
+                    if (cts.IsCancellationRequested) return;
+                    if (Volatile.Read(ref budgetStop) != 0) { Interlocked.Increment(ref budgetLeft); return; }   // --budget: no new tracks once the time is up
                     // T18 (TDA 120 / keeper 132): once a checkpoint has failed persistently nothing new can be made durable, so every
                     // further analysis would only grow what a crash costs — no new track starts; in-flight ones finish.
                     if (periodicSave.PersistentFailure != null) { Interlocked.Increment(ref notStartedAfterCheckpointFailure); return; }
@@ -8353,6 +8364,14 @@ namespace Truedat
                         // alike. Body read goes through the staged copy (FIX 4).
                         // Every track to be analyzed is hashed here, catalog or not: the hash is what lets a copy met later in this run
                         // reuse its analysis (review #17). The analysis reads the same memoised hashes, so nothing is read twice.
+                        // A track the catalog does not hold, and that its length rules out below, is not staged or hashed on the
+                        // way to that skip: both checks need only the length the library gives, and a skipped track gets no entry,
+                        // so the copy would be made again on every scan.
+                        bool lengthRulesOut = existing == null
+                            && (OverLengthSkipReason(t.TotalTimeMs / 1000, _maxEssentiaDurationSecs) != null
+                                || ShortFileSkipReason(t.TotalTimeMs / 1000, _enableShortFiles, ShortFileMaxSecs) != null);
+                        if (lengthRulesOut) LogNote($"[length skip before staging] {t.Location}");
+                        else
                         {
                             if (msSourceSize == 0)
                                 try { msSourceSize = new FileInfo(scanPath).Length; } catch { }
@@ -8733,6 +8752,8 @@ namespace Truedat
 
             sw.Stop();   // the SCAN clock, and the divisor for every rate below — it stops with the analysis
             var wasCancelled = Volatile.Read(ref cancelRequested) != 0;
+            // --budget spent with tracks not started: a stopped run, as a stop asked for is. A budget that every track fit in changes nothing.
+            bool budgetCut = !wasCancelled && Volatile.Read(ref budgetLeft) > 0;
 
             scanPhase = "publishing";
             var finalSaveSw = Stopwatch.StartNew();
@@ -8750,7 +8771,8 @@ namespace Truedat
             catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure, never left hanging (codex Cli.Exception)
             finalSaveSw.Stop();   // the WHOLE final-write phase: catalog, store flush, sidecar, companion
             NoteFinalOutcomeForStop(checkpointFailure, finalWrites);
-            ScanStop.EndFinal(finalWrites.CatalogSentence == null ? null : finalWrites.CatalogError);   // a stop waiting on a last save that did not happen is told so
+            // A stop waiting on a last save that did not happen is told so, and leaves the progress file saying failed.
+            ScanStop.EndFinal(finalWrites.CatalogSentence == null ? null : finalWrites.CatalogError, SaveFailed(finalWrites, checkpointFailure));
             // Operator 2026-10-23: the summary from here to the Output lines is SAVED beside the catalog (config `scan-summary`, default
             // true) — teed, so the file is exactly what the console shows. A failure to open it costs a note, never the summary.
             // Started HERE, above the outcome banners, not below them: below, a stopped or source-lost run's saved summary began at
@@ -8785,6 +8807,11 @@ namespace Truedat
             {
                 Console.WriteLine("=== Interrupted (Ctrl+C) - progress saved ===");
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, "interrupted (Ctrl+C) — progress up to that point was saved");
+            }
+            else if (budgetCut)
+            {
+                Console.WriteLine($"=== Stopped at the budget - progress saved; {Volatile.Read(ref budgetLeft)} track(s) not looked at. Run again to continue ===");
+                global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeInterrupted, "stopped at the budget with tracks left — progress up to that point was saved");
             }
             // A source-loss stop must never render as a completed scan. Everything analyzed
             // before the drop is real and was saved; everything after it was never looked at,
@@ -9041,7 +9068,7 @@ namespace Truedat
                 // code (review 2026-10-25 R6 — it dropped to 1 here, so a launcher read an ordinary failure where the library had gone).
                 // The count keeps its record either way; only a run that SAVED may say the rest was saved and end as 6.
                 bool saveFailed = SaveFailed(finalWrites, checkpointFailure);
-                if (Volatile.Read(ref scanSourceLost) == 0 && !wasCancelled)
+                if (Volatile.Read(ref scanSourceLost) == 0 && !wasCancelled && !budgetCut)
                 {
                     if (!saveFailed)
                         global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, $"{failed} track(s) failed analysis — see mbxmoods-errors.csv");
@@ -9060,7 +9087,7 @@ namespace Truedat
             control?.Dispose();
             if (progress != null)
             {
-                var ending = ScanProgress.Ending(Volatile.Read(ref controlStopRequested) != 0 || wasCancelled,
+                var ending = ScanProgress.Ending(Volatile.Read(ref controlStopRequested) != 0 || wasCancelled || budgetCut,
                     Volatile.Read(ref scanSourceLost) != 0 || Environment.ExitCode != 0, failed, SaveFailed(finalWrites, checkpointFailure));
                 progress.Final(ending, ending.ToString().ToLowerInvariant());
                 progress.Dispose();
@@ -9068,7 +9095,7 @@ namespace Truedat
             }
 
             if (_fixupAfterScan)
-                RunPostScanFixup(xmlPath, moodsPath, chunkTotal, finished: !wasCancelled && Volatile.Read(ref controlStopRequested) == 0
+                RunPostScanFixup(xmlPath, moodsPath, chunkTotal, finished: !wasCancelled && !budgetCut && Volatile.Read(ref controlStopRequested) == 0
                     && Volatile.Read(ref scanSourceLost) == 0 && !SaveFailed(finalWrites, checkpointFailure));
         }
 
@@ -14788,6 +14815,17 @@ namespace Truedat
         static void SealStoppedScan(int? exitCode, string reason)
             => global::Truedat.Store.StoreResult.FinishStoppedScan(_storePath, global::Truedat.Store.ScanSink.Total, _stageOpts.Edges, _edgesCompanionPath, exitCode, reason);
 
+        /// <summary>The progress file's last line when a stop ends the process (console closed, logoff, shutdown, Ctrl+C): stopped, or
+        /// failed when the stop's save did not reach the disk. The heartbeat writes nothing after it. A scan with no `--progress`,
+        /// or one whose last line is already written, is left alone.</summary>
+        internal static void EndProgressForStop(bool saveFailed)
+        {
+            var progress = _progressActive;
+            if (progress == null) return;
+            var ending = ScanProgress.Ending(stopped: true, sourceLost: false, failedTracks: 0, saveFailed: saveFailed);
+            progress.Final(ending, ending.ToString().ToLowerInvariant());
+        }
+
         /// <summary><see cref="global::Truedat.Store.StoreScan.ScanPublishes"/> for interpolated messages (a <c>global::</c> name
         /// cannot sit inside an interpolation hole).</summary>
         internal static string ScanPublishesNote => global::Truedat.Store.StoreScan.ScanPublishes;
@@ -16319,10 +16357,10 @@ namespace Truedat
         /// the original source.
         ///
         /// SourceLastWriteUtc is a snapshot of the source file's mtime captured
-        /// inside OpenStagedSource (after copy when staging, at entry otherwise).
-        /// Scan modes record this on the TrackEntry instead of re-stat'ing at
-        /// end-of-work — guards against an mtime touch between the copy and
-        /// the entry being persisted (the analyzed bytes match the recorded mtime).
+        /// inside OpenStagedSource, before the copy when staging and before the
+        /// read otherwise. Scan modes record this on the TrackEntry instead of
+        /// re-stat'ing at end-of-work, so a write to the source during the copy
+        /// or after it never gives the entry a time later than the analyzed bytes.
         /// DateTime.MinValue when the stat call threw.
         /// </summary>
         internal sealed class SourceHandle : IDisposable
@@ -16817,6 +16855,10 @@ namespace Truedat
             }
         }
 
+        /// <summary>Self-test seam: called with the source path once its staged copy is made, where another program's write to
+        /// the source would land during a scan.</summary>
+        internal static Action<string>? AfterStageCopyForTest;
+
         /// <summary>
         /// Decide whether to stage, hardlink, or pass through the source path.
         /// Always returns a non-null handle.
@@ -16837,9 +16879,8 @@ namespace Truedat
         /// </summary>
         internal static SourceHandle OpenStagedSource(string sourcePath, StageOptions opts, long sourceSize = 0)
         {
-            // Snapshot mtime once at entry. Used by the staging happy path AFTER the
-            // copy so it reflects "the mtime that was true when we captured the bytes".
-            // Used by direct-passthrough as the uniform mtime contract on the handle.
+            // The source's modified time, taken before its bytes are read or copied on every path below: the time on the
+            // handle is never later than the bytes the workers analyze.
             DateTime mtime = DateTime.MinValue;
 
             // Pass-through #1: staging is disabled globally.
@@ -16876,10 +16917,16 @@ namespace Truedat
                     ext = ".bin";
                 dest = Path.Combine(opts.StageDir, $"{Guid.NewGuid():N}{ext}");
                 Directory.CreateDirectory(opts.StageDir);
+                // The time is taken BEFORE the copy, as the direct read takes it before its read. A program that writes the
+                // source while it is copied, or in the open retries after, leaves the copy with the earlier bytes: recorded
+                // with the earlier time, the next scan sees the file changed. Taken after, the entry would hold the later
+                // time over the earlier bytes and every later scan would call the file unchanged.
+                try { mtime = File.GetLastWriteTimeUtc(sourcePath); } catch { }
                 long copyStart = Stopwatch.GetTimestamp();
                 File.Copy(sourcePath, dest, overwrite: false);
                 long copyEnd = Stopwatch.GetTimestamp();
                 _stageStagingCopy.RecordTicks(copyEnd - copyStart);   // every stage, network or local: the per-track copy cost
+                AfterStageCopyForTest?.Invoke(sourcePath);
                 // FILE_ATTRIBUTE_TEMPORARY on the staged copy (truedat:backenddev, 2026-10-12): a cache-manager hint that
                 // the file is deleted seconds later and never re-read, so the NVMe need not write it back. Endurance only —
                 // the read-back is served from the page cache either way, so no wall-clock claim; how much write-back it
@@ -16900,11 +16947,6 @@ namespace Truedat
                     Interlocked.Increment(ref _stageLockRetryCount);
                     Console.Error.WriteLine($"[stage-lock] {Path.GetFileName(dest)}: opened after retry — {lockNote}");
                 }
-                // Capture mtime IMMEDIATELY after the copy completes. If the file
-                // is tag-touched between now and end-of-work, the snapshot still
-                // matches the bytes we just copied — preventing TrackEntry from
-                // recording an mtime that's newer than the analyzed audio.
-                try { mtime = File.GetLastWriteTimeUtc(sourcePath); } catch { }
                 sw.Stop();
                 long bytes = sourceSize;
                 if (bytes <= 0)
@@ -20751,6 +20793,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             WorkFolder.BeginOnFirstUse = null;
             WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from the EV6.2 folder
+            ScanLoopSelfTest.Run(Assert);                            // the scan loops: stops, a spent budget, unchanged files
 
             // The store (Truedat/Store/*): its own file, same Assert, so the single exe stays self-contained.
             global::Truedat.Store.StoreSelfTest.Run(Assert);
@@ -27689,13 +27732,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // An operator decision outranks an automatic one.
                 var led4 = new ReviewLedger();
-                led4.Upsert(Rec(@"D:\m\s2.flac", "silent file"), t0, false);
+                led4.Upsert(Rec(@"D:\m\s2.flac", "File looks like a completely silent file"), t0, false);
                 led4.SetState(@"D:\m\s2.flac", ReviewState.Review);
-                led4.Upsert(Rec(@"D:\m\s2.flac", "silent file"), t1, false);
+                led4.Upsert(Rec(@"D:\m\s2.flac", "File looks like a completely silent file"), t1, false);
                 Assert(led4.Find(@"D:\m\s2.flac")!.State == ReviewState.Auto,
                     "ledger: auto re-concludes on a record the operator left in review");
                 led4.SetState(@"D:\m\s2.flac", ReviewState.Ignore);
-                led4.Upsert(Rec(@"D:\m\s2.flac", "silent file"), t1, false);
+                led4.Upsert(Rec(@"D:\m\s2.flac", "File looks like a completely silent file"), t1, false);
                 Assert(led4.Find(@"D:\m\s2.flac")!.State == ReviewState.Ignore,
                     "ledger: auto does NOT overwrite an operator decision");
 
@@ -30647,7 +30690,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch { }
         }
 
-        static void AppendSkipped(string skippedPath, string filePath, string ext, string reason)
+        internal static void AppendSkipped(string skippedPath, string filePath, string ext, string reason)
         {
             // Ledger first, and unconditionally: the CSV is skipped entirely when no path
             // was configured, and a record that depends on an output file being wired is
@@ -30656,7 +30699,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (string.IsNullOrEmpty(skippedPath)) return;
             lock (_skippedCsvLock)
             {
-                for (int attempt = 0; attempt < 5; attempt++)
+                int tries = ReportFileTries(skippedPath);
+                for (int attempt = 0; attempt < tries; attempt++)
                 {
                     try
                     {
@@ -30667,19 +30711,39 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                             if (needsHeader) writer.WriteLine("path,extension,reason,timestamp");
                             writer.WriteLine($"{CsvEscape(filePath)},{CsvEscape(ext)},{CsvEscape(reason)},{DateTime.UtcNow:o}");
                         }
+                        _reportFilesGivenUp.TryRemove(skippedPath, out _);
                         return;
                     }
-                    catch (IOException) when (attempt < 4)
+                    catch (IOException) when (attempt < tries - 1)
                     {
                         Thread.Sleep(200 * (attempt + 1));
                     }
                     catch (Exception ex)
                     {
-                        Console.Error.WriteLine($"  Warning: Could not write to skipped CSV: {ex.Message}");
+                        if (GiveUpOnReportFile(skippedPath, ex) is string warning) Console.Error.WriteLine(warning);
                         return;
                     }
                 }
             }
+        }
+
+        /// <summary>The skip lists and errors files the last row could not be appended to. An append waits two seconds for a
+        /// file another program holds open. A file in here is tried once for each later row, with no wait, so a held file
+        /// costs one wait in all and not one for every track; the first row that goes in takes the file out again.</summary>
+        static readonly ConcurrentDictionary<string, byte> _reportFilesGivenUp = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>How many times an append tries <paramref name="path"/>: five, with waits between, or once for a file the
+        /// last row could not be written to.</summary>
+        static int ReportFileTries(string path) => _reportFilesGivenUp.ContainsKey(path) ? 1 : 5;
+
+        /// <summary>Remembers that <paramref name="path"/> could not be written. Gives the line that says so the first time,
+        /// and null for every row after it until one is written.</summary>
+        static string? GiveUpOnReportFile(string path, Exception ex)
+        {
+            if (!_reportFilesGivenUp.TryAdd(path, 0)) return null;
+            LogNote($"[report file not written] {path} ({ex.GetType().Name}: {ex.Message})");
+            string what = IsSharingViolation(ex) ? "is held open by another program" : "could not be written";
+            return $"  Warning: {path} {what} ({ex.Message.TrimEnd('.')}). Rows are not written to it until it can be.";
         }
 
         /// <summary>The run's in-memory review ledger, loaded at scan start and written ONCE
@@ -31002,14 +31066,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static string ErrorsCsvRow(string error, string artist, string title, string filePath, double sizeMb, double durationSecs, string failedComponents)
             => FormattableString.Invariant($"{CsvEscape(error)},{CsvEscape(artist)},{CsvEscape(title)},{CsvEscape(filePath)},{sizeMb:F1},{durationSecs:F1},{CsvEscape(failedComponents)}");
 
-        static void AppendError(string errorsPath, string filePath, string artist, string title,
+        internal static void AppendError(string errorsPath, string filePath, string artist, string title,
             string error, double sizeMb, double durationSecs, string failedComponents, object lockObj)
         {
             RecordReviewFailure(filePath, error, sizeMb, durationSecs, failedComponents, "scan");
             if (_storePath != null) global::Truedat.Store.ScanSink.RecordFailure(filePath, failedComponents, error, durationSecs);   // S2 C3: every mode's failures, one hook
             lock (lockObj)
             {
-                for (int attempt = 0; attempt < 5; attempt++)
+                int tries = ReportFileTries(errorsPath);
+                for (int attempt = 0; attempt < tries; attempt++)
                 {
                     try
                     {
@@ -31024,14 +31089,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                             if (needsHeader) writer.WriteLine("Error,Artist,Title,FilePath,SizeMB,Duration,FailedComponents");
                             writer.WriteLine(ErrorsCsvRow(error, artist, title, filePath, sizeMb, durationSecs, failedComponents));
                         }
+                        _reportFilesGivenUp.TryRemove(errorsPath, out _);
                         return;
                     }
-                    catch (IOException) when (attempt < 4)
+                    catch (IOException) when (attempt < tries - 1)
                     {
                         if (_audit) Console.WriteLine($"  DEBUG errors-csv: retry {attempt + 1}/5 for {filePath}");
                         Thread.Sleep(200 * (attempt + 1));
                     }
-                    catch (Exception ex) { Console.WriteLine($"  Warning: Could not write to errors CSV: {ex.Message}"); return; }
+                    catch (Exception ex) { if (GiveUpOnReportFile(errorsPath, ex) is string warning) Console.WriteLine(warning); return; }
                 }
             }
         }
@@ -34553,6 +34619,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return tags;
         }
 
+        /// <summary>The text of an entry whose file has the time and size the entry recorded: what the entry already holds. The
+        /// file is not opened. Same path, same time, same size: its tags have not moved, and reading them is an open and several
+        /// reads for every unchanged track on every scan, which the library scan's unchanged hit does not pay either.</summary>
+        internal static FileTags StoredTags(TrackEntry stored)
+        {
+            var f = stored.Features;
+            return new FileTags { Artist = f?.Artist ?? "", Title = f?.Title ?? "", Album = f?.Album ?? "", Genre = f?.Genre ?? "" };
+        }
+
+        /// <summary>The genre a genre exclusion rule is matched on in a per-file scan: the stored genre for a file the catalog
+        /// holds with the same time and size, without opening it; the file's own tag otherwise.</summary>
+        internal static string? GenreForExclusion(string path, TrackEntry? stored, DateTime modified, long bytes)
+        {
+            if (stored?.Features != null && SameFileMetadata(stored, modified, bytes))
+                return string.IsNullOrWhiteSpace(stored.Features.Genre) ? null : stored.Features.Genre;
+            return ReadGenreForExclusion(path);
+        }
+
         /// <summary>Best-effort tag extraction, retrying a sharing violation on the same
         /// ladder as the sha read (<see cref="SharedReadRetries"/>). Defaults on failure —
         /// identity signals still flow even if tags are unreadable — but the failure is
@@ -34969,7 +35053,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// file, an access denial, or a parse that completes and reports no properties are all
         /// deterministic — retrying those just burns the ladder on every genuinely broken file.
         /// </summary>
-        static FingerprintV1? ComputeFingerprintV1(string readPath, long fileSize, string identityPath, out string? error)
+        internal static FingerprintV1? ComputeFingerprintV1(string readPath, long fileSize, string identityPath, out string? error)
         {
             int retried = 0;
             for (int attempt = 0; ; attempt++)
