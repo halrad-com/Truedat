@@ -2957,6 +2957,13 @@ namespace Truedat
                 : @"\\?\" + path;
         }
 
+        /// <summary>The path to open or look for a track's file with. A path of 260 characters or more takes the extended form,
+        /// without which Windows answers that the file is not there.</summary>
+        internal static string PathForFileIO(string path) => path.Length >= 260 ? ExtendedLengthPath(path) : path;
+
+        /// <summary>Whether a track's file is there, whatever the length of its path.</summary>
+        internal static bool TrackFileExists(string? path) => !string.IsNullOrEmpty(path) && File.Exists(PathForFileIO(path!));
+
         /// <summary>Video file extensions that should not be analyzed as audio.</summary>
         internal static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -3729,6 +3736,19 @@ namespace Truedat
                     ("review-unignore", reviewUnignorePaths.Count > 0),
                 });
                 if (pathsWith != null) { RefusePathsWith(pathsWith); return; }
+            }
+
+            if (dryRun && !(synthesize || convertDirMode || adoptStoreSource != null || purgeCapture != null || edgeArraysDropMode
+                || stripSmfmMode || pruneExcludedMode || pruneEntryPaths.Count > 0 || pathsMode || showHelp))
+            {
+                Failure.Report(Failure.Kind.Refused, "Error: --dry-run goes with --prune-excluded, --prune-entry, --strip-smfm, --purge, --adopt-store, --convert-dir or --synthesize. "
+                    + "This command has no dry run and would have made its changes. Nothing was changed.");
+                return;
+            }
+            if (fixupMode && remapPairs.Count > 1)
+            {
+                Failure.Report(Failure.Kind.Refused, "Error: --fixup takes one --remap a run. Run it once for each. Nothing was changed.");
+                return;
             }
 
             if (provisionalRank && !duplicatesMode)
@@ -9361,7 +9381,7 @@ namespace Truedat
         internal static MovedOutcome RemoveIfMoved(ConcurrentDictionary<string, TrackEntry> dict, string oldKey, Func<string, bool>? rootReachable = null, Func<string, bool>? fileExists = null)
         {
             bool stillThere;
-            try { stillThere = (fileExists ?? File.Exists)(oldKey); }
+            try { stillThere = (fileExists ?? TrackFileExists)(oldKey); }
             catch { stillThere = false; }
             if (stillThere) return MovedOutcome.KeptDuplicate;
             // Absent — or the share dropped DURING that existence request, which also answers false. The root is probed AFTER it, fresh
@@ -9402,11 +9422,9 @@ namespace Truedat
                 catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; }
                 return;
             }
-            if (!File.Exists(moodsPath))
+            if (CatalogArchive.CatalogFiles(moodsPath).Count == 0)
             {
-                Console.WriteLine("=== Duplicate Audio ===");
-                Console.WriteLine($"Moods file not found: {moodsPath}");
-                Console.WriteLine("Run a scan first to produce mbxmoods.json.");
+                Failure.Report(Failure.Kind.Refused, $"Error: No moods file found: {moodsPath}. Run a scan first, or name the catalog with --moods.");
                 return;
             }
             var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -9901,12 +9919,23 @@ namespace Truedat
             }
         }
 
+        /// <summary>Whether a verb that works on a catalog file has one. When not, the run is refused (exit 2) and says why.</summary>
+        static bool CatalogIsThere(string moodsPath)
+        {
+            if (File.Exists(moodsPath)) return true;
+            int parts = EnumerateCatalogParts(moodsPath).Count;
+            Failure.Report(Failure.Kind.Refused, parts > 0
+                ? $"Error: {moodsPath} is kept as {parts:N0} numbered files, which this command does not work on. Nothing was changed."
+                : $"Error: No moods file found: {moodsPath}. Run a scan first, or name the catalog with --moods.");
+            return false;
+        }
+
         static void RunFixup(string xmlPath, string moodsPath)
         {
             Console.WriteLine("=== Fixup Mode ===");
             Console.WriteLine();
 
-            if (!File.Exists(moodsPath)) { Console.WriteLine($"No moods file found: {moodsPath}"); return; }
+            if (!CatalogIsThere(moodsPath)) return;
 
             // Fixup has no per-track console output on the common path, so a long run is
             // indistinguishable from a hung one, and "why is fixup slow" had no answer but
@@ -9920,7 +9949,7 @@ namespace Truedat
             Console.WriteLine($"Loading moods: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             var root = LoadCatalogRoot(moodsPath, docOptions);
-            if (root == null) { Console.WriteLine("Invalid JSON in moods file."); return; }
+            if (root == null) { Console.WriteLine("Invalid JSON in moods file."); Environment.ExitCode = 2; return; }
             var tracks = root["tracks"]?.AsObject();
             if (tracks == null || tracks.Count == 0) { Console.WriteLine("No tracks in moods file."); return; }
             int totalEntries = tracks.Count;  // captured before the loop drains `tracks`
@@ -10061,7 +10090,7 @@ namespace Truedat
                 new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, sweepConcurrency) },
                 i =>
                 {
-                    sweepFound[i] = File.Exists(sweepPaths[i]);
+                    sweepFound[i] = TrackFileExists(sweepPaths[i]);
                     int done = Interlocked.Increment(ref swept);
                     // Heartbeat on TIME, not on a count: the whole point is the case where each
                     // call is slow, and a per-N-entries tick goes quiet for exactly as long as
@@ -10095,7 +10124,8 @@ namespace Truedat
             Console.WriteLine($"On disk: {existsOnDisk.Count:N0} of {totalEntries:N0}"
                               + $"   ({timing.Mark("check files on disk", phase)}, {sweepRate})");
 
-            int unchanged = 0, remapped = 0, orphaned = 0, resolvedByHash = 0, strippedEntries = 0, reflattened = 0;
+            int unchanged = 0, remapped = 0, orphaned = 0, resolvedByHash = 0, superseded = 0, strippedEntries = 0, reflattened = 0;
+            var movedTo = new HashSet<string>(PathComparer.Instance);
             var newTracks = new JsonObject();
             var orphanedEntries = new List<(string OldPath, string Artist, string Title)>();
 
@@ -10163,7 +10193,7 @@ namespace Truedat
                 // thing to do on a stale reading. Only apparently-gone entries reach here, so
                 // this restores the old code's two-readings-before-dropping without restoring
                 // its second full sweep.
-                if (File.Exists(normalizedOldPath)) { newTracks[normalizedOldPath] = trackData; unchanged++; continue; }
+                if (TrackFileExists(normalizedOldPath)) { newTracks[normalizedOldPath] = trackData; unchanged++; continue; }
 
                 var filename = Path.GetFileName(normalizedOldPath);
                 var moodArtist = trackData["artist"]?.GetValue<string>() ?? "";
@@ -10193,7 +10223,7 @@ namespace Truedat
                     // A remap target must actually EXIST on disk — a stale XML that still
                     // lists a deleted file must not resurrect it via a no-op same-path remap.
                     var strictMatches = candidates.Where(c =>
-                        File.Exists(c.Location) &&
+                        TrackFileExists(c.Location) &&
                         string.Equals(c.Artist, moodArtist, StringComparison.OrdinalIgnoreCase) &&
                         string.Equals(c.Name, moodTitle, StringComparison.OrdinalIgnoreCase) &&
                         string.Equals(c.Album, moodAlbum, StringComparison.OrdinalIgnoreCase) &&
@@ -10204,7 +10234,15 @@ namespace Truedat
                     else if (strictMatches.Count > 1) Console.WriteLine($"  AMBIGUOUS ({strictMatches.Count} matches): {moodArtist} - {moodTitle}");
                 }
 
-                if (match != null)
+                // The file it would move to was analyzed itself, or an earlier entry has moved there: that entry stands.
+                if (match != null && (existsOnDisk.Contains(match.Location) || !movedTo.Add(match.Location)))
+                {
+                    superseded++;
+                    Console.WriteLine($"  RESOLVED (the file it matches has its own entry): {moodArtist} - {moodTitle}");
+                    Console.WriteLine($"    gone: {oldPath}");
+                    Console.WriteLine($"    kept: {match.Location}");
+                }
+                else if (match != null)
                 {
                     // trackId is pruned (schema-excluded, WriteTrackEntry omits it) — don't let --remap
                     // re-stamp it from the XML match, or remapped entries would carry a field the rest omit.
@@ -10245,6 +10283,7 @@ namespace Truedat
             Console.WriteLine($"  Unchanged:   {unchanged}");
             Console.WriteLine($"  Remapped:    {remapped}");
             Console.WriteLine($"  Resolved:    {resolvedByHash} (file gone, identical copy kept)");
+            if (superseded > 0) Console.WriteLine($"  Superseded:  {superseded} (file gone, the file it matches has its own entry)");
             Console.WriteLine($"  Orphaned:    {orphaned}");
             Console.WriteLine($"  Unanalyzed:  {unanalyzed} (in library, no mood data)");
             Console.WriteLine($"  Total out:   {newTracks.Count}");
@@ -10284,7 +10323,7 @@ namespace Truedat
                 return;
             }
 
-            if (remapped > 0 || orphaned > 0 || resolvedByHash > 0 || strippedEntries > 0 || reflattened > 0 || retailed > 0 || relabeled > 0)
+            if (remapped > 0 || orphaned > 0 || resolvedByHash > 0 || superseded > 0 || strippedEntries > 0 || reflattened > 0 || retailed > 0 || relabeled > 0)
             {
                 // The write tail is timed separately from the reconcile because they fail and
                 // slow down for unrelated reasons: compressing ~900 MB is CPU, the swap and the
@@ -10329,7 +10368,7 @@ namespace Truedat
             Console.WriteLine($"  New prefix:  {newPrefix}");
             Console.WriteLine();
 
-            if (!File.Exists(moodsPath)) { Console.WriteLine($"No moods file found: {moodsPath}"); Environment.ExitCode = 2; return; }
+            if (!CatalogIsThere(moodsPath)) return;
             if (string.Equals(oldPrefix, newPrefix, StringComparison.Ordinal))
             { Console.WriteLine("Old prefix equals new prefix; nothing to do."); return; }
 
@@ -11019,8 +11058,9 @@ namespace Truedat
                 // One stat for existence and size. Verify then reads the entire file to
                 // recompute the SHA, so this saves far less here than on a cache hit —
                 // it is consistency with the scan paths, not a speedup worth claiming.
+                var readPath = PathForFileIO(path);
                 FileInfo? vStat = null;
-                try { vStat = new FileInfo(path); } catch { }
+                try { vStat = new FileInfo(readPath); } catch { }
                 if (vStat == null || !vStat.Exists)
                 {
                     // "Gone" is ambiguous: deleted, or the volume just dropped (NAS/WiFi/ethernet
@@ -11061,7 +11101,7 @@ namespace Truedat
                     try
                     {
                         var fileSize = vStat.Length;   // from the existence stat above
-                        var (recomputed, recomputedSource) = ComputeAudioStreamSha256FromFile(path, fileSize, out var err, out var legacySha);
+                        var (recomputed, recomputedSource) = ComputeAudioStreamSha256FromFile(readPath, fileSize, out var err, out var legacySha);
                         if (string.IsNullOrEmpty(recomputed))
                         {
                             status = "ERROR";
@@ -11159,7 +11199,7 @@ namespace Truedat
                                 // scan — neither compare can succeed because the stored hash
                                 // covered metadata bytes that no longer exist. Operator-accepted
                                 // re-key: audio props must still match the stored fingerprint.
-                                var freshFp = ComputeFingerprintV1(path, fileSize, path, out _);
+                                var freshFp = ComputeFingerprintV1(readPath, fileSize, path, out _);
                                 var storedFp = entry.FingerprintV1;
                                 bool propsOk = freshFp != null && storedFp != null
                                     && freshFp.Codec == storedFp.Codec
@@ -11806,7 +11846,7 @@ namespace Truedat
             // are unaffected)
             if (_fileMd5Enabled && string.IsNullOrEmpty(entry.FileMd5))
             {
-                var md5 = ComputeFileMd5(path);
+                var md5 = ComputeFileMd5(PathForFileIO(path));
                 if (!string.IsNullOrEmpty(md5))
                 {
                     entry.FileMd5 = md5;
@@ -11817,7 +11857,7 @@ namespace Truedat
             // Tier B — whole fingerprint.v1 missing (legacy entries)
             if (entry.FingerprintV1 == null)
             {
-                var fp = ComputeFingerprintV1(path, fileSize, path, out var fpErr);
+                var fp = ComputeFingerprintV1(PathForFileIO(path), fileSize, path, out var fpErr);
                 if (fp != null)
                 {
                     entry.FingerprintV1 = fp;
@@ -12231,7 +12271,7 @@ namespace Truedat
                 Console.WriteLine("Also strips fileMd5 (nothing consumes it; pass --file-md5 to keep it)");
             Console.WriteLine();
 
-            if (!File.Exists(moodsPath)) { Console.WriteLine($"No moods file found: {moodsPath}"); return; }
+            if (!CatalogIsThere(moodsPath)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -12240,7 +12280,7 @@ namespace Truedat
             Console.WriteLine($"Loading: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             var root = LoadCatalogRoot(moodsPath, docOptions);
-            if (root == null) { Console.WriteLine("Invalid JSON in moods file."); return; }
+            if (root == null) { Console.WriteLine("Invalid JSON in moods file."); Environment.ExitCode = 2; return; }
             var tracks = root["tracks"]?.AsObject();
             if (tracks == null || tracks.Count == 0) { Console.WriteLine("No tracks in moods file."); return; }
 
@@ -12515,7 +12555,7 @@ namespace Truedat
             if (dryRun) Console.WriteLine("DRY RUN — reporting only, nothing will be written.");
             Console.WriteLine();
 
-            if (!File.Exists(moodsPath)) { Console.WriteLine($"No moods file found: {moodsPath}"); Environment.ExitCode = 2; return; }
+            if (!CatalogIsThere(moodsPath)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -12678,7 +12718,7 @@ namespace Truedat
             if (dryRun) Console.WriteLine("DRY RUN — reporting only, nothing will be written.");
             Console.WriteLine();
 
-            if (!File.Exists(moodsPath)) { Console.WriteLine($"No moods file found: {moodsPath}"); Environment.ExitCode = 2; return; }
+            if (!CatalogIsThere(moodsPath)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -12810,7 +12850,7 @@ namespace Truedat
             if (dryRun) Console.WriteLine("DRY RUN — reporting only, nothing will be written.");
             Console.WriteLine();
 
-            if (!File.Exists(moodsPath)) { Console.WriteLine($"No moods file found: {moodsPath}"); Environment.ExitCode = 2; return; }
+            if (!CatalogIsThere(moodsPath)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -20161,6 +20201,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SelfTestTempSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
             CatalogLoadSelfTest.Run(Assert);
+            MissingFileSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
@@ -29410,7 +29451,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return 3;
             }
             var sample = ResetCommand.SampleIndexes(locations.Count, 200);
-            int present = sample.Count(i => File.Exists(locations[i]));
+            int present = sample.Count(i => TrackFileExists(locations[i]));
             if (ResetCommand.LibraryLooksAbsent(sample.Count, present))
             {
                 Console.Error.WriteLine(sample.Count == 0
@@ -30169,7 +30210,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 var rootUp = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
                 int gone = led.RetireGone(p => ReviewFileIsGone(p,
-                    q => { try { return File.Exists(q.Length >= 260 ? ExtendedLengthPath(q) : q); } catch { return true; } },
+                    q => { try { return TrackFileExists(q); } catch { return true; } },
                     r =>
                     {
                         if (!rootUp.TryGetValue(r, out var up)) rootUp[r] = up = ProbeRootReachable(r, out _);

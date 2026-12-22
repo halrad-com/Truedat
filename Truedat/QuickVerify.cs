@@ -40,7 +40,7 @@ namespace Truedat
                 root = Program.ReachabilityRoot(path);
                 if (root.Length == 0) return Unknown;
                 if (Offline(root, path)) return Unavailable;
-                var file = new FileInfo(path);
+                var file = new FileInfo(Program.PathForFileIO(path));
                 long length = file.Length; // Exists would hide permissions and I/O errors.
                 bool knownTime = modified.Year > 1601;
                 if (size > 0 && size != length) return Updated;
