@@ -31,7 +31,7 @@ namespace Truedat.Store
                 if (pageSizeText != null)
                 {
                     if (!int.TryParse(pageSizeText, out var n))
-                        throw new StoreException($"--page-size {pageSizeText} is not a whole number. SQLite page sizes are powers of two from 512 to 65536 (default {SqliteDb.DefaultPageSize}). Nothing was changed.");
+                        throw StoreException.Refused($"--page-size {pageSizeText} is not a whole number. SQLite page sizes are powers of two from 512 to 65536 (default {SqliteDb.DefaultPageSize}). Nothing was changed.");
                     pageSize = n;
                 }
                 var r = Execute(storePath, pageSize);
@@ -94,7 +94,7 @@ namespace Truedat.Store
         {
             int target = pageSize ?? SqliteDb.DefaultPageSize;
             if (target < 512 || target > 65536 || (target & (target - 1)) != 0)
-                throw new StoreException($"--page-size {target} is not valid: SQLite page sizes are powers of two from 512 to 65536 (default {SqliteDb.DefaultPageSize}). Nothing was changed.");
+                throw StoreException.Refused($"--page-size {target} is not valid: SQLite page sizes are powers of two from 512 to 65536 (default {SqliteDb.DefaultPageSize}). Nothing was changed.");
 
             var r = new VacuumReport();
             var sw = Stopwatch.StartNew();

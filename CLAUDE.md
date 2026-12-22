@@ -175,10 +175,11 @@ the hub's maintainers first.
 - **Duplicate review.** Each `kind:dupes` manifest row has `fileState` (matched, updated, missing, unavailable,
   error, unknown). Exactly one matched row is recommended if any match exists. Otherwise no row is a keeper.
   Older readers can fall back to the first row when none qualifies.
-- **Exit codes:** 0 worked; 1 a bug in truedat; 2 refused; 3 source unreachable; 4 out of disk space; 5 could not write
+- **Exit codes:** 0 worked; 1 a bug in truedat; 2 refused (`Failure.RefusedExit`; a named file or folder that is not
+  there is 2, or 3 when its drive does not answer: `Program.MissingExit`); 3 source unreachable; 4 out of disk space; 5 could not write
   (another truedat on the library, a file held open, access denied); 6 tracks failed; 7 store unusable; 8 `--verify`
   found entries that need a person (`VerifyFoundExit`; not a failure, and a store-backed backfill records it as
-  completed); 130 Ctrl+C.
+  completed; also `--verify-coverage` without full coverage and `--store-roundtrip` with a difference); 130 Ctrl+C.
   A missing file in a list scan is a skip (exit 0, in `mbxmoods-skipped.csv`), not a failure.
 - **Every failure writes one sentence** into `store-result.json` messages under an id starting `failure:` (`DiskFull.Family`).
   The hub admits the family by that prefix. A full disk is recognized by `DiskFull.Is` (Windows 112 / 39, SQLITE_FULL 13)
@@ -226,7 +227,7 @@ the hub's maintainers first.
   another truedat on the same library calls `ReleaseLibrary` first. Not locked: read verbs, `--dry-run`,
   `--apply-exclusions`.
 - **`--apply-exclusions` writes `apply-result.json`** beside the exclusion file on every path, and on an invalid
-  document exits 1 without writing the exclusion file. Never add a path that skips writing it.
+  document exits 2 without writing the exclusion file. Never add a path that skips writing it.
 - **Every file truedat writes for a library lives beside that library's catalog.** `WorkFolder` only moves back what an
   older build left beside the exe; `WorkFolder.IsWorkingFile` defines which files are working files.
 - **`--preview`** writes `preview.json` (the review manifest the hub serves) and the page into the review folder. It

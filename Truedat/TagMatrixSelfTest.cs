@@ -70,7 +70,7 @@ namespace Truedat
             assert(log.ToString().Contains("3 files") && log.ToString().Contains("3 tag names") && log.ToString().Contains("1 file"), $"tag-matrix: the line printed says the size and how many files were not read ({log.ToString().Trim()})");
 
             int missing = TagMatrixCommand.Run(Path.Combine(root, "nope.db"), csv, new StringWriter());
-            assert(missing == 1, "tag-matrix: no store is exit 1");
+            assert(missing == Failure.RefusedExit, "tag-matrix: no store is refused (exit 2)");
         }
     }
 }

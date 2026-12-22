@@ -7,7 +7,7 @@ namespace Truedat.Store
     /// <summary>Thrown for store-level refusals that are not SQLite errors (schema newer than the exe, …).</summary>
     internal class StoreException : Exception
     {
-        /// <summary>Process exit code for this refusal: 1 generic, StoreExitCodes.StoreUnavailable (7) when SQLite itself is missing or too old.</summary>
+        /// <summary>The exit code a run ends with when this stops it: 7, the store could not be used, unless the thrower says otherwise.</summary>
         public int ExitCode { get; }
         /// <summary>The store has to be rebuilt from its catalog before this build can use it. A caller that knows the run's
         /// catalog and store adds the exact command (<see cref="StoreScan.RebuildAdvice"/>); this message cannot, it knows only the store.</summary>
@@ -15,8 +15,15 @@ namespace Truedat.Store
         /// <summary>SQLite could not open or read the store (not a database, a table gone, a damaged page): a rebuild from the
         /// catalog is the way out if it keeps happening, which a caller that knows the catalog says with the exact command.</summary>
         public bool RebuildMayHelp { get; set; }
-        public StoreException(string message, int exitCode = 1) : base(message) { ExitCode = exitCode; }
-        public StoreException(string message, Exception inner) : base(message, inner) { ExitCode = 1; }
+        public StoreException(string message, int exitCode = StoreExitCodes.StoreUnavailable) : base(message) { ExitCode = exitCode; }
+        public StoreException(string message, Exception inner) : this(message, inner, Failure.Kind.StoreUnusable) { }
+        StoreException(string message, Exception inner, Failure.Kind otherwise) : base(message, inner) { ExitCode = Failure.ExitFor(Failure.KindOf(inner) ?? otherwise); }
+        /// <summary>The store is as it was and the request is refused: a file that is not there, a value that is not allowed, a
+        /// store this build does not read.</summary>
+        internal static StoreException Refused(string message) => new StoreException(message, Failure.RefusedExit);
+        internal static StoreException Refused(string message, Exception inner) => new StoreException(message, inner, Failure.Kind.Refused);
+        /// <summary>There is not enough room on the disk for what the store needs to do.</summary>
+        internal static StoreException NoRoom(string message) => new StoreException(message, DiskFull.Exit);
     }
 
     /// <summary>The catalog about to be imported could not be pinned beside itself (ImportCommand.PinCatalog). The import does not
@@ -62,7 +69,7 @@ namespace Truedat.Store
             int target = targetVersion ?? StoreSchema.CurrentVersion;
             int current = ReadVersion(db);
             if (current > StoreSchema.CurrentVersion)
-                throw new StoreException(
+                throw StoreException.Refused(
                     $"The store {db.Path} is at schema version {current}, which is newer than this truedat understands " +
                     $"(schema {StoreSchema.CurrentVersion}). Use the truedat that created it, or newer. Nothing was changed.");
             if (current >= target)
@@ -88,7 +95,7 @@ namespace Truedat.Store
                         long free = new DriveInfo(root!).AvailableFreeSpace;
                         long required = SpaceNeededForMigration(need);
                         if (free < required)
-                            throw new StoreException($"The store {db.Path} is schema v{current} and needs migrating to v{target}, which writes a backup copy first and then rewrites the store through its write-ahead log ({required / 1048576:N0} MB needed: backup + log, about the store's size each, + 10 %), but only {free / 1048576:N0} MB are free on {root}. Nothing was changed; free the space and open the store again.");
+                            throw StoreException.NoRoom($"The store {db.Path} is schema v{current} and needs migrating to v{target}, which writes a backup copy first and then rewrites the store through its write-ahead log ({required / 1048576:N0} MB needed: backup + log, about the store's size each, + 10 %), but only {free / 1048576:N0} MB are free on {root}. Nothing was changed; free the space and open the store again.");
                     }
                 }
                 catch (StoreException) { throw; }

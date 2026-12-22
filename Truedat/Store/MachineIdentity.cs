@@ -54,7 +54,7 @@ namespace Truedat.Store
         internal void RefuseUnlessHome(StoreDal dal, bool adopt)
         {
             if (adopt || IsHome(dal)) return;
-            throw new StoreException(
+            throw StoreException.Refused(
                 $"This store's home is '{CreatedByHost}' and it is being written from '{CurrentHost}'. " +
                 "If the library lives on this computer now, pass --machine-adopt once (a scan does the same) and the store is this computer's from then on; " +
                 "otherwise open the store on its own host. Nothing was changed.");

@@ -51,7 +51,7 @@ namespace Truedat.Store
             var dest = Path.GetFullPath(destFile);
             var destDir = Path.GetDirectoryName(dest);
             if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir!);
-            if (File.Exists(dest)) throw new StoreException($"the snapshot target already exists: {dest}");
+            if (File.Exists(dest)) throw StoreException.Refused($"the snapshot target already exists: {dest}");
 
             // The facts are read on the SAME connection that then copies, and NOT inside a transaction: VACUUM INTO
             // refuses to run in one, and opening the finished copy to interrogate it would put that file into WAL mode
@@ -99,7 +99,7 @@ namespace Truedat.Store
             using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
             using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
             var entry = FindStoreEntry(zip)
-                ?? throw new StoreException($"the archive carries no {StoreEntryName}: {archivePath}");
+                ?? throw StoreException.Refused($"the archive carries no {StoreEntryName}: {archivePath}");
             using var es = entry.Open();
             using var dst = new FileStream(destFile, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
             es.CopyTo(dst);
@@ -117,12 +117,12 @@ namespace Truedat.Store
                 using var db = SqliteDb.Open(candidate, create: false);
                 var check = db.ExecScalar("PRAGMA quick_check;");
                 if (!string.Equals(check, "ok", StringComparison.OrdinalIgnoreCase))
-                    throw new StoreException($"the store{inArchive} fails SQLite's integrity check ({check ?? "no answer"}); nothing was replaced.");
+                    throw StoreException.Refused($"the store{inArchive} fails SQLite's integrity check ({check ?? "no answer"}); nothing was replaced.");
                 schema = SchemaMigrator.ReadVersion(db);
                 if (schema <= 0)
-                    throw new StoreException($"the file{inArchive} is a database but not a truedat store (no schema version); nothing was replaced.");
+                    throw StoreException.Refused($"the file{inArchive} is a database but not a truedat store (no schema version); nothing was replaced.");
                 if (schema > StoreSchema.CurrentVersion)
-                    throw new StoreException($"the store{inArchive} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}; "
+                    throw StoreException.Refused($"the store{inArchive} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}; "
                         + "nothing was replaced. Restore it with the truedat that wrote it, or upgrade truedat.");
                 generation = ReadGeneration(db);
                 entries = (int)(ToLong(db.ExecScalar("SELECT COUNT(*) FROM track_location WHERE state <> 'retired';")) ?? 0);
@@ -130,7 +130,7 @@ namespace Truedat.Store
             catch (StoreException) { throw; }
             catch (Exception ex)
             {
-                throw new StoreException($"the file{inArchive} is not a readable store ({ex.Message}); nothing was replaced.");
+                throw StoreException.Refused($"the file{inArchive} is not a readable store ({ex.Message}); nothing was replaced.");
             }
             return new StoreCopy(candidate, new FileInfo(candidate).Length, Sha256File(candidate), schema, generation, entries);
         }
@@ -199,7 +199,7 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 DeleteStaged(staged);
-                throw new StoreException($"{(adopt == null ? "the archive" : "the store")} could not be read ({ex.Message}): {archivePath}; nothing was replaced.", ex);
+                throw StoreException.Refused($"{(adopt == null ? "the archive" : "the store")} could not be read ({ex.Message}): {archivePath}; nothing was replaced.", ex);
             }
             try
             {
@@ -231,7 +231,7 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 DeleteStaged(staged);
-                throw new StoreException($"the store{inArchive} cannot be opened by this build ({ex.Message}); nothing was replaced.", ex);
+                throw StoreException.Refused($"the store{inArchive} cannot be opened by this build ({ex.Message}); nothing was replaced.", ex);
             }
 
             if (dryRun) { DeleteStaged(staged); return new RestoreResult(candidate, null, generation, installedSchema); }
@@ -393,9 +393,9 @@ namespace Truedat.Store
             // DELETE mode (MBXGO review DB2). The older-schema copy is migrated on its own, never the source.
             int schema;
             using (var probe = SqliteDb.OpenReadOnly(storePath)) schema = SchemaMigrator.ReadVersion(probe);
-            if (schema <= 0) throw new StoreException($"not a truedat store: {storePath}");
+            if (schema <= 0) throw StoreException.Refused($"not a truedat store: {storePath}");
             if (schema > StoreSchema.CurrentVersion)
-                throw new StoreException($"{storePath} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}.");
+                throw StoreException.Refused($"{storePath} is schema v{schema} and this build reads v{StoreSchema.CurrentVersion}.");
             if (schema == StoreSchema.CurrentVersion) return read(storePath);
 
             var work = Path.Combine(Path.GetTempPath(), ".truedat-merge-" + Guid.NewGuid().ToString("N"));

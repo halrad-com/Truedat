@@ -116,9 +116,9 @@ namespace Truedat.Store
                     var rec = new StoreResultFile();
                     bool read = StoreResult.TryRead(resultPath, out rec);
                     var said = err.ToString();
-                    assert(refused && Environment.ExitCode == 1 && read && rec.Verb == verb && rec.Outcome == "failed" && rec.ExitCode == 1
+                    assert(refused && Environment.ExitCode == Failure.RefusedExit && read && rec.Verb == verb && rec.Outcome == "failed" && rec.ExitCode == Failure.RefusedExit
                         && rec.Store.Path == Path.GetFullPath(store) && rec.Store.SchemaVersion == null && rec.Store.Generation == null && !rec.Export.Performed,
-                        $"{flag} with a store in force: refused, exit 1, record {verb}/failed/1, store facts unknown (never opened) ({refused}/{Environment.ExitCode}/{rec.Verb}/{rec.Outcome}/{rec.ExitCode}/{rec.Store.Path})");
+                        $"{flag} with a store in force: refused, exit 2, record {verb}/failed/2, store facts unknown (never opened) ({refused}/{Environment.ExitCode}/{rec.Verb}/{rec.Outcome}/{rec.ExitCode}/{rec.Store.Path})");
                     assert(said.StartsWith("Error: " + flag + " changes mbxmoods.json only", StringComparison.Ordinal) && said.Contains(Path.GetFullPath(store)) && said.Contains("--no-store")
                         && rec.Reason != null && said.TrimEnd().EndsWith(rec.Reason, StringComparison.Ordinal),
                         $"{flag}: the sentence names the verb, the store path and what to do, and is the record's reason ({said.Trim()})");
@@ -1108,8 +1108,8 @@ namespace Truedat.Store
                 // Failure: no target → failed record with a reason, nothing performed.
                 var bad = new StoreResultFile();
                 int code3 = Program.RunEdgesExport(store, null, settings);
-                assert(code3 == 1 && StoreResult.TryRead(resultPath, out bad) && bad.Outcome == "failed" && bad.ExitCode == 1 && !bad.Export.Performed && bad.Reason != null && bad.Reason.Contains("not written") && bad.Store.SchemaVersion == null && bad.Store.Generation == null,
-                    $"edges-export with no target: exit 1, failed record, store not read -> schema/generation null ({bad.Reason}; {bad.Store.SchemaVersion}/{bad.Store.Generation})");
+                assert(code3 == Failure.RefusedExit && StoreResult.TryRead(resultPath, out bad) && bad.Outcome == "failed" && bad.ExitCode == Failure.RefusedExit && !bad.Export.Performed && bad.Reason != null && bad.Reason.Contains("not written") && bad.Store.SchemaVersion == null && bad.Store.Generation == null,
+                    $"edges-export with no target: refused (exit 2), failed record, store not read -> schema/generation null ({bad.Reason}; {bad.Store.SchemaVersion}/{bad.Store.Generation})");
             }
         }
 

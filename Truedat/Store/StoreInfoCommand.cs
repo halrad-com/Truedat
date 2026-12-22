@@ -122,7 +122,7 @@ namespace Truedat.Store
                 return 0;
             }
             catch (StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); return ex.ExitCode; }
-            catch (Exception ex) { Console.Error.WriteLine("Error: store-info failed: " + ex.Message); return 1; }
+            catch (Exception ex) { Console.Error.WriteLine("Error: store-info failed: " + ex.Message); return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.StoreUnusable); }
         }
 
         /// <summary>Why the file is that big: each feature's own rows, biggest first, with the switch or verb that stops or

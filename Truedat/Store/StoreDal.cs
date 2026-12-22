@@ -172,7 +172,7 @@ namespace Truedat.Store
             {
                 if (!string.Equals(CanonicalPath.Root(root.Path), want, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!string.Equals(root.Role, role, StringComparison.OrdinalIgnoreCase))
-                    throw new StoreException($"Root {path} is already registered on this machine as a {root.Role} root; it cannot also be a {role} root. Register the {role} under a different path, or import that catalog as a {root.Role}.");
+                    throw StoreException.Refused($"Root {path} is already registered on this machine as a {root.Role} root; it cannot also be a {role} root. Register the {role} under a different path, or import that catalog as a {root.Role}.");
                 return root.Id;
             }
             return null;

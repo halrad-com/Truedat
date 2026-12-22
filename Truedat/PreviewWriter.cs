@@ -119,7 +119,7 @@ namespace Truedat
 
         /// <summary>Guarded write: refuses (and writes nothing) when the destination is
         /// something <see cref="IsProtectedTarget"/> recognises, printing which file and why.
-        /// Callers turn a false return into exit 1. <paramref name="reviewHtmlName"/> is passed
+        /// Callers turn a false return into a refusal (exit 2). <paramref name="reviewHtmlName"/> is passed
         /// through so the manifest points at the co-emitted page only when a caller commits to
         /// emitting it.</summary>
         public static bool TryWritePreviewJson(string path, PreviewPlan plan, string? reviewHtmlName = null)
@@ -437,7 +437,7 @@ function normTarget(kind,t){t=''+t;return kind==='genre'?t.trim().toLowerCase():
 function idOf(r){return r.kind+'|'+r.action+'|'+normTarget(r.kind,ruleTarget(r));}
 function parseRuleStr(s,action){const i=s.indexOf('=');const kind=s.slice(0,i),val=s.slice(i+1);if(kind==='folder')return{kind,action,pattern:val};if(kind==='genre')return{kind,action,value:val};return{kind,action,path:val};}
 // truedat's ExclusionSet parses exactly these three. Anything else makes --apply-exclusions
-// reject the whole document (exit 1, nothing written), so a stray kind would turn Save into a
+// reject the whole document (exit 2, nothing written), so a stray kind would turn Save into a
 // silent no-op. Nothing invalid is allowed to reach the delta.
 const KINDS={folder:1,genre:1,file:1};
 function validRule(r){return !!(r&&KINDS[r.kind]===1);}

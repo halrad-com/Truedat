@@ -116,7 +116,7 @@ namespace Truedat.Store
                 Console.Error.WriteLine("  This library has no store yet. Seed one from the existing catalog with");
                 Console.Error.WriteLine("  truedat --store-import, then run a scan with --store --edges to fold the");
                 Console.Error.WriteLine("  edge windows this summary reports on. Name a different one with --store <path>.");
-                return 1;
+                return Failure.RefusedExit;
             }
             // A WAL store with no shared-memory file cannot be read by a read-only connection at all, because
             // recovering the WAL would be a write. Say that, with the remedy, rather than opening read-write.
@@ -127,7 +127,7 @@ namespace Truedat.Store
                 Console.Error.WriteLine("Error: the store could not be opened read-only.");
                 Console.Error.WriteLine("  " + ex.Message);
                 Console.Error.WriteLine("  If a -wal file sits beside it, run this when nothing else holds the store, or after a truedat run has closed it.");
-                return 1;
+                return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.StoreUnusable);
             }
 
             using (db)
@@ -144,7 +144,7 @@ namespace Truedat.Store
                         Console.Error.WriteLine("  Something else is holding it; run this when no scan or hub is writing.");
                     else
                         Console.Error.WriteLine("  Run truedat once with the store on, which migrates it on open (taking a backup first), then try again.");
-                    return 1;
+                    return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.StoreUnusable);
                 }
                 // The store's path is already on the console from the resolver; it must never reach the block, which
                 // is the part that gets pasted somewhere public.

@@ -161,7 +161,7 @@ namespace Truedat
             if (catalog.Count == 0)
             {
                 Console.WriteLine("Error: catalog is empty or could not be loaded.");
-                return 1;
+                return Failure.RefusedExit;
             }
             Console.WriteLine($"  Loaded {catalog.Count:N0} entries from catalog");
 
@@ -264,7 +264,7 @@ namespace Truedat
             Console.WriteLine($"  Errors:   {errors:N0}");
             Console.WriteLine($"  Duration: {sw.Elapsed:hh\\:mm\\:ss}");
 
-            return errors > 0 ? 1 : 0;
+            return errors > 0 ? Failure.ExitFor(Failure.Kind.CannotWrite) : 0;
         }
 
         List<CatalogEntry> LoadCatalog()

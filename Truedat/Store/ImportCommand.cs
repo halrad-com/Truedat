@@ -184,7 +184,7 @@ namespace Truedat.Store
             var r = new ImportReport { Entries = entries.Count, Catalog = source };
             role = (role ?? "primary").ToLowerInvariant();
             if (role != "primary" && role != "mirror" && role != "endpoint")
-                throw new StoreException($"root role must be primary, mirror or endpoint (got '{role}').");
+                throw StoreException.Refused($"root role must be primary, mirror or endpoint (got '{role}').");
             var now = DateTime.UtcNow.ToString("o");
             using var os = OpenStore.Open(storePath, create: true, VersionInfo.Display, now);
             var dal = os.Dal; var db = os.Db;
@@ -225,7 +225,7 @@ namespace Truedat.Store
                             StoreLog.Info($"root registered: {root} ({role}) [inferred from {basis.Count} paths]");
                         }
                     }
-                    if (rootIds.Count == 0 && allPaths.Count > 0) throw new StoreException("No library root could be inferred from the paths; pass --library-root.");
+                    if (rootIds.Count == 0 && allPaths.Count > 0) throw StoreException.Refused("No library root could be inferred from the paths; pass --library-root.");
                 }
                 return rootIds;
             });
@@ -439,19 +439,19 @@ namespace Truedat.Store
             var sw = Stopwatch.StartNew();
             StoreLog.SetVerbose(o.Audit);
             if (string.IsNullOrWhiteSpace(o.StorePath))
-                throw new StoreException("No store given. Pass --store <path\\truedat.db>. The store path is never guessed: a default beside a mirrored catalog would put SQLite on a network share.");
+                throw StoreException.Refused("No store given. Pass --store <path\\truedat.db>. The store path is never guessed: a default beside a mirrored catalog would put SQLite on a network share.");
             if (string.IsNullOrWhiteSpace(o.CatalogPath))
-                throw new StoreException("No catalog to import. Pass the mbxmoods.json path (or --moods <path>).");
+                throw StoreException.Refused("No catalog to import. Pass the mbxmoods.json path (or --moods <path>).");
             var role = (o.RootRole ?? "primary").ToLowerInvariant();
             if (role != "primary" && role != "mirror" && role != "endpoint")
-                throw new StoreException($"--root-role must be primary, mirror or endpoint (got '{o.RootRole}').");
+                throw StoreException.Refused($"--root-role must be primary, mirror or endpoint (got '{o.RootRole}').");
 
             // 1. The catalog, through the reader that every other mode uses.
             var catalog = Path.GetFullPath(o.CatalogPath!);
             var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             int loaded = Program.LoadExistingMoodsForStore(catalog, tracks);
             if (loaded == 0 && global::Truedat.CatalogArchive.CatalogFiles(catalog).Count == 0)
-                throw new StoreException($"Catalog not found: {catalog} (neither the file nor .1 parts).");
+                throw StoreException.Refused($"Catalog not found: {catalog} (neither the file nor .1 parts).");
             r.Entries = loaded; r.Catalog = catalog;
             (r.CatalogSha256, r.CatalogBytes) = HashCatalog(catalog);
             StoreLog.Info($"catalog {catalog}: {loaded} entries, {r.CatalogBytes:N0} bytes, sha256 {r.CatalogSha256.Substring(0, 12)}…");
@@ -473,7 +473,7 @@ namespace Truedat.Store
 
             // 2. Roots: given, else inferred and reported so a wrong inference is visible.
             var roots = o.LibraryRoot != null ? new List<string> { o.LibraryRoot } : CanonicalPath.InferRoots(tracks.Keys);
-            if (roots.Count == 0) throw new StoreException("No library root could be inferred from the catalog keys; pass --library-root.");
+            if (roots.Count == 0) throw StoreException.Refused("No library root could be inferred from the catalog keys; pass --library-root.");
             // The whole catalog's root may contain a root the store already had (a scan's first checkpoint minted a sub-folder): without
             // the fold, every entry under the old root was written a SECOND time under the new one and both roots stayed.
             var rootIds = RegisterRoots(db, dal, now, () => roots.Select(root => (root, dal.EnsureRoot(writerMachine, root, role, now))).ToList());

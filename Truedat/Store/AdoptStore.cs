@@ -31,7 +31,7 @@ namespace Truedat.Store
         internal AdoptStore(string source, IEnumerable<string> remaps, Action? beforeReplace)
         {
             string full;
-            try { full = Path.GetFullPath(source); } catch (Exception ex) { throw new StoreException($"{source} is not a path ({ex.Message})"); }
+            try { full = Path.GetFullPath(source); } catch (Exception ex) { throw StoreException.Refused($"{source} is not a path ({ex.Message})"); }
             Source = Directory.Exists(full) ? Path.Combine(full, StoreTransfer.StoreEntryName) : full;
             _beforeReplace = beforeReplace;
             _moves = new List<(string, string)>();
@@ -39,8 +39,8 @@ namespace Truedat.Store
             {
                 int eq = r.IndexOf('=');
                 string from = eq < 0 ? "" : CanonicalPath.Root(r.Substring(0, eq).Trim()), to = eq < 0 ? "" : CanonicalPath.Root(r.Substring(eq + 1).Trim());
-                if (from.Length == 0 || to.Length == 0) throw new StoreException($"--remap takes old=new, their folder and the one here: \"{r}\"");
-                if (!Path.IsPathRooted(to)) throw new StoreException($"--remap: {to} is not a full path");
+                if (from.Length == 0 || to.Length == 0) throw StoreException.Refused($"--remap takes old=new, their folder and the one here: \"{r}\"");
+                if (!Path.IsPathRooted(to)) throw StoreException.Refused($"--remap: {to} is not a full path");
                 _moves.Add((from, to));
             }
         }
@@ -89,7 +89,7 @@ namespace Truedat.Store
                 from.CopyTo(to, 1 << 20);
             var after = new FileInfo(Source);
             if (after.Length != length || after.LastWriteTimeUtc != written || Unfolded() != null)
-                throw new StoreException($"{Source} changed while it was being copied; try again when nothing on that computer is writing it");
+                throw StoreException.Refused($"{Source} changed while it was being copied; try again when nothing on that computer is writing it");
         }
 
         /// <summary>On the staged copy, in the caller's transaction: move the library folders, check the music is here, and make the
@@ -103,11 +103,11 @@ namespace Truedat.Store
             foreach (var (old, @new) in _moves)
             {
                 var hit = roots.Where(r => Holds(old, CanonicalPath.Root(r.Path))).ToList();
-                if (hit.Count == 0) throw new StoreException($"--remap: {old} is not a library folder of that store. Its library folder: {theirs}");
+                if (hit.Count == 0) throw StoreException.Refused($"--remap: {old} is not a library folder of that store. Its library folder: {theirs}");
                 foreach (var r in hit) target[r.Id] = @new + CanonicalPath.Root(r.Path).Substring(old.Length);
             }
             if (target.Values.Distinct(StringComparer.OrdinalIgnoreCase).Count() != target.Count)
-                throw new StoreException("--remap puts two of that store's library folders in one folder here: " + string.Join(", ", roots.Select(r => r.Path + " -> " + target[r.Id])));
+                throw StoreException.Refused("--remap puts two of that store's library folders in one folder here: " + string.Join(", ", roots.Select(r => r.Path + " -> " + target[r.Id])));
             foreach (var r in roots)
             {
                 if (!string.Equals(target[r.Id], r.Path, StringComparison.Ordinal)) os.Dal.MoveRoot(r.Id, target[r.Id]);
@@ -118,7 +118,7 @@ namespace Truedat.Store
             using (var st = os.Db.Prepare("SELECT l.display_path FROM track_location l JOIN library_root r ON r.id = l.root_id WHERE r.role = 'primary' AND l.state = 'present' ORDER BY l.canonical_path;"))
                 while (st.Step()) files.Add(st.GetString(0)!);
             Files = files.Count;
-            if (Files == 0) throw new StoreException("that store holds no files");
+            if (Files == 0) throw StoreException.Refused("that store holds no files");
             string? missing = null;
             foreach (var i in ResetCommand.SampleIndexes(Files, 200))
             {
@@ -126,7 +126,7 @@ namespace Truedat.Store
                 if (File.Exists(files[i])) Found++; else missing ??= files[i];
             }
             if (ResetCommand.LibraryLooksAbsent(Sampled, Found))
-                throw new StoreException($"{Found} of {Sampled} files checked are on this computer, so that store would not fit this library. Not found: {missing}. "
+                throw StoreException.Refused($"{Found} of {Sampled} files checked are on this computer, so that store would not fit this library. Not found: {missing}. "
                     + $"Name their folder and the one here: --remap \"{roots[0].Path}=<the folder here>\"");
             if (dryRun) return;
             _beforeReplace?.Invoke();

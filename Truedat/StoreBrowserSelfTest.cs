@@ -166,8 +166,8 @@ namespace Truedat
             s = Session(store, "summary");
             string version;
             using (var db = SqliteDb.OpenReadOnly(store)) version = db.ExecScalar("SELECT max(version) FROM schema_version;") ?? "";
-            assert(s.StartsWith("exit 1") && s.Contains($"schema {StoreSchema.CurrentVersion - 1}") && version == (StoreSchema.CurrentVersion - 1).ToString(), $"browse: an older store is not browsed and is not updated ({s}; schema {version})");
-            assert(Session(Path.Combine(root, "none.db"), "summary").StartsWith("exit 1"), "browse: a store that does not exist is an error, and none is created");
+            assert(s.StartsWith("exit 2") && s.Contains($"schema {StoreSchema.CurrentVersion - 1}") && version == (StoreSchema.CurrentVersion - 1).ToString(), $"browse: an older store is not browsed and is not updated ({s}; schema {version})");
+            assert(Session(Path.Combine(root, "none.db"), "summary").StartsWith("exit 2"), "browse: a store that does not exist is refused, and none is created");
             assert(!File.Exists(Path.Combine(root, "none.db")), "browse: no store is created by browsing");
         }
     }

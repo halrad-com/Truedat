@@ -13,6 +13,9 @@ namespace Truedat
         /// each kind as it is added (restfulbee, 2026-12-15).</summary>
         internal const string Family = "failure:";
 
+        /// <summary>The exit code of a refusal.</summary>
+        internal const int RefusedExit = 2;
+
         internal enum Kind
         {
             /// <summary>Nothing else fits: a bug in truedat. The only thing left that exits 1.</summary>
@@ -38,7 +41,7 @@ namespace Truedat
         {
             switch (kind)
             {
-                case Kind.Refused: return 2;
+                case Kind.Refused: return RefusedExit;
                 case Kind.SourceUnreachable: return 3;
                 case Kind.OutOfSpace: return DiskFull.Exit;         // 4
                 case Kind.CannotWrite: return WriterLock.BusyExit;  // 5

@@ -39,7 +39,7 @@ namespace Truedat.Store
         internal static OpenStore Open(string? storePath, bool create, string truedatVersion, string nowUtc)
         {
             if (string.IsNullOrWhiteSpace(storePath))
-                throw new StoreException("No store resolved. Pass --store <path\\truedat.db>, or run from a library so the default (truedat.db beside mbxmoods.json, or a local per-library path when the catalog is on a share) can be found.");
+                throw StoreException.Refused("No store resolved. Pass --store <path\\truedat.db>, or run from a library so the default (truedat.db beside mbxmoods.json, or a local per-library path when the catalog is on a share) can be found.");
             var full = System.IO.Path.GetFullPath(storePath!);
 
             var probe = SqliteProbe.Probe();
@@ -50,7 +50,7 @@ namespace Truedat.Store
             }
 
             if (!create && !File.Exists(full))
-                throw new StoreException($"Store not found: {full}. Run --store-import first to create it.");
+                throw StoreException.Refused($"Store not found: {full}. Run --store-import first to create it.");
             if (create)
             {
                 var dir = System.IO.Path.GetDirectoryName(full);
@@ -58,7 +58,7 @@ namespace Truedat.Store
             }
 
             if (NotWritableReason(full) is string notWritable)
-                throw new StoreException($"The store {full} is read-only ({notWritable}), so nothing can be saved to it. Make the file writable and run again.");
+                throw StoreException.Refused($"The store {full} is read-only ({notWritable}), so nothing can be saved to it. Make the file writable and run again.");
 
             bool network = StoreLocation.IsNetworkPath(full);
             if (network)

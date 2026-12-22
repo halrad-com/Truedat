@@ -320,7 +320,7 @@ runs. Don't write to the store with another tool.
 | `--store-summary`, `--store-summary-min` | a short block about keys, edges and feature ranges that is safe to post |
 | `--stats --store`, `--duplicates --store` | those reports, answered from the store |
 | `--tag-matrix <file.csv>` | which tags each file has: a row per file, a column per tag |
-| `--store-roundtrip <catalog>` | checks the store holds the catalog, entry by entry; exit 1 on a difference, `--audit` shows where |
+| `--store-roundtrip <catalog>` | checks the store holds the catalog, entry by entry; exit 8 on a difference, `--audit` shows where |
 | `--store-export <out.json>` | writes a catalog somewhere else; `--export-root <root>` when there are several. Not needed day to day: every scan publishes. Adds `key-moves.json` when a track's hash was replaced |
 | `--edges-export [path]` | writes `mbxedges.v1.json` |
 | `--store-vacuum`, `--purge` | see above |

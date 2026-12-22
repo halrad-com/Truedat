@@ -33,11 +33,11 @@ namespace Truedat.Store
             if (string.IsNullOrEmpty(storePath) || !File.Exists(storePath))
             {
                 output.WriteLine($"There is no store at {storePath}. A scan with --store makes one.");
-                return 1;
+                return Failure.RefusedExit;
             }
             SqliteDb db;
             try { db = SqliteDb.OpenReadOnly(storePath!); }
-            catch (Exception ex) { output.WriteLine($"The store at {storePath} could not be opened: {ex.Message}"); return 1; }
+            catch (Exception ex) { output.WriteLine($"The store at {storePath} could not be opened: {ex.Message}"); return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.StoreUnusable); }
             using (db)
             {
                 int version = SchemaMigrator.ReadVersion(db);
@@ -47,7 +47,7 @@ namespace Truedat.Store
                     output.WriteLine(version < StoreSchema.CurrentVersion
                         ? "A scan with this build updates it, with a backup first. Nothing was changed."
                         : "It was written by a later build of truedat. Nothing was changed.");
-                    return 1;
+                    return Failure.RefusedExit;
                 }
                 var b = new StoreBrowser(db, output);
                 if (prompt)

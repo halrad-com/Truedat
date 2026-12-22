@@ -47,7 +47,7 @@ key `path` (genre uses `value`, folder uses `pattern`) — a `value`-keyed file 
 parses as invalid.
 
 A **missing** file excludes nothing (not an error). A **present but unparseable** file makes
-truedat exit 1 rather than scan — analyzing everything while the user believes rules are
+truedat exit 2 rather than scan — analyzing everything while the user believes rules are
 in force is the silent failure the whole design exists to remove. Invalid individual rules are
 skipped, counted and diagnosed (tolerant-reader convention). A rule never prunes a catalog
 entry **as a side effect** — scanning and pruning are separate acts, and only the dedicated

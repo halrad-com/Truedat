@@ -48,12 +48,12 @@ namespace Truedat
             {
                 Console.WriteLine($"ERROR: Catalog not found: {_catalogPath}");
                 Console.WriteLine("Run: python src/catalog-prep.py --build");
-                return 1;
+                return Failure.RefusedExit;
             }
             if (!File.Exists(_xmlPath))
             {
                 Console.WriteLine($"ERROR: Library XML not found: {_xmlPath}");
-                return 1;
+                return Failure.RefusedExit;
             }
 
             // 1. Build lookup index from catalog

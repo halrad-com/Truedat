@@ -147,12 +147,12 @@ namespace Truedat
                     var catalog = Path.Combine(lib, Program.MoodsFileName);
                     var output = RunChild(exe, lib, "--no-config --store " + Q(store) + " --restore " + Q(zip) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "record.log"), output);
-                    Check(exit == 1, $"restore-record #11: a directory where an archived rule file goes fails the restore (exit {exit})");
+                    Check(exit == Failure.RefusedExit, $"restore-record #11: a directory where an archived rule file goes refuses the restore (exit {exit})");
                     var recPath = Path.Combine(lib, global::Truedat.Store.StoreResultFile.FileName);
                     global::Truedat.Store.StoreResultFile? rec = null;
                     bool read = File.Exists(recPath) && global::Truedat.Store.StoreResult.TryRead(recPath, out rec);
-                    Check(read && rec!.Outcome == global::Truedat.Store.StoreResult.OutcomeFailed && rec.ExitCode == 1,
-                        $"restore-record #11: and store-result.json says so - outcome failed, exit code 1 ({(read ? rec!.Outcome + "/" + rec.ExitCode : "no record")})");
+                    Check(read && rec!.Outcome == global::Truedat.Store.StoreResult.OutcomeFailed && rec.ExitCode == Failure.RefusedExit,
+                        $"restore-record #11: and store-result.json says so - outcome failed, exit code 2 ({(read ? rec!.Outcome + "/" + rec.ExitCode : "no record")})");
                     Check(!File.Exists(store) && !File.Exists(catalog),
                         "restore-record #11: the destination is checked before the first write - neither the store nor the catalog was put in place");
                 }

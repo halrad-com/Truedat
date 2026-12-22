@@ -143,7 +143,7 @@ namespace Truedat.Store
             var sw = Stopwatch.StartNew();
             StoreLog.SetVerbose(o.Audit);
             if (string.IsNullOrWhiteSpace(o.OutPath))
-                throw new StoreException("No output path given. Pass --store-export <path\\mbxmoods.json>.");
+                throw StoreException.Refused("No output path given. Pass --store-export <path\\mbxmoods.json>.");
             var outFull = Path.GetFullPath(o.OutPath!);
             var outDir = Path.GetDirectoryName(outFull);
             if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir!);
@@ -225,10 +225,10 @@ namespace Truedat.Store
                                                 (r.SamePrecision > 0 ? $"; {r.SamePrecision} write their numbers as the decimal at the field's precision" : "") +
                                                 (r.DifferentMerged > 0 ? $"; {r.DifferentMerged} extra copies of duplicate audio now carry their media's one description (1 : many : 1)" : ""))
                     : "RESULT: NOT EQUAL");
-                return r.Equal ? 0 : 1;
+                return r.Equal ? 0 : Program.VerifyFoundExit;
             }
             catch (StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); return ex.ExitCode; }
-            catch (Exception ex) { Console.Error.WriteLine("Error: round-trip failed: " + ex.Message); return 1; }
+            catch (Exception ex) { Console.Error.WriteLine("Error: round-trip failed: " + ex.Message); return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.StoreUnusable); }
         }
 
         internal enum Agreement { Same, SamePrecision, MergedCopy, Different }
@@ -330,15 +330,15 @@ namespace Truedat.Store
         internal static List<(long Id, string Path, string Role)> PickRoots(OpenStore os, string? exportRoot)
         {
             var roots = os.Dal.ListRoots();
-            if (roots.Count == 0) throw new StoreException("The store has no library roots; import a catalog first.");
+            if (roots.Count == 0) throw StoreException.Refused("The store has no library roots; import a catalog first.");
             if (!string.IsNullOrWhiteSpace(exportRoot))
             {
                 var want = Norm(exportRoot!);
                 foreach (var r in roots) if (Norm(r.Path) == want) return new List<(long, string, string)> { r };
-                throw new StoreException($"No root '{exportRoot}' in the store. Roots: {string.Join(", ", roots.Select(x => $"{x.Path} ({x.Role})"))}.");
+                throw StoreException.Refused($"No root '{exportRoot}' in the store. Roots: {string.Join(", ", roots.Select(x => $"{x.Path} ({x.Role})"))}.");
             }
             var library = os.Dal.LibraryRoots();
-            if (library.Count == 0) throw new StoreException($"The store has no primary root; pass --export-root. Roots: {string.Join(", ", roots.Select(x => $"{x.Path} ({x.Role})"))}.");
+            if (library.Count == 0) throw StoreException.Refused($"The store has no primary root; pass --export-root. Roots: {string.Join(", ", roots.Select(x => $"{x.Path} ({x.Role})"))}.");
             return library;
         }
 

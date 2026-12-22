@@ -57,7 +57,7 @@ namespace Truedat.Store
         {
             using var st = dal.Db.Prepare("SELECT media_type, media_type_source FROM file_entity WHERE id = ?;");
             st.Bind(1, entityId);
-            if (!st.Step()) throw new StoreException($"No media {entityId} in the store.");
+            if (!st.Step()) throw StoreException.Refused($"No media {entityId} in the store.");
             return (st.GetString(0), st.IsNull(1) ? null : st.GetString(1));
         }
 
@@ -69,9 +69,9 @@ namespace Truedat.Store
             if (!IsListed(type))
             {
                 var names = new List<string>(); foreach (var n in Names) names.Add(n.Name);
-                throw new StoreException($"'{type}' is not a media type. The types are: {string.Join(", ", names)}.");
+                throw StoreException.Refused($"'{type}' is not a media type. The types are: {string.Join(", ", names)}.");
             }
-            if (string.IsNullOrEmpty(source)) throw new StoreException("A media type needs to say where it came from.");
+            if (string.IsNullOrEmpty(source)) throw StoreException.Refused("A media type needs to say where it came from.");
             var held = Held(dal, entityId);
             if (held.Source == SourceOperator && source != SourceOperator) return false;
             if (held.Source == source && held.Type == type) return false;

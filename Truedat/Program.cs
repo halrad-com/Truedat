@@ -835,7 +835,7 @@ namespace Truedat
             Console.WriteLine("  --preview [path]    Write the scan work plan + review candidates to preview.json");
             Console.WriteLine("                      (MBXHub review folder by default; falls back to mbxmoods-preview.json");
             Console.WriteLine("                      beside the moods file when no MBXHub instance is found). Analyzes");
-            Console.WriteLine("                      nothing, never writes mbxmoods.json. Refuses (exit 1, writes nothing)");
+            Console.WriteLine("                      nothing, never writes mbxmoods.json. Refuses (exit 2, writes nothing)");
             Console.WriteLine("                      to overwrite an .xml destination or an existing mood catalog (JSON");
             Console.WriteLine("                      with a top-level \"tracks\" property).");
             Console.WriteLine("  --stats [path]      Read-only catalog summary: Essentia-analyzed count, hash coverage");
@@ -1119,7 +1119,7 @@ namespace Truedat
             Console.WriteLine("                      Write a catalog from the store through the unchanged writer, each field at its declared");
             Console.WriteLine("                      precision; key-moves.json beside it when hashes moved.");
             Console.WriteLine("  --store-roundtrip <catalog>");
-            Console.WriteLine("                      Per-entry equality of store vs catalog at the store's precision; exit 1 on any difference.");
+            Console.WriteLine("                      Per-entry equality of store vs catalog at the store's precision; exit 8 on any difference.");
             Console.WriteLine("  --browse            Read-only. A prompt for looking through what the store holds about each file: its");
             Console.WriteLine("                      lengths, what its tags declare, the items in its tags, pictures and fingerprints.");
             Console.WriteLine("                      Type help at the prompt. Commands can also be piped in.");
@@ -1328,7 +1328,7 @@ namespace Truedat
                 Console.WriteLine($"Removing {path}");
                 foreach (var kv in probe.Values) Console.WriteLine($"  discarding  {kv.Key} = {kv.Value}");
                 try { File.Delete(path); Console.WriteLine("Done."); }
-                catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); Environment.ExitCode = 1; }
+                catch (Exception ex) { Console.Error.WriteLine($"Error: {ex.Message}"); Environment.ExitCode = Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.CannotWrite); }
                 return;
             }
 
@@ -1337,7 +1337,7 @@ namespace Truedat
                 if (!TruedatConfig.TrySet(path, rest[0], string.Join(" ", rest.Skip(1)), out var setErr))
                 {
                     Console.Error.WriteLine($"Error: {setErr}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Console.WriteLine($"Set {rest[0]} in {path}");
@@ -1347,7 +1347,7 @@ namespace Truedat
             if (rest.Count == 1)
             {
                 Console.Error.WriteLine($"Error: --config {rest[0]} needs a value (e.g. truedat --config {rest[0]} true).");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
 
@@ -1362,7 +1362,7 @@ namespace Truedat
                 Console.WriteLine("  NOT USABLE - a run would refuse to start:");
                 foreach (var e in cfg.Errors) Console.WriteLine("    " + e);
                 Console.WriteLine();
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
             }
             int width = ConfigWindowWidth();
             if (cfg.Values.Count == 0)
@@ -3095,7 +3095,7 @@ namespace Truedat
             catch (Exception ex)
             {
                 // A store error that no nearer code handled (--stats or --duplicates reading a store SQLite cannot read, a write
-                // that failed outside a guarded batch) ends the run like any other refusal: one sentence and exit code 1. Anything
+                // that failed outside a guarded batch) ends the run with one sentence and the store's exit code. Anything
                 // else is unexpected and keeps the runtime's own ending, whose code the scan's record must carry rather than
                 // "completed" or the provisional "interrupted".
                 bool storeError = ex is global::Truedat.Store.SqliteException || ex is global::Truedat.Store.StoreException;
@@ -3219,7 +3219,7 @@ namespace Truedat
                     foreach (var e in cfg.Errors) Console.Error.WriteLine("  " + e);
                     Console.Error.WriteLine();
                     Console.Error.WriteLine("Fix the file, or run with --no-config to ignore it for one run.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (cfg.Values.Count > 0)
@@ -3645,7 +3645,7 @@ namespace Truedat
                     if (!int.TryParse(args[++i], out _longTrackMins) || _longTrackMins <= 0)
                     {
                         Console.Error.WriteLine($"Error: --long-track-mins requires a positive integer (minutes), got '{args[i]}'");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                 }
@@ -3672,7 +3672,7 @@ namespace Truedat
                     if (!TagMining.TrySetLyricsFiles(args[++i], out var lyricsError))
                     {
                         Console.Error.WriteLine($"Error: {lyricsError}");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                 }
@@ -3681,7 +3681,7 @@ namespace Truedat
                     if (!int.TryParse(args[++i], out _maxEssentiaDurationSecs) || _maxEssentiaDurationSecs <= 0)
                     {
                         Console.Error.WriteLine($"Error: --max-duration requires a positive integer (seconds), got '{args[i]}'");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     _maxDurationExplicit = true;
@@ -3719,7 +3719,7 @@ namespace Truedat
                             Console.Error.WriteLine($"Did you mean --{suggestion}?");
                         Console.Error.WriteLine("Run truedat --help all for the full option list.");
                     }
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
             }
@@ -3804,7 +3804,7 @@ namespace Truedat
             global::Truedat.Edges.EdgeStore.CaptureArraysDefault = edgeArrays && !noEdgeArrays;   // the persistence gate only — the fold is unchanged (DBA review F6)
             _chromaprintOn = ResolveOptIn(chromaprintAsked, noChromaprint); _chromaprintRefused = noChromaprint;
             _tagCaptureOn = ResolveOptIn(tagCaptureAsked, noTagCapture); _tagCaptureRefused = noTagCapture;
-            if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = 1; return; }
+            if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = Failure.RefusedExit; return; }
             bool folderMode = folderValues.Count > 0;
             if (workBudgetText != null && (analyzeFilePath != null || fileListMode || folderMode))
                 Console.Error.WriteLine("  WARNING: --budget caps the library scan; it does nothing in --analyze-file / --file-list / --folder");
@@ -3911,7 +3911,7 @@ namespace Truedat
             if (!showHelp && (storeVerb || storePath != null))
             {
                 string? storeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var storeRefusal, includeMarkerScan: byMarker);
-                if (storeRefusal != null) { Console.Error.WriteLine(storeRefusal); Environment.ExitCode = 1; return; }
+                if (storeRefusal != null) { Console.Error.WriteLine(storeRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
                 bool storeExplicit = !string.IsNullOrEmpty(storePath);
                 // `--store true` is `--config store true` typed on a scan's command line: it made a store file named "true"
                 // in the current folder. A setting word after --store is refused before anything is resolved or made.
@@ -3978,7 +3978,7 @@ namespace Truedat
             {
                 Console.Error.WriteLine("Error: --refresh-smfm cannot be combined with --no-smfm —");
                 Console.Error.WriteLine("  one forces SMFM to be re-read, the other suppresses every SMFM read.");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
             _smfmExcluded = _noSmfm;   // --no-smfm or the config key: kept apart from "not asked for", which the library's data can turn on
@@ -3995,13 +3995,13 @@ namespace Truedat
             if (fileListMode && analyzeFileMode)
             {
                 Console.Error.WriteLine("Error: Cannot use --file-list and --analyze-file together.");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
             if (chunkTotal > 0 && (chunkIndex < 1 || chunkIndex > chunkTotal))
             {
                 Console.Error.WriteLine($"Error: --chunk M/N requires 1 <= M <= N (got {chunkIndex}/{chunkTotal}).");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
             // NOTE --verify is deliberately absent from this list: --chunk is how an
@@ -4011,12 +4011,12 @@ namespace Truedat
             if (chunkTotal > 0 && (analyzeFileMode || fileListMode || migrateMode || fixupMode || statsMode || listSpeechMode || listSmfmMissingMode || listSmfmMode || pruneExcludedMode || applyExclusionsMode || duplicatesMode || mergeMode || synthesize || seedMoods || hashOnlyMode || previewMode || snapshotMode || restoreMode || compactMode || prettifyMode))
             {
                 Console.Error.WriteLine("Error: --chunk applies to the default iTunes-XML scan path only.");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
             if (folderMode && (fileListMode || analyzeFileMode))
             {
-                Environment.ExitCode = RefuseScan(_storePath, "Error: --folder is mutually exclusive with --file-list and --analyze-file.", 1);
+                Environment.ExitCode = RefuseScan(_storePath, "Error: --folder is mutually exclusive with --file-list and --analyze-file.", Failure.RefusedExit);
                 return;
             }
             // Resolve and check every selection before the walk or any worker starts.
@@ -4037,26 +4037,26 @@ namespace Truedat
                 if (hashLevel != "fingerprint" && hashLevel != "stream")
                 {
                     Console.Error.WriteLine("Error: --hash-only requires --level fingerprint or --level stream.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (analyzeFileMode)
                 {
                     Console.Error.WriteLine("Error: Cannot use --hash-only and --analyze-file together.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!fileListMode)
                 {
                     Console.Error.WriteLine("Error: --hash-only requires --file-list <path>.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // --output <path> is the only sink: NDJSON identity envelopes, replacing the file.
                 if (string.IsNullOrEmpty(hashOutputPath))
                 {
                     Console.Error.WriteLine("Error: --hash-only requires --output <path>.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
             }
@@ -4095,19 +4095,19 @@ namespace Truedat
                 if (string.IsNullOrEmpty(transcodeInput) || !File.Exists(transcodeInput))
                 {
                     Console.Error.WriteLine($"Error: --transcode input not found: {transcodeInput}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(transcodeInput);
                     return;
                 }
                 if (string.IsNullOrEmpty(transcodeOutput))
                 {
                     Console.Error.WriteLine("Error: --transcode requires --transcode-out <path.flac>.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (analyzeFileMode || fileListMode || hashOnlyMode || migrateMode || fixupMode || verifyMode || statsMode || listSpeechMode || listSmfmMissingMode || listSmfmMode || pruneExcludedMode || applyExclusionsMode || duplicatesMode || mergeMode || synthesize || seedMoods || chunkTotal > 0 || previewMode || snapshotMode || restoreMode || compactMode || prettifyMode)
                 {
                     Console.Error.WriteLine("Error: --transcode is a standalone mode (mutually exclusive with scan/hash/merge/etc).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Environment.ExitCode = RunTranscode(transcodeInput!, transcodeOutput!, transcodeSampleRate, transcodeBitDepth, compressionLevelOpt ?? 0);
@@ -4119,7 +4119,7 @@ namespace Truedat
                 if (analyzeFileMode || fileListMode || hashOnlyMode || migrateMode || fixupMode || verifyMode || statsMode || listSpeechMode || listSmfmMissingMode || listSmfmMode || pruneExcludedMode || applyExclusionsMode || duplicatesMode || mergeMode || synthesize || seedMoods || chunkTotal > 0 || previewMode || transcodeMode || snapshotMode || restoreMode || compactMode || prettifyMode)
                 {
                     Console.Error.WriteLine("Error: --convert-dir is a standalone mode (mutually exclusive with scan/hash/transcode/etc).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // WMA shorthands seed --convert-codecs; explicit --convert-codecs wins if given.
@@ -4144,7 +4144,7 @@ namespace Truedat
                     if (codecFilter.Count == 0)
                     {
                         Console.Error.WriteLine("Error: --convert-codecs listed no codecs.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                 }
@@ -4160,13 +4160,13 @@ namespace Truedat
                 {
                     DefaultCatalog(out var seedWhere);
                     Console.WriteLine($"Error: --seed-moods needs a catalog: none found ({seedWhere}). Name one with --seed-catalog <path>.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (xmlPath == null)
                 {
                     Console.WriteLine("Error: --seed-moods requires an iTunes XML library path");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 string targetMoods = seedTarget ?? Path.Combine(
@@ -4185,13 +4185,13 @@ namespace Truedat
                 {
                     DefaultCatalog(out var synthWhere);
                     Console.WriteLine($"Error: --synthesize needs a catalog: none found ({synthWhere}). Name one with --catalog <path>.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (string.IsNullOrEmpty(synthOutput) && !synthDryRun)
                 {
                     Console.WriteLine("Error: --synthesize requires --synth-output <path> (or --dry-run)");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Environment.ExitCode = new SynthesizeCommand(synthCatalog!, synthOutput ?? "", synthCount,
@@ -4274,7 +4274,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {located} is refused: {(unsafeNames.Count == 1 ? "an entry's name is" : "some entries' names are")} not a plain file name, and a restore never writes outside the folder it restores into. Nothing was changed.");
                         foreach (var n in unsafeNames) Console.Error.WriteLine("  " + n);
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     ruleEntries = !string.IsNullOrEmpty(located) && File.Exists(located!)
@@ -4286,7 +4286,7 @@ namespace Truedat
                         foreach (var p in inTheWay) Console.Error.WriteLine("  " + p);
                         Console.Error.WriteLine("  To restore the archive's copies, move those files somewhere else (or delete them) and run --restore again.");
                         Console.Error.WriteLine("  To keep yours: move them somewhere else, run --restore again, then move yours back over the restored copies.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     // Review #11: a destination a rule file cannot be written to (a folder at its name) is found here, before the first
@@ -4302,9 +4302,9 @@ namespace Truedat
                         {
                             var refused = global::Truedat.Store.StoreResult.Begin("restore");
                             refused.Store = new global::Truedat.Store.StoreResultStore { Path = Path.GetFullPath(_storePath), TruedatVersion = VersionInfo.Display };
-                            global::Truedat.Store.StoreResult.Write(_storePath, refused, 1, global::Truedat.Store.StoreResult.OutcomeFailed, sentence.Substring(7));
+                            global::Truedat.Store.StoreResult.Write(_storePath, refused, Failure.RefusedExit, global::Truedat.Store.StoreResult.OutcomeFailed, sentence.Substring(7));
                         }
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                 }
@@ -4329,7 +4329,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: the catalog was restored, and the rule files could not all be put back ({ex.Message}).");
                         Console.Error.WriteLine($"  They are in {restoreArchivePath}: {string.Join(", ", ruleEntries)}. Copy them beside the catalog by hand.");
-                        return 1;
+                        return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.CannotWrite);
                     }
                 }
                 // --restore OVERWRITES the destination catalog, from a store as well as from a file. Never let it pick that
@@ -4337,7 +4337,7 @@ namespace Truedat
                 if (IsBareCwdCatalog(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog()))
                 {
                     Console.Error.WriteLine(BareCwdRefusal("--restore", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // store-v3 T09/T06: a snapshot that carries the store restores the STORE and republishes the files from
@@ -4350,7 +4350,7 @@ namespace Truedat
                     if (srRefusal != null)
                     {
                         Console.Error.WriteLine(srRefusal);
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     // Review #11: the rule files go back INSIDE the store restore, before its record is written, so the record says
@@ -4364,7 +4364,7 @@ namespace Truedat
                 if (restoreRefusal != null)
                 {
                     Console.Error.WriteLine(restoreRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Environment.ExitCode = RestoreRulesAfter(RunRestore(restoreArchivePath!, destCatalog!), destCatalog!);
@@ -4381,14 +4381,14 @@ namespace Truedat
                 if (snapRefusal != null)
                 {
                     Console.Error.WriteLine(snapRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (CatalogArchive.CatalogFiles(srcCatalog!).Count == 0)
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {srcCatalog}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(srcCatalog);
                     return;
                 }
                 Environment.ExitCode = RunSnapshot(srcCatalog!, snapshotOutPath);
@@ -4408,7 +4408,7 @@ namespace Truedat
                 {
                     Console.Error.WriteLine(BareCwdRefusal(compactMode ? "--compact" : "--prettify",
                         Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 string? srcCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var reformatRefusal,
@@ -4416,14 +4416,14 @@ namespace Truedat
                 if (reformatRefusal != null)
                 {
                     Console.Error.WriteLine(reformatRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (CatalogArchive.CatalogFiles(srcCatalog!).Count == 0)
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {srcCatalog}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(srcCatalog);
                     return;
                 }
                 if (!TakeLibrary(compactMode ? "--compact" : "--prettify", prettifyMode && !string.IsNullOrEmpty(prettifyOutPath) ? prettifyOutPath : srcCatalog, null)) return;
@@ -4445,7 +4445,7 @@ namespace Truedat
                 if (pathsRefusal != null)
                 {
                     Console.Error.WriteLine(pathsRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
@@ -4528,7 +4528,7 @@ namespace Truedat
                 if (importRefusal != null)
                 {
                     Console.Error.WriteLine(importRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!TakeLibrary("--store-import", importCatalog, storePath)) return;
@@ -4581,7 +4581,7 @@ namespace Truedat
                 {
                     Console.Error.WriteLine("Error: --store-summary reads a store, and this library has none.");
                     Console.Error.WriteLine("Hint: name one with --store <path>, or seed one from an existing catalog with truedat --store-import.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Environment.ExitCode = global::Truedat.Store.StoreSummaryCommand.Run(storePath, !storeSummaryMinimal);
@@ -4628,7 +4628,7 @@ namespace Truedat
             if (duplicatesMode && analyzeFileMoods != null)
             {
                 string? dupPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var dupRefusal);
-                if (dupRefusal != null) { Console.Error.WriteLine(dupRefusal); Environment.ExitCode = 1; return; }
+                if (dupRefusal != null) { Console.Error.WriteLine(dupRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
                 // --audit: tee the report to truedat.log beside the named catalog, as --stats does. This route returns before the
                 // scan sets up its log, so without this the flag was accepted and nothing was written.
                 TeeWriter? dupTee = null;
@@ -4649,7 +4649,7 @@ namespace Truedat
                 if (statsRefusal != null)
                 {
                     Console.Error.WriteLine(statsRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // With --store the catalog path only anchors the report's outputs and exclusion file; the
@@ -4658,7 +4658,7 @@ namespace Truedat
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {statsPath}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(statsPath);
                     return;
                 }
                 ConcurrentDictionary<string, TrackEntry> statsTracks;
@@ -4724,7 +4724,7 @@ namespace Truedat
                 if (lrRefusal != null)
                 {
                     Console.Error.WriteLine(lrRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Environment.ExitCode = RunListReview(lrPath!);
@@ -4737,7 +4737,7 @@ namespace Truedat
                 if (rdRefusal != null)
                 {
                     Console.Error.WriteLine(rdRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // A scan reads the review list at its start and writes it whole at its end: a decision made in between would be lost.
@@ -4752,14 +4752,14 @@ namespace Truedat
                 if (speechRefusal != null)
                 {
                     Console.Error.WriteLine(speechRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!File.Exists(speechPath))
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {speechPath}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(speechPath);
                     return;
                 }
                 var speechTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -4778,14 +4778,14 @@ namespace Truedat
                 if (smfmRefusal != null)
                 {
                     Console.Error.WriteLine(smfmRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!File.Exists(smfmPath))
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {smfmPath}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(smfmPath);
                     return;
                 }
                 var smfmTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -4804,14 +4804,14 @@ namespace Truedat
                 if (smfmHaveRefusal != null)
                 {
                     Console.Error.WriteLine(smfmHaveRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!File.Exists(smfmHavePath))
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {smfmHavePath}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(smfmHavePath);
                     return;
                 }
                 var smfmHaveTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -4831,14 +4831,14 @@ namespace Truedat
                 if (formatsRefusal != null)
                 {
                     Console.Error.WriteLine(formatsRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!File.Exists(formatsPath))
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {formatsPath}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(formatsPath);
                     return;
                 }
                 var formatTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -4857,7 +4857,7 @@ namespace Truedat
                 if (vcRefusal != null)
                 {
                     Console.Error.WriteLine(vcRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 Environment.ExitCode = RunVerifyCoverage(vcPath!);
@@ -4878,7 +4878,7 @@ namespace Truedat
                 if (IsBareCwdCatalog(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog()))
                 {
                     Console.Error.WriteLine(BareCwdRefusal("--strip-smfm", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 string? stripPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var stripRefusal,
@@ -4886,7 +4886,7 @@ namespace Truedat
                 if (stripRefusal != null)
                 {
                     Console.Error.WriteLine(stripRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!dryRun && !TakeLibrary("--strip-smfm", stripPath, _storePath)) return;
@@ -4904,7 +4904,7 @@ namespace Truedat
                 if (IsBareCwdCatalog(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog()))
                 {
                     Console.Error.WriteLine(BareCwdRefusal("--prune-entry", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 string? peCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var peRefusal,
@@ -4912,7 +4912,7 @@ namespace Truedat
                 if (peRefusal != null)
                 {
                     Console.Error.WriteLine(peRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!dryRun && !TakeLibrary("--prune-entry", peCatalog, _storePath)) return;
@@ -4933,7 +4933,7 @@ namespace Truedat
                 if (IsBareCwdCatalog(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog()))
                 {
                     Console.Error.WriteLine(BareCwdRefusal("--prune-excluded", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 string? prunePath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var pruneRefusal,
@@ -4941,7 +4941,7 @@ namespace Truedat
                 if (pruneRefusal != null)
                 {
                     Console.Error.WriteLine(pruneRefusal);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!dryRun && !TakeLibrary("--prune-excluded", prunePath, _storePath)) return;
@@ -4982,7 +4982,7 @@ namespace Truedat
                     // nothing, which is the whole defect. Make the operator name the target.
                     Console.Error.WriteLine("Error: cannot tell which library to apply exclusions to — no iTunes Music Library.xml found.");
                     Console.Error.WriteLine("  Pass the library (or the folder holding it) as a positional argument, or name the exclusion file directly with --exclusions <path>.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
@@ -4997,7 +4997,7 @@ namespace Truedat
                     var notFoundResultPath = ExclusionStore.WriteApplyResult(canonicalExcl, new MergeReport(), notFoundError);
                     Console.Error.WriteLine($"Error: {notFoundError}");
                     Console.Error.WriteLine($"  Result:     {notFoundResultPath}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(applyExclusionsPath);
                     return;
                 }
                 string decisionsJson;
@@ -5012,7 +5012,7 @@ namespace Truedat
                         var plResultPath = ExclusionStore.WriteApplyResult(canonicalExcl, new MergeReport(), plRead.Error);
                         Console.Error.WriteLine($"Error: {plRead.Error}");
                         Console.Error.WriteLine($"  Result:     {plResultPath}");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     Console.WriteLine($"Playlist:   {applyExclusionsPath} ({plRead.Paths.Count} file(s){(plRead.UrlSkipped > 0 ? $", {plRead.UrlSkipped} URL(s) skipped" : "")})");
@@ -5026,7 +5026,7 @@ namespace Truedat
                     var unreadableResultPath = ExclusionStore.WriteApplyResult(canonicalExcl, new MergeReport(), unreadableError);
                     Console.Error.WriteLine($"Error: {unreadableError}");
                     Console.Error.WriteLine($"  Result:     {unreadableResultPath}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
@@ -5044,7 +5044,7 @@ namespace Truedat
                     // touching the file, so the canonical file really is unmodified on any error.
                     Console.Error.WriteLine("The exclusion file was not modified.");
                     Console.Error.WriteLine($"  Result:     {errResultPath}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 var resultPath = ExclusionStore.WriteApplyResult(canonicalExcl, report, null);
@@ -5081,7 +5081,7 @@ namespace Truedat
                 if (!File.Exists(xmlPath))
                 {
                     Console.Error.WriteLine("Error: --preview needs the iTunes XML (pass it positionally, or run from the library directory).");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 var pvOutputDir = Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".";
@@ -5094,7 +5094,7 @@ namespace Truedat
                     if (!ValidateExplicitExclusionsPath(out var pvPathErr))
                     {
                         Console.Error.WriteLine($"Error: {pvPathErr}");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     pvExclusions = ExclusionStore.Load(pvExclPath, out var pvExclErr);
@@ -5102,7 +5102,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {pvExclErr}");
                         Console.Error.WriteLine("Refusing to preview: fix the exclusion file, or pass --no-exclusions.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     // Preview shows the same picture a scan would act on, so the
@@ -5113,7 +5113,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {pvPlError}");
                         Console.Error.WriteLine("Refusing to preview: fix the playlist, or pass --no-exclusions.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     if (pvPlPath != null)
@@ -5197,7 +5197,7 @@ namespace Truedat
                 catch (Exception ex) { Console.Error.WriteLine($"  (warning: preview page not written: {ex.Message})"); }
                 if (!PreviewWriter.TryWritePreviewJson(pvDest, pvPlan, pvHtmlName))
                 {
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
@@ -5232,13 +5232,13 @@ namespace Truedat
                 if (mergeSources.Count < 2)
                 {
                     Console.WriteLine("Error: --merge-moods requires at least 2 --merge-source <path> arguments");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (string.IsNullOrEmpty(mergeOutput))
                 {
                     Console.WriteLine("Error: --merge-moods requires --merge-output <path>");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // store-v3 T10/T06: with a store in force the merge goes through the one write path — the store's state
@@ -5290,7 +5290,7 @@ namespace Truedat
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
                 if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // first: a refused scan changes nothing
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
-                if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
+                if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = Failure.ExitFor(Failure.Kind.CannotWrite); return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
@@ -5302,12 +5302,12 @@ namespace Truedat
                     Environment.ExitCode = 2;
                     return;
                 }
-                // No path at all is a usage error and stays exit 1 — there is nothing to
+                // No path at all is a usage error, a refusal — there is nothing to
                 // ledger and nothing the caller could have meant.
                 if (string.IsNullOrEmpty(analyzeFilePath))
                 {
                     Console.Error.WriteLine("Error: --analyze-file needs a file path.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 // One stat for existence, size and mtime. --analyze-file handles a single
@@ -5382,7 +5382,7 @@ namespace Truedat
                     if (!ValidateExplicitExclusionsPath(out var afExclPathErr))
                     {
                         Console.Error.WriteLine($"Error: {afExclPathErr}");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     _exclusions = ExclusionStore.Load(_exclusionsPath ?? Path.Combine(afExclDir, ExclusionStore.FileName), out var afExclErr);
@@ -5390,7 +5390,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {afExclErr}");
                         Console.Error.WriteLine("Refusing to scan: fix the exclusion file, or pass --no-exclusions.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     _exclusions = ApplyExcludePlaylist(_exclusions, afExclDir,
@@ -5399,7 +5399,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {afPlError}");
                         Console.Error.WriteLine("Refusing to scan: fix the playlist, or pass --no-exclusions.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     if (afPlPath != null)
@@ -5438,7 +5438,7 @@ namespace Truedat
                     Environment.ExitCode = 2;
                     return;
                 }
-                if (EdgesPreflight(afEssentiaExe, analyzeFileMoods != null) is string afEdgesRefusal) { Console.Error.WriteLine(afEdgesRefusal); global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, afEdgesRefusal); Environment.ExitCode = 1; return; }
+                if (EdgesPreflight(afEssentiaExe, analyzeFileMoods != null) is string afEdgesRefusal) { Console.Error.WriteLine(afEdgesRefusal); global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, afEdgesRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
 
                 Console.Error.WriteLine($"Analyzing: {analyzeFilePath}");
                 var afSw = System.Diagnostics.Stopwatch.StartNew();
@@ -5809,7 +5809,7 @@ namespace Truedat
                     Console.Error.WriteLine(FileListMissingMessage(fileListPath!, Directory.Exists));
                     var flHint = PathCodepageHint(fileListPath!, File.Exists);
                     if (flHint != null) Console.Error.WriteLine(flHint);
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = MissingExit(fileListPath);
                     return;
                 }
 
@@ -5821,7 +5821,7 @@ namespace Truedat
                 if (hoPaths.Count == 0)
                 {
                     Console.Error.WriteLine("Error: File list is empty.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
@@ -5966,7 +5966,7 @@ namespace Truedat
                 }
 
                 Console.Error.WriteLine($"Done: {hoProcessed} processed ({hoWritten} written), {hoFailed} failed in {hoSw.Elapsed.TotalSeconds:F1}s");
-                Environment.ExitCode = hoFailed > 0 ? 1 : 0;
+                Environment.ExitCode = hoFailed > 0 ? Failure.ExitFor(Failure.Kind.TracksFailed) : 0;
                 return;
             }
 
@@ -5980,7 +5980,7 @@ namespace Truedat
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
                 if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // first: a refused scan changes nothing
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
-                if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = 1; return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
+                if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = Failure.ExitFor(Failure.Kind.CannotWrite); return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
@@ -6001,7 +6001,7 @@ namespace Truedat
                     if (!ValidateExplicitExclusionsPath(out var flExclPathErr))
                     {
                         Console.Error.WriteLine($"Error: {flExclPathErr}");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     _exclusions = ExclusionStore.Load(_exclusionsPath ?? Path.Combine(flSkippedDir, ExclusionStore.FileName), out var flExclErr);
@@ -6009,7 +6009,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {flExclErr}");
                         Console.Error.WriteLine("Refusing to scan: fix the exclusion file, or pass --no-exclusions.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     _exclusions = ApplyExcludePlaylist(_exclusions, flSkippedDir,
@@ -6018,7 +6018,7 @@ namespace Truedat
                     {
                         Console.Error.WriteLine($"Error: {flPlError}");
                         Console.Error.WriteLine("Refusing to scan: fix the playlist, or pass --no-exclusions.");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     if (flPlPath != null)
@@ -6103,14 +6103,14 @@ namespace Truedat
                         if (!File.Exists(one))
                         {
                             Console.Error.WriteLine(FileListMissingMessage(one, Directory.Exists));
-                            Environment.ExitCode = 1;
+                            Environment.ExitCode = MissingExit(one);
                             return;
                         }
                         var part = ReadFileListPaths(one, out var partErr, out _);
                         if (partErr != null)
                         {
                             Console.Error.WriteLine($"Error: {partErr}");
-                            Environment.ExitCode = 1;
+                            Environment.ExitCode = Failure.RefusedExit;
                             return;
                         }
                         filePaths.AddRange(part);
@@ -6137,7 +6137,7 @@ namespace Truedat
                         Console.Error.WriteLine(FileListMissingMessage(fileListPath!, Directory.Exists));
                         var flHint2 = PathCodepageHint(fileListPath!, File.Exists);
                         if (flHint2 != null) Console.Error.WriteLine(flHint2);
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = MissingExit(fileListPath);
                         return;
                     }
                     // A .m3u/.m3u8 is READ AS A PLAYLIST, not as a line-per-path text file.
@@ -6153,7 +6153,7 @@ namespace Truedat
                     if (flListErr != null)
                     {
                         Console.Error.WriteLine($"Error: {flListErr}");
-                        Environment.ExitCode = 1;
+                        Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
                     if (PlaylistReader.IsPlaylistPath(fileListPath))
@@ -6196,7 +6196,7 @@ namespace Truedat
                 else if (filePaths.Count == 0)
                 {
                     Console.Error.WriteLine("Error: No paths to process.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
@@ -6216,7 +6216,7 @@ namespace Truedat
                     Environment.ExitCode = 2;
                     return;
                 }
-                if (EdgesPreflight(flEssentiaExe, analyzeFileMoods != null) is string flEdgesRefusal) { Console.Error.WriteLine(flEdgesRefusal); global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, flEdgesRefusal); Environment.ExitCode = 1; return; }
+                if (EdgesPreflight(flEssentiaExe, analyzeFileMoods != null) is string flEdgesRefusal) { Console.Error.WriteLine(flEdgesRefusal); global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, flEdgesRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
 
                 // Review ledger for the per-file modes. The old error-list skip existed only
                 // on the XML scan path, which is exactly why backfill re-attempted two
@@ -6233,7 +6233,7 @@ namespace Truedat
                 {
                     Console.Error.WriteLine($"Error: the review ledger at {flLedgerPath} is unreadable: {flLedgerErr}");
                     Console.Error.WriteLine("Refusing — continuing would overwrite it and discard your review states.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 CleanupOrphanedFilesToStdErr();   // a crashed earlier run's staged copies / extractor output (same guards as the library scan)
@@ -7019,7 +7019,7 @@ namespace Truedat
                 if (moodsForRemap == null)
                 {
                     Console.Error.WriteLine(BareCwdRefusal("--fixup --remap", Path.Combine(Environment.CurrentDirectory, MoodsFileName)));
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
                 if (!TakeLibrary("--fixup --remap", moodsForRemap, _storePath)) return;
@@ -7126,7 +7126,7 @@ namespace Truedat
                 _tee = tee;
             }
             var seed = libraryScan ? EnsureDefaultStore(moodsPath, chunked: chunkTotal > 0, auditLog) : SeedResult.NoStore;
-            if (seed == SeedResult.Refused) { Environment.ExitCode = 1; if (auditLog) { _tee = null; tee?.Dispose(); } return; }   // the catalog could not be pinned: nothing scanned, nothing rewritten
+            if (seed == SeedResult.Refused) { Environment.ExitCode = Failure.ExitFor(Failure.Kind.CannotWrite); if (auditLog) { _tee = null; tee?.Dispose(); } return; }   // the catalog could not be pinned: nothing scanned, nothing rewritten
             if (libraryScan && !TakeLibrary(WriterLock.AScan, moodsPath, _storePath)) { if (auditLog) { _tee = null; tee?.Dispose(); } return; }   // the store it just made
             if (seed == SeedResult.StoreInForce)
                 global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
@@ -7202,7 +7202,7 @@ namespace Truedat
                 catch (Exception ex)
                 {
                     Console.Error.WriteLine($"Error: --stage-dir is not writable: {_stageOpts.StageDir}: {ex.Message}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.CannotWrite);
                     return;
                 }
                 Console.WriteLine($"  Source staging: enabled, dir={_stageOpts.StageDir}");
@@ -7236,7 +7236,7 @@ namespace Truedat
             {
                 Console.Error.WriteLine(edgesRefusal);
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, edgesRefusal);
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 tee?.Dispose();
                 return;
             }
@@ -7285,7 +7285,7 @@ namespace Truedat
                 if (!ValidateExplicitExclusionsPath(out var exclPathErr))
                 {
                     Console.Error.WriteLine($"Error: {exclPathErr}");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     tee?.Dispose();
                     return;
                 }
@@ -7294,7 +7294,7 @@ namespace Truedat
                 {
                     Console.Error.WriteLine($"Error: {exclusionError}");
                     Console.Error.WriteLine("Refusing to scan: fix the exclusion file, or pass --no-exclusions to ignore it deliberately.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     tee?.Dispose();
                     return;
                 }
@@ -7316,7 +7316,7 @@ namespace Truedat
                 {
                     Console.Error.WriteLine($"Error: {msPlaylistError}");
                     Console.Error.WriteLine("Refusing to scan: fix the playlist, or pass --no-exclusions to ignore exclusions deliberately.");
-                    Environment.ExitCode = 1;
+                    Environment.ExitCode = Failure.RefusedExit;
                     tee?.Dispose();
                     return;
                 }
@@ -7372,7 +7372,7 @@ namespace Truedat
                 // the same as an empty one, and the difference is every decision in it.
                 Console.Error.WriteLine($"Error: the review ledger at {runLedgerPath} is unreadable: {runLedgerErr}");
                 Console.Error.WriteLine("Refusing to scan — continuing would overwrite it and discard your review states.");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
 
@@ -9056,7 +9056,7 @@ namespace Truedat
                 psi.Arguments = fixupArguments;
                 ReleaseLibrary();   // the scan is over, and the fixup takes the library for itself
                 using var proc = Process.Start(psi);
-                if (proc == null) { Console.Error.WriteLine("Post-scan fixup: could not start truedat."); Environment.ExitCode = 1; return; }
+                if (proc == null) { Console.Error.WriteLine("Post-scan fixup: could not start truedat."); Environment.ExitCode = Failure.ExitFor(Failure.Kind.Crash); return; }
                 proc.WaitForExit();
                 if (proc.ExitCode != 0)
                 {
@@ -9070,7 +9070,7 @@ namespace Truedat
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Post-scan fixup failed to run: {ex.Message}");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = ExitForCause(ex);
             }
         }
 
@@ -10752,14 +10752,14 @@ namespace Truedat
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error: could not read receipts in {string.Join(" or ", lookIn)}: {ex.Message}");
-                return 1;
+                return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.SourceUnreachable);
             }
             if (files.Length == 0)
             {
                 Console.WriteLine("No verify receipts found for this catalog.");
                 foreach (var d in lookIn) Console.WriteLine($"  Looked for: {Path.Combine(d, stem + "-verify*.receipt.json")}");
                 Console.WriteLine("  Run truedat --verify (optionally with --chunk M/N) to produce them.");
-                return 1;
+                return VerifyFoundExit;
             }
 
             var rcpts = new List<(string File, int Index, int Total, string Host, int Entries,
@@ -10791,7 +10791,7 @@ namespace Truedat
                 }
                 catch (Exception ex) { Console.WriteLine($"  skipped (bad JSON): {Path.GetFileName(f)} — {ex.Message}"); }
             }
-            if (rcpts.Count == 0) { Console.WriteLine("No usable receipts."); return 1; }
+            if (rcpts.Count == 0) { Console.WriteLine("No usable receipts."); return VerifyFoundExit; }
 
             var problems = new List<string>();
 
@@ -10852,7 +10852,7 @@ namespace Truedat
 
             Console.WriteLine("COVERAGE INCOMPLETE — this pass does not prove the catalog was verified:");
             foreach (var p in problems) Console.WriteLine($"  - {p}");
-            return 1;
+            return VerifyFoundExit;
         }
 
         /// <summary>Gather the sidecar-integrity readout for <paramref name="catalogPath"/>.
@@ -12156,7 +12156,7 @@ namespace Truedat
                 if (!File.Exists(source))
                 {
                     Console.WriteLine($"Source not found: {source}");
-                    return 1;
+                    return MissingExit(source);
                 }
 
                 Console.WriteLine($"Loading: {source}");
@@ -12175,7 +12175,7 @@ namespace Truedat
                     catch (Exception ex)
                     {
                         Console.WriteLine($"  Cannot read store: {source} ({ex.Message})");
-                        return 1;
+                        return Failure.ExitFor(Failure.Kind.StoreUnusable);
                     }
                     foreach (var kv in storeEntries) (_mergeStoreSourceEntries ??= new Dictionary<string, TrackEntry>(PathComparer.Instance))[kv.Key] = kv.Value;
                     (_mergeStoreSources ??= new List<string>()).Add(Path.GetFullPath(source));
@@ -12196,14 +12196,14 @@ namespace Truedat
                     if (root == null)
                     {
                         Console.WriteLine($"  Invalid JSON: {source}");
-                        return 1;
+                        return Failure.RefusedExit;
                     }
 
                     var parsed = root["tracks"]?.AsObject();
                     if (parsed == null)
                     {
                         Console.WriteLine($"  No tracks object: {source}");
-                        return 1;
+                        return Failure.RefusedExit;
                     }
                     tracks = parsed;
                 }
@@ -12939,7 +12939,7 @@ namespace Truedat
                 foreach (var miss in plan.Unmatched) Console.WriteLine($"  {miss}");
                 Console.WriteLine("  Path matching ignores case and slash direction, so a miss means the entry is");
                 Console.WriteLine("  genuinely absent — check the catalog with --stats, or that this is the right one.");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
             }
 
             if (plan.Matched.Count == 0)
@@ -13025,14 +13025,14 @@ namespace Truedat
             {
                 Console.Error.WriteLine("Error: --no-exclusions cannot be combined with --prune-excluded —");
                 Console.Error.WriteLine("  the exclusion rules ARE the authority this mode acts on.");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
 
             if (!ValidateExplicitExclusionsPath(out var explicitErr))
             {
                 Console.Error.WriteLine($"Error: {explicitErr}");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
 
@@ -13043,7 +13043,7 @@ namespace Truedat
                 // Same fail-closed posture as a scan: an unparseable rule file must never
                 // be treated as "no rules" — here that would silently prune nothing.
                 Console.Error.WriteLine($"Error: {exclusionError}");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
             exclusions = ApplyExcludePlaylist(exclusions, Path.GetDirectoryName(exclusionsFile) ?? ".",
@@ -13051,7 +13051,7 @@ namespace Truedat
             if (playlistError != null)
             {
                 Console.Error.WriteLine($"Error: {playlistError}");
-                Environment.ExitCode = 1;
+                Environment.ExitCode = Failure.RefusedExit;
                 return;
             }
 
@@ -13518,7 +13518,7 @@ namespace Truedat
                 if (rules.Count == 0)
                 {
                     Console.Error.WriteLine($"Error: {archivePath} holds no catalog ({string.Join(", ", CatalogArchive.CatalogEntryCandidates(archivePath, Path.GetFileName(destCatalog)))} or numbered parts of one) and no rule files, so there is nothing to restore. Nothing was changed.");
-                    return 1;
+                    return Failure.RefusedExit;
                 }
                 Console.WriteLine();
                 Console.WriteLine($"  The archive holds no catalog, only rule files ({string.Join(", ", rules)}): those are put back, and the catalog is left as it is.");
@@ -13928,8 +13928,8 @@ namespace Truedat
             {
                 string msg = $"--purge {capture} works on the store; add --store.";
                 Console.Error.WriteLine("Error: " + msg);
-                global::Truedat.Store.StoreResult.Write(null, result, 1, global::Truedat.Store.StoreResult.OutcomeFailed, msg);
-                return 1;
+                global::Truedat.Store.StoreResult.Write(null, result, Failure.RefusedExit, global::Truedat.Store.StoreResult.OutcomeFailed, msg);
+                return Failure.RefusedExit;
             }
             try
             {
@@ -14040,10 +14040,10 @@ namespace Truedat
                 Performed = ok, Generation = ok ? generation : (long?)null,
                 Companion = ok ? global::Truedat.Store.StoreResult.Describe(target) : null,
             };
-            global::Truedat.Store.StoreResult.Write(storePath, result, ok ? 0 : 1,
+            global::Truedat.Store.StoreResult.Write(storePath, result, ok ? 0 : (storePath == null || target == null ? Failure.RefusedExit : Failure.ExitFor(Failure.Kind.StoreUnusable)),
                 ok ? global::Truedat.Store.StoreResult.OutcomeCompleted : global::Truedat.Store.StoreResult.OutcomeFailed,
                 ok ? null : "mbxedges.v1.json not written (see the console line above)");
-            return ok ? 0 : 1;
+            return ok ? 0 : (storePath == null || target == null ? Failure.RefusedExit : Failure.ExitFor(Failure.Kind.StoreUnusable));
         }
 
         /// <summary>S2 C7: write mbxedges.v1.json from the store to <paramref name="target"/> (the explicit --edges-export path,
@@ -14199,6 +14199,10 @@ namespace Truedat
 
         /// <summary>The same for a run that stopped before it changed anything: a refusal unless the cause says otherwise.</summary>
         static int RefusedExitFor(Exception cause) => Failure.ExitFor(Failure.KindOf(cause) ?? Failure.Kind.Refused);
+
+        /// <summary>The exit code for a file or folder that was named and is not there: a refusal, or source unreachable when its
+        /// drive or share does not answer.</summary>
+        static int MissingExit(string? path) => Failure.ExitFor(AbsentKind(path ?? "", root => ProbeRootReachable(root, out _)));
 
         internal static int RunStoreBackedVerb(string hubVerb, string flag, string catalogPath, Func<int> runVerb, string? remapOld = null, string? remapNew = null,
             IReadOnlyDictionary<string, string>? remapSources = null)
@@ -14420,8 +14424,8 @@ namespace Truedat
             Console.Error.WriteLine(sentence);
             var rec = global::Truedat.Store.StoreResult.Begin(hubVerb);
             rec.Store = new global::Truedat.Store.StoreResultStore { Path = full, TruedatVersion = VersionInfo.Display };
-            global::Truedat.Store.StoreResult.Write(storePath, rec, 1, global::Truedat.Store.StoreResult.OutcomeFailed, sentence.Substring("Error: ".Length));
-            Environment.ExitCode = 1;
+            global::Truedat.Store.StoreResult.Write(storePath, rec, Failure.RefusedExit, global::Truedat.Store.StoreResult.OutcomeFailed, sentence.Substring("Error: ".Length));
+            Environment.ExitCode = Failure.RefusedExit;
             return true;
         }
 
@@ -15373,7 +15377,7 @@ namespace Truedat
         /// must never be able to reach that state — reported by a user on 0.5.4.4.
         ///
         /// Returns null and sets <paramref name="refusal"/> when the caller named something that
-        /// cannot be a catalog; the caller prints it and exits 1.
+        /// cannot be a catalog; the caller prints it and refuses the run.
         /// </summary>
         internal const string MoodsFileName = "mbxmoods.json";
 
@@ -18618,7 +18622,7 @@ namespace Truedat
                 Console.Error.WriteLine($"Error: the review ledger is unreadable: {lerr}");
                 Console.Error.WriteLine("Refusing rather than reporting an empty review — an unreadable ledger is");
                 Console.Error.WriteLine("not the same as nothing to review, and the difference is your decisions.");
-                return 1;
+                return Failure.RefusedExit;
             }
             if (ledger.Count == 0)
             {
@@ -20441,6 +20445,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ReviewKeptSelfTest.Run(Assert);
             SafeWriteSelfTest.Run(Assert);
             VerbExitSelfTest.Run(Assert);
+            RefusalExitSelfTest.Run(Assert);
             FlacTailSelfTest.Run(Assert);
             AiffHashSelfTest.Run(Assert);
             OggHashSelfTest.Run(Assert);
@@ -28699,7 +28704,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (ffmpeg == null)
             {
                 Console.Error.WriteLine("Error: ffmpeg not found on PATH (required for --transcode).");
-                return 1;
+                return Failure.RefusedExit;
             }
 
             int rate = overrideRate;
@@ -28724,7 +28729,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (depth != 16 && depth != 24)
             {
                 Console.Error.WriteLine($"Error: unsupported --bit-depth {depth} (allowed: 16, 24).");
-                return 1;
+                return Failure.RefusedExit;
             }
 
             // FLAC native sample formats: s16 for 16-bit, s32 for 24-bit (FLAC
@@ -28777,7 +28782,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     try { proc.Kill(); proc.WaitForExit(5000); } catch { }
                     Console.Error.WriteLine($"Error: ffmpeg transcode stopped: no progress for {EssentiaPollSeconds * EssentiaStallIdlePolls} s, or it ran longer than the track could last.");
-                    return 1;
+                    return Failure.ExitFor(Failure.Kind.TracksFailed);
                 }
                 proc.WaitForExit();
                 stdoutTask.Wait(5000);
@@ -28787,12 +28792,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var tail = stderr.Trim();
                     if (tail.Length > 500) tail = "…" + tail.Substring(tail.Length - 500);
                     Console.Error.WriteLine($"ffmpeg exit {proc.ExitCode}:\n{tail}");
-                    return proc.ExitCode == 0 ? 1 : proc.ExitCode;
+                    return Failure.ExitFor(Failure.Kind.TracksFailed);
                 }
                 if (!File.Exists(part))
                 {
                     Console.Error.WriteLine("Error: ffmpeg reported success but output file is missing.");
-                    return 1;
+                    return Failure.ExitFor(Failure.Kind.TracksFailed);
                 }
                 if (File.Exists(outputPath)) File.Replace(part, outputPath, null); else File.Move(part, outputPath);
                 Console.WriteLine($"OK ({new FileInfo(outputPath).Length / 1024} KB)");
@@ -28897,19 +28902,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (!Directory.Exists(folder))
             {
                 Console.Error.WriteLine($"Error: --convert-dir folder not found: {folder}");
-                return 1;
+                return MissingExit(folder);
             }
             var ffprobe = FindFfprobe();
             if (ffprobe == null)
             {
                 Console.Error.WriteLine("Error: ffprobe not found on PATH (required for --convert-dir).");
-                return 1;
+                return Failure.RefusedExit;
             }
             var ffmpeg = _ffmpegPath.Value;
             if (ffmpeg == null && !dryRun)
             {
                 Console.Error.WriteLine("Error: ffmpeg not found on PATH (required for --convert-dir).");
-                return 1;
+                return Failure.RefusedExit;
             }
 
             // Extension pre-filter: only probe containers that can carry lossless audio, so we
@@ -28958,7 +28963,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error walking folder: {ex.Message}");
-                return 1;
+                return Failure.ExitFor(Failure.KindOf(ex) ?? Failure.Kind.SourceUnreachable);
             }
 
             int converted = 0, plan = 0, skipExisting = 0, skipLossy = 0, sameName = 0, errors = 0;
@@ -29003,7 +29008,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Console.WriteLine(dryRun
                 ? $"Dry run: {plan} would convert, {skipExisting} already have .flac{same}, {skipLossy} lossy/other skipped."
                 : $"Done: {converted} converted, {skipExisting} already had .flac{same}, {skipLossy} lossy/other skipped, {errors} errors.");
-            return errors > 0 ? 1 : 0;
+            return errors > 0 ? Failure.ExitFor(Failure.Kind.TracksFailed) : 0;
         }
 
         static AudioDetails? ProbeAudio(string ffprobe, string audioPath)
@@ -29912,7 +29917,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch (ResetCommand.StoppedBeforeRemovalException ex)
             {
                 Console.Error.WriteLine($"Error: {ex.Message}, so nothing was removed. The archive is kept: {archive}");
-                return 1;
+                return Failure.ExitFor(Failure.Kind.CannotWrite);
             }
             catch (Exception ex)
             {
@@ -32066,7 +32071,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Console.WriteLine();
                     Console.WriteLine("To start fresh, delete or rename the corrupt file and re-run:");
                     Console.WriteLine($"  del \"{path}\"");
-                    Environment.Exit(1);
+                    Environment.Exit(Failure.RefusedExit);
                     return 0; // unreachable, satisfies compiler
                 }
                 catch (Exception ex) { throw new CatalogUnreadableException(path, ex.Message, ex); }
@@ -33758,7 +33763,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (!File.Exists(path))
             {
                 Console.Error.WriteLine($"Error: --inspect file not found: {path}");
-                return 1;
+                return MissingExit(path);
             }
             using var scope = new JsonConsoleScope(json);   // with --json, what the helpers print (a catalog warning) goes to stderr (review 2026-12-11 N5)
             var report = FileInspect.Read(path);

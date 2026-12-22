@@ -402,7 +402,7 @@ Exclusions
   --exclude-playlist <path.m3u8>  Also exclude every file in this playlist
   --no-exclusions         Ignore the exclusion file and playlist for this run
   --apply-exclusions <path>  Merge a decisions file (or a playlist) into the exclusion file; writes
-                          apply-result.json; exits 1 without writing when either file cannot be parsed
+                          apply-result.json; exits 2 without writing when either file cannot be parsed
 
 Store
   --store [db] / --no-store, --store-dir <dir>, --edges / --no-edges, --edge-arrays / --no-edge-arrays,
@@ -689,14 +689,14 @@ under an id beginning `failure:` — and prints the same sentence.
 | Code | Meaning |
 |------|---------|
 | 0 | It worked. |
-| 1 | It refused an argument, a setting or a file before doing anything (many refusals return 1, others return 2). |
-| 2 | It refused before doing anything: an argument it will not take, a file of the wrong kind, a store it cannot read. |
-| 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. |
+| 1 | Something went wrong that none of the codes below covers. The message says what. |
+| 2 | It refused before doing anything: an argument or a setting it will not take, a file that is not there or is of the wrong kind, a store it cannot read. |
+| 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. A file or folder you named on a drive or share that does not answer returns this too. |
 | 4 | A disk ran out of room. The run names each volume it writes to, what of truedat's sits there and how much room was left when it looked. |
 | 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
-| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. With `--analyze-file`, the one file failed and nothing was saved. |
+| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. With `--analyze-file`, the one file failed and nothing was saved. `--hash-only`, `--transcode` and `--convert-dir` return this when a file failed. |
 | 7 | The library's store could not be used. The message says how to rebuild it. |
-| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. |
+| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. `--verify-coverage` returns 8 when the receipts do not show the whole catalog was checked, and `--store-roundtrip` when the store and the catalog differ. |
 | 130 | Ctrl+C. The analyses that had finished are saved. |
 
 A bug in truedat ends the run with the .NET runtime's own exit code, not one of these. The details go into `truedat.log` beside the catalog.
