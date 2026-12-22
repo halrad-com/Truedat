@@ -20134,7 +20134,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
-            CatalogLoadSelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
+            CatalogLoadSelfTest.Run(Assert);
+            global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
             WorkFolder.BeginOnFirstUse = null;
             WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from the EV6.2 folder

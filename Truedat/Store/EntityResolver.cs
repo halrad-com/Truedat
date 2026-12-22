@@ -38,7 +38,8 @@ namespace Truedat.Store
     /// <summary>Matching tiers as S1 needs them: exact content-hash facet → exact (root, canonical
     /// path) → create. Idempotent on content hash: the same hash never mints twice. A path
     /// match with a new hash records the new hash as primary and demotes the old one, never deleting
-    /// it. Conflict detection (same hash, different audio props) is the import's job — it has the
+    /// it — unless the entity also describes another file that is there: that file did not change, so the
+    /// arriving one gets an entity of its own. Conflict detection (same hash, different audio props) is the import's job — it has the
     /// feature rows to compare.</summary>
     internal static class EntityResolver
     {
@@ -59,6 +60,13 @@ namespace Truedat.Store
 
             dal.FindLocation(rootId, canonicalPath, out var byPath);
             if (byPath == null && matchPathAcrossRoots) dal.FindLocationAnyRoot(canonicalPath, out byPath);
+            // The TagLib-region hash is the older name for a FLAC's audio, not other audio: it is recorded below and splits nothing.
+            if (byPath != null && !string.IsNullOrEmpty(contentHash) && dal.HasOtherPresentCopy(byPath, rootId, canonicalPath)
+                && dal.PrimaryContentHashKind(byPath) is string held && !(shaKind == FacetKinds.ShaTaglibRegion && held != shaKind))
+            {
+                StoreLog.Debug($"path {canonicalPath}: new audio {contentHash}; the entity it shared still describes another file, so it gets its own");
+                byPath = null;
+            }
             if (byPath != null)
             {
                 if (!string.IsNullOrEmpty(contentHash))

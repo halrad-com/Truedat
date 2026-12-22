@@ -398,8 +398,18 @@ namespace Truedat.Store
             return id;
         }
 
+        /// <summary>The entity a hash names. A hash an entity no longer has as its primary counts only as an alias, which is when the
+        /// primary is of another kind (the same audio hashed another way). Beside a primary of the same kind it is what the file held
+        /// before its audio was replaced, and a file that holds it now is another recording.</summary>
         internal string? FindEntityByFacet(string kind, string value)
-            => Row("SELECT entity_id FROM identity_facet WHERE kind = ? AND value = ? LIMIT 1;", s => s.GetString(0), null, kind, value);
+            => Row("SELECT f.entity_id FROM identity_facet f WHERE f.kind = ? AND f.value = ? AND (f.is_primary = 1 OR NOT EXISTS " +
+                   "(SELECT 1 FROM identity_facet p WHERE p.entity_id = f.entity_id AND p.is_primary = 1 AND p.kind = f.kind)) " +
+                   "ORDER BY f.is_primary DESC, f.id LIMIT 1;", s => s.GetString(0), null, kind, value);
+
+        /// <summary>Whether the entity describes a file that is there, other than the one at this path.</summary>
+        internal bool HasOtherPresentCopy(string entityId, long rootId, string canonicalPath)
+            => Row("SELECT 1 FROM track_location WHERE entity_id = ? AND state = 'present' AND NOT (root_id = ? AND canonical_path = ?) LIMIT 1;",
+                   _ => true, false, entityId, rootId, canonicalPath);
 
         internal void UpsertFacet(string entityId, string kind, string value, bool isPrimary, double confidence, string source, string nowUtc)
             => Exec("INSERT INTO identity_facet(entity_id, kind, value, is_primary, confidence, source, first_seen_utc, last_seen_utc) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
