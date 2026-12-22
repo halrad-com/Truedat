@@ -221,7 +221,7 @@ try {
     # as a skip (flDsdSkipped), not a failure, so the scan exits 0 (2651). A zero-byte
     # .dsf suffices — skipped by extension, never read. NB a non-DSD unsupported ext like
     # .mp4 is NOT structurally skipped on --file-list (the video filter is MoodsMode-only)
-    # — it reaches Essentia and FAILS (flFailed -> exit 1), which is why .dsf is used
+    # — it reaches Essentia and FAILS (flFailed -> exit 6), which is why .dsf is used
     # here. --max-duration is likewise MoodsMode-only (3449) and unusable here. A real
     # fixture copied alongside (both under the include rule) proves the scan ran.
     $g3 = Join-Path $work "g3"; New-Item -ItemType Directory -Path $g3 | Out-Null
@@ -275,7 +275,7 @@ try {
     ExGate "G5 merge-idempotency" (($g5apply1 -eq 0) -and ($g5apply2 -eq 0) -and $g5idem) `
         "apply1=$g5apply1 apply2=$g5apply2 identicalModuloUpdatedUtc=$g5idem"
 
-    # G6 BROKEN FILE REFUSES (the load-bearing gate): unparseable exclusions -> exit 1
+    # G6 BROKEN FILE REFUSES (the load-bearing gate): unparseable exclusions -> exit 2
     # AND no mbxmoods.json written. The whole design rests on refusing to scan rather
     # than silently analyzing everything the operator believes is excluded.
     $g6 = Join-Path $work "g6"; New-Item -ItemType Directory -Path $g6 | Out-Null
@@ -284,8 +284,8 @@ try {
     & $TruedatExe --file-list $list --moods $g6moods --exclusions $g6ex -p 2
     $g6exit = $LASTEXITCODE
     $g6noMoods = -not (Test-Path $g6moods)
-    ExGate "G6 broken-file-refuses" (($g6exit -eq 1) -and $g6noMoods) `
-        "exit=$g6exit (expected 1) wroteNoMoods=$g6noMoods"
+    ExGate "G6 broken-file-refuses" (($g6exit -eq 2) -and $g6noMoods) `
+        "exit=$g6exit (expected 2) wroteNoMoods=$g6noMoods"
 
     # G7 SPEECH-ANALYZED, --file-list path (arc walk-back, commits e320381 + 4b0c4fa +
     # 8c029a2): a file carrying explicit speech evidence - an ID3v2 PCST flag ("this IS a
@@ -330,7 +330,7 @@ try {
 
     # G8 APPLY-EXCLUSIONS BADFILE (arc, the final-review CRITICAL): --apply-exclusions with a
     # VALID decisions delta but a canonical mbxmoods-exclude.json that PARTIALLY fails to parse
-    # (one good rule + one of an unknown kind) must REFUSE - exit 1, canonical byte-identical,
+    # (one good rule + one of an unknown kind) must REFUSE - exit 2, canonical byte-identical,
     # NO .bak - rather than rewrite the file and silently drop the rule it could not read.
     # ExclusionStore.Merge's InvalidRuleCount guard is what stands between the tolerant reader
     # and erasing a decision a newer MBXHub build wrote and this truedat does not understand.
@@ -361,8 +361,8 @@ try {
         $g8r = Get-Content $g8resultPath -Raw | ConvertFrom-Json
         $g8resultOk = ($g8r.ok -eq $false)
     }
-    ExGate "G8 apply-exclusions-badfile" (($g8exit -eq 1) -and $g8unchanged -and $g8noBak -and $g8resultOk) `
-        "exit=$g8exit (expected 1) canonicalUnchanged=$g8unchanged noBak=$g8noBak resultRefused=$g8resultOk"
+    ExGate "G8 apply-exclusions-badfile" (($g8exit -eq 2) -and $g8unchanged -and $g8noBak -and $g8resultOk) `
+        "exit=$g8exit (expected 2) canonicalUnchanged=$g8unchanged noBak=$g8noBak resultRefused=$g8resultOk"
 
     # G9 SPEECH-ANALYZED, MoodsMode/XML path (arc walk-back, same commits as G7): the
     # heuristic G7 pins had THREE independent call sites - MoodsMode (the default iTunes-XML

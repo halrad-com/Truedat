@@ -95,6 +95,10 @@ internal static class InventoryTests
             rows["missing.mp3"].Reason == "missingResult" && rows["denied.mp3"].SizeBytes == null,
             "Unverified file lost its reason");
         Check(rows["track.dsf"].Reason == "unsupported" && rows["failed.mp3"].Reason == "hashFailed", "Hidden media");
+        Check(Inventory.HashRunUsable(0) && Inventory.HashRunUsable(6) && Inventory.HashRunUsable(1),
+            "A hash run with failed files was refused");
+        Check(!Inventory.HashRunUsable(2) && !Inventory.HashRunUsable(3) && !Inventory.HashRunUsable(5) && !Inventory.HashRunUsable(130),
+            "A hash run that did not do the work was accepted");
         Reject(() => Read(_ => new(["{"], [])), "truncated hash envelope");
         Reject(() => Read(_ => new([Line("foreign.mp3")], [])), "unexpected file");
         var failures = new List<string>();

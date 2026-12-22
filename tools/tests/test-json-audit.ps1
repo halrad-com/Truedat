@@ -255,7 +255,7 @@ try {
     Check (Test-Path -LiteralPath (Join-Path $skip.folder 'mbxmoods-skipped.csv')) 'missing analyze-file retains its skip ledger'
 
     $badList = Invoke-Case 'file-list-missing' @('--file-list', $missing) $true $false
-    Check ($badList.exitCode -eq 1) 'missing list remains a usage failure'
+    Check ($badList.exitCode -eq 2) 'missing list remains a usage failure'
     Check ([string]::IsNullOrWhiteSpace($badList.stdout)) 'missing list keeps failure diagnostics out of stdout'
     Check ($badList.stderr -match 'File list not found') 'missing list explains its failure on stderr'
 }

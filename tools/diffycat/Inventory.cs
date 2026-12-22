@@ -171,12 +171,17 @@ internal static class Inventory
             Console.WriteLine($"Hashing  {done}/{paths.Length} processed  ({100L * done / paths.Length}%)  " +
                 $"{elapsed.Elapsed:hh\\:mm\\:ss} elapsed");
         }
-        if (process.ExitCode is not (0 or 1) || !File.Exists(hashes))
+        if (!HashRunUsable(process.ExitCode) || !File.Exists(hashes))
             throw new InvalidDataException($"Truedat did not return a stream manifest (exit {process.ExitCode}).");
-        if (process.ExitCode == 1) Console.Error.WriteLine("WARN Truedat reported failures. Checking each requested file.");
+        if (process.ExitCode != 0) Console.Error.WriteLine("WARN Truedat reported failures. Checking each requested file.");
         Console.WriteLine($"Checking Truedat results for {paths.Length} files...");
         return new(File.ReadLines(hashes), ReadErrors(errors));
     }
+
+    // Truedat's hash pass ends with 0 when every file hashed and 6 when some did not; a build before the exit codes were
+    // sorted out gave 1 for that. The manifest holds the files that did hash either way, and each one is checked
+    // against its file afterwards. Any other code is a run that did not do the work.
+    internal static bool HashRunUsable(int exitCode) => exitCode is 0 or 1 or 6;
 
     internal static string[] ReadErrors(string path)
     {
