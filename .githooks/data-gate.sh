@@ -72,20 +72,34 @@ check_path() {
 newline='
 '
 
+# git with file names as they are: by default it quotes and escapes one that is not plain ASCII, which then matches no file.
+git_names() {
+  git -c core.quotepath=false "$@"
+}
+
+# A list git could not give is a block, never an empty list.
+need() {
+  [ "$1" -eq 0 ] || report "git could not list what to check ($2)"
+}
+
 case "${1:-}" in
   staged)
     IFS=$newline
-    for path in $(git diff --cached --name-only --diff-filter=ACMR); do
+    paths=$(git_names diff --cached --name-only --diff-filter=ACMR); need $? "staged files"
+    for path in $paths; do
       check_path "staged" "$path" git diff --cached -U0 --no-color -- "$path"
     done
     ;;
   commits)
     shift
     IFS=$newline
-    for commit in $(git rev-list "$@"); do
+    commits=$(git rev-list "$@"); need $? "commits"
+    for commit in $commits; do
       short=$(git rev-parse --short "$commit")
-      # Every commit on its own: a data file added and later deleted inside the push still ships.
-      for path in $(git diff-tree --root --no-commit-id --name-only -r --diff-filter=ACMR "$commit"); do
+      # Every commit on its own: a data file added and later deleted inside the push still ships. -c lists what a merge
+      # commit itself changed.
+      paths=$(git_names diff-tree --root --no-commit-id --name-only -r -c --diff-filter=ACMR "$commit"); need $? "files of $short"
+      for path in $paths; do
         check_path "commit $short" "$path" git show -U0 --no-color --format= "$commit" -- "$path"
       done
     done
