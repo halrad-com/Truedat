@@ -27,6 +27,17 @@ namespace Truedat.Store
             canonical = relPath.ToLowerInvariant();
         }
 
+        /// <summary>Whether a path is text the store can hold and match. Windows allows half of a two-part character in a file
+        /// name, which is not Unicode text and cannot be normalized.</summary>
+        internal static bool IsStorable(string path)
+        {
+            try { path.Normalize(NormalizationForm.FormC); return true; }
+            catch (ArgumentException) { return false; }
+        }
+
+        /// <summary>The part of a path under its root, as the path spells it.</summary>
+        internal static string Under(string root, string fullPath) => Backslashes(fullPath).Substring(Root(root).Length + 1);
+
         /// <summary>The drive ("D:", upper-cased) or UNC share ("\\server\share") a path lives on.</summary>
         internal static string VolumeOf(string path)
         {

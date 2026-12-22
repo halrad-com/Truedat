@@ -277,7 +277,7 @@ namespace Truedat.Store
                         foreach (var path in retirePaths)
                         {
                             var rf = RootFor(rootIds, path);
-                            if (rf == null) continue;
+                            if (rf == null || !CanonicalPath.IsStorable(path)) continue;
                             CanonicalPath.Split(rf.Value.Path, path, out _, out var canon);
                             var loc = d.FindLocation(rf.Value.Id, canon, out _);
                             // A file renamed to another Unicode spelling of its name moved to the same location, which already
@@ -559,6 +559,7 @@ namespace Truedat.Store
         {
             var rf = RootFor(roots, key);
             if (rf == null) { r.Unrooted++; StoreLog.Warn($"not under any root, skipped: {key}"); return; }
+            if (!CanonicalPath.IsStorable(key)) throw new UnstorableEntryException("its name holds half of a two-part character, which is not text; rename the file. The entry was not stored.");
             // spectralFlatness is Essentia's Bark-band flatness: an entry from a catalog an older build wrote (the three-band average)
             // is stored with Essentia's value, so the store holds one definition whatever wrote the arriving entry.
             if (entry.Features != null) entry.Features.SpectralFlatness = Program.HealSpectralFlatness(entry.Features);
@@ -1018,7 +1019,7 @@ namespace Truedat.Store
                 {
                     long? loc = null;
                     var rf = RootFor(roots, row.Path);
-                    if (rf != null) { CanonicalPath.Split(rf.Value.Path, row.Path, out _, out var canon); loc = dal.FindLocation(rf.Value.Id, canon, out _); }
+                    if (rf != null && CanonicalPath.IsStorable(row.Path)) { CanonicalPath.Split(rf.Value.Path, row.Path, out _, out var canon); loc = dal.FindLocation(rf.Value.Id, canon, out _); }
                     var src = csv + "#" + row.Path;
                     if (dal.CheckExists(loc, row.Status, src)) continue;
                     if (csvElsewhere != null && dal.CheckExists(loc, row.Status, csvElsewhere + "#" + row.Path)) continue;
@@ -1047,6 +1048,7 @@ namespace Truedat.Store
             // Stream URLs and files outside the library land in the skip ledger by design; they are
             // counted here (and in the result JSON), not warned one by one — 1,980 of them on X:\Library.
             if (rf == null) { r.LedgerUnrooted++; StoreLog.Debug($"ledger path under no root, not imported: {path}"); return null; }
+            if (!CanonicalPath.IsStorable(path)) { StoreLog.Warn($"its name is not text, not recorded: {path}"); return null; }
             CanonicalPath.Split(rf.Value.Path, path, out var rel, out var canon);
             // A path the catalog already holds keeps its location untouched (review #1: the ledger upsert
             // nulled a cataloged entry's lastModified and broke the round-trip gate).

@@ -4763,7 +4763,6 @@ namespace Truedat
                 var speechTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(speechPath!, speechTracks);
                 RunListSpeech(speechPath!, speechTracks.Values);
-                Environment.ExitCode = 0;
                 return;
             }
 
@@ -4790,7 +4789,6 @@ namespace Truedat
                 var smfmTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(smfmPath!, smfmTracks);
                 RunListMissingSmfm(smfmPath!, smfmTracks.Values);
-                Environment.ExitCode = 0;
                 return;
             }
 
@@ -4817,7 +4815,6 @@ namespace Truedat
                 var smfmHaveTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(smfmHavePath!, smfmHaveTracks);
                 RunListSmfm(smfmHavePath!, smfmHaveTracks.Values);
-                Environment.ExitCode = 0;
                 return;
             }
 
@@ -4845,7 +4842,6 @@ namespace Truedat
                 var formatTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(formatsPath!, formatTracks);
                 RunListFormats(formatsPath!, formatTracks.Values);
-                Environment.ExitCode = 0;
                 return;
             }
 
@@ -7509,7 +7505,12 @@ namespace Truedat
                 existingErrors = new Dictionary<string, string>(PathComparer.Instance);
                 if (File.Exists(errorsPath))
                 {
-                    File.Delete(errorsPath);
+                    try { File.Delete(errorsPath); }
+                    catch (Exception ex) when (Failure.KindOf(ex) is Failure.Kind)
+                    {
+                        Failure.Report(Failure.KindOf(ex)!.Value, $"Error: {errorsPath} could not be cleared: {ex.Message} Close it if it is open in another program, and run this again. Nothing was scanned.");
+                        return;
+                    }
                     Console.WriteLine("Errors CSV cleared (--retry-errors)");
                 }
             }
@@ -11915,12 +11916,12 @@ namespace Truedat
             else global::Truedat.Store.StoreLog.Debug($"no fingerprint for {path}: {error}");
         }
 
-        /// <summary>After the walk: writes what the backfill computed into the store. A run that refused because the library went
-        /// away (exit 3) writes nothing, like the rest of that run.</summary>
         /// <summary>A backfill whose last store write failed ends with that failure's code. A walk that had already failed keeps its own.</summary>
         internal static int ExitAfterBackfill(int walk, Exception? writeFailure)
             => writeFailure == null || (walk != 0 && walk != VerifyFoundExit) ? walk : ExitForCause(writeFailure);
 
+        /// <summary>After the walk: writes what the backfill computed into the store. A run that refused because the library went
+        /// away (exit 3) writes nothing, like the rest of that run.</summary>
         internal static Exception? FinishChromaprintBackfill(int verifyExit)
         {
             Exception? failed = null;
@@ -12251,6 +12252,18 @@ namespace Truedat
             return "";
         }
 
+        /// <summary>The review list a merge writes: every shard's, over the one already there. A failure already listed leaves
+        /// when the merged catalog holds the file; what a person decided stays.</summary>
+        internal static ReviewLedger FoldReviewLists(ReviewLedger there, IEnumerable<ReviewLedger> shards, Func<string, bool> inMergedCatalog)
+        {
+            var merged = new ReviewLedger();
+            merged.MergeFrom(there);
+            foreach (var r in there.Records)
+                if (r.State != ReviewState.Ignore && inMergedCatalog(r.Path)) merged.Remove(r.Path);
+            foreach (var shard in shards) merged.MergeFrom(shard);
+            return merged;
+        }
+
         /// <summary>
         /// Fold each shard's review ledger into one beside the merged catalog.
         ///
@@ -12265,18 +12278,6 @@ namespace Truedat
         /// dropping a shard's records would leave a merged ledger that looks complete and is
         /// not, which is exactly the failure mode this whole artefact exists to remove.
         /// </summary>
-        /// <summary>The review list a merge writes: every shard's, over the one already there. A failure already listed leaves
-        /// when the merged catalog holds the file; what a person decided stays.</summary>
-        internal static ReviewLedger FoldReviewLists(ReviewLedger there, IEnumerable<ReviewLedger> shards, Func<string, bool> inMergedCatalog)
-        {
-            var merged = new ReviewLedger();
-            merged.MergeFrom(there);
-            foreach (var r in there.Records)
-                if (r.State != ReviewState.Ignore && inMergedCatalog(r.Path)) merged.Remove(r.Path);
-            foreach (var shard in shards) merged.MergeFrom(shard);
-            return merged;
-        }
-
         static void MergeShardLedgers(List<string> sources, string outputPath, JsonObject mergedTracks,
             PhaseReport timing, Stopwatch phase)
         {
@@ -16703,6 +16704,18 @@ namespace Truedat
             public int ExcludedByRule;
         }
 
+        /// <summary>Writes a list verb's report. False when it could not be written, which is reported and sets the exit code: most
+        /// often the last one is still open in another program.</summary>
+        static bool WriteReport(string path, string text)
+        {
+            try { File.WriteAllText(path, text); return true; }
+            catch (Exception ex) when (Failure.KindOf(ex) is Failure.Kind)
+            {
+                Failure.Report(Failure.KindOf(ex)!.Value, $"Error: the report {path} could not be written: {ex.Message} Close it if it is open in another program, and run this again.");
+                return false;
+            }
+        }
+
         /// <summary>Read-only: list the entries whose stored features recompute to a
         /// confident speechLikely=="yes" verdict — candidates for an exclusion rule, not
         /// a --migrate prune (--migrate never removes entries; audio files are never
@@ -16736,8 +16749,8 @@ namespace Truedat
             var sb = new StringBuilder();
             sb.AppendLine("path,artist,title,album,genre,codec,speechConfidence,method");
             foreach (var h in hits)
-                sb.AppendLine($"{CsvEscape(h.Path)},{CsvEscape(h.Artist)},{CsvEscape(h.Title)},{CsvEscape(h.Album)},{CsvEscape(h.Genre)},{CsvEscape(h.Codec)},{(h.Conf.HasValue ? h.Conf.Value.ToString("F2") : "")},{CsvEscape(h.Method)}");
-            File.WriteAllText(csvPath, sb.ToString());
+                sb.AppendLine($"{CsvEscape(h.Path)},{CsvEscape(h.Artist)},{CsvEscape(h.Title)},{CsvEscape(h.Album)},{CsvEscape(h.Genre)},{CsvEscape(h.Codec)},{(h.Conf.HasValue ? h.Conf.Value.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) : "")},{CsvEscape(h.Method)}");
+            if (!WriteReport(csvPath, sb.ToString())) return;
 
             Console.WriteLine($"Speech-likely entries: {hits.Count:N0}");
             if (hits.Count > 0)
@@ -16782,7 +16795,7 @@ namespace Truedat
             sb.AppendLine("path,artist,title,album,codec");
             foreach (var m in missing)
                 sb.AppendLine($"{CsvEscape(m.Path)},{CsvEscape(m.Artist)},{CsvEscape(m.Title)},{CsvEscape(m.Album)},{CsvEscape(m.Codec)}");
-            File.WriteAllText(csvPath, sb.ToString());
+            if (!WriteReport(csvPath, sb.ToString())) return;
 
             int pct = total > 0 ? (int)(100.0 * present / total) : 0;
             Console.WriteLine($"Sony SMFM (12-TONE): {present:N0} of {total:N0} tracks ({pct}%) — {missing.Count:N0} missing");
@@ -16878,7 +16891,7 @@ namespace Truedat
                               $"{(m.Bpm.HasValue ? m.Bpm.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : "")}," +
                               $"{(m.Channel.HasValue ? m.Channel.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}," +
                               $"{(m.Top.HasValue ? m.Top.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")},{CsvEscape(m.Scores)}");
-            File.WriteAllText(csvPath, sb.ToString());
+            if (!WriteReport(csvPath, sb.ToString())) return;
 
             int total = rows.Count;
             int data = rows.Count(r => r.State == SmfmState.Data);
@@ -16997,7 +17010,7 @@ namespace Truedat
                               $"{(r.BitDepth > 0 ? r.BitDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}," +
                               $"{(r.FileSize > 0 ? r.FileSize.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}," +
                               $"{CsvEscape(r.Artist)},{CsvEscape(r.Album)},{CsvEscape(r.Title)}");
-            File.WriteAllText(csvPath, sb.ToString());
+            if (!WriteReport(csvPath, sb.ToString())) return;
 
             string Label(string codec) => codec.Length == 0 ? "(not recorded)" : codec;
             // Floor, so a format one track short of the whole catalog never prints 100%.
@@ -20379,6 +20392,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SameFileSelfTest.Run(Assert);
             ScanEndSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
+            SafeWriteSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
@@ -28741,9 +28755,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// ffmpeg on PATH decodes codecs Essentia can't (WMA Lossless), so this is bit-lossless
         /// audio in a universal container. Returns the ffmpeg exit code (0 = success). Never
         /// touches the input.</summary>
-        static int ConvertToFlac(string ffmpeg, string input, string output, int compressionLevel)
+        internal static int ConvertToFlac(string ffmpeg, string input, string output, int compressionLevel)
         {
             try { var d = Path.GetDirectoryName(output); if (!string.IsNullOrEmpty(d)) Directory.CreateDirectory(d); } catch { }
+            string part = output + ".part";
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpeg,
@@ -28751,7 +28766,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // so art-less files don't error); -c:v copy passes the art through unchanged;
                 // -map_metadata 0 carries every tag. No -ar/-sample_fmt override => source rate
                 // and bit depth are preserved (bit-lossless).
-                Arguments = $"-i {PathHelper.QuoteArg(input)} -map 0:a -map 0:v? -c:a flac -compression_level {compressionLevel} -c:v copy -map_metadata 0 -y {PathHelper.QuoteArg(output)}",
+                // Written under another name and renamed when it is whole, so the .flac name is never half a file.
+                Arguments = $"-i {PathHelper.QuoteArg(input)} -map 0:a -map 0:v? -c:a flac -compression_level {compressionLevel} -c:v copy -map_metadata 0 -f flac -y {PathHelper.QuoteArg(part)}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -28768,7 +28784,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     try { proc.Kill(); proc.WaitForExit(5000); } catch { }
                     Console.Error.WriteLine($"    ffmpeg convert stopped: no progress for {EssentiaPollSeconds * EssentiaStallIdlePolls} s, or it ran longer than the track could last");
-                    try { File.Delete(output); } catch { }
+                    try { File.Delete(part); } catch { }
                     return 1;
                 }
                 proc.WaitForExit();
@@ -28779,13 +28795,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var tail = err.Trim();
                     if (tail.Length > 400) tail = "…" + tail.Substring(tail.Length - 400);
                     Console.Error.WriteLine($"    ffmpeg exit {proc.ExitCode}: {tail}");
-                    try { File.Delete(output); } catch { }   // no half-written sibling
-                    return proc.ExitCode == 0 ? 1 : proc.ExitCode;
+                    try { File.Delete(part); } catch { }   // no half-written sibling
+                    return proc.ExitCode;
                 }
-                return File.Exists(output) ? 0 : 1;
+                if (!File.Exists(part)) return 1;
+                File.Move(part, output);
+                return 0;
             }
             catch (Exception ex)
             {
+                try { File.Delete(part); } catch { }
                 Console.Error.WriteLine($"    convert failed: {ex.Message}");
                 return 1;
             }
@@ -34105,6 +34124,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string? Detail;
         }
 
+        /// <summary>The text of an entry whose audio has not changed: what the file's tags say now, or what the entry already
+        /// holds when the file could not be read. A read that worked and found no tags is an answer, and clears them.</summary>
+        internal static FileTags TagsForHit(string readPath, TrackEntry stored)
+        {
+            var tags = ExtractFileTags(readPath);
+            if (!tags.Unread || stored.Features == null) return tags;
+            tags.Artist = stored.Features.Artist ?? ""; tags.Title = stored.Features.Title ?? "";
+            tags.Album = stored.Features.Album ?? ""; tags.Genre = stored.Features.Genre ?? "";
+            return tags;
+        }
+
         /// <summary>Best-effort tag extraction, retrying a sharing violation on the same
         /// ladder as the sha read (<see cref="SharedReadRetries"/>). Defaults on failure —
         /// identity signals still flow even if tags are unreadable — but the failure is
@@ -34125,17 +34155,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// reports no duration is deterministic, and a missing or access-denied file will
         /// never succeed — retrying those burns four opens per file to reach the same answer,
         /// which is the mistake the staged ladder explicitly avoided.</summary>
-        /// <summary>The text of an entry whose audio has not changed: what the file's tags say now, or what the entry already
-        /// holds when the file could not be read. A read that worked and found no tags is an answer, and clears them.</summary>
-        internal static FileTags TagsForHit(string readPath, TrackEntry stored)
-        {
-            var tags = ExtractFileTags(readPath);
-            if (!tags.Unread || stored.Features == null) return tags;
-            tags.Artist = stored.Features.Artist ?? ""; tags.Title = stored.Features.Title ?? "";
-            tags.Album = stored.Features.Album ?? ""; tags.Genre = stored.Features.Genre ?? "";
-            return tags;
-        }
-
         static FileTags ExtractFileTags(string filePath)
         {
             int retried = 0;

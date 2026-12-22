@@ -490,8 +490,30 @@ namespace Truedat.Store
             // and SQLite lower() cannot match Unicode casing. Neither spelling should decide whether a location moves.
             // Only the rows whose display path actually changes count (review 2026-10-24 #7): a remap to the spelling the root already has is
             // a no-op, and must not report moves or advance the generation.
-            Exec("UPDATE track_location SET display_path = ? || '\\' || replace(rel_path, '/', '\\') WHERE root_id = ? AND display_path IS NOT (? || '\\' || replace(rel_path, '/', '\\'));", newRootPath, rootId, newRootPath);
-            return Db.Changes;
+            // rel_path is normalized. A file whose name the disk spells another way keeps that spelling: the moved path must open it.
+            var spelled = new List<(long Id, string Path)>();
+            using (var st = Db.Prepare("SELECT id, rel_path, display_path FROM track_location WHERE root_id = ? AND substr(display_path, -length(rel_path)) IS NOT replace(rel_path, '/', '\\');"))
+            {
+                st.Bind(1, rootId);
+                while (st.Step())
+                {
+                    string rel = st.GetString(1)!, display = st.GetString(2)!, tail = rel.Replace('/', '\\');
+                    if (oldRootPath != null && CanonicalPath.Contains(oldRootPath, display))
+                    {
+                        var own = CanonicalPath.Under(oldRootPath, display);
+                        if (string.Equals(own.Normalize(System.Text.NormalizationForm.FormC), tail, StringComparison.Ordinal)) tail = own;
+                    }
+                    spelled.Add((st.GetInt64(0), newRootPath + "\\" + tail));
+                }
+            }
+            Exec("UPDATE track_location SET display_path = ? || '\\' || replace(rel_path, '/', '\\') WHERE root_id = ? AND substr(display_path, -length(rel_path)) IS replace(rel_path, '/', '\\') AND display_path IS NOT (? || '\\' || replace(rel_path, '/', '\\'));", newRootPath, rootId, newRootPath);
+            int moved = Db.Changes;
+            foreach (var (id, path) in spelled)
+            {
+                Exec("UPDATE track_location SET display_path = ? WHERE id = ? AND display_path IS NOT ?;", path, id, path);
+                moved += Db.Changes;
+            }
+            return moved;
         }
 
         /// <summary>An explicit prefix remap, using the original-path winner recorded by the catalog verb. The caller owns one
@@ -548,7 +570,7 @@ namespace Truedat.Store
                 var duplicate = FindLocation(rootId, canonical, out _);
                 if (duplicate.HasValue && duplicate.Value != w.Id) { FoldLocationInto(w.Id, duplicate.Value); collisions++; }
                 Exec("UPDATE track_location SET root_id = ?, rel_path = ?, canonical_path = ?, display_path = ? WHERE id = ?;",
-                    rootId, relative, canonical, CanonicalPath.Root(path) + "\\" + relative.Replace('/', '\\'), w.Id);
+                    rootId, relative, canonical, CanonicalPath.Root(path) + "\\" + CanonicalPath.Under(path, w.Path), w.Id);
                 CopyChange.Changed(this, w.Id);   // C1: its path moved
             }
             var folds = FoldNestedRoots();

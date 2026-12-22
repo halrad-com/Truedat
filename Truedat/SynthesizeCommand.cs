@@ -515,12 +515,32 @@ namespace Truedat
             return ms.ToArray();
         }
 
+        /// <summary>Whether a synthetic track may be written here: nothing is there, or what is there is one this command wrote,
+        /// tagged or cut short before its tags.</summary>
+        internal static bool MayReplace(string path, byte[] stubBytes)
+        {
+            if (!File.Exists(path)) return true;
+            if (new FileInfo(path).Length <= stubBytes.Length)
+            {
+                var there = File.ReadAllBytes(path);
+                if (there.SequenceEqual(stubBytes.Take(there.Length))) return true;
+            }
+            try
+            {
+                using var file = TagLib.File.Create(path);
+                return (file.Tag.Comment ?? "").StartsWith("SYNTH:", StringComparison.Ordinal);
+            }
+            catch (Exception ex) when (ex is TagLib.CorruptFileException || ex is TagLib.UnsupportedFormatException) { return false; }
+        }
+
         void WriteTrack(SynthTrack track, byte[] stubBytes)
         {
             var dir = Path.GetDirectoryName(track.OutputPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
 
+            if (!MayReplace(track.OutputPath, stubBytes))
+                throw new IOException("a file that is not a synthetic track is already there; it was left as it is");
             File.WriteAllBytes(track.OutputPath, stubBytes);
 
             using var file = TagLib.File.Create(track.OutputPath);

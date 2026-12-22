@@ -14,6 +14,17 @@ namespace Truedat.Store
     {
         internal static int Run(string? storePath, string outPath, TextWriter output)
         {
+            try { return Write(storePath, outPath, output); }
+            catch (Exception ex) when (Failure.KindOf(ex) is Failure.Kind)
+            {
+                try { File.Delete(outPath + ".tmp"); } catch { }
+                output.WriteLine($"Error: {outPath} could not be written: {ex.Message} Close it if it is open in another program, and run this again.");
+                return Failure.ExitFor(Failure.KindOf(ex)!.Value);
+            }
+        }
+
+        static int Write(string? storePath, string outPath, TextWriter output)
+        {
             if (string.IsNullOrEmpty(storePath) || !File.Exists(storePath))
             {
                 output.WriteLine($"There is no store at {storePath}. A scan with --store makes one.");
