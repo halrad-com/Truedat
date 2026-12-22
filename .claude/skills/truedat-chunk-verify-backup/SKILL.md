@@ -98,7 +98,7 @@ so **zero new dependencies** (only a framework `<Reference Include="System.IO.Co
   a JSON entry that is not a whole document (`BackupRefusedException`, the verb stops before rewriting), reads the zip back
   and compares SHA-256 per entry, and moves into place without overwrite; rotation keeps the newest N **plus** the newest N
   at least half the largest backup's catalog bytes, and never deletes or counts a backup it cannot read; `--restore` keeps
-  a damaged catalog it replaces as `.damaged.<ts>.zip`; an import pin is trusted only if it holds the source's bytes.
+  a damaged catalog it replaces as `.damaged.<ts>.zip`, and a damaged store as `<store>.damaged.<ts>.db`; an import pin is trusted only if it holds the source's bytes.
   The same count also rotates the saved scan summaries.
   Rotation matches `<name>.bak.` (trailing dot), so it never touches the transient
   `SaveResults` `.bak` swap file or the live catalog.

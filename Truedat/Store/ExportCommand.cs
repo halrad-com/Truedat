@@ -281,7 +281,7 @@ namespace Truedat.Store
             var r = new RoundtripReport();
             var catalog = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             r.CatalogEntries = Program.LoadExistingMoodsForStore(Path.GetFullPath(catalogPath), catalog);
-            using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var os = OpenStore.OpenToRead(storePath);   // a comparison: the store is left as it is
             var roots = PickRoots(os, exportRoot).Select(x => x.Id).ToList();
             // v2: a non-primary copy of a multi-copy media exports its media's single description (operator's
             // 1 : many : 1), so a difference there is expected and reported apart from unexplained ones.

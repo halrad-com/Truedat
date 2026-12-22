@@ -15,6 +15,9 @@ namespace Truedat.Store
         /// <summary>SQLite could not open or read the store (not a database, a table gone, a damaged page): a rebuild from the
         /// catalog is the way out if it keeps happening, which a caller that knows the catalog says with the exact command.</summary>
         public bool RebuildMayHelp { get; set; }
+        /// <summary>A verb that only reads met a store a scan has to update first (an earlier schema, or an earlier build of this
+        /// one). A caller whose report is in the catalog too reads it there.</summary>
+        public bool NeedsScan { get; set; }
         public StoreException(string message, int exitCode = StoreExitCodes.StoreUnavailable) : base(message) { ExitCode = exitCode; }
         public StoreException(string message, Exception inner) : this(message, inner, Failure.Kind.StoreUnusable) { }
         StoreException(string message, Exception inner, Failure.Kind otherwise) : base(message, inner) { ExitCode = Failure.ExitFor(Failure.KindOf(inner) ?? otherwise); }

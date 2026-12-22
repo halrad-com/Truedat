@@ -90,8 +90,12 @@ namespace Truedat.Store
         /// <param name="queryOnly">On by default. Off only to take a <c>VACUUM INTO</c> copy of a file that is not ours to change:
         /// <c>query_only</c> refuses that statement, while the read-only open still lets it write the new file and never the source
         /// (measured 2026-12-07). The guarantee that the source is not written is the open flag, not the pragma.</param>
-        internal static SqliteDb OpenReadOnly(string path, bool queryOnly = true)
+        /// <param name="leaveNoSideFiles">For a reader that has to leave the folder as it found it (a verb that only reports, a
+        /// file a person keeps): the <c>-shm</c> and empty <c>-wal</c> SQLite makes for this reader are removed when it closes,
+        /// if neither was there when it opened (<see cref="RemoveOwnSideFiles"/>).</param>
+        internal static SqliteDb OpenReadOnly(string path, bool queryOnly = true, bool leaveNoSideFiles = false)
         {
+            bool hadWal = leaveNoSideFiles && System.IO.File.Exists(path + "-wal"), hadShm = leaveNoSideFiles && System.IO.File.Exists(path + "-shm");
             int rc = SqliteNative.sqlite3_open_v2(SqliteNative.Z(path), out var handle, SqliteNative.SQLITE_OPEN_READONLY, IntPtr.Zero);
             if (rc != SqliteNative.SQLITE_OK)
             {
@@ -99,7 +103,7 @@ namespace Truedat.Store
                 if (handle != IntPtr.Zero) SqliteNative.sqlite3_close_v2(handle);
                 throw new SqliteException(rc, $"cannot open {path} read-only: {msg ?? ("sqlite rc " + rc)}");
             }
-            var db = new SqliteDb(handle, path) { _readOnly = true };
+            var db = new SqliteDb(handle, path) { _readOnly = true, _ownShm = leaveNoSideFiles && !hadShm, _ownWal = leaveNoSideFiles && !hadWal };
             try
             {
                 SqliteNative.sqlite3_busy_timeout(handle, 5000);
@@ -111,6 +115,11 @@ namespace Truedat.Store
         }
 
         internal string Path => _path;
+
+        /// <summary>A table or column name as SQL text: in double quotes, with each double quote inside it doubled. Every name
+        /// read from a store (<c>sqlite_master</c>, a PRAGMA) goes into SQL through here: a store made on another computer can
+        /// hold any name, and <see cref="Exec"/> runs every statement in the text it is given.</summary>
+        internal static string QuoteName(string name) => "\"" + name.Replace("\"", "\"\"") + "\"";
 
         internal void Exec(string sql)
         {
@@ -169,6 +178,26 @@ namespace Truedat.Store
 
         static string Trim(string sql) => sql.Length <= 80 ? sql : sql.Substring(0, 77) + "...";
 
+        /// <summary>Whether the <c>-shm</c> / <c>-wal</c> beside the file were absent when this reader opened, so any there at its
+        /// close are the ones SQLite made for it. False for a reader that may leave side files.</summary>
+        bool _ownShm, _ownWal;
+
+        /// <summary>Removes the <c>-shm</c> and the empty <c>-wal</c> SQLite made for this reader, so the folder is as it was. A
+        /// <c>-wal</c> that holds pages is left with its <c>-shm</c>: it is another connection's work. A file another connection
+        /// has open is not deleted either: SQLite opens its files without delete sharing, so the delete fails and is passed over.</summary>
+        void RemoveOwnSideFiles()
+        {
+            if (!_ownShm) return;
+            string wal = _path + "-wal", shm = _path + "-shm";
+            try
+            {
+                if (System.IO.File.Exists(wal) && new System.IO.FileInfo(wal).Length > 0) return;
+                if (System.IO.File.Exists(shm)) System.IO.File.Delete(shm);
+                if (_ownWal && System.IO.File.Exists(wal) && new System.IO.FileInfo(wal).Length == 0) System.IO.File.Delete(wal);
+            }
+            catch (Exception ex) { StoreLog.Debug($"the side files of {_path} are left in place: {ex.Message}"); }
+        }
+
         public void Dispose()
         {
             if (_db == IntPtr.Zero) return;
@@ -190,6 +219,7 @@ namespace Truedat.Store
                 int rcRo = SqliteNative.sqlite3_close_v2(_db);
                 if (rcRo != SqliteNative.SQLITE_OK) StoreLog.Warn($"close of {_path} returned rc {rcRo} (unfinalized statements?)");
                 _db = IntPtr.Zero;
+                if (rcRo == SqliteNative.SQLITE_OK) RemoveOwnSideFiles();
                 return;
             }
             // Planner statistics: without them a join across large tables (an attached reference database included) is planned

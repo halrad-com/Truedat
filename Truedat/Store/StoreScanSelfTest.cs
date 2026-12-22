@@ -262,7 +262,7 @@ namespace Truedat.Store
                 using (StoreLog.Quiet()) ImportCommand.ExecuteEntries(store, fromCatalog, @"D:\music", "primary", true, "import", "1", "fixture", null, null);
                 // ...and put the old average back in the store's row, as an older build wrote it, so the open-time conversion runs too
                 using (StoreLog.Quiet()) using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
-                    os.Db.Exec("UPDATE track_content SET spectralFlatness = 2496;");
+                    os.Db.Exec($"UPDATE track_content SET spectralFlatness = 2496; DELETE FROM store_meta WHERE key = '{OpenStore.FlatnessConvertedKey}';");
                 var r = Load(store, cat, out var t);
                 assert(!r.Refused && r.Case == "no-origin-agree" && t.Count == 1 && t[@"D:\music\flat.flac"].Features.SpectralFlatness == 0.2396,
                     $"no origin, a catalog holding the old flatness average beside a converted store -> proceeds with Essentia's value ({r.Case}: {r.Refusal})");

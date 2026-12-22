@@ -59,7 +59,7 @@ namespace Truedat.Store
             // design, so between these reads and the copy nothing of ours commits; VACUUM INTO's own read snapshot is
             // what makes the copy itself consistent.
             int schema; long generation; int entries;
-            using (var db = readOnlySource ? SqliteDb.OpenReadOnly(storePath, queryOnly: false) : SqliteDb.Open(storePath, create: false))
+            using (var db = readOnlySource ? SqliteDb.OpenReadOnly(storePath, queryOnly: false, leaveNoSideFiles: true) : SqliteDb.Open(storePath, create: false))
             {
                 schema = SchemaMigrator.ReadVersion(db);
                 generation = ReadGeneration(db);
@@ -94,8 +94,9 @@ namespace Truedat.Store
         {
             // A raw store file (the undo backup, or any store): a consistent SQLite snapshot, never a file copy — a WAL store's committed
             // state spans the main file and its -wal, and a copy of the main file alone is an older checkpoint that passes every check
-            // (rescan-2 R3). VacuumInto's read snapshot is what makes the staged copy whole.
-            if (LooksLikeStore(archivePath)) { VacuumInto(archivePath, destFile); return; }
+            // (rescan-2 R3). VacuumInto's read snapshot is what makes the staged copy whole. The source is opened read-only: it is
+            // the file a person kept, and the writing open would switch it to WAL mode and checkpoint it.
+            if (LooksLikeStore(archivePath)) { VacuumInto(archivePath, destFile, readOnlySource: true); return; }
             using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
             using var zip = new ZipArchive(fs, ZipArchiveMode.Read);
             var entry = FindStoreEntry(zip)
@@ -137,8 +138,10 @@ namespace Truedat.Store
 
         internal readonly struct RestoreResult
         {
-            internal RestoreResult(StoreCopy restored, string? backupPath, long generation, int installedSchema)
-            { Restored = restored; BackupPath = backupPath; Generation = generation; InstalledSchema = installedSchema; }
+            internal RestoreResult(StoreCopy restored, string? backupPath, long generation, int installedSchema, string? damagedPath = null)
+            { Restored = restored; BackupPath = backupPath; Generation = generation; InstalledSchema = installedSchema; DamagedPath = damagedPath; }
+            /// <summary>Where the store that was replaced is kept when it could not be read, and so has no snapshot. Null otherwise.</summary>
+            internal string? DamagedPath { get; }
             /// <summary>The store as the archive held it: its schema, its generation, its bytes.</summary>
             internal StoreCopy Restored { get; }
             /// <summary>The schema of the store now in place. An archive from an earlier release holds an older schema and the
@@ -154,7 +157,9 @@ namespace Truedat.Store
         /// <summary>Replace <paramref name="storePath"/> with the store inside <paramref name="archivePath"/>:
         /// extract beside the target, validate it, snapshot the store being replaced (<c>VACUUM INTO</c>, rotated),
         /// swap atomically, drop the replaced store's WAL pair, advance the generation. The files are NOT published
-        /// here — the caller publishes from the restored store, so the triple still has one writer (T07).</summary>
+        /// here — the caller publishes from the restored store, so the triple still has one writer (T07). A store being
+        /// replaced that SQLite cannot read has no snapshot: it is moved aside whole (<see cref="SetAsideDamaged"/>) and
+        /// <see cref="RestoreResult.DamagedPath"/> names it.</summary>
         /// <param name="filesGeneration">The generation the PUBLISHED files beside the destination already carry (the catalog's origin, the
         /// companion's), or 0. The restored store's generation must exceed this too: with the destination store MISSING there is no
         /// replaced store to floor on, and the files still say what a consumer last saw (execution review 2026-10-21, D2).</param>
@@ -237,7 +242,7 @@ namespace Truedat.Store
             if (dryRun) { DeleteStaged(staged); return new RestoreResult(candidate, null, generation, installedSchema); }
 
             // The store being replaced becomes a snapshot of its own, so this is reversible by the same command.
-            string? backup = null;
+            string? backup = null, damaged = null;
             long replacedGeneration = 0;
             if (File.Exists(store))
             {
@@ -249,6 +254,20 @@ namespace Truedat.Store
                 try
                 {
                     replacedGeneration = VacuumInto(store, backup).Generation;
+                }
+                catch (Exception ex) when (IsDamaged(ex))
+                {
+                    // A store SQLite cannot read has no snapshot to take, and a restore is what repairs it: the file is kept
+                    // under a name of its own and the restore goes on. Its WAL pair goes with it, since it describes that file.
+                    try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+                    backup = null;
+                    try { damaged = SetAsideDamaged(store, stamp); }
+                    catch (Exception moveEx)
+                    {
+                        DeleteStaged(staged);
+                        throw new StoreException($"the store being replaced is damaged ({ex.Message}) and could not be moved aside ({moveEx.Message}); nothing was replaced.", moveEx);
+                    }
+                    StoreLog.Info($"restore: the store being replaced could not be read ({ex.Message}); kept aside as {damaged}");
                 }
                 catch (Exception ex)
                 {
@@ -280,7 +299,34 @@ namespace Truedat.Store
                 os.Dal.MetaSet(StoreDal.GenerationKey, generation.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 tx.Complete();
             }
-            return new RestoreResult(candidate, backup, generation, installedSchema);
+            return new RestoreResult(candidate, backup, generation, installedSchema, damaged);
+        }
+
+        /// <summary>Whether a failure to copy a store says the file itself is damaged: SQLite's "malformed" (11) or "not a
+        /// database" (26). A full disk, a store another program holds and a file that cannot be opened are not damage, and keep
+        /// their own refusals and exit codes.</summary>
+        internal static bool IsDamaged(Exception ex)
+        {
+            if (DiskFull.Is(ex)) return false;
+            for (Exception? e = ex; e != null; e = e.InnerException)
+                if (e is SqliteException se) return (se.ResultCode & 0xFF) == 11 || (se.ResultCode & 0xFF) == 26;
+            return false;
+        }
+
+        /// <summary>Moves a store that cannot be read, and its WAL pair, to <c>&lt;store&gt;.damaged.&lt;time&gt;.db</c> where its
+        /// backups go. The name is not a backup's, so no rotation counts it or removes it. Returns the new path.</summary>
+        static string SetAsideDamaged(string store, string stamp)
+        {
+            var storeName = Path.GetFileName(store);
+            var aside = global::Truedat.WorkFolder.BackupPath(store, storeName + ".damaged." + stamp + ".db");
+            for (int n = 2; File.Exists(aside); n++) aside = global::Truedat.WorkFolder.BackupPath(store, storeName + ".damaged." + stamp + "-" + n + ".db");
+            var asideDir = Path.GetDirectoryName(aside);
+            if (!string.IsNullOrEmpty(asideDir)) Directory.CreateDirectory(asideDir!);
+            File.Move(store, aside);
+            foreach (var suffix in new[] { "-wal", "-shm" })
+                try { if (File.Exists(store + suffix)) File.Move(store + suffix, aside + suffix); }
+                catch (Exception ex) { StoreLog.Info($"restore: {store + suffix} could not be moved beside the damaged store ({ex.Message})"); }
+            return aside;
         }
 
         /// <summary>The staging file and whatever opening it left beside it (its WAL pair, a migration's backup of it).</summary>

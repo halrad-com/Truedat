@@ -59,9 +59,9 @@ namespace Truedat.Store
             double perLine = r.BytesBefore / (double)rows;
             long want = (long)Math.Ceiling((r.BytesBefore - maxBytes) / Math.Max(1.0, perLine));
 
-            var referrers = RunHistory.Referrers(db);
+            var referrers = RunHistory.Quoted(RunHistory.Referrers(db));
             string Dangling() => referrers.Count == 0 ? "0" : string.Join(" + ", referrers.ConvertAll(kv =>
-                $"(SELECT count(*) FROM \"{kv.Key}\" x WHERE x.\"{kv.Value}\" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = x.\"{kv.Value}\"))"));
+                $"(SELECT count(*) FROM {kv.Key} x WHERE x.{kv.Value} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = x.{kv.Value}))"));
 
             db.Exec("CREATE TEMP TABLE IF NOT EXISTS log_evict(id INTEGER PRIMARY KEY);");
             db.Exec("PRAGMA foreign_keys=OFF;");
@@ -76,7 +76,7 @@ namespace Truedat.Store
                       + " FROM run WHERE location_id IS NOT NULL AND outcome = 'ok') WHERE rn > 1 ORDER BY id LIMIT " + want + ";");
                 foreach (var kv in referrers)
                 {
-                    db.Exec($"UPDATE \"{kv.Key}\" SET \"{kv.Value}\" = NULL WHERE \"{kv.Value}\" IN (SELECT id FROM log_evict);");
+                    db.Exec($"UPDATE {kv.Key} SET {kv.Value} = NULL WHERE {kv.Value} IN (SELECT id FROM log_evict);");
                     r.PointersCleared += db.Changes;
                 }
                 db.Exec("DELETE FROM run WHERE id IN (SELECT id FROM log_evict);");

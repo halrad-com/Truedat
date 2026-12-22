@@ -122,12 +122,14 @@ namespace Truedat.Store
         /// <paramref name="writeLedger"/>: only a SCAN (or a store-backed verb) writes <see cref="DisagreeLedgerName"/> — off by default,
         /// so a read verb asking the same question (--store-info) writes nothing (operator 2026-10-26: "danger").
         /// </summary>
-        internal static LoadResult LoadAuthoritative(string storePath, string catalogPath, ConcurrentDictionary<string, TrackEntry> target, bool writeLedger = false)
+        /// <param name="readOnly">The store is opened with <see cref="OpenStore.OpenToRead"/>: for a verb that asks the question and
+        /// changes nothing (--store-info).</param>
+        internal static LoadResult LoadAuthoritative(string storePath, string catalogPath, ConcurrentDictionary<string, TrackEntry> target, bool writeLedger = false, bool readOnly = false)
         {
             LoadResult r;
             // A store that cannot be opened (read-only, not a database, a newer schema) is a refusal like any other here: one
             // sentence and an ordinary exit code, never an exception escaping the scan.
-            try { r = LoadAuthoritativeCore(storePath, catalogPath, target, writeLedger); }
+            try { r = LoadAuthoritativeCore(storePath, catalogPath, target, writeLedger, readOnly); }
             catch (CatalogUnreadableException ex) { return Refuse(new LoadResult(), "catalog-unreadable", ex.Message + " Nothing was scanned."); }
             catch (StoreException ex)
             {
@@ -145,7 +147,7 @@ namespace Truedat.Store
             return r;
         }
 
-        static LoadResult LoadAuthoritativeCore(string storePath, string catalogPath, ConcurrentDictionary<string, TrackEntry> target, bool writeLedger)
+        static LoadResult LoadAuthoritativeCore(string storePath, string catalogPath, ConcurrentDictionary<string, TrackEntry> target, bool writeLedger, bool readOnly)
         {
             var res = new LoadResult();
             bool catalogExists = global::Truedat.CatalogArchive.CatalogFiles(catalogPath).Count > 0;
@@ -163,7 +165,7 @@ namespace Truedat.Store
                     $"truedat --store-import --moods \"{catalogPath}\" --store \"{storePath}\" (or run without the store).");
             }
 
-            using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var os = readOnly ? OpenStore.OpenToRead(storePath) : OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
             var storeEntries = new Dictionary<string, TrackEntry>(PathComparer.Instance);
             long? deferredFrom = null; var retiredSince = new HashSet<string>(PathComparer.Instance);
             var mergedCopies = new HashSet<string>(PathComparer.Instance);

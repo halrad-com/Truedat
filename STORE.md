@@ -325,6 +325,10 @@ runs. Don't write to the store with another tool.
 | `--edges-export [path]` | writes `mbxedges.v1.json` |
 | `--store-vacuum`, `--purge` | see above |
 
+`--store-info`, `--stats --store`, `--duplicates --store` and `--store-roundtrip` only read the store: its bytes stay the same.
+A store from another schema is refused with exit 2 and one sentence; a scan updates it, with a backup first. `--stats` and
+`--duplicates` read the catalog in that case, and say so.
+
 ## Backup, restore, merge, move
 
 **Never copy a live `truedat.db` by hand.** Its current state is spread over `truedat.db`, `-wal` and `-shm`. Use `--snapshot`, or
@@ -334,7 +338,10 @@ runs. Don't write to the store with another tool.
   schema, generation and SHA-256. If the store can't be copied, the snapshot fails.
 - **`--restore <archive>`** with a store restores the store, then publishes the catalog, sidecar and edges file from it under a new
   generation. It changes nothing if the copy won't open, fails `PRAGMA quick_check` or comes from a newer schema. The store it
-  replaces is kept as a backup copy. An archive without a store is refused; to load a catalog, use `--store-import`.
+  replaces is kept as a backup copy. A store that is damaged and cannot be copied is moved aside as
+  `truedat.db.damaged.<time>.db`, with its `-wal` and `-shm`, and the restore goes on; that file is not counted as a backup. A
+  store held by another program, or a full disk, still stops the restore. An archive without a store is refused; to load a
+  catalog, use `--store-import`. `--restore <a store file>` only reads that file.
 - **`--merge-moods`** takes catalogs and other stores as `--merge-source`. The later source wins a path, but only with what it
   carries: a missing or null field never clears a stored value. From another store come descriptions, file facts and edges, not
   its conflicts or run history. Edges are matched by audio hash; a row this store already holds stays as it is, and a copied row

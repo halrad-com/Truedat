@@ -38,6 +38,11 @@ namespace Truedat.Store
             return mi;
         }
 
+        /// <summary>The identity as the store holds it, for an open that writes nothing (<see cref="OpenStore.OpenToRead"/>):
+        /// no id is minted, and a store that holds none shows "?".</summary>
+        internal static MachineIdentity Read(StoreDal dal, string currentHost)
+            => new MachineIdentity(dal.MetaGet("machine_id") ?? "?", dal.MetaGet("created_by_host") ?? "?", currentHost);
+
         /// <summary>The machine id writes must be recorded under. On the store's home host that is the store's
         /// own id. On another host it is a refusal unless <paramref name="adopt"/> (<c>--machine-adopt</c>; a scan
         /// passes it itself), and adopting means finding or MINTING a machine row for the current host — never

@@ -159,7 +159,7 @@ namespace Truedat.Store
             {
                 var target = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 StoreScan.LoadResult load;
-                using (StoreLog.Quiet()) load = StoreScan.LoadAuthoritative(storePath, i.CatalogPath, target);
+                using (StoreLog.Quiet()) load = StoreScan.LoadAuthoritative(storePath, i.CatalogPath, target, readOnly: true);
                 if (load.Refused)
                 {
                     i.FilesState = "legacy-disagree";
@@ -177,7 +177,7 @@ namespace Truedat.Store
         static StoreInfo CollectOpen(string? storePath, string? catalogPath, bool features)
         {
             var i = new StoreInfo();
-            using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var os = OpenStore.OpenToRead(storePath);   // a report: the store is left as it is
             var db = os.Db; var dal = os.Dal;
             i.Path = os.Path;
             i.SchemaVersion = SchemaMigrator.ReadVersion(db);

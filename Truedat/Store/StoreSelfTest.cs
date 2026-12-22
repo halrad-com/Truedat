@@ -2078,9 +2078,11 @@ namespace Truedat.Store
                        && Raw("SELECT count(*) FROM track_content WHERE spectralFlatness = 2396;") == "1",
                     $"an imported three-band average is stored as Essentia's Bark flatness ({Raw("SELECT group_concat(spectralFlatness || '/' || barkFlatness) FROM track_content;")})");
 
-                // A store an older build wrote: the average sits in the row. Opening converts it, once, and that is a mutation.
+                // A store an older build wrote: the average sits in the row, and the store holds no mark saying the rows were looked
+                // through. Opening converts it, once, and that is a mutation.
                 RawExec("UPDATE track_content SET spectralFlatness = 2496 WHERE barkFlatness = 2396;" +
-                        "UPDATE track_content SET barkFlatness = NULL, spectralFlatness = 3200 WHERE barkFlatness = 3100;");
+                        "UPDATE track_content SET barkFlatness = NULL, spectralFlatness = 3200 WHERE barkFlatness = 3100;" +
+                        $"DELETE FROM store_meta WHERE key = '{OpenStore.FlatnessConvertedKey}';");
                 long genBefore = long.Parse(Raw("SELECT value FROM store_meta WHERE key = 'generation';")!);
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                 {
@@ -2548,14 +2550,18 @@ namespace Truedat.Store
                 var archive = Path.Combine(dir, "snapshot.db");
                 StoreTransfer.VacuumInto(source, archive);
 
-                // finding 2: the live store is unreadable (what a restore is FOR) -> a sentence, not a stack trace
+                // The live store is unreadable (what a restore is for): it is kept aside under a name of its own and replaced.
                 var live = Path.Combine(dir, "truedat.db");
                 File.WriteAllBytes(live, new byte[4096]);   // 4 KB of zeros: exists, is not a database
                 Exception? caught = null;
-                try { StoreTransfer.RestoreStore(archive, live, 5); } catch (Exception ex) { caught = ex; }
-                assert(caught is StoreException && caught.Message.Contains("nothing was replaced"),
-                    $"restore over an unreadable live store refuses with one sentence ending 'nothing was replaced', never a raw {caught?.GetType().Name} ({caught?.Message})");
-                assert(File.ReadAllBytes(live).All(b => b == 0) && !File.Exists(live + ".restore.tmp"), "…and the unreadable live store and the staging path are left exactly as they were");
+                StoreTransfer.RestoreResult over = default;
+                try { over = StoreTransfer.RestoreStore(archive, live, 5); } catch (Exception ex) { caught = ex; }
+                assert(caught == null && over.BackupPath == null && over.DamagedPath != null && File.Exists(over.DamagedPath)
+                       && Path.GetFileName(over.DamagedPath!).StartsWith("truedat.db.damaged.", StringComparison.Ordinal),
+                    $"restore over an unreadable live store keeps it aside under a .damaged name and goes on ({caught?.GetType().Name}: {caught?.Message})");
+                assert(over.DamagedPath != null && File.ReadAllBytes(over.DamagedPath).All(b => b == 0) && StoreTransfer.LooksLikeStore(live)
+                       && Directory.GetFiles(dir, "truedat.db.restore.*").Length == 0,
+                    "…the file kept aside is the unreadable store as it was, the restored store is in its place, and no staging copy is left");
 
                 // finding 5: the archive cannot be read -> the sentence names the ARCHIVE, not this build's ability to open a store
                 var torn = Path.Combine(dir, "torn.zip");

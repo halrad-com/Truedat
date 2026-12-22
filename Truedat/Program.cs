@@ -4014,6 +4014,8 @@ namespace Truedat
                 // file is named for what it actually is. Field report 2026-11-12: this is where the
                 // iTunes library XML went through as a store and crashed on PRAGMA page_count.
                 var notStore = NotAStoreReason(storePath);
+                // --restore replaces the store. One whose first bytes are blank is a damaged store, which the restore keeps aside.
+                if (restoreMode && notStore == StoreHoldsNoDocument) notStore = null;
                 if (notStore != null)
                 {
                     Console.Error.WriteLine($"Error: {storePath} is not a truedat store — {notStore}.");
@@ -4783,6 +4785,11 @@ namespace Truedat
                 if (storePath != null)
                 {
                     try { statsTracks = global::Truedat.Store.StoreDictionary.Load(storePath, storeExportRoot, out var statsRoot); Console.WriteLine($"Source: store {storePath} ({statsRoot})"); }
+                    catch (global::Truedat.Store.StoreException ex) when (ReadsCatalogInstead(ex, statsPath!, storeExportRoot))
+                    {
+                        statsTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                        LoadExistingMoods(statsPath!, statsTracks);
+                    }
                     catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; return; }
                 }
                 else
@@ -9663,9 +9670,10 @@ namespace Truedat
                     var storeTracks = global::Truedat.Store.StoreDictionary.Load(_storePath, _storeExportRoot, out var dupRoot);
                     Console.WriteLine($"Source: store {_storePath} ({dupRoot})");
                     RunDuplicates(moodsPath, storeTracks, provisionalRank);
+                    return;
                 }
-                catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; }
-                return;
+                catch (global::Truedat.Store.StoreException ex) when (ReadsCatalogInstead(ex, moodsPath, _storeExportRoot)) { }
+                catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; return; }
             }
             if (CatalogArchive.CatalogFiles(moodsPath).Count == 0)
             {
@@ -13854,6 +13862,8 @@ namespace Truedat
             if (adopt != null) PrintAdopted(adopt);
 
             if (restored.BackupPath != null) Console.WriteLine($"Backup: {restored.BackupPath}");
+            if (restored.DamagedPath != null)
+                Console.WriteLine($"Damaged: the store being replaced could not be read; kept aside as {restored.DamagedPath}, not counted as a backup");
             // The INSTALLED store's schema: an archive from an earlier release is brought up to date before it is installed.
             Console.WriteLine($"Restored: store schema v{restored.InstalledSchema}, {restored.Restored.Entries:N0} locations, "
                 + $"snapshot generation {restored.Restored.Generation} → now generation {restored.Generation}");
@@ -17662,6 +17672,21 @@ namespace Truedat
             catch { return false; }
         }
 
+        /// <summary>Whether --stats or --duplicates reads the catalog in place of a store it may not read as it is: a store a scan
+        /// has to update first, a catalog that is there, and no --export-root (the catalog holds the whole library, the store
+        /// read would hold one folder). The catalog is what the store last published, so the report is the same. Prints why.</summary>
+        internal static bool ReadsCatalogInstead(global::Truedat.Store.StoreException ex, string catalogPath, string? exportRoot)
+        {
+            if (!ex.NeedsScan || exportRoot != null || CatalogArchive.CatalogFiles(catalogPath).Count == 0) return false;
+            Console.WriteLine(ex.Message.Replace(" Nothing was changed.", ""));
+            Console.WriteLine($"Source: catalog {catalogPath} (what the store last published)");
+            return true;
+        }
+
+        /// <summary>What <see cref="NotAStoreReason"/> says of a file whose first bytes are blank: a store with its header gone
+        /// reads this way, so --restore lets it through to be kept aside and replaced.</summary>
+        internal const string StoreHoldsNoDocument = "it holds no document";
+
         /// <summary>Why this path is not a truedat store, in words an operator can act on — or null
         /// when it IS one, does not exist yet (a scan creates it), or is zero bytes (SQLite's own
         /// idea of a legal empty database, which is how a store begins life).
@@ -17695,7 +17720,7 @@ namespace Truedat
             if (n >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF) j = 3;
             else if (n >= 2 && ((head[0] == 0xFF && head[1] == 0xFE) || (head[0] == 0xFE && head[1] == 0xFF))) j = 2;
             while (j < n && (head[j] == 0x20 || head[j] == 0x09 || head[j] == 0x0A || head[j] == 0x0D || head[j] == 0x00)) j++;
-            if (j >= n) return "it holds no document";
+            if (j >= n) return StoreHoldsNoDocument;
             if (head[j] == (byte)'<') return "it is an XML document — the iTunes library is XML, a store is a SQLite database";
             if (head[j] == (byte)'{' || head[j] == (byte)'[') return "it is a JSON document — the catalog is JSON, a store is a SQLite database";
             return "it does not begin with the SQLite file header";
@@ -20731,6 +20756,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             global::Truedat.Store.StoreSelfTest.Run(Assert);
             global::Truedat.Edges.EdgeSelfTest.Run(Assert);
             global::Truedat.Store.PublicationSelfTest.Run(Assert);   // T07/T08 slice (architect-2, a98ded7)
+            StoreUpkeepSelfTest.Run(Assert);
             global::Truedat.Store.StoreResultSelfTest.Run(Assert);   // T11 store-result.json (architect-2)
             PeriodicSaveSelfTest.Run(Assert);   // T18 defect 1: the shared rescan-rule checkpoint (architect-2)
             global::Truedat.Store.StoreScanSelfTest.Run(Assert);   // T18: store-authoritative load / cache hits / retire (architect-2)

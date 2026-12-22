@@ -666,6 +666,9 @@ namespace Truedat.Store
 
         internal void UpsertContent(string entityId, string contentKey, string contentKeyKind, long? runId, object?[] row, string nowUtc)
         {
+            // Every description is written here, so no row leaves with a flatness that differs from its Bark value, and an open
+            // has nothing to convert once OpenStore.FlatnessConvertedKey is set.
+            row = TrackEntryMapper.WithFlatnessFromBark(row);
             var sc = Stmt(TrackEntryMapper.UpsertContentSql);
             sc.Bind(1, entityId).Bind(2, contentKey).Bind(3, contentKeyKind);
             if (runId.HasValue) sc.Bind(4, runId.Value); else sc.BindNull(4);

@@ -56,7 +56,7 @@ namespace Truedat.Store
                 while (st.Step()) tables.Add(st.GetString(0) ?? "");
             var r = new System.Collections.Generic.List<(string, string)>();
             foreach (var t in tables)
-                using (var st = db.Prepare($"PRAGMA foreign_key_list(\"{t}\");"))
+                using (var st = db.Prepare($"PRAGMA foreign_key_list({SqliteDb.QuoteName(t)});"))
                     while (st.Step())
                         if (string.Equals(st.GetString(2), "tag_str", System.StringComparison.OrdinalIgnoreCase)) r.Add((t, st.GetString(3) ?? ""));
             return r;
@@ -71,9 +71,11 @@ namespace Truedat.Store
         {
             var refs = Referrers(db);
             if (refs.Count == 0) { db.Exec($"DELETE FROM store_meta WHERE key = '{ReclaimPendingKey}';"); return 0; }
-            string used = string.Join(" UNION ", refs.ConvertAll(r => $"SELECT \"{r.Column}\" FROM \"{r.Table}\" WHERE \"{r.Column}\" IS NOT NULL"));
-            string dangling = string.Join(" + ", refs.ConvertAll(r =>
-                $"(SELECT count(*) FROM \"{r.Table}\" x WHERE x.\"{r.Column}\" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tag_str s WHERE s.id = x.\"{r.Column}\"))"));
+            // The names come from the store, so each goes into the SQL through QuoteName.
+            var quoted = refs.ConvertAll(r => (Table: SqliteDb.QuoteName(r.Table), Column: SqliteDb.QuoteName(r.Column)));
+            string used = string.Join(" UNION ", quoted.ConvertAll(r => $"SELECT {r.Column} FROM {r.Table} WHERE {r.Column} IS NOT NULL"));
+            string dangling = string.Join(" + ", quoted.ConvertAll(r =>
+                $"(SELECT count(*) FROM {r.Table} x WHERE x.{r.Column} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM tag_str s WHERE s.id = x.{r.Column}))"));
             db.Exec("PRAGMA foreign_keys=OFF;");
             try
             {

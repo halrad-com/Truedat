@@ -30,7 +30,7 @@ namespace Truedat.Store
                 while (st.Step()) tables.Add(st.GetString(0) ?? "");
             var r = new List<KeyValuePair<string, string>>();
             foreach (var t in tables)
-                using (var st = db.Prepare($"PRAGMA table_info(\"{t}\");"))
+                using (var st = db.Prepare($"PRAGMA table_info({SqliteDb.QuoteName(t)});"))
                     while (st.Step())
                     {
                         var col = st.GetString(1) ?? "";
@@ -39,10 +39,15 @@ namespace Truedat.Store
             return r;
         }
 
+        /// <summary>The referrers as SQL text: table and column each through <see cref="SqliteDb.QuoteName"/>, since the names
+        /// come from the store.</summary>
+        internal static List<KeyValuePair<string, string>> Quoted(List<KeyValuePair<string, string>> referrers)
+            => referrers.ConvertAll(kv => new KeyValuePair<string, string>(SqliteDb.QuoteName(kv.Key), SqliteDb.QuoteName(kv.Value)));
+
         /// <summary>One SELECT of every run id a stored row names.</summary>
         static string NamedRuns(List<KeyValuePair<string, string>> referrers)
             => referrers.Count == 0 ? "SELECT NULL WHERE 0"
-             : string.Join(" UNION ", referrers.Select(kv => $"SELECT \"{kv.Value}\" FROM \"{kv.Key}\" WHERE \"{kv.Value}\" IS NOT NULL"));
+             : string.Join(" UNION ", Quoted(referrers).Select(kv => $"SELECT {kv.Value} FROM {kv.Key} WHERE {kv.Value} IS NOT NULL"));
 
         /// <summary><paramref name="countInUse"/>: whether to count the runs a stored row names, which reads every table that names a
         /// run (value has no index on run_id, so the whole of it). --store-info asks; the scan's line does not print it and skips it.</summary>
@@ -94,8 +99,8 @@ namespace Truedat.Store
         {
             if (keep <= 0) return 0;
             var referrers = Referrers(db);
-            string Dangling() => referrers.Count == 0 ? "0" : string.Join(" + ", referrers.Select(kv =>
-                $"(SELECT count(*) FROM \"{kv.Key}\" x WHERE x.\"{kv.Value}\" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = x.\"{kv.Value}\"))"));
+            string Dangling() => referrers.Count == 0 ? "0" : string.Join(" + ", Quoted(referrers).Select(kv =>
+                $"(SELECT count(*) FROM {kv.Key} x WHERE x.{kv.Value} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM run r WHERE r.id = x.{kv.Value}))"));
             db.Exec("PRAGMA foreign_keys=OFF;");
             try
             {

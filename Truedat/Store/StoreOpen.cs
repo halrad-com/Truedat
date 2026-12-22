@@ -124,6 +124,79 @@ namespace Truedat.Store
             catch { dal?.Dispose(); db?.Dispose(); throw; }
         }
 
+        /// <summary>The open of a verb that only reports (--store-info, --store-roundtrip, --stats and --duplicates with a store):
+        /// SQLite's read-only open, and nothing of what <see cref="Open"/> does to bring a store up to date. No migration, no
+        /// backup, no completed column, no machine id minted, no checkpoint when it closes, so the store's file holds the same
+        /// bytes afterwards and its folder the same files. A store this build would first have to change is refused in one
+        /// sentence (exit 2): one of another schema number, or one an earlier build of this schema made. A scan is what
+        /// updates a store.</summary>
+        internal static OpenStore OpenToRead(string? storePath)
+        {
+            if (string.IsNullOrWhiteSpace(storePath))
+                throw StoreException.Refused("No store resolved. Pass --store <path\\truedat.db>, or run from a library so the default (truedat.db beside mbxmoods.json, or a local per-library path when the catalog is on a share) can be found.");
+            var full = System.IO.Path.GetFullPath(storePath!);
+
+            var probe = SqliteProbe.Probe();
+            if (!probe.Ok)
+            {
+                StoreLog.Error(probe.Message ?? "SQLite unavailable");
+                throw new StoreException(probe.Message ?? "SQLite unavailable", StoreExitCodes.StoreUnavailable);
+            }
+            if (!File.Exists(full))
+                throw StoreException.Refused($"Store not found: {full}. Run --store-import first to create it.");
+
+            SqliteDb? db = null;
+            StoreDal? dal = null;
+            try
+            {
+                db = SqliteDb.OpenReadOnly(full, leaveNoSideFiles: true);
+                int version = SchemaMigrator.ReadVersion(db);
+                string? refusal = null;
+                bool needsScan = false;
+                if (version <= 0)
+                    refusal = $"The file at {full} holds no truedat store (no schema version). Nothing was changed.";
+                else if (version > StoreSchema.CurrentVersion)
+                    refusal = $"The store at {full} is at schema {version}; this build reads schema {StoreSchema.CurrentVersion}. It was written by a later build of truedat. Nothing was changed.";
+                else if (version != StoreSchema.CurrentVersion)
+                {
+                    needsScan = true;
+                    refusal = $"The store at {full} is at schema {version}; this build reads schema {StoreSchema.CurrentVersion}. A scan with this build updates it, with a backup first. Nothing was changed.";
+                }
+                else
+                {
+                    // The same two questions Open asks of a store at the current number: what the current script would add, and
+                    // what the mapper reads that no script line adds. The second has the sentence and exit code Open gives it.
+                    var gaps = SchemaMigrator.MissingFromCurrentScript(db);
+                    var cannot = TrackEntryMapper.MissingStoreColumns(db).FindAll(c => !gaps.Contains(c));
+                    if (cannot.Count > 0)
+                        throw new StoreException($"The store {full} was made by an earlier build of schema {version} and lacks columns this build cannot add "
+                            + $"({string.Join(", ", cannot.ConvertAll(m => m.Substring(m.IndexOf('.') + 1)))}). It has to be rebuilt from its catalog with truedat --store-import.") { NeedsRebuild = true };
+                    if (gaps.Count > 0)
+                    {
+                        needsScan = true;
+                        refusal = $"The store at {full} was made by an earlier build of schema {version} and lacks {string.Join(", ", gaps)}. A scan with this build completes it. Nothing was changed.";
+                    }
+                }
+                if (refusal != null)
+                {
+                    StoreLog.Info("read-only open refused: " + refusal);
+                    var refused = StoreException.Refused(refusal);
+                    refused.NeedsScan = needsScan;
+                    throw refused;
+                }
+                dal = new StoreDal(db);
+                var machine = MachineIdentity.Read(dal, Environment.MachineName);
+                StoreLog.Info($"store open, read-only: {full} (schema v{version}, sqlite {probe.VersionText}, machine {machine.Id} on {machine.CreatedByHost})");
+                return new OpenStore(db, dal, machine, probe, full);
+            }
+            catch (SqliteException ex)
+            {
+                dal?.Dispose(); db?.Dispose();
+                throw new StoreException($"The store {full} could not be opened: {ex.Message}") { RebuildMayHelp = true };
+            }
+            catch { dal?.Dispose(); db?.Dispose(); throw; }
+        }
+
         /// <summary>The repair half of <see cref="StoreDal.FoldNestedRoots"/>: a store written before the fold ran at root minting
         /// (or by any path that minted a sub-folder root first) is folded the first time it is opened, so every reader — the
         /// export, the scan's load, --store-info, the hub — sees one root instead of each needing its own workaround. A mutation
@@ -147,20 +220,34 @@ namespace Truedat.Store
             if (folds.Count > 0) StoreLog.Notice($"the store listed one library folder more than once; the entries were merged into one. The store as it was is kept at {backup}");
         }
 
+        /// <summary>store_meta key: "1" once an open has found no description left to convert (<see cref="ConvertSpectralFlatness"/>).
+        /// The key travels with the store's file, so a restored or adopted store is looked through unless a build that sets the
+        /// key already did. Every later description is written through <see cref="StoreDal.UpsertContent"/>, which keeps the two
+        /// values equal, so nothing clears the key.</summary>
+        internal const string FlatnessConvertedKey = "spectralFlatness.converted";
+
         /// <summary>spectralFlatness is Essentia's spectral_flatness_db: FlatnessDB over the Bark bands, emitted by the music extractor as
         /// barkbands_flatness_db, so it equals barkFlatness. Rows written 2026-08-11 .. 2026-10-19 carry truedat's old three-band
         /// average instead; they are converted from the stored Bark value (same 4-dp scaled integer, so the copy is exact), no audio
-        /// read. A consumer-visible change, so the generation advances. A store with nothing to convert opens as a read.</summary>
+        /// read. A consumer-visible change, so the generation advances. A store with nothing to convert opens as a read. The look
+        /// reads every description (no index serves it), so it is made once: <see cref="FlatnessConvertedKey"/> records the answer.</summary>
         static void ConvertSpectralFlatness(SqliteDb db, StoreDal dal)
         {
+            if (dal.MetaGet(FlatnessConvertedKey) == "1") return;
             const string Differs = "barkFlatness IS NOT NULL AND spectralFlatness IS NOT barkFlatness";
-            if (dal.ScalarLong($"SELECT EXISTS(SELECT 1 FROM track_content WHERE {Differs});") == 0) return;
+            if (dal.ScalarLong($"SELECT EXISTS(SELECT 1 FROM track_content WHERE {Differs});") == 0)
+            {
+                dal.MetaSet(FlatnessConvertedKey, "1");
+                StoreLog.Info("spectralFlatness: no description left to convert; recorded, so later opens do not look again");
+                return;
+            }
             int converted;
             using (var tx = db.BeginTransaction())
             {
                 dal.ExecBound($"UPDATE track_content SET spectralFlatness = barkFlatness WHERE {Differs};");
                 converted = db.Changes;
                 dal.AdvanceGeneration();
+                dal.MetaSet(FlatnessConvertedKey, "1");
                 tx.Complete();
             }
             StoreLog.Info($"spectralFlatness is Essentia's Bark-band flatness: {converted:N0} descriptions converted from the old three-band average, from the stored Bark value");

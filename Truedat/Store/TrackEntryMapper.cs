@@ -255,6 +255,19 @@ namespace Truedat.Store
         }
         static readonly int ChromaFoldCol = Array.FindIndex(Cols, c => c.Name == "chromaFold");
         static readonly int NotMeasuredCol = Array.FindIndex(Cols, c => c.Name == "notMeasured");
+        static readonly int SpectralFlatnessCol = Array.FindIndex(Cols, c => c.Name == "spectralFlatness");
+        static readonly int BarkFlatnessCol = Array.FindIndex(Cols, c => c.Name == "barkFlatness");
+
+        /// <summary>spectralFlatness is the Bark-band flatness (<see cref="Program.DeriveSpectralFlatness"/>), so a description
+        /// that holds a Bark value is written with that value in both columns. An entry is healed when it arrives; this covers
+        /// the row made by putting an arriving value beside stored ones, where the two can come from different sides. The row
+        /// is in ToRow() order and is returned as it is when nothing differs.</summary>
+        internal static object?[] WithFlatnessFromBark(object?[] row)
+        {
+            var bark = row[BarkFlatnessCol];
+            if (bark == null || Equals(row[SpectralFlatnessCol], bark)) return row;
+            var r = (object?[])row.Clone(); r[SpectralFlatnessCol] = bark; return r;
+        }
 
         /// <summary>True for the content column that lists the fields not measured. A change in it is a change in what is known about
         /// the values, not a measurement that drifted, so it never makes a drift record.</summary>

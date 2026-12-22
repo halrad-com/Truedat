@@ -117,7 +117,7 @@ namespace Truedat.Store
                 while (st.Step())
                 {
                     string col = st.GetString(1) ?? "", decl = (st.GetString(2) ?? "").ToUpperInvariant();
-                    string q = "\"" + col.Replace("\"", "\"\"") + "\"";
+                    string q = SqliteDb.QuoteName(col);
                     if (decl.Contains("INT")) { payload.Add(IntWidth(q)); header.Add("1"); }
                     else if (decl.Contains("REAL") || decl.Contains("FLOA") || decl.Contains("DOUB")) { payload.Add($"(CASE WHEN {q} IS NULL THEN 0 ELSE 8 END)"); header.Add("1"); }
                     else

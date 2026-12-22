@@ -84,7 +84,10 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   was never published from this store, and then it is published anyway.
 - **`--snapshot`** bundles the store as a `VACUUM INTO` copy (never a file copy) with schema, generation and SHA-256 in
   the manifest. **`--restore`** of such an archive checks the store opens, passes `quick_check` and is not from a newer
-  schema before replacing anything, snapshots the one it replaces, and publishes at a new generation.
+  schema before replacing anything, snapshots the one it replaces, and publishes at a new generation. A store it
+  replaces that SQLite cannot read (`StoreTransfer.IsDamaged`) is moved aside as `<store>.damaged.<time>.db`, never a
+  backup that rotates; a held store or a full disk stays a refusal. A store file given to `--restore` is opened
+  read-only.
 - **`--merge-moods`** reads a store `--merge-source` across every root. A later source wins a path only with what it
   carries: absent or `null` never clears a value, a supplied zero or empty string does, a failed merge supplies nothing.
   A store source also gives its edges (`Store/EdgeMerge.cs`): appended by audio hash, a row already held stands,
@@ -130,7 +133,16 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   A source of `operator` is replaced only by a person.
 - `track_copy.change_seq` (`Store/CopyChange.cs`) only goes up, numbered within `store_meta` `change_epoch`; it is not
   the generation and not a deletion feed.
-- `--browse` (`Store/StoreBrowser.cs`) is read-only and never migrates a store.
+- `--browse` (`Store/StoreBrowser.cs`) is read-only and never migrates a store. So are `--store-info`,
+  `--store-roundtrip` and `--stats` / `--duplicates` with a store (`OpenStore.OpenToRead`): a store of another schema,
+  or one the current script would complete, is refused with one sentence (exit 2). `--stats` and `--duplicates` then
+  read the catalog, which holds what the store last published, and say so (`Program.ReadsCatalogInstead`). A new verb
+  that only reports opens the store this way.
+- A table or column name read from a store (`sqlite_master`, a PRAGMA) goes into SQL text through
+  `SqliteDb.QuoteName`.
+- An open looks through `track_content` for flatness values to convert once; `store_meta`
+  `spectralFlatness.converted` records it. `StoreDal.UpsertContent` keeps `spectralFlatness` equal to `barkFlatness`
+  on every write, so nothing clears the key. A new writer of `track_content` goes through it.
 
 ## Schema invariants
 

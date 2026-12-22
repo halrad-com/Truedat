@@ -12,7 +12,7 @@ namespace Truedat.Store
     {
         internal static ConcurrentDictionary<string, TrackEntry> Load(string? storePath, string? exportRoot, out string rootPath)
         {
-            using var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
+            using var os = OpenStore.OpenToRead(storePath);   // --stats and --duplicates only read
             // The same selection as the export (the whole library, or the one typed --export-root), so --stats and --duplicates
             // describe exactly what a publication writes.
             var roots = ExportCommand.PickRoots(os, exportRoot);
