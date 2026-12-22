@@ -14204,6 +14204,13 @@ namespace Truedat
         /// drive or share does not answer.</summary>
         static int MissingExit(string? path) => Failure.ExitFor(AbsentKind(path ?? "", root => ProbeRootReachable(root, out _)));
 
+        /// <summary>The exit code for a change the store did not take: the store's own answer when it gave one (a refusal is 2),
+        /// the store's code for an error from SQLite, else the cause's.</summary>
+        static int StoreWriteExit(Exception? cause)
+            => cause is global::Truedat.Store.StoreException refusedOrNot ? refusedOrNot.ExitCode
+             : cause is global::Truedat.Store.SqliteException ? Failure.ExitFor(Failure.KindOf(cause) ?? Failure.Kind.StoreUnusable)
+             : ExitForCause(cause);
+
         internal static int RunStoreBackedVerb(string hubVerb, string flag, string catalogPath, Func<int> runVerb, string? remapOld = null, string? remapNew = null,
             IReadOnlyDictionary<string, string>? remapSources = null)
         {
@@ -14222,13 +14229,13 @@ namespace Truedat
             // the previous late role collision left the store intact but had already replaced that export with the primary catalog.
             if (global::Truedat.Store.CatalogOrigin.TryRead(catalogPath, out var origin)
                 && (origin.RootRole == "mirror" || origin.RootRole == "endpoint"))
-                return Fail($"Error: {flag} writes the primary library, but {catalogPath} is an export of the {origin.RootRole} root {origin.RootPath}; nothing was changed.", 1);
+                return Fail($"Error: {flag} writes the primary library, but {catalogPath} is an export of the {origin.RootRole} root {origin.RootPath}; nothing was changed.", Failure.RefusedExit);
 
             // (1) precondition + the store's entries
             var before = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             var load = global::Truedat.Store.StoreScan.LoadAuthoritative(store, catalogPath, before, writeLedger: true);
-            if (load.Refused) return Fail(load.Refusal!.Replace("Nothing was scanned.", $"{flag} changed nothing."), 2);
-            if (load.Case == "fresh") return Fail($"Error: {flag} with a store in force, but neither the store nor the catalog holds anything: nothing to change.", 1);
+            if (load.Refused) return Fail(load.Refusal!.Replace("Nothing was scanned.", $"{flag} changed nothing."), Failure.RefusedExit);
+            if (load.Case == "fresh") return Fail($"Error: {flag} with a store in force, but neither the store nor the catalog holds anything: nothing to change.", Failure.RefusedExit);
 
             // (2) the verb reads the store's state. With publication off the verb still needs a FILE to run on: files left from before
             // are kept once (a .retired zip) and removed, the store's state is written as a working copy, and (5) removes it again.
@@ -14388,7 +14395,7 @@ namespace Truedat
 
             if (storeError != null)
                 return Fail($"Error: {flag} could not write its change to the store ({storeError}); the store is unchanged and the files were re-published from it" +
-                            (pub2 != null ? $" — but that publication ALSO failed ({CheckpointCause.Describe(pub2)}): the catalog on disk may show the verb's change; " + global::Truedat.Store.StoreScan.ScanPublishes : "") + ".", ExitForCause(storeCause));
+                            (pub2 != null ? $" — but that publication ALSO failed ({CheckpointCause.Describe(pub2)}): the catalog on disk may show the verb's change; " + global::Truedat.Store.StoreScan.ScanPublishes : "") + ".", StoreWriteExit(storeCause));
             if (pub2 != null)
                 return Fail($"Error: {flag} wrote its change to the store but publishing the files failed ({CheckpointCause.Describe(pub2)}); the store is ahead of the files; {ScanPublishesNote}.", ExitForCause(pub2));
             if (edgeError != null)

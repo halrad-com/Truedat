@@ -108,7 +108,7 @@ namespace Truedat.Store
             var sidecar = File.ReadAllBytes(Path.ChangeExtension(f.Catalog, ".mbxs"));
             string before;
             using (var os = Open(f.Store)) before = Snapshot(os.Db, "library_root", "track_location", "track_content", "track_copy", "run", "check_result", "store_meta");
-            if (!RunCli(f, "--strip-smfm", 1)) return;
+            if (!RunCli(f, "--strip-smfm", Failure.RefusedExit)) return;
             f.Check(File.ReadAllBytes(f.Catalog).SequenceEqual(catalog), "the refused verb leaves the mirror catalog byte-for-byte unchanged");
             f.Check(File.ReadAllBytes(Path.ChangeExtension(f.Catalog, ".mbxs")).SequenceEqual(sidecar),
                 "the refused verb leaves the mirror sidecar byte-for-byte unchanged");
@@ -193,7 +193,7 @@ namespace Truedat.Store
                 before = Snapshot(os.Db, "machine", "library_root", "track_location", "file_entity", "identity_facet",
                     "track_content", "track_copy", "run", "check_result", "verdict", "store_meta");
             // Check preservation even when the expected refusal assertion fails, so the red result shows the lost copy/history too.
-            RunCli(f, "--fixup --remap " + Quote(@"D:\Music=x:\mirror"), 1);
+            RunCli(f, "--fixup --remap " + Quote(@"D:\Music=x:\mirror"), Failure.RefusedExit);
             using (var os = Open(f.Store))
                 f.Check(Snapshot(os.Db, "machine", "library_root", "track_location", "file_entity", "identity_facet",
                     "track_content", "track_copy", "run", "check_result", "verdict", "store_meta") == before,
@@ -270,7 +270,7 @@ namespace Truedat.Store
                 before = Snapshot(os.Db, "library_root", "track_location", "track_content", "track_copy", "run", "check_result", "store_meta");
                 facts = Snapshot(os.Db, "track_content", "track_copy", "run", "check_result");
             }
-            if (!RunCli(f, "--fixup --remap " + Quote(@"D:\Music\sub=D:\Music\sub\child"), rollback ? 1 : 0)) return;
+            if (!RunCli(f, "--fixup --remap " + Quote(@"D:\Music\sub=D:\Music\sub\child"), rollback ? StoreExitCodes.StoreUnavailable : 0)) return;
             using (var os = Open(f.Store))
             {
                 if (rollback)

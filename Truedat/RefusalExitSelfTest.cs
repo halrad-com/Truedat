@@ -37,6 +37,10 @@ namespace Truedat
             string ledCatalog = Path.Combine(led, "mbxmoods.json");
             File.WriteAllText(ledCatalog, Tracks);
             File.WriteAllText(Path.Combine(led, ReviewLedger.FileName), "not a review list");
+            // A third library with a catalog that holds no tracks, and no store yet.
+            var bare = P("bare"); Directory.CreateDirectory(bare);
+            string bareCatalog = Path.Combine(bare, "mbxmoods.json");
+            File.WriteAllText(bareCatalog, "{\"version\":\"1.0\",\"trackCount\":0,\"tracks\":{}}");
             string rules = P("mbxmoods-exclude.json"), read = $"--no-store --moods {Q(catalog)}";
 
             int refused = Failure.ExitFor(Failure.Kind.Refused);
@@ -88,6 +92,7 @@ namespace Truedat
                 ("--store-summary of a store that is not there", $"--no-config --store-summary --store {Q(P("no.db"))}", refused),
                 ("--browse of a store that is not there", $"--no-config --browse --store {Q(P("no.db"))}", refused),
                 ("--tag-matrix of a store that is not there", $"--no-config --tag-matrix {Q(P("m.csv"))} --store {Q(P("no.db"))}", refused),
+                ("a catalog verb with a store named and nothing in the store or the catalog", $"--no-config --store {Q(Path.Combine(bare, "truedat.db"))} --moods {Q(bareCatalog)} --strip-smfm", refused),
                 ("--purge with no store", $"--no-config --purge tags {read}", refused),
                 ("--store-export of a store that is not there", $"--no-config --store-export {Q(P("x.json"))} --store {Q(P("no.db"))}", refused),
                 ("--store-import of a catalog that is not there", $"--no-config --store-import --store {Q(P("new.db"))} --moods {Q(noCatalog)}", refused),
