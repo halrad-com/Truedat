@@ -20440,6 +20440,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SafeWriteSelfTest.Run(Assert);
             VerbExitSelfTest.Run(Assert);
             FlacTailSelfTest.Run(Assert);
+            GeneratedSelfTest.Run(Assert);                           // generated cases: the duplicate keeper, a catalog read back, the audio hash under tag edits
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
