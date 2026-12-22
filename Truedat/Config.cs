@@ -257,6 +257,9 @@ namespace Truedat
             return args.ToArray();
         }
 
+        /// <summary>Writes one file's text. A self-test puts a writer here that stops part way.</summary>
+        internal static Action<string, string> WriteText = (file, text) => File.WriteAllText(file, text, new UTF8Encoding(false));
+
         /// <summary>Write one setting, preserving the rest. Rewrites from a validated map, so a
         /// file that survives a write is always one this loader accepts — a config that saves but
         /// will not load is the worst outcome available here.</summary>
@@ -302,14 +305,19 @@ namespace Truedat
             sb.AppendLine(string.Join("," + Environment.NewLine, lines));
             sb.AppendLine("}");
 
+            // Written beside the file under a temp name, then swapped in, as the catalog is: a write that stops part way
+            // leaves the settings unchanged, and never a file cut short that every later run would refuse.
+            var tmp = path + ".tmp";
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
-                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                WriteText(tmp, sb.ToString());
+                Program.AtomicReplace(tmp, path);
                 return true;
             }
             catch (Exception ex)
             {
+                try { File.Delete(tmp); } catch (Exception) { }
                 error = $"cannot write {path}: {ex.Message}";
                 return false;
             }

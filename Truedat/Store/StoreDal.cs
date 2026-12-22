@@ -533,7 +533,7 @@ namespace Truedat.Store
             int collisions = 0;
             foreach (var old in originalPaths.Where(p => !kept.Contains(p)))
             {
-                string destination = old.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase) ? newPrefix + old.Substring(oldPrefix.Length) : old;
+                string destination = Program.RemapKey(old, oldPrefix, newPrefix) ?? old;   // the rule the catalog verb used for its keys
                 if (!sources.TryGetValue(destination, out var winnerPath)) throw new StoreException($"remap: {old} maps onto {destination}, for which the catalog verb kept no winner");
                 long keep = Loc(winnerPath), drop = Loc(old);
                 FoldLocationInto(keep, drop);

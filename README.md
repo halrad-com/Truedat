@@ -136,7 +136,7 @@ With the option enabled, `provisionalRank` starts at 1 per group. `provisionalRe
 
 `--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 8 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. Because it rewrites the catalog, it wants the catalog named with `--moods` or found beside the installed exe; with neither, it is refused rather than act on a catalog in the folder you happen to be in. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
 
-`--backfill-level` picks the tier (default `all`):
+`--backfill-level` picks the tier (default `all`; a word that is not a tier is refused, exit 2):
 
 - `identity` — fast (TagLib and cheap file reads): `audioStreamSha256`, `fingerprint.v1` and its sub-fields, the MP3 LAME tag block, `fileMd5` with `--file-md5`.
 - `features` — slow (about 30 s of ffmpeg decode per applicable track): `bitUsage` on lossless 24-bit files, `hfEnergyRatio` + `hfSpectralStructure` above 44.1 kHz. Skipped without ffmpeg.
@@ -164,7 +164,7 @@ no run. The scan says what it evicted and how far back the history now reaches.
 
 `--fixup`, `--migrate` and `--duplicates` stop with exit 2 when there is no catalog where they look. The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
 
-`--snapshot [path]` bundles the catalog, a manifest (track count and SHA-256) and `mbxmoods-exclude.json` into `mbxmoods-snapshot-<ts>.zip`. `--restore <archive>` rebuilds `mbxmoods.json` from a snapshot, a compressed backup, a `.gz` or a plain catalog (detected automatically), and backs up what it replaces. An archive named by file name alone is looked for beside the catalog. A damaged catalog that a restore replaces is kept as `mbxmoods.json.damaged.<ts>.zip`.
+`--snapshot [path]` bundles the catalog, a manifest (track count and SHA-256) and `mbxmoods-exclude.json` into `mbxmoods-snapshot-<ts>.zip`. The path, when given, is the zip to write. A catalog, a library XML or the store typed there is refused (exit 2), and so it is after `--manifest` and `--edges-export`. `--restore <archive>` rebuilds `mbxmoods.json` from a snapshot, a compressed backup, a `.gz` or a plain catalog (detected automatically), and backs up what it replaces. An archive named by file name alone is looked for beside the catalog. A damaged catalog that a restore replaces is kept as `mbxmoods.json.damaged.<ts>.zip`.
 
 **With a store, the snapshot carries the store too**, as a consistent copy with its schema, generation and SHA-256 in the manifest. `--restore` of such an archive restores the store: it stops before replacing anything if the copy will not open, fails its integrity check, or comes from a newer build; it keeps the store it replaces (`truedat.db.bak.<ts>.db`); and it writes `mbxmoods.json`, the sidecar and `mbxedges.v1.json` from the restored store at a new generation, so MBXHub notices. With a store in use, an archive that carries no store is refused.
 
@@ -351,8 +351,10 @@ Checking and repairing a catalog
   --backfill-level <name> all (default) | identity | features | fingerprint
   --fixup                 Check and repair paths in mbxmoods.json without analyzing. Stops, changing
                           nothing, when a library root cannot be reached.
-  --remap <old>=<new>     With --fixup: swap a path prefix on every entry (no XML needed). Example:
-                          truedat --fixup --remap "D:\Music\=\\nas\share\Music\" mbxmoods.json
+  --remap <old>=<new>     With --fixup: swap a path prefix on every entry (no XML needed). A prefix names
+                          a whole folder: D:\Music moves D:\Music and leaves D:\Music2 alone. Leave off its
+                          last backslash: before a closing quote it takes the quote with it. Example:
+                          truedat --fixup --remap "D:\Music=\\nas\share\Music" mbxmoods.json
   --migrate               Strip legacy fields and rename old SMFM keys. Never removes an entry.
   --strip-smfm [path]     Remove the SMFM fields from every entry (the entries stay). --dry-run reports only.
   --prune-excluded [path] Remove entries an exclusion rule now covers. --dry-run lists them.
@@ -364,7 +366,8 @@ Checking and repairing a catalog
   --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --log-max-mb N          With a store: MB its log may take (default 200, 0 = no cap)
   --no-scan-summary       Do not save this scan's summary beside the catalog
-  --snapshot [path]       Bundle the catalog (and the store) into a restorable zip
+  --snapshot [path]       Bundle the catalog (and the store) into a restorable zip. The path is the zip to
+                          write; name the catalog with --moods
   --restore <archive>     Restore from a snapshot, backup, .gz or plain catalog
   --clear / --reset       Start over (see Starting over); --imeanit confirms without the typed word
 
@@ -389,7 +392,8 @@ Reports (read-only)
   --provisional-rank      With --duplicates, compare all catalog copies without changing keeper picks or playlists.
   --losers-m3u [path]     With --duplicates, list matched non-keepers in a playlist to review in MusicBee.
   --html [path]           With --duplicates: a self-contained review page
-  --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows
+  --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows. The path is
+                          the file to write
   --inspect <file>        Everything one file says about itself: header facts, every tag block and item with
                           its encoding, pictures, a FLAC's audio MD5, a Sony SMFM payload and its blocks,
                           the identity a scan records, and the
@@ -450,7 +454,7 @@ REM Repair paths without analyzing (for example after moving files)
 truedat.exe "iTunes Music Library.xml" --fixup
 
 REM Re-key a catalog from one root to another
-truedat.exe --fixup --remap "D:\Music\=\\nas\share\Music\" mbxmoods.json
+truedat.exe --fixup --remap "D:\Music=\\nas\share\Music" mbxmoods.json
 
 REM Take the finished store of another computer that scanned the same music
 truedat.exe --adopt-store "\\other\Library" --remap "E:\music=D:\music"
@@ -715,6 +719,8 @@ truedat.exe --synthesize --catalog data\synthlib-catalog.jsonl.gz --synth-output
 ```
 
 Flags: `--synthesize`, `--catalog <path>`, `--synth-output <dir>`, `--count <n>` (default 430000), `--album-ratio <r>` (default 0.5), `--synth-moods <path>`, `--seed <n>` (default 42), `--dry-run`.
+
+Without `--synth-moods` the run writes `mbxmoods.json` in the output folder, holding the synthetic entries alone. It is refused (exit 2) when that folder holds a catalog `--synthesize` did not write; add `--synth-moods <that catalog>` to add the entries to it.
 
 ### `--seed-moods` — mood seeding from AcousticBrainz
 

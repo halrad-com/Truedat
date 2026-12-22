@@ -65,7 +65,7 @@ being single-writer by design).
 
 **With a store, a backfill keeps up what the library holds.** Before the walk, `Program.ContinueForBackfill` reads what the store holds (`LibraryFeatures.Read`) and turns on tag reading, fingerprints and SMFM through the same function a scan uses (`ContinueCaptures`), so the two cannot give different answers. `ApplyBackfillTagFacts` and `ApplyBackfillSmfm` run in the identity tier and read every walked file; `BeginChromaprintBackfill` computes only the fingerprints the store lacks, at `all` or `fingerprint`. `--no-tag-capture`, `--no-chromaprint`, `--no-smfm` and the config key `no-smfm` keep theirs off, and so does config `tag-capture false` or `chromaprint false` (`ConfigSaysOff`, read in `ContinueCaptures`). A capture the store does not hold stays off unless its flag is given. Edges are never part of a backfill.
 
-`--backfill-level identity|features|all` selects scope; default is `all`. Use `identity` to keep backfill fast / ffmpeg-independent; use `features` to backfill only the ffmpeg tier on a library whose identity is already complete.
+`--backfill-level identity|features|fingerprint|all` selects scope; default is `all`, and any other word is refused (exit 2). Use `identity` to keep backfill fast / ffmpeg-independent; use `features` to backfill only the ffmpeg tier on a library whose identity is already complete.
 
 Backfill is idempotent (re-runs do zero IO) and atomic (single `SaveResults` at end, only when any entry actually changed). The `bitDepth` spec's `IsPresent` is codec-aware via `CodecLacksBitDepth` — lossy formats (mp3/aac/opus/vorbis/ogg/wma/mpc) count as "complete at 0" so backfill doesn't loop. Same pattern applies to any future field that's structurally absent for some codecs. CSV gains a fourth column `backfilledFields` listing which fields were filled per entry. Status set: OK / BACKFILLED / REANALYZE_NEEDED / MISSING / ERROR.
 
@@ -106,7 +106,8 @@ so **zero new dependencies** (only a framework `<Reference Include="System.IO.Co
   the catalog — a complete, self-verifying, restorable state in one file. The SHA-256 is
   computed in the same single read pass that streams the catalog into the entry; `trackCount`
   comes from a bounded streaming read of the leading window (`TryReadTrackCountFromPrefix`),
-  not a full-DOM load.
+  not a full-DOM load. The path is the zip to WRITE; one that holds a catalog, a library XML or
+  the store is refused before anything is written (exit 2, `Program.OutputPathRefusal`).
 - **`--restore <archive>`** rebuilds `mbxmoods.json` from a snapshot / backup / `.gz` / plain
   catalog (sniffed). It backs up any existing destination (compressed + rotated) **before** the
   atomic swap, so a restore is itself reversible, and it restores the **catalog only** — a

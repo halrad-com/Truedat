@@ -706,6 +706,49 @@ namespace Truedat
                 Console.WriteLine($"    ... and {allTracks.Count - 10:N0} more");
         }
 
+        /// <summary>The fields <see cref="WriteMoods"/> gives an entry.</summary>
+        static readonly HashSet<string> EntryFields = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "bpm", "key", "mode", "spectralCentroid", "spectralFlux", "loudness", "danceability", "onsetRate", "zeroCrossingRate",
+            "spectralRms", "spectralFlatness", "dissonance", "pitchSalience", "chordsChangesRate", "mfcc",
+        };
+
+        /// <summary>Whether the catalog at <paramref name="catalogPath"/> is one this command wrote, and so may be replaced by its
+        /// next run: <c>tracks</c> is the first thing in it, and its first entry holds only the fields this command writes. A
+        /// catalog a scan wrote starts with its header, and each of its entries has <c>lastModified</c>. Read from the head of
+        /// the file. A file that cannot be read, or is not JSON, is not this command's.</summary>
+        internal static bool MadeBySynthesize(string catalogPath)
+        {
+            try
+            {
+                byte[] head;
+                using (var fs = new FileStream(catalogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    head = new byte[(int)Math.Min(fs.Length, 256L * 1024)];
+                    int got = 0, n;
+                    while (got < head.Length && (n = fs.Read(head, got, head.Length - got)) > 0) got += n;
+                    if (got < head.Length) Array.Resize(ref head, got);
+                }
+                int start = head.Length >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF ? 3 : 0;
+                var reader = new Utf8JsonReader(new ReadOnlySpan<byte>(head, start, head.Length - start), isFinalBlock: false, state: default(JsonReaderState));
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+                if (!reader.Read() || reader.TokenType != JsonTokenType.PropertyName || !reader.ValueTextEquals("tracks")) return false;
+                if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+                if (!reader.Read()) return false;
+                if (reader.TokenType == JsonTokenType.EndObject) return true;   // no entries: nothing a replace would lose
+                if (reader.TokenType != JsonTokenType.PropertyName || !reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonTokenType.EndObject) return true;
+                    if (reader.TokenType != JsonTokenType.PropertyName || !EntryFields.Contains(reader.GetString() ?? "")) return false;
+                    if (!reader.Read()) return false;
+                    if ((reader.TokenType == JsonTokenType.StartObject || reader.TokenType == JsonTokenType.StartArray) && !reader.TrySkip()) return false;
+                }
+                return false;
+            }
+            catch (Exception) { return false; }
+        }
+
         static void AtomicReplace(string tmpPath, string targetPath)
         {
             if (File.Exists(targetPath))

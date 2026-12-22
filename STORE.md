@@ -351,8 +351,8 @@ runs. Don't write to the store with another tool.
   does all the checks and stops there. The review list and exclusion rules here stay as they are.
 - **Moving to another computer.** Copy the library and scan. The first scan there makes the store that computer's and says so once.
   If the music is at a different path, first run
-  `truedat --fixup --remap "<old>\=<new>\" mbxmoods.json --machine-adopt`. Folders registered as `mirror` or `endpoint` stay with
-  the computer that added them.
+  `truedat --fixup --remap "<old>=<new>" mbxmoods.json --machine-adopt`, each folder typed with no backslash at its end. Folders
+  registered as `mirror` or `endpoint` stay with the computer that added them.
 
 ## Queries
 

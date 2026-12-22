@@ -879,8 +879,11 @@ namespace Truedat
             Console.WriteLine("                      run would orphan most of the catalog. Purges entries for a volume you");
             Console.WriteLine("                      KNOW is gone. Disables the offline-volume safety net — use deliberately.");
             Console.WriteLine("  --remap <old>=<new> With --fixup: wholesale prefix swap on mbxmoods.json keys. Pass the");
-            Console.WriteLine("                      moods file as the positional arg (no iTunes XML needed). Example:");
-            Console.WriteLine("                      truedat --fixup --remap \"D:\\Music\\=\\\\nas\\share\\Music\\\" mbxmoods.json");
+            Console.WriteLine("                      moods file as the positional arg (no iTunes XML needed). A prefix");
+            Console.WriteLine("                      names a whole folder: D:\\Music moves D:\\Music and leaves D:\\Music2");
+            Console.WriteLine("                      alone. Leave off its last backslash: before a closing quote it");
+            Console.WriteLine("                      takes the quote with it. Example:");
+            Console.WriteLine("                      truedat --fixup --remap \"D:\\Music=\\\\nas\\share\\Music\" mbxmoods.json");
             Console.WriteLine("  --duplicates [path] Group exact audio and probable cross-encode matches, even on a");
             Console.WriteLine("                      copied catalog. Only copies matching size and modification time");
             Console.WriteLine("                      qualify. With no match, a group has no keeper or removal candidates.");
@@ -1311,13 +1314,8 @@ namespace Truedat
             string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, TruedatConfig.FileName);
 
             // Tokens after --config, minus the flag itself.
-            var rest = new List<string>();
-            bool seen = false;
-            foreach (var a in args)
-            {
-                if (!seen && string.Equals(CanonicalFlag(a), "config", StringComparison.OrdinalIgnoreCase)) { seen = true; continue; }
-                if (seen) rest.Add(a);
-            }
+            int configAt = FlagPositionIndex(args, "config");
+            var rest = configAt < 0 ? new List<string>() : args.Skip(configAt + 1).ToList();
 
             if (rest.Count == 1 && string.Equals(rest[0], "reset", StringComparison.OrdinalIgnoreCase))
             {
@@ -1458,6 +1456,25 @@ namespace Truedat
             if (arg.Length > 1 && (arg[0] == '-' || arg[0] == '/')) return arg.Substring(1);
             return arg;
         }
+
+        /// <summary>Where the flag <paramref name="name"/> stands on the command line: the index of the first word that is that flag
+        /// in a flag's place, or -1. The word after a flag that takes a value is that flag's value and is passed over, as the
+        /// argument loop passes over it, so a folder or a catalog named like a verb is not read as the verb. A bare word in a
+        /// flag's place is that flag, as it is in the loop. For the checks that run before the loop.</summary>
+        internal static int FlagPositionIndex(string[] args, string name)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                var canonical = CanonicalFlag(args[i]);
+                if (string.Equals(canonical, name, StringComparison.OrdinalIgnoreCase)) return i;
+                // --store and --edges-export take a value when one follows.
+                if ((ValueTakingFlags.ContainsKey(canonical) || canonical == "store" || canonical == "edges-export") && ArgValueFollows(args, i, 0)) i++;
+            }
+            return -1;
+        }
+
+        /// <summary>Whether the flag <paramref name="name"/> is typed in a flag's place (<see cref="FlagPositionIndex"/>).</summary>
+        internal static bool FlagPositionHas(string[] args, string name) => FlagPositionIndex(args, name) >= 0;
 
         static string? SuggestFlag(string canonical)
         {
@@ -3194,17 +3211,14 @@ namespace Truedat
             // settings — a suite whose results depend on a config file is not a self-test. Found
             // by the suite itself: a machine config carrying "no-smfm": true turned the
             // ApplySmfmInPlace default assertion red on an unmodified binary.
-            bool noConfig = args.Any(a =>
-            {
-                var c = CanonicalFlag(a);
-                return string.Equals(c, "no-config", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(c, "self-test", StringComparison.OrdinalIgnoreCase);
-            });
+            // Each is looked for in a flag's place only: the value of another flag (a folder named config, a catalog named
+            // reset) is not one of them.
+            bool noConfig = FlagPositionHas(args, "no-config") || FlagPositionHas(args, "self-test");
             _noConfigGiven = noConfig;
-            bool configVerb = args.Any(a => string.Equals(CanonicalFlag(a), "config", StringComparison.OrdinalIgnoreCase));
+            bool configVerb = FlagPositionHas(args, "config");
             if (configVerb && ConfigBesidePaths(args)) { RefusePathsWith("config"); return; }
             if (configVerb) { RunConfigCommand(args); return; }
-            bool resetVerb = args.Any(a => string.Equals(CanonicalFlag(a), ResetCommand.Flag, StringComparison.OrdinalIgnoreCase));
+            bool resetVerb = FlagPositionHas(args, ResetCommand.Flag);
             if (ConfigApplies(noConfig, resetVerb))
             {
                 var exeDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -3482,14 +3496,21 @@ namespace Truedat
                 else if (canonical == "backfill-level" && i + 1 < args.Length)
                 {
                     var lvl = args[++i].ToLowerInvariant();
-                    backfillLevel = lvl switch
+                    BackfillLevel? named = lvl switch
                     {
                         "identity" => BackfillLevel.Identity,
                         "features" => BackfillLevel.Features,
                         "fingerprint" => BackfillLevel.Fingerprint,
                         "all" => BackfillLevel.All,
-                        _ => BackfillLevel.All,
+                        _ => (BackfillLevel?)null,
                     };
+                    // A word that is no level is refused: taken as "all" it would run every tier, the slow ones included.
+                    if (named == null)
+                    {
+                        Failure.Report(Failure.Kind.Refused, $"Error: --backfill-level takes identity, features, fingerprint or all, and got '{args[i]}'. Nothing was read and nothing was written.");
+                        return;
+                    }
+                    backfillLevel = named.Value;
                 }
                 else if (canonical == "retry-errors") retryErrors = true;
                 else if (canonical == "migrate") migrateMode = true;
@@ -3742,12 +3763,35 @@ namespace Truedat
                 if (pathsWith != null) { RefusePathsWith(pathsWith); return; }
             }
 
-            if (dryRun && !(synthesize || convertDirMode || adoptStoreSource != null || purgeCapture != null || edgeArraysDropMode
-                || stripSmfmMode || pruneExcludedMode || pruneEntryPaths.Count > 0 || pathsMode || showHelp))
+            if (dryRun && !showHelp)
             {
-                Failure.Report(Failure.Kind.Refused, "Error: --dry-run goes with --prune-excluded, --prune-entry, --strip-smfm, --purge, --adopt-store, --convert-dir or --synthesize. "
-                    + "This command has no dry run and would have made its changes. Nothing was changed.");
-                return;
+                // Every verb dispatched up to the last one that has a dry run, in the order the dispatch below tests them: the
+                // first one typed is the one that runs. A verb added to the dispatch above --prune-excluded joins this list.
+                var uncovered = DryRunNotCovering(new (string, bool, bool)[]
+                {
+                    ("--self-test", selfTest, false), ("--inspect", inspectPath != null, false), ("--transcode", transcodeMode, false),
+                    ("--convert-dir", convertDirMode, true), ("--seed-moods", seedMoods, false), ("--synthesize", synthesize, true),
+                    ("--verify", verifyMode, false), ("--restore", restoreMode, false), ("--snapshot", snapshotMode, false),
+                    ("--compact", compactMode, false), ("--prettify", prettifyMode, false), ("--paths", pathsMode, true),
+                    ("--store-import", storeImportMode, false), ("--store-export", storeExportPath != null, false),
+                    ("--store-roundtrip", storeRoundtripCatalog != null, false), ("--store-info", storeInfoMode, false),
+                    ("--tag-matrix", tagMatrixPath != null, false), ("--browse", browseMode, false), ("--store-summary", storeSummaryMode, false),
+                    ("--store-vacuum", storeVacuumMode, false), ("--edges-export", edgesExportMode, false),
+                    ("--adopt-store", adoptStoreSource != null, true), ("--edge-arrays-drop", edgeArraysDropMode, true), ("--purge", purgeCapture != null, true),
+                    ("--duplicates", duplicatesMode && analyzeFileMoods != null, false), ("--stats", statsMode, false), ("--list-review", listReviewMode, false),
+                    ("--review-ignore", reviewIgnorePaths.Count > 0, false), ("--review-unignore", reviewUnignorePaths.Count > 0, false),
+                    ("--list-speech", listSpeechMode, false), ("--list-missing-smfm", listSmfmMissingMode, false), ("--list-smfm", listSmfmMode, false),
+                    ("--list-formats", listFormatsMode, false), ("--verify-coverage", verifyCoverageMode, false),
+                    ("--strip-smfm", stripSmfmMode, true), ("--prune-entry", pruneEntryPaths.Count > 0, true), ("--prune-excluded", pruneExcludedMode, true),
+                });
+                if (uncovered != null)
+                {
+                    const string GoesWith = "--dry-run goes with --prune-excluded, --prune-entry, --strip-smfm, --purge, --adopt-store, --convert-dir or --synthesize.";
+                    Failure.Report(Failure.Kind.Refused, uncovered.Length == 0
+                        ? "Error: " + GoesWith + " This command has no dry run and would have made its changes. Nothing was changed."
+                        : $"Error: this line runs {uncovered}, and --dry-run does not cover it: it would have run for real. Nothing was changed. " + GoesWith + " Give one verb a line.");
+                    return;
+                }
             }
             if (fixupMode && remapPairs.Count > 1)
             {
@@ -3971,6 +4015,24 @@ namespace Truedat
             _storePath = storePath;
             _storeExportRoot = storeExportRoot;
 
+            // --snapshot, --manifest and --edges-export take the next word as the file they WRITE, where the verbs beside them take
+            // it as the catalog they read. Checked here, once the catalog, the library and the store are known and before any
+            // verb runs: a library, a catalog or a file this run reads is never the output.
+            if (!showHelp && ((snapshotMode && snapshotOutPath != null) || _manifestPath != null || edgesExportPath != null))
+            {
+                string? readsCatalog = null, readsLibrary = null;
+                try { readsCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _); } catch (Exception) { }
+                try { readsLibrary = ResolveITunesXml(xmlPath); } catch (Exception) { }
+                var taken = OutputPathRefusal("--snapshot", "--snapshot", snapshotMode ? snapshotOutPath : null, readsCatalog, readsLibrary, _storePath)
+                    ?? OutputPathRefusal("--manifest", "--duplicates --manifest", _manifestPath, readsCatalog, readsLibrary, _storePath)
+                    ?? OutputPathRefusal("--edges-export", "--edges-export", edgesExportPath, readsCatalog, readsLibrary, _storePath);
+                if (taken != null)
+                {
+                    Failure.Report(Failure.Kind.Refused, taken);
+                    return;
+                }
+            }
+
             // --refresh-smfm forces an SMFM re-read on cache hits; --no-smfm suppresses
             // every SMFM read. Together the refresh silently does nothing, which is the
             // failure mode this repo keeps paying for — refuse rather than no-op.
@@ -4193,6 +4255,22 @@ namespace Truedat
                     Console.WriteLine("Error: --synthesize requires --synth-output <path> (or --dry-run)");
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
+                }
+                // With no --synth-moods the run writes mbxmoods.json in the output folder, holding the synthetic entries alone.
+                // A catalog already there that --synthesize did not write is never replaced by it.
+                if (!synthDryRun && string.IsNullOrEmpty(synthMoods))
+                {
+                    var synthTarget = Path.Combine(synthOutput!, MoodsFileName);
+                    bool whole = File.Exists(synthTarget);
+                    if (whole ? !SynthesizeCommand.MadeBySynthesize(synthTarget) : EnumerateCatalogParts(synthTarget).Count > 0)
+                    {
+                        Failure.Report(Failure.Kind.Refused, whole
+                            ? $"Error: --synth-output {synthOutput} holds a catalog that --synthesize did not write, {synthTarget}, and this run would replace it with the synthetic entries alone. "
+                              + $"Nothing was written. To add the synthetic entries to that catalog, type the same line with --synth-moods \"{synthTarget}\". To keep it as it is, name another folder."
+                            : $"Error: --synth-output {synthOutput} holds a catalog kept as numbered parts, {synthTarget}, and the catalog this run writes would take its place. "
+                              + "Nothing was written. Name another folder.");
+                        return;
+                    }
                 }
                 Environment.ExitCode = new SynthesizeCommand(synthCatalog!, synthOutput ?? "", synthCount,
                     synthAlbumRatio, synthMoods, synthSeed, synthDryRun).Run();
@@ -7012,6 +7090,14 @@ namespace Truedat
                     Environment.ExitCode = 2;
                     return;
                 }
+                // Before the catalog is looked for or the library is taken: a prefix no path can hold changes nothing.
+                var remapProblem = RemapPrefixProblem(parts[0], parts[1]);
+                if (remapProblem != null)
+                {
+                    Failure.Report(Failure.Kind.Refused, remapProblem);
+                    return;
+                }
+                (parts[0], parts[1]) = RemapEndsAgree(parts[0], parts[1]);
                 // D1 (execution review 2026-10-21): this read the positional only — `--moods` was ignored and, with neither, the catalog
                 // was whatever sat in the current directory (the store's state was published THERE, twice, and the named catalog left
                 // behind the store). Same precedence and the same bare-cwd refusal as the other rewriting verbs.
@@ -10486,12 +10572,54 @@ namespace Truedat
             timing.Report();
         }
 
+        /// <summary>The key a remap gives <paramref name="key"/>, or null when the old prefix does not cover it. A prefix that ends in
+        /// a separator covers what is inside that folder. One that does not is a whole folder or file name: it covers that name
+        /// and what is inside it, never a neighbor whose name starts the same way (D:\Music does not cover D:\Music2). The
+        /// match ignores case.</summary>
+        internal static string? RemapKey(string key, string oldPrefix, string newPrefix)
+        {
+            if (oldPrefix.Length == 0 || !key.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+            bool Separator(char c) => c == '\\' || c == '/';
+            if (!Separator(oldPrefix[oldPrefix.Length - 1]) && key.Length > oldPrefix.Length && !Separator(key[oldPrefix.Length])) return null;
+            return newPrefix + key.Substring(oldPrefix.Length);
+        }
+
+        /// <summary>The two prefixes of a remap with their ends made to agree. With a separator at the end of one only, the keys would
+        /// lose or gain a separator where the prefix ends (D:\Music\ to E:\M gives E:\Ma.wav), so that separator is taken off
+        /// and both name a whole folder, as <see cref="RemapKey"/> reads a prefix with none. An empty new prefix is left alone.</summary>
+        internal static (string Old, string New) RemapEndsAgree(string oldPrefix, string newPrefix)
+        {
+            bool Ends(string s) => s.Length > 0 && (s[s.Length - 1] == '\\' || s[s.Length - 1] == '/');
+            if (newPrefix.Length == 0 || Ends(oldPrefix) == Ends(newPrefix)) return (oldPrefix, newPrefix);
+            return Ends(oldPrefix) ? (oldPrefix.TrimEnd('\\', '/'), newPrefix) : (oldPrefix, newPrefix.TrimEnd('\\', '/'));
+        }
+
+        /// <summary>The refusal for a <c>--remap</c> whose old or new prefix holds a character no Windows path can hold (the
+        /// framework's list: a double quote, &lt;, &gt;, | and the control characters), or null. A colon and a leading \\ are
+        /// not on that list. The usual cause is a backslash before the closing quote: Windows then keeps the quote, and
+        /// whatever follows it, as part of the argument, and every key would be rewritten to a path that cannot exist.</summary>
+        internal static string? RemapPrefixProblem(string oldPrefix, string newPrefix)
+        {
+            var invalid = Path.GetInvalidPathChars();
+            foreach (var (which, prefix) in new[] { ("old", oldPrefix), ("new", newPrefix) })
+            {
+                int at = prefix.IndexOfAny(invalid);
+                if (at < 0) continue;
+                string held = prefix[at] < ' ' ? $"a control character (code {(int)prefix[at]})" : prefix[at] == '"' ? "a double quote" : $"the character {prefix[at]}";
+                return $"Error: the {which} prefix of --remap holds {held}, which no path can hold: {prefix}. "
+                     + "A backslash before the closing quote makes Windows keep the quote and what follows it as part of the prefix. "
+                     + "Leave that backslash off: --remap \"D:\\Music=\\\\nas\\share\\Music\". Nothing was changed.";
+            }
+            return null;
+        }
+
         /// <summary>
         /// Wholesale prefix-swap on mbxmoods.json keys. Case-insensitive prefix match
         /// (Windows convention). Use case: library was scanned at one path (e.g. a
         /// robocopy mirror at D:\music\) but downstream consumers (iTunes XML, MBXHub)
         /// expect the canonical path (e.g. \\nas\share\music\). Entries that don't start
-        /// with the oldPrefix are left untouched. No iTunes XML required, no per-file
+        /// with the oldPrefix are left untouched, and so is a neighbor folder whose name
+        /// starts the same way (<see cref="RemapKey"/>). No iTunes XML required, no per-file
         /// existence check on the new path — this is a pure key rewrite.
         ///
         /// On collision (two old keys remap to the same new key), the later one wins —
@@ -10552,9 +10680,9 @@ namespace Truedat
                 tracks.Remove(oldKey);  // detach so it can be re-parented
                 var trackData = trackNode.AsObject();
 
-                if (oldKey.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
+                var newKey = RemapKey(oldKey, oldPrefix, newPrefix);
+                if (newKey != null)
                 {
-                    var newKey = newPrefix + oldKey.Substring(oldPrefix.Length);
                     if (newTracks.ContainsKey(newKey))
                     {
                         collided++;
@@ -16230,10 +16358,58 @@ namespace Truedat
         internal static string? PathsRefusedWith(IEnumerable<(string Verb, bool On)> verbs)
             => verbs.Where(v => v.On).Select(v => v.Verb).FirstOrDefault();
 
-        /// <summary>Whether --paths is on a command line that runs the config verb. The config verb is found from every token, before the
-        /// parse, so --paths is found the same way here.</summary>
+        /// <summary>The refusal for a flag that writes to the path typed after it, when that path holds something a run must never write
+        /// over: a library XML, a mood catalog or one numbered part of one, or a file this run reads. Null when the path may be
+        /// written: a file that is not there, or one that holds none of those. An edges file has <c>tracks</c> too and is not a
+        /// catalog. The sentence says the path is where <paramref name="flag"/> writes and gives the line that reads the file,
+        /// built from <paramref name="verbs"/>.</summary>
+        internal static string? OutputPathRefusal(string flag, string verbs, string? outPath, string? readsCatalog, string? readsLibrary, string? readsStore)
+        {
+            if (string.IsNullOrEmpty(outPath)) return null;
+            string full;
+            try { full = Path.GetFullPath(outPath!); }
+            catch (Exception) { return null; }   // a path the system does not take fails where it is opened
+            if (!File.Exists(full)) return null;
+            bool Is(string? other)
+            {
+                try { return !string.IsNullOrEmpty(other) && string.Equals(Path.GetFullPath(other!), full, StringComparison.OrdinalIgnoreCase); }
+                catch (Exception) { return false; }
+            }
+
+            string what, type;
+            if (Is(readsStore)) { what = "the store this run reads"; type = $"truedat {verbs} --store \"{outPath}\""; }
+            else if (full.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) { what = "a library XML"; type = $"truedat \"{outPath}\" {verbs}"; }
+            else
+            {
+                // One numbered part stands for its whole catalog.
+                int dot = outPath!.LastIndexOf('.');
+                bool part = dot > 0 && TryCatalogPartNumber(outPath.Substring(dot + 1), out _) && outPath.Substring(0, dot).EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+                bool reads = false;
+                try { reads = !string.IsNullOrEmpty(readsCatalog) && CatalogArchive.CatalogFiles(readsCatalog!).Any(Is); } catch (Exception) { }
+                bool catalog = reads || (PreviewWriter.IsProtectedTarget(full, out _) && !global::Truedat.Edges.EdgeCompanion.TryReadSummary(full, out _, out _));
+                if (catalog) { what = part ? "one part of a mood catalog" : "a mood catalog"; type = $"truedat {verbs} --moods \"{(part ? outPath.Substring(0, dot) : outPath)}\""; }
+                else if (Is(readsLibrary)) { what = "the library this run reads"; type = $"truedat \"{outPath}\" {verbs}"; }
+                else return null;
+            }
+            global::Truedat.Store.StoreLog.Debug($"output path refused ({flag}): {full} is {what}");
+            return $"Error: {flag} writes to the path typed after it, and {outPath} is {what}. Nothing was written. To read that file instead, type: {type}";
+        }
+
+        /// <summary>Under --dry-run: the verb this line runs, when that verb has no dry run; "" when it runs none of the verbs listed,
+        /// so none that has one; null when the verb it runs has one. <paramref name="inDispatchOrder"/> lists the verbs in the order
+        /// the dispatch tests them, each with whether it is typed and whether it has a dry run. The first one typed is the one
+        /// that runs, whatever else is on the line, so a dry run typed for a later verb does not cover it.</summary>
+        internal static string? DryRunNotCovering(IEnumerable<(string Verb, bool On, bool HasDryRun)> inDispatchOrder)
+        {
+            foreach (var v in inDispatchOrder)
+                if (v.On) return v.HasDryRun ? null : v.Verb;
+            return "";
+        }
+
+        /// <summary>Whether --paths is on a command line that runs the config verb. The config verb is found before the parse, among
+        /// the words in a flag's place, so --paths is found the same way here.</summary>
         internal static bool ConfigBesidePaths(string[] args)
-            => args.Any(a => string.Equals(CanonicalFlag(a), "paths", StringComparison.OrdinalIgnoreCase));
+            => FlagPositionHas(args, "paths");
 
         internal static bool IsReadingRun(bool stats, bool storeInfo, bool listReview, bool paths, bool preview, bool help,
                                           bool storeSummary, bool verifyCoverage, bool selfTest, bool noLibrary)
@@ -20443,6 +20619,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Console.SetOut(notRun);
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
+            TypedArgumentSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
             CatalogLoadSelfTest.Run(Assert);
             MissingFileSelfTest.Run(Assert);
