@@ -248,6 +248,18 @@ Detection, keeper recommendation, the offline interactive page, the folder-pair 
 - **Safety:** pre-build dry-run summary (what the `.m3u8` will contain + size); keeper
   exists-on-disk check; cross-group safety (a keeper is never a loser elsewhere).
 - **SMFM:** show channel/GBPM; flag groups where no copy carries SMFM.
+- **A higher bitrate made from a lower one:** of two lossy copies the keeper is the one with
+  the higher bitrate (`DuplicateRanking.Compare`). A file encoded again at a higher bitrate from
+  a lower-bitrate source wins that rule and is the worse copy. The ranking checks a false hi-res
+  claim before depth and sample rate, and has no such check before bitrate. To find out: can
+  the source's bitrate be told from the file (the lowpass a stored encoder tag names, where the
+  measured high-frequency content stops against what the claimed bitrate would keep, the
+  transcode verdict)? If it can, the suspect copy ranks below a clean one and its row shows why.
+  If the evidence is weak the bitrate rule stands. A chain can cross codecs: a WMA made into a
+  lower-bitrate MP3, and that MP3 into a higher-bitrate file. Each step may drop the encoder
+  tag of the one before, and the transcode check reads MP3 and AAC only, so a WMA at either
+  end of a chain is not looked at today. The second-encode gaps under
+  "Authenticity — remaining detection gaps" bound what is possible here.
 
 ## Cross-encode duplicate precision — segmented MFCC
 

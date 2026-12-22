@@ -20,7 +20,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - `--fixup` no longer treats a long path as a missing file.
 - `--transcode` writes its output whole, and no command writes over a file it did not make.
 - A merge and an apply keep what a person decided.
-- Of two lossy copies, `--duplicates` keeps the one with the higher bitrate.
+- Of two lossy copies, `--duplicates` recommends the one with the higher bitrate.
 - One file under two names is not reported as its own duplicate.
 - `--analyze-file` ends with the same exit codes as any other scan.
 - The verbs outside a scan take a numbered catalog, end with the right exit code and use the right store.
