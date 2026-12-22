@@ -29,10 +29,12 @@
          runtime); with =false ILRepack drops the duplicates and logs
          "WARN: Ignoring duplicate resource" on every retail build. Permitting
          the duplicate is harmless (resource reader takes the first) and keeps
-         the build warning-free. -->
+         the build warning-free.
+         DebugInfo=false: with =true the merged exe holds the full path of its
+         .pdb, which names the build folder and the account that built it. -->
     <ILRepack
         Parallel="true"
-        DebugInfo="true"
+        DebugInfo="false"
         Internalize="true"
         AllowDuplicateResources="true"
         InputAssemblies="@(_TruedatMergeInputs)"
