@@ -9,9 +9,32 @@ namespace Truedat
 {
     internal static class QuickVerifySelfTest
     {
+        static void RankingOrder(Action<bool, string> assert)
+        {
+            TrackEntry Copy(string codec, int bitrate, int rate, int depth) => new TrackEntry
+                { Features = new TrackFeatures(), FingerprintV1 = new Program.FingerprintV1 { Codec = codec, Bitrate = bitrate, SampleRate = rate, BitDepth = depth } };
+            string Winner(TrackEntry a, TrackEntry b, out string rule)
+            {
+                var (order, why) = DuplicateRanking.Compare("a", "b", p => p == "a" ? a : b, 0);
+                rule = why;
+                return order > 0 ? "a" : "b";
+            }
+            var won = Winner(Copy("mp3", 320, 44100, 0), Copy("mp3", 128, 48000, 0), out var by);
+            assert(won == "a" && by == "bitrate", $"ranking: of two lossy copies the higher bitrate is kept, whatever the sample rate ({won} by {by})");
+            won = Winner(Copy("mp3", 320, 44100, 0), Copy("aac", 128, 44100, 16), out by);
+            assert(won == "a" && by == "bitrate", $"ranking: a bit depth stated for a lossy copy does not beat a higher bitrate ({won} by {by})");
+            won = Winner(Copy("mp3", 192, 44100, 0), Copy("mp3", 192, 48000, 0), out by);
+            assert(won == "b" && by == "sampleRate", $"ranking: at the same bitrate the sample rate decides ({won} by {by})");
+            won = Winner(Copy("flac", 700, 48000, 16), Copy("flac", 900, 44100, 16), out by);
+            assert(won == "a" && by == "sampleRate", $"ranking: of two lossless copies the sample rate still comes before the bitrate ({won} by {by})");
+            won = Winner(Copy("ape", 700, 44100, 16), Copy("mp3", 320, 48000, 0), out by);
+            assert(won == "a" && by == "lossless", $"ranking: an APE file is lossless ({won} by {by})");
+        }
+
         internal static void Run(Action<bool, string> assert)
         {
             ReportWriteFailures(assert);
+            RankingOrder(assert);
             var dir = Path.Combine(SelfTestTemp.Root, "quick-cli-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             string At(string name) => Path.Combine(dir, name);

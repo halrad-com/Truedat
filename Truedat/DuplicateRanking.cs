@@ -8,7 +8,7 @@ namespace Truedat
     /// folder vote. An optional catalog comparison cannot supply a keeper.</summary>
     internal static class DuplicateRanking
     {
-        internal const string Policy = "duplicate-v1";
+        internal const string Policy = "duplicate-v2";
 
         internal sealed class Decision
         {
@@ -76,7 +76,7 @@ namespace Truedat
             var eb = lookup(pb);
             var a = ea?.FingerprintV1;
             var b = eb?.FingerprintV1;
-            bool Lossless(Program.FingerprintV1? fp) => fp != null && Program.IsLosslessCodecForHiresCheck(fp.Codec);
+            bool Lossless(Program.FingerprintV1? fp) => fp != null && (fp.Codec == "ape" || Program.IsLosslessCodecForHiresCheck(fp.Codec));
             int c = Lossless(a).CompareTo(Lossless(b));
             if (c != 0) return (c, "lossless");
             // Check authenticity before the inflated depth or sample rate can win.
@@ -84,12 +84,14 @@ namespace Truedat
             if (c != 0) return (c, "fakeHires");
             c = Program.IsPaddedDepth(eb).CompareTo(Program.IsPaddedDepth(ea));
             if (c != 0) return (c, "paddedDepth");
+            // A lossy file's quality is its bitrate. Its sample rate says little, and it has no bit depth of its own.
+            int bitrate = (a?.Bitrate ?? 0).CompareTo(b?.Bitrate ?? 0);
+            if (bitrate != 0 && !Lossless(a)) return (bitrate, "bitrate");
             c = (a?.BitDepth ?? 0).CompareTo(b?.BitDepth ?? 0);
             if (c != 0) return (c, "bitDepth");
             c = (a?.SampleRate ?? 0).CompareTo(b?.SampleRate ?? 0);
             if (c != 0) return (c, "sampleRate");
-            c = (a?.Bitrate ?? 0).CompareTo(b?.Bitrate ?? 0);
-            if (c != 0) return (c, "bitrate");
+            if (bitrate != 0) return (bitrate, "bitrate");
             c = (ea?.Features?.HasSmfm == true).CompareTo(eb?.Features?.HasSmfm == true);
             if (c != 0) return (c, "smfm");
             c = (a?.FileSize ?? 0L).CompareTo(b?.FileSize ?? 0L);
