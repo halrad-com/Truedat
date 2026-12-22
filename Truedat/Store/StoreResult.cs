@@ -645,6 +645,10 @@ namespace Truedat.Store
             r.ExitCode = exitCode; r.Outcome = outcome; r.Reason = reason;
             r.WrittenUtc = DateTime.UtcNow.ToString("o");
             r.FinishedUtc = exitCode.HasValue ? r.WrittenUtc : null;   // the agreed rule: a finish that has not happened is null
+            // A verb that fails names its failure under the same ids a scan does.
+            if (outcome == OutcomeFailed && !string.IsNullOrEmpty(reason) && exitCode is int code && global::Truedat.Failure.KindForExit(code) is global::Truedat.Failure.Kind kind
+                && !r.Messages.Exists(m => m.Id.StartsWith(global::Truedat.Failure.Family, StringComparison.Ordinal)))
+                r.Messages.Add(new StoreResultMessage { Id = global::Truedat.Failure.IdFor(kind), Text = reason! });
             if (string.IsNullOrWhiteSpace(storePath)) { StoreLog.Warn("store-result.json not written: no store path"); return null; }
             string path;
             try { path = PathFor(storePath!); } catch (Exception ex) { StoreLog.Warn($"store-result.json not written: {ex.Message}"); return null; }

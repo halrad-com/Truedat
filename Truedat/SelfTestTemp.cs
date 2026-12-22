@@ -22,6 +22,29 @@ namespace Truedat
         /// <summary>Where this run's fixtures go: its own folder once the self-test has begun, the shared folder before.</summary>
         internal static string Root => _runRoot ?? SharedRoot;
 
+        /// <summary>Passes console output on and counts the checks that say they did not run.</summary>
+        internal sealed class NotRunCounter : TextWriter
+        {
+            readonly TextWriter _to;
+            internal NotRunCounter(TextWriter to) { _to = to; }
+            internal int Count { get; private set; }
+            public override System.Text.Encoding Encoding => _to.Encoding;
+            public override void Write(char value) => _to.Write(value);
+            public override void Write(string? value) => _to.Write(value);
+            public override void WriteLine() => _to.WriteLine();
+            public override void WriteLine(string? value)
+            {
+                if (value != null && value.StartsWith("  NOT RUN", StringComparison.Ordinal)) Count++;
+                _to.WriteLine(value);
+            }
+            public override void Flush() => _to.Flush();
+        }
+
+        /// <summary>The self-test's last line.</summary>
+        internal static string Ending(int failures, int notRun)
+            => (failures == 0 ? "All self-tests passed." : $"{failures} self-test(s) FAILED.")
+               + (notRun == 0 ? "" : $" {notRun} did not run: see the lines marked NOT RUN.");
+
         internal static RunFolder Begin()
         {
             var run = Begin(SharedRoot, OtherTruedatRunning, privateRun: true);

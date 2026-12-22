@@ -153,8 +153,9 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 Console.Error.WriteLine("Error: import failed: " + ex.Message);
-                WriteFailed(o, r, result, 1, "import failed: " + ex.Message);
-                return 1;
+                int exit = global::Truedat.Program.ExitForCause(ex);
+                WriteFailed(o, r, result, exit, "import failed: " + ex.Message);
+                return exit;
             }
         }
 

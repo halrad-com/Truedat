@@ -167,7 +167,7 @@ namespace Truedat
             using (new FileStream(store, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))   // the hub, or any program, with the store open
             {
                 var held = Truedat(lib, "--adopt-store " + Q(theirs) + " --remap " + Q(TheirMusic + "=" + music) + " --moods " + Q(catalog), out int heldExit);
-                assert(heldExit == 1 && held.Contains("in use") && held.Contains("MBXHub"), $"a store here that another program has open: refused, saying what to close (exit {heldExit}; {Tail(held)})");
+                assert(heldExit == Failure.ExitFor(Failure.Kind.CannotWrite) && held.Contains("in use") && held.Contains("MBXHub"), $"a store here that another program has open: refused, saying what to close (exit {heldExit}; {Tail(held)})");
             }
             assert(Contents(lib) == mine, "and refused before anything was copied");
 

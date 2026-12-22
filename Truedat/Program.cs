@@ -3884,9 +3884,11 @@ namespace Truedat
             // one: the documented upgrade (--store-import, then --store --edges --refresh) otherwise leaves
             // a populated store that the next plain `truedat` would not open, and with store-authoritative
             // scans the catalog and the store then diverge silently.
+            // A verb that rewrites its catalog never takes a library found by its marker, so the store is looked for beside the same catalog.
+            bool byMarker = !(restoreMode || compactMode || prettifyMode || stripSmfmMode || pruneExcludedMode || pruneEntryPaths.Count > 0 || (verifyMode && verifyBackfill));
             if (storePath == null)
             {
-                var probeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _);
+                var probeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _, includeMarkerScan: byMarker);
                 if (probeCatalog != null)
                 {
                     var probe = global::Truedat.Store.StoreLocation.Resolve(null, storeDir, probeCatalog, out _);
@@ -3908,7 +3910,7 @@ namespace Truedat
             // --help resolves nothing: the store block printed its resolution line and the adoption banner above the usage text (MB3 EV3 pass).
             if (!showHelp && (storeVerb || storePath != null))
             {
-                string? storeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var storeRefusal);
+                string? storeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var storeRefusal, includeMarkerScan: byMarker);
                 if (storeRefusal != null) { Console.Error.WriteLine(storeRefusal); Environment.ExitCode = 1; return; }
                 bool storeExplicit = !string.IsNullOrEmpty(storePath);
                 // `--store true` is `--config store true` typed on a scan's command line: it made a store file named "true"
@@ -4218,7 +4220,7 @@ namespace Truedat
                     Environment.ExitCode = QuickVerify.Run(verifyPath, auditLog);
                     return;
                 }
-                if (!File.Exists(verifyPath))
+                if (CatalogArchive.CatalogFiles(verifyPath).Count == 0)
                 {
                     Environment.ExitCode = ReportCatalogNotRead(verifyPath);
                     return;
@@ -4382,7 +4384,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
-                if (!File.Exists(srcCatalog))
+                if (CatalogArchive.CatalogFiles(srcCatalog!).Count == 0)
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {srcCatalog}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
@@ -4417,7 +4419,7 @@ namespace Truedat
                     Environment.ExitCode = 1;
                     return;
                 }
-                if (!File.Exists(srcCatalog))
+                if (CatalogArchive.CatalogFiles(srcCatalog!).Count == 0)
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {srcCatalog}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
@@ -5876,7 +5878,7 @@ namespace Truedat
                         if (fpV1 == null)
                         {
                             Interlocked.Increment(ref hoFailed);
-                            hoErrors.Add($"{filePath}\t{fpErr}");
+                            hoErrors.Add(HashErrorRow(filePath, fpErr ?? ""));
                             Console.Error.WriteLine($"[FAIL] {Path.GetFileName(filePath)}: {fpErr}");
                             return;
                         }
@@ -5894,7 +5896,7 @@ namespace Truedat
                             if (streamSha == null)
                             {
                                 Interlocked.Increment(ref hoFailed);
-                                hoErrors.Add($"{filePath}\t{shaErr}");
+                                hoErrors.Add(HashErrorRow(filePath, shaErr ?? ""));
                                 Console.Error.WriteLine($"[FAIL] {Path.GetFileName(filePath)}: {shaErr}");
                                 return;
                             }
@@ -5917,7 +5919,7 @@ namespace Truedat
                         }
                         catch (Exception ex)
                         {
-                            hoErrors.Add($"{filePath}\toutput-write: {ex.Message}");
+                            hoErrors.Add(HashErrorRow(filePath, "output-write: " + ex.Message));
                             Console.Error.WriteLine($"[FAIL] {Path.GetFileName(filePath)}: output-write {ex.Message}");
                         }
 
@@ -5930,7 +5932,7 @@ namespace Truedat
                     catch (Exception ex)
                     {
                         Interlocked.Increment(ref hoFailed);
-                        hoErrors.Add($"{filePath}\t{ex.Message}");
+                        hoErrors.Add(HashErrorRow(filePath, ex.Message));
                         Console.Error.WriteLine($"[FAIL] {Path.GetFileName(filePath)}: {ex.Message}");
                     }
                 });
@@ -13277,7 +13279,7 @@ namespace Truedat
                     Console.Error.WriteLine($"Error: snapshot failed: the store could not be copied ({ex.Message}); nothing was written. "
                         + "Run it again with --no-store to snapshot the catalog alone.");
                     try { if (stagedStore != null) File.Delete(stagedStore); } catch { }
-                    return 1;
+                    return ExitForCause(ex);
                 }
             }
 
@@ -13301,7 +13303,7 @@ namespace Truedat
             {
                 Console.Error.WriteLine($"Error: snapshot failed: {ex.Message}");
                 try { File.Delete(outPath! + ".tmp"); } catch { }
-                return 1;
+                return CatalogExitFor(ex);
             }
             finally
             {
@@ -13315,10 +13317,11 @@ namespace Truedat
         /// JsonDocument.Parse round-trip re-emitted with a Utf8JsonWriter preserves EVERY
         /// field byte-for-byte in value, including keys truedat does not model, so the
         /// operation is lossless. <paramref name="pretty"/> selects indented vs compact
-        /// output. When <paramref name="outPath"/> is null the source is rewritten IN
-        /// PLACE and a compressed, rotated backup is archived first; when an explicit out
-        /// is given the source is left untouched and no backup is taken. Writes via a temp
-        /// file + AtomicReplace, matching --snapshot / --migrate.
+        /// output. When <paramref name="outPath"/> is null or the catalog itself, the source is
+        /// rewritten IN PLACE and a compressed, rotated backup is archived first; when an explicit
+        /// out is given the source is left untouched and no backup is taken. Writes via a temp
+        /// file + AtomicReplace, matching --snapshot / --migrate. A catalog kept as numbered parts
+        /// has each part rewritten in its place, or is written whole to an explicit out.
         /// NOTE: JsonDocument.Parse materializes the whole file (~2 GB cap) — fine for
         /// current catalogs; a &gt;2 GB streaming reformat is a separate follow-on.
         /// </summary>
@@ -13327,70 +13330,83 @@ namespace Truedat
             Console.WriteLine(pretty ? "=== Prettify Mode ===" : "=== Compact Mode ===");
             Console.WriteLine($"  Catalog: {catalogPath}");
 
-            bool inPlace = string.IsNullOrEmpty(outPath);
+            bool inPlace = string.IsNullOrEmpty(outPath) || string.Equals(Path.GetFullPath(outPath!), Path.GetFullPath(catalogPath), StringComparison.OrdinalIgnoreCase);
             var target = inPlace ? catalogPath : outPath!;
-            long beforeBytes = new FileInfo(catalogPath).Length;
+            var files = CatalogArchive.CatalogFiles(catalogPath);
+            long beforeBytes = files.Sum(f => new FileInfo(f).Length);
 
-            JsonDocument doc;
+            string? whole = null;
             try
-            {
-                var bytes = File.ReadAllBytes(catalogPath);
-                doc = JsonDocument.Parse(bytes);
-            }
-            catch (Exception ex)
-            {
-                Console.Error.WriteLine($"Error: cannot parse catalog: {ex.Message}");
-                return 1;
-            }
-
-            using (doc)
             {
                 // Archive a compressed backup BEFORE any in-place rewrite; an explicit
                 // out leaves the source untouched, so it needs no backup.
-                string? bakPath = null;
                 if (inPlace)
                 {
-                    try { bakPath = BackupCatalogCompressed(catalogPath); }
+                    try { Console.WriteLine($"Backup:  {BackupCatalogCompressed(catalogPath)}"); }
                     catch (Exception ex)
                     {
                         Console.Error.WriteLine($"Error: backup failed, refusing to rewrite in place: {ex.Message}");
-                        return 1;
+                        return CatalogExitFor(ex);
                     }
-                    Console.WriteLine($"Backup:  {bakPath}");
+                }
+                else
+                {
+                    var destDir = Path.GetDirectoryName(Path.GetFullPath(target));
+                    if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir!);
+                    if (files.Count > 1 || !string.Equals(files[0], catalogPath, StringComparison.Ordinal))
+                    {
+                        CatalogArchive.WriteWhole(files, whole = target + ".whole.tmp");
+                        files = new List<string> { whole };
+                    }
                 }
 
-                var destDir = Path.GetDirectoryName(Path.GetFullPath(target));
-                if (!string.IsNullOrEmpty(destDir)) Directory.CreateDirectory(destDir!);
-                var tmp = target + ".reformat.tmp";
-                try { File.Delete(tmp); } catch { }
-                try
+                long afterBytes = 0;
+                foreach (var file in files)
                 {
-                    using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
-                    {
-                        using (var jw = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = pretty }))
-                            WriteElementNormalized(jw, doc.RootElement);
-                        fs.Flush(flushToDisk: true);
-                    }
-                    Program.AtomicReplace(tmp, target);
-                }
-                catch (Exception ex)
-                {
-                    Console.Error.WriteLine($"Error: reformat failed while writing: {ex.Message}");
-                    try { File.Delete(tmp); } catch { }
-                    return 1;
+                    var to = inPlace ? file : target;
+                    ReformatFile(file, to, pretty);
+                    afterBytes += new FileInfo(to).Length;
                 }
 
                 // Only an in-place rewrite touches the live catalog's sidecar; an explicit
                 // out leaves the source (and its .mbxs) untouched, so nothing to regen there.
                 if (inPlace) RegenerateSidecar(target);
 
-                long afterBytes = new FileInfo(target).Length;
                 Console.WriteLine();
                 Console.WriteLine($"Source:  {catalogPath} ({beforeBytes / (1024.0 * 1024.0):F1} MB)");
                 Console.WriteLine($"Output:  {target} ({afterBytes / (1024.0 * 1024.0):F1} MB){(inPlace ? " [in place]" : "")}");
                 return 0;
             }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Error: reformat failed: {ex.Message}");
+                return CatalogExitFor(ex);
+            }
+            finally { if (whole != null) try { File.Delete(whole); } catch { } }
         }
+
+        /// <summary>Writes the JSON in <paramref name="from"/> to <paramref name="to"/>, indented or compact. Whole or not at all.</summary>
+        static void ReformatFile(string from, string to, bool pretty)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(from));
+            var tmp = to + ".reformat.tmp";
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
+                {
+                    using (var jw = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = pretty }))
+                        WriteElementNormalized(jw, doc.RootElement);
+                    fs.Flush(flushToDisk: true);
+                }
+                AtomicReplace(tmp, to);
+            }
+            catch { try { File.Delete(tmp); } catch { } throw; }
+        }
+
+        /// <summary>The exit code for a verb that could not take its catalog: a refusal when the catalog is damaged or a part of it is
+        /// missing, otherwise the cause's own.</summary>
+        static int CatalogExitFor(Exception ex)
+            => ex is JsonException || ex is InvalidDataException || ex is CatalogArchive.BackupRefusedException ? Failure.ExitFor(Failure.Kind.Refused) : ExitForCause(ex);
 
         /// <summary>Recursive copy of a JsonElement that normalizes ONLY the Number token:
         /// integers (fits in long) are written verbatim, and a double is rewritten in its
@@ -13618,7 +13634,7 @@ namespace Truedat
                 filesGeneration = Math.Max(filesGeneration, destComp.Generation);
             global::Truedat.Store.StoreTransfer.RestoreResult restored;
             try { restored = global::Truedat.Store.StoreTransfer.RestoreStore(archivePath, storePath, _keepBackups, filesGeneration, adopt); }
-            catch (global::Truedat.Store.StoreException ex) { return Fail(adopt == null ? "Error: restore refused: " + ex.Message : AdoptRefused(ex.Message), ExitForCause(ex)); }
+            catch (global::Truedat.Store.StoreException ex) { return Fail(adopt == null ? "Error: restore refused: " + ex.Message : AdoptRefused(ex.Message), RefusedExitFor(ex)); }
             catch (Exception ex) { return Fail($"Error: {(adopt == null ? "restore" : "--adopt-store")} failed: {ex.Message}", ExitForCause(ex)); }
             if (adopt != null) PrintAdopted(adopt);
 
@@ -13695,12 +13711,12 @@ namespace Truedat
             catch (Exception ex) when (ex is global::Truedat.Store.StoreException || ex is IOException || ex is UnauthorizedAccessException)
             {
                 Console.Error.WriteLine(AdoptRefused(ex.Message));
-                return 1;
+                return RefusedExitFor(ex);
             }
             if (!dryRun) return RunStoreRestore(adopt.Source, storePath, catalog, adopt: adopt);
 
             try { global::Truedat.Store.StoreTransfer.RestoreStore(adopt.Source, storePath, _keepBackups, 0, adopt, dryRun: true); }
-            catch (Exception ex) { Console.Error.WriteLine(AdoptRefused(ex.Message)); return 1; }
+            catch (Exception ex) { Console.Error.WriteLine(AdoptRefused(ex.Message)); return ex is global::Truedat.Store.StoreException ? RefusedExitFor(ex) : ExitForCause(ex); }
             Console.WriteLine($"--adopt-store --dry-run: {adopt.Source} would become {storePath}");
             PrintAdopted(adopt);
             Console.WriteLine("Nothing was changed.");
@@ -14178,6 +14194,9 @@ namespace Truedat
 
         /// <summary>The exit code for a write that failed: out of disk space, a file held open or not allowed, or 1 for anything else.</summary>
         internal static int ExitForCause(Exception? cause) => Failure.ExitFor(Failure.KindOf(cause) ?? Failure.Kind.Crash);
+
+        /// <summary>The same for a run that stopped before it changed anything: a refusal unless the cause says otherwise.</summary>
+        static int RefusedExitFor(Exception cause) => Failure.ExitFor(Failure.KindOf(cause) ?? Failure.Kind.Refused);
 
         internal static int RunStoreBackedVerb(string hubVerb, string flag, string catalogPath, Func<int> runVerb, string? remapOld = null, string? remapNew = null,
             IReadOnlyDictionary<string, string>? remapSources = null)
@@ -18667,7 +18686,7 @@ namespace Truedat
             if (loadError != null)
             {
                 Console.Error.WriteLine($"Error: the review list at {ledgerPath} could not be read ({loadError}).");
-                return 1;
+                return Failure.ExitFor(Failure.Kind.Refused);
             }
             Console.WriteLine($"Ledger: {ledgerPath}");
 
@@ -18708,10 +18727,10 @@ namespace Truedat
                 Console.WriteLine("Nothing to change.");
                 return 0;
             }
-            if (!SaveReviewLedger(ledger, ledgerPath, out var saveError))
+            if (!SaveReviewLedger(ledger, ledgerPath, out var saveError, out var saveCause))
             {
                 Console.Error.WriteLine($"Error: the review list could not be written ({saveError}).");
-                return 1;
+                return ExitForCause(saveCause);
             }
             Console.WriteLine($"  {changed:N0} record(s) decided; {ledger.NeedsReviewCount:N0} still need you.");
             return 0;
@@ -18762,9 +18781,11 @@ namespace Truedat
         ///
         /// Failure to write a diagnostic must never fail the run that produced it.
         /// </summary>
-        internal static bool SaveReviewLedger(ReviewLedger ledger, string path, out string? error)
+        internal static bool SaveReviewLedger(ReviewLedger ledger, string path, out string? error) => SaveReviewLedger(ledger, path, out error, out _);
+
+        internal static bool SaveReviewLedger(ReviewLedger ledger, string path, out string? error, out Exception? cause)
         {
-            error = null;
+            error = null; cause = null;
             try
             {
                 var dir = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -18778,7 +18799,7 @@ namespace Truedat
             }
             catch (Exception ex)
             {
-                error = ex.Message;
+                error = ex.Message; cause = ex;
                 return false;
             }
         }
@@ -20404,6 +20425,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // Every self-test makes its fixtures under SelfTestTemp.Root. This run first removes what earlier runs left there (unless
             // another truedat is running now — a self-test's fixtures are in the same folder); at the end it removes the folder if empty.
+            var consoleOut = Console.Out;
+            var notRun = new SelfTestTemp.NotRunCounter(consoleOut);
+            Console.SetOut(notRun);
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
@@ -20414,6 +20438,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ScanEndSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
             SafeWriteSelfTest.Run(Assert);
+            VerbExitSelfTest.Run(Assert);
             FlacTailSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
@@ -28569,9 +28594,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // in it is a leak to fix, not to hide — the next run removes it).
             selfTestTemp.Dispose();
 
-            Console.WriteLine(failures == 0
-                ? "All self-tests passed."
-                : $"{failures} self-test(s) FAILED.");
+            Console.SetOut(consoleOut);
+            Console.WriteLine(SelfTestTemp.Ending(failures, notRun.Count));
             return failures == 0 ? 0 : 1;
         }
 
@@ -28832,9 +28856,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
+        /// <summary>One row of the --hash-only error table.</summary>
+        internal static string HashErrorRow(string path, string message)
+            => path + "\t" + string.Join(" ", message.Split(new[] { '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries));
+
         /// <summary>--convert-dir: recursively convert lossless non-FLAC sources under a folder to
         /// a sibling &lt;name&gt;.flac, preserving tags + art. Originals are never touched, existing
-        /// .flac siblings are skipped (idempotent), lossy sources are reported and skipped. --dry-run
+        /// .flac siblings are skipped (idempotent), lossy sources are reported and skipped, and of two
+        /// sources that would become one .flac the second is named and left as it is. --dry-run
         /// prints the plan and writes nothing. Returns 0 unless a conversion errored.</summary>
         static int RunConvertDir(string folder, int compressionLevel, bool dryRun, HashSet<string>? codecFilter = null)
         {
@@ -28905,7 +28934,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return 1;
             }
 
-            int converted = 0, plan = 0, skipExisting = 0, skipLossy = 0, errors = 0;
+            int converted = 0, plan = 0, skipExisting = 0, skipLossy = 0, sameName = 0, errors = 0;
+            var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             KeepAwakePump(workMode: true);
             try
             {
@@ -28924,6 +28954,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         continue;
                     }
                     var outPath = Path.ChangeExtension(f, ".flac");
+                    if (outputs.TryGetValue(outPath, out var first)) { sameName++; Console.WriteLine($"  [not converted] {f}: {Path.GetFileName(first)} beside it takes the name {Path.GetFileName(outPath)}"); continue; }
+                    outputs[outPath] = f;
                     if (File.Exists(outPath)) { skipExisting++; Console.WriteLine($"  [exists] {outPath}"); continue; }
                     if (dryRun) { plan++; Console.WriteLine($"  [would convert] ({codec}) {f}"); continue; }
 
@@ -28939,10 +28971,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             finally { KeepAwakeRelease(); }
 
+            var same = sameName == 0 ? "" : $", {sameName} not converted (another file takes the name)";
             Console.WriteLine();
             Console.WriteLine(dryRun
-                ? $"Dry run: {plan} would convert, {skipExisting} already have .flac, {skipLossy} lossy/other skipped."
-                : $"Done: {converted} converted, {skipExisting} already had .flac, {skipLossy} lossy/other skipped, {errors} errors.");
+                ? $"Dry run: {plan} would convert, {skipExisting} already have .flac{same}, {skipLossy} lossy/other skipped."
+                : $"Done: {converted} converted, {skipExisting} already had .flac{same}, {skipLossy} lossy/other skipped, {errors} errors.");
             return errors > 0 ? 1 : 0;
         }
 
@@ -29695,7 +29728,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     Console.Error.WriteLine($"Error: --clear keeps the ignore decisions in the review list, and {ledgerPath} could not be read ({ledgerErr}). Nothing was changed.");
                     Console.Error.WriteLine("  Fix or move that file and run --clear again, or use --reset, which takes the review list as it is.");
-                    return 1;
+                    return Failure.ExitFor(Failure.Kind.Refused);
                 }
                 carried = ResetCommand.CarriedLedger(verb, before);
             }
@@ -29799,7 +29832,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 Console.Error.WriteLine($"Error: {held} is open in another program or cannot be written, so {verbFlag} did not start. Nothing was changed.");
                 Console.Error.WriteLine($"  {FileLockInfo.Describe(FileLockInfo.TryGetHolders(held))}. Close it and run {verbFlag} again.");
-                return 1;
+                return Failure.ExitFor(Failure.Kind.CannotWrite);
             }
 
             // 7. The confirmation.
@@ -29857,7 +29890,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error: the archive could not be written ({ex.Message}), so nothing was removed.");
-                return 1;
+                return ExitForCause(ex);
             }
             Console.WriteLine($"  Archived {result.Archived:N0} file(s), {Mb(result.Bytes)}  ->  {archive}");
             if (result.NotRemoved.Count > 0)
@@ -29865,17 +29898,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Console.Error.WriteLine($"Error: {result.NotRemoved.Count:N0} file(s) are in the archive but could not be removed, so the scan did not start:");
                 foreach (var f in result.NotRemoved) Console.Error.WriteLine("  " + f);
                 Console.Error.WriteLine("  Remove them and run a scan; the archive already holds them.");
-                return 1;
+                return Failure.ExitFor(Failure.Kind.CannotWrite);
             }
             // 9. --clear: the ignore decisions (read out of the archive above) go back, in a list of the same kind written by the
             //    writer every scan uses.
             if (carried != null)
             {
-                if (!SaveReviewLedger(carried, ledgerPath, out var saveErr))
+                if (!SaveReviewLedger(carried, ledgerPath, out var saveErr, out var saveCause))
                 {
                     Console.Error.WriteLine($"Error: the ignore decisions could not be written back to {ledgerPath} ({saveErr}), so the scan did not start.");
                     Console.Error.WriteLine($"  They are in the archive as review/{ReviewLedger.FileName} (or {ReviewLedger.FileName}); everything else is archived and removed.");
-                    return 1;
+                    return ExitForCause(saveCause);
                 }
                 Console.WriteLine($"  Kept {carried.Count:N0} ignore decision(s) in a new review list: {ledgerPath}");
             }
@@ -31959,7 +31992,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// memory-efficient than Newtonsoft's JObject tree. All data is extracted
         /// into allTracks before the document is disposed.
         /// </summary>
-        static int LoadExistingMoods(string path, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false, bool forDuplicateReport = false)
+        internal static int LoadExistingMoods(string path, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false, bool forDuplicateReport = false)
         {
             // Single catalog present -> today's path (unchanged). INVARIANT: a catalog is EITHER a
             // single mbxmoods.json OR the numbered parts, so a present single file wins outright.
@@ -34360,18 +34393,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>
-        /// Offset of the first FLAC audio frame, or -1 when the file isn't FLAC or
-        /// the metadata chain is malformed. Header-only reads (a few KB + seeks).
-        ///
-        /// Why this exists: TagLibSharp's invariant region for FLAC INCLUDES the
-        /// metadata blocks, so a Vorbis-comment write (MBXHub's embedded mood field,
-        /// any MusicBee retag, Sony SMFM blocks) drifts the "invariant" hash even
-        /// when the audio frames are byte-identical (proven 2026-07-21). Anchoring
-        /// the hashed region at the frames makes FLAC identity genuinely
-        /// tag-edit-resilient, matching what MP3/WMA already had.
-        /// Handles an optional leading ID3v2 tag (seen in the wild on FLAC).
+        /// Where a FLAC file's audio starts and ends: the first frame, and the end of the last one. Start is -1 when the
+        /// file is not FLAC or its metadata chain is malformed. Reads headers only. An ID3v2 tag in front is allowed.
+        /// TagLibSharp's invariant region for FLAC includes the metadata blocks, so a tag write changes a hash taken over
+        /// it although the audio is the same; a hash taken over this region does not change.
         /// </summary>
-        /// <summary>Where a FLAC file's audio starts and ends. Start is -1 when the file is not FLAC.</summary>
         static (long Start, long End) GetFlacAudioRegion(string filePath)
         {
             try

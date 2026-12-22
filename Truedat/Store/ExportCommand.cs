@@ -109,8 +109,9 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 Console.Error.WriteLine("Error: export failed: " + ex.Message);
-                WriteFailed(o, r, result, 1, "export failed: " + ex.Message);
-                return 1;
+                int exit = global::Truedat.Program.ExitForCause(ex);
+                WriteFailed(o, r, result, exit, "export failed: " + ex.Message);
+                return exit;
             }
         }
 

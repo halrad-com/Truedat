@@ -7,7 +7,7 @@ namespace Truedat.Store
     /// <summary>Thrown for store-level refusals that are not SQLite errors (schema newer than the exe, …).</summary>
     internal class StoreException : Exception
     {
-        /// <summary>Process exit code for this refusal: 1 generic, StoreExitCodes.StoreUnavailable (4) when SQLite itself is missing or too old.</summary>
+        /// <summary>Process exit code for this refusal: 1 generic, StoreExitCodes.StoreUnavailable (7) when SQLite itself is missing or too old.</summary>
         public int ExitCode { get; }
         /// <summary>The store has to be rebuilt from its catalog before this build can use it. A caller that knows the run's
         /// catalog and store adds the exact command (<see cref="StoreScan.RebuildAdvice"/>); this message cannot, it knows only the store.</summary>

@@ -43,7 +43,7 @@ namespace Truedat.Store
                 return 0;
             }
             catch (StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); return ex.ExitCode; }
-            catch (Exception ex) { Console.Error.WriteLine("Error: store-vacuum failed: " + ex.Message); return 1; }
+            catch (Exception ex) { Console.Error.WriteLine("Error: store-vacuum failed: " + ex.Message); return global::Truedat.Program.ExitForCause(ex); }
         }
 
         /// <summary>Operator 2026-10-22 ("can we do a vacuum at the end as routine maintenance"): the scan's end-of-run compaction. A plain

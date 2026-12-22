@@ -48,6 +48,14 @@ namespace Truedat
             }
         }
 
+        /// <summary>The kind an exit code stands for; null for 0, for 1 and for a code that is not a failure's.</summary>
+        internal static Kind? KindForExit(int exit)
+        {
+            foreach (Kind k in Enum.GetValues(typeof(Kind)))
+                if (k != Kind.Crash && ExitFor(k) == exit) return k;
+            return null;
+        }
+
         /// <summary>The id in the record's messages: the family, then the kind.</summary>
         internal static string IdFor(Kind kind)
         {
@@ -72,6 +80,8 @@ namespace Truedat
             for (var e = ex; e != null; e = e.InnerException)
             {
                 if (e is UnauthorizedAccessException) return Kind.CannotWrite;
+                // SQLITE_BUSY, SQLITE_LOCKED and SQLITE_READONLY: another program has the store, or its folder cannot be written.
+                if (e is Store.SqliteException s && ((s.ResultCode & 0xFF) == 5 || (s.ResultCode & 0xFF) == 6 || (s.ResultCode & 0xFF) == 8)) return Kind.CannotWrite;
                 int win32 = e.HResult & 0xFFFF;
                 if ((e.HResult & unchecked((int)0xFFFF0000)) == unchecked((int)0x80070000)
                     && (win32 == 5 || win32 == 19 || win32 == 32 || win32 == 33 || win32 == 1224))

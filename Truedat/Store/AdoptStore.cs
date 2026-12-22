@@ -61,7 +61,7 @@ namespace Truedat.Store
             // kept of this one, take as long as the store is big.
             if (File.Exists(here))
                 try { using (new FileStream(here, FileMode.Open, FileAccess.Read, FileShare.None)) { } }
-                catch (Exception ex) when (Program.IsSharingViolation(ex)) { return $"{here} is in use: close MBXHub, or whatever else has it open, and try again"; }
+                catch (Exception ex) when (Program.IsSharingViolation(ex)) { throw new StoreException($"{here} is in use: close MBXHub, or whatever else has it open, and try again", ex); }
                 catch (Exception) { }
             return Unfolded();
         }

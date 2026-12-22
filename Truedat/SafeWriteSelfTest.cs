@@ -39,7 +39,7 @@ namespace Truedat
             Features = new TrackFeatures { Title = "T", Bpm = 100 },
         };
 
-        static global::Truedat.Store.ImportReport Put(string store, string[] paths, string[]? gone = null, List<global::Truedat.Store.ScanFailure>? failures = null)
+        internal static global::Truedat.Store.ImportReport Put(string store, string[] paths, string[]? gone = null, List<global::Truedat.Store.ScanFailure>? failures = null)
         {
             var d = new Dictionary<string, TrackEntry>(PathComparer.Instance);
             foreach (var p in paths) { d[p] = Entry(); d[p].AudioStreamSha256 = p.Length.ToString("x").PadLeft(64, '0'); }
@@ -95,18 +95,22 @@ namespace Truedat
             if (!File.Exists(ffmpeg)) { Console.WriteLine("  NOT RUN  safe: conversion needs ffmpeg.exe beside the test binary"); return; }
             string bad = Path.Combine(dir, "bad.wav"), good = Path.Combine(dir, "good.wav"), there = Path.Combine(dir, "there.flac"), made = Path.Combine(dir, "made.flac");
             File.WriteAllText(bad, "not audio"); File.WriteAllText(there, "kept");
-            using (var w = new BinaryWriter(File.Create(good)))
-            {
-                w.Write(0x46464952); w.Write(36 + 88200); w.Write(0x45564157); w.Write(0x20746d66); w.Write(16);
-                w.Write((short)1); w.Write((short)1); w.Write(44100); w.Write(88200); w.Write((short)2); w.Write((short)16); w.Write(0x61746164); w.Write(88200);
-                for (int i = 0; i < 44100; i++) w.Write((short)(6000 * Math.Sin(i * 0.06)));
-            }
+            WriteTone(good);
             int rc = Program.ConvertToFlac(ffmpeg, bad, there, 5);
             assert(rc != 0 && File.ReadAllText(there) == "kept", $"safe: a conversion that fails leaves the file that has its name (exit {rc}, still there: {File.Exists(there)})");
             rc = Program.ConvertToFlac(ffmpeg, good, made, 5);
             assert(rc == 0 && File.Exists(made) && File.ReadAllBytes(made).Take(4).SequenceEqual(new byte[] { 0x66, 0x4C, 0x61, 0x43 }), $"safe: one that works leaves a FLAC file (exit {rc})");
             var left = Directory.GetFiles(dir, "*.flac*").Select(f => Path.GetFileName(f)!).OrderBy(n => n).ToList();
             assert(left.SequenceEqual(new[] { "made.flac", "there.flac" }), $"safe: and nothing else ({string.Join(" ", left)})");
+        }
+
+        /// <summary>One second of a tone, mono, 16 bits, 44.1 kHz.</summary>
+        internal static void WriteTone(string path)
+        {
+            using var w = new BinaryWriter(File.Create(path));
+            w.Write(0x46464952); w.Write(36 + 88200); w.Write(0x45564157); w.Write(0x20746d66); w.Write(16);
+            w.Write((short)1); w.Write((short)1); w.Write(44100); w.Write(88200); w.Write((short)2); w.Write((short)16); w.Write(0x61746164); w.Write(88200);
+            for (int i = 0; i < 44100; i++) w.Write((short)(6000 * Math.Sin(i * 0.06)));
         }
 
         static void Synthesize(Action<bool, string> assert, string dir)

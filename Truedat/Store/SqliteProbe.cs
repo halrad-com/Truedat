@@ -19,7 +19,7 @@ namespace Truedat.Store
     internal static class StoreExitCodes
     {
         /// <summary>Store cannot be opened (SQLite missing / wrong bitness / too old). 1 = generic, 3 = unreachable root.</summary>
-        internal const int StoreUnavailable = 4;
+        internal const int StoreUnavailable = 7;
     }
 
     /// <summary>The open guard (operator, 2026-10-11: "handle if not found, just in case"). Every

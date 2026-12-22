@@ -245,31 +245,38 @@ namespace Truedat
             return catalogName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>A pin that holds a split catalog restores as ONE catalog: the parts' track objects stitched in part order (a later part
-        /// wins a repeated path, as the reader does), under the first part's header. Streaming per part; the merged track set is held once.</summary>
-        static void MergeCatalogParts(IReadOnlyList<ZipArchiveEntry> parts, Stream dest)
+        /// <summary>A catalog kept as numbered parts, as ONE catalog: the parts' track objects stitched in part order (a later part wins a
+        /// repeated path, as the reader does), under the first part's header with the count of them all. Streaming per part; the merged
+        /// track set is held once. Parts that hold fewer tracks than they declare are refused: one is missing.</summary>
+        internal static void MergeCatalogParts(IEnumerable<Func<Stream>> parts, Stream dest)
         {
             var docs = new List<JsonDocument>();
             try
             {
                 var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-                foreach (var p in parts) { using var es = p.Open(); docs.Add(JsonDocument.Parse(es, docOptions)); }
+                foreach (var open in parts) { using var es = open(); docs.Add(JsonDocument.Parse(es, docOptions)); }
                 var tracks = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+                long read = 0;
                 var order = new List<string>();
                 foreach (var d in docs)
                 {
                     if (d.RootElement.ValueKind != JsonValueKind.Object || !d.RootElement.TryGetProperty("tracks", out var t) || t.ValueKind != JsonValueKind.Object) continue;
                     foreach (var prop in t.EnumerateObject())
                     {
+                        read++;
                         if (!tracks.ContainsKey(prop.Name)) order.Add(prop.Name);
                         tracks[prop.Name] = prop.Value;
                     }
                 }
+                bool header = docs.Count > 0 && docs[0].RootElement.ValueKind == JsonValueKind.Object;
+                if (header && docs[0].RootElement.TryGetProperty("totalTrackCount", out var total) && total.TryGetInt64(out var declared) && read < declared)
+                    throw new InvalidDataException($"the catalog's numbered parts hold {read:N0} of its {declared:N0} tracks, so a part is missing");
                 using var jw = new Utf8JsonWriter(dest);
                 jw.WriteStartObject();
-                if (docs.Count > 0 && docs[0].RootElement.ValueKind == JsonValueKind.Object)
+                if (header)
                     foreach (var prop in docs[0].RootElement.EnumerateObject())
-                        if (!prop.NameEquals("tracks")) prop.WriteTo(jw);
+                        if (!prop.NameEquals("tracks") && !prop.NameEquals("trackCount") && !prop.NameEquals("totalTrackCount") && !prop.NameEquals("partIndex")) prop.WriteTo(jw);
+                jw.WriteNumber("trackCount", order.Count);
                 jw.WritePropertyName("tracks");
                 jw.WriteStartObject();
                 foreach (var name in order) { jw.WritePropertyName(name); tracks[name].WriteTo(jw); }
@@ -442,7 +449,7 @@ namespace Truedat
                         var found = LocateCatalog(zip, candidates)
                             ?? throw new InvalidDataException($"{archivePath} holds no catalog (looked for {string.Join(", ", candidates)} and their numbered parts)");
                         // A pinned or retired split catalog: <name>.json.1, .3, … — restored as one catalog.
-                        if (found.Parts) { MergeCatalogParts(found.Entries, dest); break; }
+                        if (found.Parts) { MergeCatalogParts(found.Entries.Select(e => (Func<Stream>)e.Open), dest); break; }
                         using var es = found.Entries[0].Open();
                         es.CopyTo(dest);
                     }
@@ -533,6 +540,13 @@ namespace Truedat
             return null;
         }
 
+        /// <summary>A catalog kept as numbered parts, written whole to <paramref name="tmp"/>.</summary>
+        internal static void WriteWhole(IEnumerable<string> parts, string tmp)
+        {
+            using var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
+            MergeCatalogParts(parts.Select(p => (Func<Stream>)(() => new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))), fs);
+        }
+
         internal readonly struct SnapshotInfo
         {
             internal SnapshotInfo(int? trackCount, string contentSha256, long catalogBytes)
@@ -554,6 +568,15 @@ namespace Truedat
         /// Read-only over the live catalog. Returns the computed manifest facts.</summary>
         internal static SnapshotInfo WriteSnapshot(string catalogPath, string? excludePath, string outPath, string toolVersion,
             StoreMember? store = null)
+        {
+            var files = CatalogFiles(catalogPath);
+            if (files.Count == 0 || string.Equals(files[0], catalogPath, StringComparison.Ordinal)) return WriteSnapshotOf(catalogPath, excludePath, outPath, toolVersion, store);
+            var whole = outPath + ".catalog.tmp";
+            try { WriteWhole(files, whole); return WriteSnapshotOf(whole, excludePath, outPath, toolVersion, store); }
+            finally { try { File.Delete(whole); } catch { } }
+        }
+
+        static SnapshotInfo WriteSnapshotOf(string catalogPath, string? excludePath, string outPath, string toolVersion, StoreMember? store)
         {
             var tmp = outPath + ".tmp";
             try { File.Delete(tmp); } catch { }

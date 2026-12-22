@@ -245,7 +245,7 @@ namespace Truedat.Store
                 assert(StoreTransfer.ArchiveContainsStore(bad), "setup: the bad archive does carry a file named like a store");
                 int exit;
                 using (StoreLog.Quiet()) exit = Program.RunStoreRestore(bad, store, catalog);
-                assert(exit == 1, $"damaged store: refused with exit 1 ({exit})");
+                assert(exit == 2, $"damaged store: refused with exit 2 ({exit})");
                 assert(StoreTransfer.Sha256File(store) == liveSha, "damaged store: the live store is byte-identical — nothing was replaced");
                 assert(Directory.GetFiles(d.Root, Path.GetFileName(store) + ".bak.*").Length == 0, "damaged store: no backup was churned");
                 assert(!File.Exists(store + ".restore.tmp"), "damaged store: no staging file left behind");
@@ -283,7 +283,7 @@ namespace Truedat.Store
                 int exit = -1; string? thrown = null;
                 try { using (StoreLog.Quiet()) exit = Program.RunStoreRestore(poison, store, catalog); }
                 catch (Exception ex) { thrown = ex.GetType().Name + ": " + ex.Message; }
-                assert(exit == 1 && thrown == null, $"unopenable candidate: refused with exit 1, no exception escapes (exit {exit}{(thrown != null ? ", threw " + thrown : "")})");
+                assert(exit == 2 && thrown == null, $"unopenable candidate: refused with exit 2, no exception escapes (exit {exit}{(thrown != null ? ", threw " + thrown : "")})");
                 assert(StoreTransfer.Sha256File(store) == liveSha, "unopenable candidate: the working store is byte-identical — nothing was replaced");
                 assert(Directory.GetFiles(d.Root, Path.GetFileName(store) + ".bak.*").Length == 0 && Directory.GetFiles(d.Root, "*.restore.tmp*").Length == 0,
                     $"unopenable candidate: no backup churned, no staging file or staging-side migration backup left behind ({string.Join(", ", Directory.GetFiles(d.Root).Select(Path.GetFileName))})");
