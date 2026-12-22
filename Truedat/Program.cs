@@ -20457,6 +20457,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             AiffHashSelfTest.Run(Assert);
             OggHashSelfTest.Run(Assert);
             GeneratedSelfTest.Run(Assert);                           // generated cases: the duplicate keeper, a catalog read back, the audio hash under tag edits
+            GeneratedMergeSelfTest.Run(Assert);                      // generated cases: merges, with a store and with none
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
