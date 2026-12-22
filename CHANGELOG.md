@@ -20,6 +20,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - `--purge` says when the config will write the capture again and how to keep it off. For SMFM it gives `truedat --config no-smfm true`.
 - `--paths` with a command that changes files is refused (exit 2) and changes nothing.
 - On the duplicate review page, choosing one folder and then another keeps the second folder's copies.
+- The audio hash for AIFF, Ogg Vorbis and Opus files is persistent after tag changes.
 
 ## [0.5.5.5-EV4] — 2026-12-19
 
