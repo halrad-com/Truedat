@@ -6250,6 +6250,22 @@ namespace Truedat
                 // rows. Exit code carries the failure out to the caller.
                 int flSourceLost = 0;
                 string flSourceLostDetail = "";
+                void LoseListSource(string file, string why)
+                {
+                    if (Interlocked.Exchange(ref flSourceLost, 1) != 0) return;
+                    flSourceLostDetail = $"{ReachabilityRoot(file)} stopped answering ({why}); first seen at {file}";
+                    Console.Error.WriteLine();
+                    Console.Error.WriteLine("STOPPING: the source became unreachable.");
+                    Console.Error.WriteLine($"  {flSourceLostDetail}");
+                    Console.Error.WriteLine("  Remaining paths are NOT recorded as missing — re-run once it is back.");
+                }
+                // A file that failed because its drive went away is not a failed file: it is left for the next run.
+                bool SourceWentAway(string file)
+                {
+                    if (JudgeFailure(false, file, ProbeForFailure, out var why) != TrackFailure.SourceLost) return false;
+                    LoseListSource(file, why);
+                    return true;
+                }
 
                 // ONE checkpoint for the periodic save and for a stop (ScanStop), as in MoodsMode. This mode has no Ctrl+C prompt, so
                 // Ctrl+C saves first and then ends the process as it always did.
@@ -6368,14 +6384,7 @@ namespace Truedat
                         // ROOT first; a healthy root always answers.
                         if (!ProbeRootReachable(ReachabilityRoot(filePath), out var flWhyDown))
                         {
-                            if (Interlocked.Exchange(ref flSourceLost, 1) == 0)
-                            {
-                                flSourceLostDetail = $"{ReachabilityRoot(filePath)} stopped answering ({flWhyDown}); first seen at {filePath}";
-                                Console.Error.WriteLine();
-                                Console.Error.WriteLine("STOPPING: the source became unreachable.");
-                                Console.Error.WriteLine($"  {flSourceLostDetail}");
-                                Console.Error.WriteLine("  Remaining paths are NOT recorded as missing — re-run once it is back.");
-                            }
+                            LoseListSource(filePath, flWhyDown);
                             return;
                         }
                         // Missing is a structural skip, not an analysis failure (M6): ledger it
@@ -6664,6 +6673,12 @@ namespace Truedat
                         var bitUsage = flResults.BitUsage;
                         var flSmfmResult = flResults.Smfm;
 
+                        if (!flAttempt.Ok && SourceWentAway(filePath))
+                        {
+                            if (_storePath != null) global::Truedat.Store.ScanSink.Discard(flStagedSrc!.Path);
+                            return;
+                        }
+
                         if (features == null)
                         {
                             Interlocked.Increment(ref flFailed); global::Truedat.Store.StoreResult.List?.Failed(filePath, flResults.EssentiaError ?? "analysis failed");
@@ -6752,6 +6767,7 @@ namespace Truedat
                         if (!string.IsNullOrEmpty(analyzeFileMoods))
                             flPeriodicSave.AfterAnalysis(flCheckpoint);
                     }
+                    catch (Exception) when (SourceWentAway(filePath)) { }
                     catch (Exception ex)
                     {
                         Interlocked.Increment(ref flFailed); global::Truedat.Store.StoreResult.List?.Failed(filePath, ex.Message);
@@ -7561,6 +7577,27 @@ namespace Truedat
             // missing file (re-probe its ROOT; a healthy root always answers) and stopped there.
             int scanSourceLost = 0;
             string scanSourceLostDetail = "";
+            void LoseScanSource(string location, string why)
+            {
+                if (Interlocked.Exchange(ref scanSourceLost, 1) != 0) return;
+                scanSourceLostDetail = $"{ReachabilityRoot(location)} stopped answering ({why}); first seen at {location}";
+                Console.WriteLine();
+                Console.WriteLine("STOPPING: the library became unreachable mid-scan.");
+                Console.WriteLine($"  {scanSourceLostDetail}");
+                Console.WriteLine("  Remaining tracks are NOT recorded as missing — re-run once it is back.");
+                cts.Cancel();
+            }
+            // A track that failed because the scan was stopping, or because its drive went away, says nothing about the track:
+            // it is not counted or recorded, and the next scan takes it. The row it gets in the outcome table, or null for a failure.
+            string? NotTheTracksFault(string location)
+            {
+                switch (JudgeFailure(cts.IsCancellationRequested, location, ProbeForFailure, out var why))
+                {
+                    case TrackFailure.Stopped: return Volatile.Read(ref scanSourceLost) != 0 ? "source lost" : "stopped";
+                    case TrackFailure.SourceLost: LoseScanSource(location, why); return "source lost";
+                    default: return null;
+                }
+            }
             // Ctrl+C. The first one shuts the door (_admission) so workers wait before
             // their next track, drains the in-flight ones,
             // prints the summary on a settled state, then prompts Exit/Continue; a
@@ -7904,15 +7941,7 @@ namespace Truedat
                             // would be a lie, and the thousands behind it would be lies too.
                             if (!ProbeRootReachable(ReachabilityRoot(t.Location), out var scanWhyDown))
                             {
-                                if (Interlocked.Exchange(ref scanSourceLost, 1) == 0)
-                                {
-                                    scanSourceLostDetail = $"{ReachabilityRoot(t.Location)} stopped answering ({scanWhyDown}); first seen at {t.Location}";
-                                    Console.WriteLine();
-                                    Console.WriteLine("STOPPING: the library became unreachable mid-scan.");
-                                    Console.WriteLine($"  {scanSourceLostDetail}");
-                                    Console.WriteLine("  Remaining tracks are NOT recorded as missing — re-run once it is back.");
-                                    cts.Cancel();
-                                }
+                                LoseScanSource(t.Location, scanWhyDown);
                                 // Its own row: it is not a failure (nothing counts it as one, nothing ledgers it), and under the
                                 // "failed" default it inflated that row past the headline Failed count.
                                 trackClass = "source lost";
@@ -8316,6 +8345,13 @@ namespace Truedat
                         var smfmResult = msResults.Smfm;
                         var analyzeDuration = msResults.AnalyzeDuration;
 
+                        if (!msAttempt.Ok && NotTheTracksFault(t.Location) is string msEnded)
+                        {
+                            trackClass = msEnded;
+                            if (_storePath != null) global::Truedat.Store.ScanSink.Discard(msStagedSrc!.Path);
+                            return;
+                        }
+
                         if (feat == null)
                         {
                             var err = msResults.EssentiaError ?? "Unknown error";
@@ -8428,6 +8464,10 @@ namespace Truedat
                         // T1 (2026-07-30): TryEnter + skip, not lock — the rule and its reasons live in PeriodicSave, now shared
                         // with --file-list / --folder (T18 defect 1).
                         periodicSave.AfterAnalysis(checkpoint);
+                    }
+                    catch (Exception) when (NotTheTracksFault(t.Location) is string ended)
+                    {
+                        trackClass = ended;
                     }
                     catch (Exception ex)
                     {
@@ -8867,7 +8907,8 @@ namespace Truedat
             }
 
             if (_fixupAfterScan)
-                RunPostScanFixup(xmlPath, moodsPath, chunkTotal);
+                RunPostScanFixup(xmlPath, moodsPath, chunkTotal, finished: !wasCancelled && Volatile.Read(ref controlStopRequested) == 0
+                    && Volatile.Read(ref scanSourceLost) == 0 && !SaveFailed(finalWrites, checkpointFailure));
         }
 
         /// <summary>
@@ -8890,7 +8931,45 @@ namespace Truedat
         /// own copy, so concurrent shards would silently drop each other's work — the same
         /// reason --backfill already warns that shards must run sequentially.
         /// </summary>
-        internal enum PostScanFixup { Run, SkipChunked, SkipNoLibrary }
+        internal enum PostScanFixup { Run, SkipChunked, SkipNoLibrary, SkipUnfinished }
+
+        /// <summary>The command line of the fixup a scan starts: the same library, store and settings the scan had. The config
+        /// file is read by the fixup itself, unless the scan was told not to.</summary>
+        internal static string PostScanFixupArguments(string xmlPath, string moodsPath, string? store, bool noStore, bool noConfig, bool noPublish, bool fileMd5, int keepBackups)
+        {
+            var a = new List<string>();
+            if (noConfig) a.Add("--no-config");
+            a.Add("--fixup " + PathHelper.QuoteArg(xmlPath));
+            a.Add("--moods " + PathHelper.QuoteArg(moodsPath));
+            if (store != null) a.Add("--store " + PathHelper.QuoteArg(store));
+            else if (noStore) a.Add("--no-store");
+            if (noPublish) a.Add("--no-publish");
+            if (fileMd5) a.Add("--file-md5");
+            a.Add("--keep-backups " + keepBackups.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return string.Join(" ", a);
+        }
+
+        /// <summary>A scan that ended with a failure keeps its own code; the fixup's counts only after a scan that worked.</summary>
+        internal static int ExitAfterFixup(int scan, int fixup) => scan != 0 ? scan : fixup;
+
+        /// <summary>What a track that could not be analyzed says: the track failed, the scan was being stopped, or the drive it
+        /// is on has gone. Only the first is recorded, because a recorded failure is not tried again.</summary>
+        internal enum TrackFailure { Failed, Stopped, SourceLost }
+
+        internal static TrackFailure JudgeFailure(bool stopping, string path, Func<string, (bool Up, string Why)> probe, out string why)
+        {
+            why = "";
+            if (stopping) return TrackFailure.Stopped;
+            var (up, reason) = probe(ReachabilityRoot(path));
+            if (up) return TrackFailure.Failed;
+            why = reason;
+            return TrackFailure.SourceLost;
+        }
+
+        static (bool Up, string Why) ProbeForFailure(string root) => (ProbeRootReachable(root, out var why), why);
+
+        /// <summary>Config <c>store false</c> is the default for a library with no store. A store named for this run is made.</summary>
+        internal static bool ConfigForbidsNewStore(bool configStoreOff, bool storeNamed) => configStoreOff && !storeNamed;
 
         /// <summary>
         /// Whether a finished scan should hand off to --fixup. Pure, and extracted from
@@ -8903,17 +8982,18 @@ namespace Truedat
         /// so concurrent shards would silently drop each other's work; and with no library
         /// XML there is nothing to reconcile against.
         /// </summary>
-        internal static PostScanFixup DecidePostScanFixup(int chunkTotal, string? xmlPath)
+        internal static PostScanFixup DecidePostScanFixup(int chunkTotal, string? xmlPath, bool finished = true)
         {
             if (chunkTotal > 0) return PostScanFixup.SkipChunked;
             if (string.IsNullOrEmpty(xmlPath)) return PostScanFixup.SkipNoLibrary;
+            if (!finished) return PostScanFixup.SkipUnfinished;
             return PostScanFixup.Run;
         }
 
-        static void RunPostScanFixup(string? xmlPath, string moodsPath, int chunkTotal)
+        static void RunPostScanFixup(string? xmlPath, string moodsPath, int chunkTotal, bool finished)
         {
             Console.WriteLine();
-            var decision = DecidePostScanFixup(chunkTotal, xmlPath);
+            var decision = DecidePostScanFixup(chunkTotal, xmlPath, finished);
             if (decision == PostScanFixup.SkipChunked)
             {
                 Console.WriteLine("Skipping post-scan fixup: --chunk shards each rewrite the whole catalog.");
@@ -8925,10 +9005,17 @@ namespace Truedat
                 Console.WriteLine("Skipping post-scan fixup: no library XML was resolved for this run.");
                 return;
             }
+            if (decision == PostScanFixup.SkipUnfinished)
+            {
+                Console.WriteLine("Skipping post-scan fixup: this scan did not finish. It runs after the next one that does.");
+                return;
+            }
 
             string exe = Process.GetCurrentProcess().MainModule?.FileName ?? "truedat.exe";
             Console.WriteLine("=== Post-scan fixup ===");
-            Console.WriteLine($"  {Path.GetFileName(exe)} --fixup \"{xmlPath}\" --moods \"{moodsPath}\"");
+            string fixupArguments = PostScanFixupArguments(xmlPath!, moodsPath, _storePath, _noStoreTyped, _noConfigGiven,
+                global::Truedat.Store.StoreScan.PublishOff, _fileMd5Enabled, _keepBackups);
+            Console.WriteLine($"  {Path.GetFileName(exe)} {fixupArguments}");
             Console.WriteLine("  (separate process: fixup loads the whole catalog again, and doing that");
             Console.WriteLine("   inside a finished scan stacks it on memory the scan still holds)");
             Console.WriteLine();
@@ -8940,7 +9027,7 @@ namespace Truedat
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
-                psi.Arguments = $"--fixup {PathHelper.QuoteArg(xmlPath!)} --moods {PathHelper.QuoteArg(moodsPath)}";
+                psi.Arguments = fixupArguments;
                 ReleaseLibrary();   // the scan is over, and the fixup takes the library for itself
                 using var proc = Process.Start(psi);
                 if (proc == null) { Console.Error.WriteLine("Post-scan fixup: could not start truedat."); Environment.ExitCode = 1; return; }
@@ -8951,7 +9038,7 @@ namespace Truedat
                     // library root was unreachable, which is precisely the case an operator
                     // must not read as "reconciled".
                     Console.Error.WriteLine($"Post-scan fixup exited {proc.ExitCode} — the catalog was NOT reconciled.");
-                    Environment.ExitCode = proc.ExitCode;
+                    Environment.ExitCode = ExitAfterFixup(Environment.ExitCode, proc.ExitCode);
                 }
             }
             catch (Exception ex)
@@ -9599,11 +9686,23 @@ namespace Truedat
                     bool isFolder = entry is DirectoryInfo;
                     if (isFolder && selectedRoots.Contains(global::Truedat.Store.CanonicalPath.Root(entry.FullName))) continue;
                     var why = PassOverReason(entry.Name, entry.Attributes, isFolder);
+                    if (why == null && isFolder && (entry.Attributes & FileAttributes.ReparsePoint) != 0 && LeadsBackUp(entry.FullName))
+                        why = "link to a folder it is inside";
                     if (why != null) passOver(entry.FullName, isFolder, why);
                     else if (isFolder) pending.Push((DirectoryInfo)entry);
                     else yield return entry.FullName;
                 }
             }
+        }
+
+        /// <summary>Whether a linked folder leads to one of the folders it is inside. Following it would walk the same files
+        /// again, one level deeper each time.</summary>
+        static bool LeadsBackUp(string link)
+        {
+            if (!WorkFolder.TryIdentity(PathForFileIO(link), out var target)) return false;
+            for (var up = Path.GetDirectoryName(link); !string.IsNullOrEmpty(up); up = Path.GetDirectoryName(up))
+                if (WorkFolder.TryIdentity(PathForFileIO(up!), out var id) && id.Equals(target)) return true;
+            return false;
         }
 
         /// <summary>The volume/share root used to probe library reachability before a
@@ -20244,6 +20343,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             MissingFileSelfTest.Run(Assert);
             TagReadSelfTest.Run(Assert);
             SameFileSelfTest.Run(Assert);
+            ScanEndSelfTest.Run(Assert);
             RestoreSelfTest.Run(Assert);
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
@@ -29727,6 +29827,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return seed;
         }
 
+        /// <summary>Whether a catalog has tracks to seed a store from. One that lists none leaves the store to start empty. Only a
+        /// small file is read to find out: a catalog of any size lists something.</summary>
+        internal static bool CatalogListsTracks(string catalogPath)
+        {
+            long bytes = global::Truedat.CatalogArchive.CatalogFiles(catalogPath).Sum(f => new FileInfo(f).Length);
+            if (bytes == 0 || bytes > 65536) return bytes > 0;
+            return LoadExistingMoodsForStore(catalogPath, new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance)) > 0;
+        }
+
+        /// <summary>The store could not be made: the scan goes on as one that has none.</summary>
+        static SeedResult ScanWithoutStore()
+        {
+            _storePath = null;
+            global::Truedat.Store.ScanSink.StoreDirectory = null;
+            if (_edgesFromConfig) _stageOpts.Edges = false;
+            return SeedResult.NoStore;
+        }
+
         static SeedResult SettleDefaultStore(string? catalogPath, bool chunked, bool audit)
         {
             if (catalogPath == null) return SeedResult.NoStore;
@@ -29741,7 +29859,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 derived = global::Truedat.Store.StoreLocation.Resolve(null, _storeDirOpt, catalogPath, out _);
                 storePath = _storePath ?? derived;
             }
-            catch (Exception ex) { Console.WriteLine($"  Store:      not created ({ex.Message}); this scan runs without it"); return SeedResult.NoStore; }
+            catch (Exception ex) { Console.WriteLine($"  Store:      not created ({ex.Message}); this scan runs without it"); return ScanWithoutStore(); }
 
             // The arg block resolved the store BEFORE the library was discovered — ResolveITunesXml does not run until the scan
             // sets up — so when nothing NAMED a store its catalog was ProbeCatalogBesideExe's guess. That probe looks for
@@ -29775,18 +29893,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return SeedResult.StoreInForce;
             }
 
-            if (_storePath == null || !ShouldCreateDefaultStore(File.Exists(storePath), _noStoreTyped, ConfigSaysOff("store"), hasCatalogTarget: true))
+            // A store path is set here only by this run's command line or by config `store true`.
+            if (_storePath == null || !ShouldCreateDefaultStore(File.Exists(storePath), _noStoreTyped,
+                    ConfigForbidsNewStore(ConfigSaysOff("store"), storeNamed: _storePath != null), hasCatalogTarget: true))
                 return SeedResult.NoStore;
 
             var probe = global::Truedat.Store.SqliteProbe.Probe();
             if (!probe.Ok)
             {
                 Console.WriteLine($"  Store:      not created — {probe.Message} This scan runs without it.");
-                return SeedResult.NoStore;
+                return ScanWithoutStore();
             }
 
             // A split catalog (numbered parts, no single file) is a catalog too: seed it, pin every part (codex 2026-10-25).
-            bool catalogHasEntries = global::Truedat.CatalogArchive.CatalogFiles(catalogPath).Any(f => new FileInfo(f).Length > 0);
+            bool catalogHasEntries = CatalogListsTracks(catalogPath);
             if (catalogHasEntries)
             {
                 Console.WriteLine($"  Store:      none yet — seeding {storePath} from the catalog (no audio read)");
@@ -29830,7 +29950,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Console.WriteLine(publishFailure != null
                         ? $"  Store:      seeded, but the catalog could not be published from it ({publishFailure}); this scan runs without a store"
                         : "  Store:      seeding did not complete; this scan runs without a store (truedat --store-import shows why)");
-                    return SeedResult.NoStore;
+                    return ScanWithoutStore();
                 }
                 Console.WriteLine("              tracks already in the catalog get edges with truedat --refresh (a re-analysis, so opt-in)");
             }

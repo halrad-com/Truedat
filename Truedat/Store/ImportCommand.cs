@@ -280,6 +280,9 @@ namespace Truedat.Store
                             if (rf == null) continue;
                             CanonicalPath.Split(rf.Value.Path, path, out _, out var canon);
                             var loc = d.FindLocation(rf.Value.Id, canon, out _);
+                            // A file renamed to another Unicode spelling of its name moved to the same location, which already
+                            // carries the new spelling.
+                            if (loc != null && d.LocationIsSpelledOtherwise(loc.Value, path)) continue;
                             if (loc != null && d.RetireLocation(loc.Value, now)) { r.Retired++; r.VisibleChanges++; }
                         }
                     };

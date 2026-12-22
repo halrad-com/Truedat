@@ -91,7 +91,7 @@ namespace Truedat
             new Setting { Key = "keep-runs",       Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "0", Help = "scan runs kept per track in the store (0 = all)" },
             new Setting { Key = "keep-backups",    Kind = Kind.Int,  Min = 0, Max = 10000,   Default = "1", Help = "backups of the catalog and of the store kept (0 = all)" },
             new Setting { Key = "long-track-mins", Kind = Kind.Int,  Min = 1, Max = 10000,   Default = "30", Help = "minutes that count as a long track" },
-            new Setting { Key = "max-duration",    Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "48000", Help = "skip tracks longer than this (s)" },
+            new Setting { Key = "max-duration",    Kind = Kind.Int,  Min = 1, Max = 1000000, Default = "48000", Help = "skip tracks longer than this (s)" },
             new Setting { Key = "stage-dir",       Kind = Kind.Text, Default = "%TEMP%\\.truedat-stage", Help = "where staged copies go" },
             // A directory, not a target: it says WHERE store files live (<dir>\<library-id>\truedat.db),
             // never WHICH store a run uses — that is still derived from the catalog the run is pointed at.
@@ -230,6 +230,7 @@ namespace Truedat
                     if (prop.Value.ValueKind != JsonValueKind.String) { why = "must be a string"; return false; }
                     var s = prop.Value.GetString() ?? "";
                     if (s.Trim().Length == 0) { why = "must not be empty"; return false; }
+                    if (!TextIsUsable(setting, s, out why)) return false;
                     value = s;
                     return true;
             }
@@ -338,9 +339,19 @@ namespace Truedat
 
                 default:
                     if (raw.Length == 0) { why = "must not be empty"; return false; }
+                    if (!TextIsUsable(setting, raw, out why)) return false;
                     normalized = raw;
                     return true;
             }
+        }
+
+        /// <summary>Text the run itself would refuse is refused here, before it is saved.</summary>
+        static bool TextIsUsable(Setting setting, string value, out string why)
+        {
+            why = "";
+            if (setting.Key != "lyrics-files" || TagMining.TryParseLyricsFiles(value, out _, out var error)) return true;
+            why = error!;
+            return false;
         }
 
         internal static Setting? Find(string key)

@@ -586,6 +586,16 @@ namespace Truedat.Store
             return present;
         }
 
+        /// <summary>Whether a location's file name is the same name as this path's in another Unicode spelling (composed or
+        /// decomposed), ignoring case.</summary>
+        internal bool LocationIsSpelledOtherwise(long locationId, string path)
+        {
+            var held = Row("SELECT display_path FROM track_location WHERE id = ?;", s => s.GetString(0), null, locationId);
+            if (held == null) return false;
+            bool Same(string a, string b) => string.Equals(a.Replace('/', '\\'), b.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
+            return !Same(held, path) && Same(held.Normalize(System.Text.NormalizationForm.FormC), path.Normalize(System.Text.NormalizationForm.FormC));
+        }
+
         internal string? LocationLastModified(long locationId)
             => Row("SELECT last_modified_utc FROM track_location WHERE id = ?;", s => s.GetString(0), null, locationId);
 

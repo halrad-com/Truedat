@@ -24,7 +24,14 @@ namespace Truedat
         /// an extension holding anything but letters and digits is refused and changes nothing.</summary>
         internal static bool TrySetLyricsFiles(string list, out string? error)
         {
-            var exts = new List<string>();
+            if (!TryParseLyricsFiles(list, out var exts, out error)) return false;
+            LyricsFileExtensions = exts.ToArray();
+            return true;
+        }
+
+        internal static bool TryParseLyricsFiles(string list, out List<string> exts, out string? error)
+        {
+            exts = new List<string>();
             foreach (var raw in (list ?? "").Split(','))
             {
                 string e = raw.Trim().TrimStart('.').ToLowerInvariant();
@@ -33,7 +40,7 @@ namespace Truedat
                 if (!exts.Contains("." + e)) exts.Add("." + e);
             }
             if (exts.Count == 0) { error = "--lyrics-files: give at least one extension, such as lrc or lrc,txt"; return false; }
-            LyricsFileExtensions = exts.ToArray(); error = null;
+            error = null;
             return true;
         }
 
