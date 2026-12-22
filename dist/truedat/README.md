@@ -162,7 +162,7 @@ no run. The scan says what it evicted and how far back the history now reaches.
 
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
-The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
+`--fixup`, `--migrate` and `--duplicates` stop with exit 2 when there is no catalog where they look. The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all), and the same count of whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
 
 `--snapshot [path]` bundles the catalog, a manifest (track count and SHA-256) and `mbxmoods-exclude.json` into `mbxmoods-snapshot-<ts>.zip`. `--restore <archive>` rebuilds `mbxmoods.json` from a snapshot, a compressed backup, a `.gz` or a plain catalog (detected automatically), and backs up what it replaces. An archive named by file name alone is looked for beside the catalog. A damaged catalog that a restore replaces is kept as `mbxmoods.json.damaged.<ts>.zip`.
 
@@ -402,7 +402,7 @@ Exclusions
   --exclude-playlist <path.m3u8>  Also exclude every file in this playlist
   --no-exclusions         Ignore the exclusion file and playlist for this run
   --apply-exclusions <path>  Merge a decisions file (or a playlist) into the exclusion file; writes
-                          apply-result.json; exits 1 without writing when either file cannot be parsed
+                          apply-result.json; exits 2 without writing when either file cannot be parsed
 
 Store
   --store [db] / --no-store, --store-dir <dir>, --edges / --no-edges, --edge-arrays / --no-edge-arrays,
@@ -489,7 +489,7 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 
 **Antivirus.** A scan creates and deletes many short-lived files, and real-time protection scans each one. Staged copies, downmixes and Essentia's temporary output all follow `--stage-dir`, so point it somewhere an exclusion covers. The per-drive `.truedat-tmp` hardlinks cannot be moved (a hardlink must sit on the volume of the file it points at), but they are links, not copies. Excluding the truedat, Essentia and ffmpeg processes covers everything in one step. None of this is required.
 
-**One writer of a library at a time.** While a scan is running, a second scan of the same library stops at once with exit code 5, says what is already running, and changes nothing. So does every command that changes the catalog, the store or the review list, such as `--fixup`, `--clear`, `--restore`, `--store-vacuum` or `--review-ignore`. It works the other way round too: a scan stops while one of those is running. Two catalogs that share a store count as one library. Commands that only read still run, and so do scans of other libraries.
+**One writer of a library at a time.** While a scan is running, a second scan of the same library stops at once with exit code 5, says what is already running, and changes nothing. So does every command that changes the catalog, the store or the review list, such as `--fixup`, `--clear`, `--restore`, `--store-vacuum` or `--review-ignore`. It works the other way round too: a scan stops while one of those is running. `--dry-run` beside a command that has no dry run is refused (exit 2), so a trial run never changes a file. Two catalogs that share a store count as one library. Commands that only read still run, and so do scans of other libraries.
 
 **Temporary files.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. If you need two runs at once, give each its own `--stage-dir`. To use several machines on one library, use `--chunk M/N`, one part on each machine, and `--merge-moods`.
 
@@ -689,14 +689,14 @@ under an id beginning `failure:` — and prints the same sentence.
 | Code | Meaning |
 |------|---------|
 | 0 | It worked. |
-| 1 | It refused an argument, a setting or a file before doing anything (many refusals return 1, others return 2). |
-| 2 | It refused before doing anything: an argument it will not take, a file of the wrong kind, a store it cannot read. |
-| 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. |
+| 1 | Something went wrong that none of the codes below covers. The message says what. |
+| 2 | It refused before doing anything: an argument or a setting it will not take, a file that is not there or is of the wrong kind, a store it cannot read. |
+| 3 | The music or the library could not be reached, so the run is incomplete rather than wrong. `--fixup` returns this instead of treating an offline drive as deleted files. A file or folder you named on a drive or share that does not answer returns this too. |
 | 4 | A disk ran out of room. The run names each volume it writes to, what of truedat's sits there and how much room was left when it looked. |
 | 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
-| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. |
+| 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. With `--analyze-file`, the one file failed and nothing was saved. `--hash-only`, `--transcode` and `--convert-dir` return this when a file failed. |
 | 7 | The library's store could not be used. The message says how to rebuild it. |
-| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. |
+| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. `--verify-coverage` returns 8 when the receipts do not show the whole catalog was checked, and `--store-roundtrip` when the store and the catalog differ. |
 | 130 | Ctrl+C. The analyses that had finished are saved. |
 
 A bug in truedat ends the run with the .NET runtime's own exit code, not one of these. The details go into `truedat.log` beside the catalog.
@@ -1041,7 +1041,7 @@ The names: `mp3`, `aac`, `m4a`, `alac`, `flac`, `wav`, `aiff`, `wma`, `opus`, `v
 ### Identity fields
 
 - **`fileMd5`** — MD5 of the whole file. Written only with `--file-md5`.
-- **`audioStreamSha256`** — SHA-256 of the audio region, and the identity MBXHub indexes on. It survives moves, renames and tag edits. `audioStreamSha256Source` is present only when the region is not the default: `flac-frames` for FLAC (hashed from the first audio frame, so a retag does not change it) or `whole-file` when the audio region could not be located.
+- **`audioStreamSha256`** — SHA-256 of the audio region, and the identity MBXHub indexes on. It survives moves, renames and tag edits. `audioStreamSha256Source` is present only when the region is not the default: `flac-frames` for FLAC (only the audio frames are hashed, so a retag does not change it, nor does an ID3v1 or APE tag at the end of the file) or `whole-file` when the audio region could not be located.
 - **`fingerprint.v1`** — one flat key whose name contains a dot, **not** a `fingerprint` object with a `v1` child. A cheap composite (file size, path tail, audio properties, 64 KB head MD5) that the quick cache check uses. `bitDepth` and `encoder` let a file's claimed format be checked against its content.
 
 ### Authenticity blocks
