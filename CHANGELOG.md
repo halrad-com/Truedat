@@ -24,6 +24,10 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 - A file in your library twice reached by two paths, such as a drive letter and its network path, is no longer reported as a duplicate of itself.
 - `--analyze-file` ends with the same exit codes as any other scan.
 - The verbs outside a scan take a numbered catalog, end with the right exit code and use the right store.
+- A refused command ends with exit code 2. Exit code 1 is left for an error no other code covers.
+- `--hash-only`, `--transcode` and `--convert-dir` end with exit code 6 when a file failed.
+- `--verify-coverage` and `--store-roundtrip` end with exit code 8 when they find something.
+- A store command that fails on the store itself ends with exit code 7.
 - A saved post-scan fixup no longer blocks `--paths`.
 - `--analyze-file` reads a changed SMFM tag, and SMFM is found behind optional tag parts.
 - The merged exe no longer holds the path of the folder it was built in.
