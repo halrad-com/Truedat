@@ -57,6 +57,14 @@ arousal × valence canvas; no slot→channel mapping exists (a live Walkman test
 it). And the slots are whole-track values — the apparent 4× "segments" are byte-identical
 replicas, not a temporal arc.
 
+The second finding: **the `STMM` block is the song's timeline, and it is decoded.** It holds the
+song's keys, its sections (Intro, Verse, Chorus, Interlude, Ending), its chords and its beats,
+each at a bar and a time; `STSA` lists the chorus starts. The layout is in
+[`SMFM-FORMAT.md`](SMFM-FORMAT.md). truedat does not decode it: with a store and SMFM on, it keeps
+every block of a file as bytes, in the store's `smfm` view. For examples of the decoded timeline,
+open MBXHub's Labs page (`/pages/labs.html`), which shows it for the playing track or for a track
+you look up.
+
 ## Tools
 
 Python 3.9+, standard library only.

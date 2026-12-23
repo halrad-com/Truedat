@@ -47,16 +47,18 @@ verification, and a live device test.
   neither has been calibrated against ground-truth labels. **[measured]**
 - **Degenerate values.** `0xFE` slot scores appear on some tracks (esp. low-quality live
   recordings) — analyzed does not mean usable; consumers must filter. **[measured]**
-- **Most of the payload is still dark.** STBF/STSA/STMM are partially decoded at best;
-  STNM/GVNM not at all. What we can *use* today is STMO + GBPM (+ STHF structurally).
-  **[structural]**
+- **Part of the payload is still dark.** STBF is partially decoded, STHF's 40 features have no
+  names, and STNM/GVNM are not decoded at all. What we can *use* today is STMO + GBPM, and the
+  song's timeline in STMM with its chorus starts in STSA. **[structural]**
 
 ## Opportunities
 
-- **STHF: a temporal arc Essentia doesn't have.** truedat's Essentia output is whole-track
-  aggregates; SMFM's STHF block is a 40-bin energy curve *across* the track — the only
-  within-track temporal signal in either lineage as shipped. If within-track mood/energy
-  progression is ever wanted, STHF is the ready-made source. **[structural]**
+- **STMM: the song through time, which Essentia's output here doesn't have.** truedat's Essentia
+  output is whole-track aggregates; SMFM's STMM block holds the song's keys, its sections (Intro,
+  Verse, Chorus, Interlude, Ending), its chords and its beats, each at a bar and a time, and STSA
+  lists the chorus starts. It is decoded (`SMFM-FORMAT.md`), and MBXHub's Labs page shows it for a
+  track. How well Sony's keys and chords match the music is not measured. STHF, once read as an
+  energy curve across the track, is not one: it is 40 whole-track feature scores. **[structural]**
 - **De-biasing human annotation.** SMFM's (V,A) is a genuinely independent second opinion —
   useful for flagging tracks where a human anchor and the Essentia-formula estimate disagree,
   and re-scoring with fresh eyes. Reference, not ground truth. **[inference]**
@@ -88,7 +90,7 @@ verification, and a live device test.
 | Mood / V-A estimation | Both — Essentia-derived as primary, SMFM as the independent reference |
 | Valence specifically | SMFM currently carries more mode-tracking signal than a linear feature formula |
 | Reproducible pipeline, new music | Essentia only — SMFM can't be regenerated on demand |
-| Within-track temporal arc | STHF is the only candidate in either lineage |
+| Song structure through time (keys, sections, chords, beats) | STMM, with STSA for the chorus starts |
 | Tempo | Essentia primary; `GBPM` as cross-check |
 | Authenticity / fake-hi-res forensics | Essentia-side signals only (bitUsage, HF analysis) — SMFM has nothing here |
 

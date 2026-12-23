@@ -2,7 +2,6 @@
 
 Single source of truth for what is known, partially known, hypothesized, open, and **falsified**
 about Sony's SMFM payload. When other docs here disagree with this file, this file wins.
-Last updated 2026-07-10.
 
 **Confidence tiers used throughout:** **KNOWN** (high confidence — confirmed by raw-byte
 verification, live device testing, or a Sony patent) · **PARTIAL** (structure decoded, semantics
@@ -30,9 +29,9 @@ incomplete) · **HYPOTHESIS** (plausible, unverified) · **OPEN** (unknown) ·
 | `GBPM` | 4 | **KNOWN** | tempo, float32 BE |
 | `STMO` | 160 | **KNOWN (structure)** | 10 mood-model SCORES × 4 sub-indices. Sub-indices are IDENTICAL in 100% of tracks (raw-byte-verified; NOT temporal, NOT per-audio-channel). Decode = take one replica (or average — a no-op) → 10 ints 0–255. |
 | `STBF` | 36 | PARTIAL | NOT a 12-tone chroma (falsified). Fixed-axis spectral feature vector: 2 header scalars + 33-value body + constant `0xff` at offset 28. Largely redundant with open-source spectral descriptors — regression against Essentia features reaches R² up to 0.77 on characterized offsets. |
-| `STHF` | 160 | PARTIAL | 40-bin energy curve **over the track = the within-track temporal arc** (the only temporal signal in SMFM). Structure decoded; meaning ~energy/intensity. |
-| `STSA` | 8 | HYPOTHESIS | ZAPPIN highlight in/out (centiseconds?) |
-| `STMM` | ~2700–4000 | HYPOTHESIS | beat grid / segment timeline; the GBPM float reappears at offset 0x208 |
+| `STHF` | 160 | PARTIAL | 40 high-level feature scores, one per fixed feature id (`0800`–`0827`). Structure decoded; what each feature is, is OPEN. Not a curve over time. |
+| `STSA` | 4 × values | **KNOWN** | chorus start times in ms, uint32 BE: the main chorus first, then every chorus in order. They are the starts of the Chorus sections in `STMM`. |
+| `STMM` | 62 + 58 × zones + 10 × events | **KNOWN** | **the song's timeline**: keys, sections (Intro, Verse A–F, Chorus, Interlude, Ending), chords (24: 12 roots, major or minor, stored as a step of the key's major scale) and beats, each at a bar, a beat and a sample. A zone is a stretch in one key. The names Verse A–F and Interlude are HYPOTHESIS. A newer kind of the block (48-byte header) is OPEN. |
 | `STNM` | ? | OPEN | in Msc.dll's tag list, never captured/decoded |
 | `GVNM` | ? | OPEN | in Msc.dll's tag list, never captured/decoded |
 
@@ -69,7 +68,10 @@ Full comparison, including weaknesses: `SMFM-VS-ESSENTIA.md`.
 ## 5. OPEN / UNKNOWN
 
 - STBF body: which offset = which feature (only the highest-R² offsets characterized).
-- STSA / STMM / STHF: full decode (structures known, semantics partial).
+- STHF: what each of the 40 features is.
+- STMM: the newer kind of the block (chord type `08`, type `30`, the bytes after the events); in the
+  usual kind, mark kind 4 and the beat value `00ff`. How good Sony's keys, sections and chords are
+  against real charts is not measured.
 - STNM / GVNM: undecoded.
 - Firmware channel-region thresholds (encrypted; unrecoverable PC-side).
 - Whether other Walkman models expose different channel sets (e.g. "Emotional").
@@ -87,10 +89,22 @@ Listed explicitly so stale copies of them (old scripts, old notes) can't re-ente
   musical key; it's a fixed-axis spectral feature vector.
 - **"12 TONE = 12 feature dimensions" / "= the SensMe channels"** — wrong; it's the 12 chromatic
   pitch classes (patent-grounded).
+- **"STHF = an energy curve across the track, the only temporal signal in SMFM"** — FALSIFIED.
+  It is 40 scores of 40 different features; a score and the next one are unrelated. The block that
+  follows the song through time is `STMM`.
+- **"STSA = ZAPPIN highlight in/out, in centiseconds"** — FALSIFIED. It is a list of chorus starts
+  in milliseconds, and can hold more than two values.
+- **"STMM = a header with the GBPM float at 0x208, then ~9-byte records"** — FALSIFIED. It is a
+  table of 58-byte zones and then 10-byte events; the tempo is in each zone. Its zones are keys,
+  not tempo zones.
 
 ## 7. Where the detail lives
 
-- `SMFM-FORMAT.md` — wire format (hex layouts, examples, open questions).
+- `SMFM-FORMAT.md` — wire format (hex layouts, examples, open questions), with the full `STMM`
+  layout.
+- MBXHub's Labs page (`/pages/labs.html`) — examples of a decoded `STMM`: the timeline of the
+  playing track or of a track you look up, read by MBXGO from the blocks truedat keeps in a
+  store.
 - `SMFM-VS-ESSENTIA.md` — the comparison / competitive analysis vs Essentia extraction.
 - The scripts in this directory — working decoders for all four carriers.
 - The full dated research trail (device-test protocol, tracks.db structure cracking, STBF
