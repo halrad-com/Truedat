@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Truedat
 {
@@ -12,8 +13,9 @@ namespace Truedat
     /// What a merge should leave is worked out here from the rule alone, with no call into the merge:
     /// <list type="bullet">
     /// <item>The result holds the tracks its sources hold, and no others.</item>
-    /// <item>With a store, the last source that has a track wins it, and only with the values it carries. A value it leaves
-    /// out or has as null leaves the library's own value alone. A zero or an empty text that is written out replaces it.</item>
+    /// <item>With a store, each value of a track is the one the last source wrote out for it. A source that leaves a value
+    /// out, or has it as null, leaves alone what an earlier source or the library's own store gave. A zero or an empty text
+    /// that is written out is a value. The sources of a generated case have the same audio for a track.</item>
     /// <item>With no store, each track is the entry of the last source that has it.</item>
     /// </list></summary>
     internal static class GeneratedMergeSelfTest
@@ -44,6 +46,8 @@ namespace Truedat
         {
             public bool IsStore;
             public string File = "";
+            /// <summary>The audio hash of every track of this source, when it is not the track's usual one.</summary>
+            public string? Sha;
             public Dictionary<int, (Cell Cell, string Text)[]> Tracks = new Dictionary<int, (Cell, string)[]>();
         }
 
@@ -81,7 +85,7 @@ namespace Truedat
             {
                 if (!first) sb.Append(',');
                 first = false;
-                sb.Append(JsonSerializer.Serialize(PathOf(kv.Key))).Append(":{\"audioStreamSha256\":\"").Append(ShaOf(kv.Key))
+                sb.Append(JsonSerializer.Serialize(PathOf(kv.Key))).Append(":{\"audioStreamSha256\":\"").Append(s.Sha ?? ShaOf(kv.Key))
                   .Append("\",\"audioStreamSha256Source\":\"flac-frames\",\"lastModified\":\"").Append(Modified).Append('"');
                 for (int f = 0; f < Fields.Length; f++)
                 {
@@ -151,6 +155,10 @@ namespace Truedat
                 catch (Exception ex) { assert(false, $"generated merge, no store: threw {ex.GetType().Name}: {ex.Message}"); }
                 try { FromAMergedStore(assert, dir); }
                 catch (Exception ex) { assert(false, $"generated merge, from a merged store: threw {ex.GetType().Name}: {ex.Message}"); }
+                try { OneRecording(assert, dir); }
+                catch (Exception ex) { assert(false, $"generated merge, one recording in two sources: threw {ex.GetType().Name}: {ex.Message}"); }
+                try { WrittenOutZero(assert, dir); }
+                catch (Exception ex) { assert(false, $"generated merge, a zero written out: threw {ex.GetType().Name}: {ex.Message}"); }
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
@@ -225,11 +233,10 @@ namespace Truedat
                     var entry = got.First(kv => string.Equals(kv.Key, PathOf(t), StringComparison.OrdinalIgnoreCase)).Value;
                     for (int f = 0; f < Fields.Length && fault == null; f++)
                     {
-                        // The rule: the last source with the track, where it wrote the value out. Else what the library held.
+                        // The rule: the last source that wrote the value out. Else what the library held.
                         string? want = null;
-                        var winner = sources.LastOrDefault(s => s.Tracks.ContainsKey(t));
-                        foreach (var s in new[] { there, winner })
-                            if (s != null && s.Tracks.TryGetValue(t, out var cells) && (cells[f].Cell == Cell.Empty || cells[f].Cell == Cell.Value)) want = cells[f].Text;
+                        foreach (var s in new[] { there }.Concat(sources))
+                            if (s.Tracks.TryGetValue(t, out var cells) && (cells[f].Cell == Cell.Empty || cells[f].Cell == Cell.Value)) want = cells[f].Text;
                         values++;
                         string have = Read(f, entry.Features);
                         if (have == Shown(f, want)) continue;
@@ -241,7 +248,7 @@ namespace Truedat
                 if (fault != null) faults.Add(fault);
             }
             assert(faults.Count == 0, $"generated merge: over {merges} merges into a store and {values} values, the store holds the tracks of the sources, " +
-                $"and each value is the one the last source with the track wrote out, or else the one the library held{(faults.Count == 0 ? "" : $" ({faults.Count} of {merges} merges differ): " + string.Join(" // ", faults.Take(4)))}");
+                $"and each value is the one the last source wrote out for the track, or else the one the library held{(faults.Count == 0 ? "" : $" ({faults.Count} of {merges} merges differ): " + string.Join(" // ", faults.Take(4)))}");
         }
 
         /// <summary>A store that a merge filled is itself a source. What its own sources left out it does not hold, so it clears
@@ -299,6 +306,203 @@ namespace Truedat
                 }
                 assert(faults.Count == 0, $"generated merge: {what} keeps the library's values where the merged store holds none{(faults.Count == 0 ? "" : ": " + string.Join(", ", faults))}");
             }
+        }
+
+        /// <summary>A source with one track that carries only the values named.</summary>
+        static Source One(bool asStore, params (string Name, string Text)[] carried)
+        {
+            var cells = Fields.Select(f => (Cell.Absent, "")).ToArray();
+            foreach (var (name, text) in carried)
+            {
+                int f = Array.FindIndex(Fields, x => x.Name == name);
+                cells[f] = (text == Empty(Fields[f].Kind) ? Cell.Empty : Cell.Value, text);
+            }
+            var s = new Source { IsStore = asStore };
+            s.Tracks[0] = cells;
+            return s;
+        }
+
+        static string MergeInto(string dir, string store, IEnumerable<string> sources, out int exit)
+            => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir, "--no-config --store " + Q(store) + " --merge-moods"
+                + string.Concat(sources.Select(s => " --merge-source " + Q(s))) + " --merge-output " + Q(Path.Combine(dir, "mbxmoods.json")), out exit);
+
+        /// <summary>How many entries the merge that last ran in the folder wrote into its store.</summary>
+        static long Written(string dir)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "store-result.json")));
+            return doc.RootElement.GetProperty("detail").GetProperty("written").GetInt64();
+        }
+
+        static TrackEntry? Entry(string store)
+        {
+            Dictionary<string, TrackEntry> got;
+            using (Store.StoreLog.Quiet()) got = Store.StoreTransfer.ReadEntries(store);
+            return got.TryGetValue(PathOf(0), out var e) ? e : null;
+        }
+
+        static string Value(TrackEntry e, string name) => Read(Array.FindIndex(Fields, x => x.Name == name), e.Features);
+
+        /// <summary>Whether the store holds a value in the column. An entry shows 0 or an empty text for one it does not hold.</summary>
+        static bool Holds(TrackEntry e, string column)
+        {
+            for (int k = 0; k < Store.TrackEntryMapper.ContentColumnCount; k++)
+                if (Store.TrackEntryMapper.ContentColumnName(k) == column)
+                    return e.StoreHoldsContent != null && Store.TrackEntryMapper.ContentIsObserved(e.StoreHoldsContent, k);
+            int c = Store.TrackEntryMapper.CopyColumnNames.ToList().IndexOf(column);
+            return c >= 0 && e.StoreHoldsCopy is ulong copy && (copy & (1UL << c)) != 0;
+        }
+
+        /// <summary>Two sources that have one recording at one path, each with a value the other leaves out. Both values are kept,
+        /// whichever source comes first. Other audio at the path is another recording, and the later source has it whole.</summary>
+        static void OneRecording(Action<bool, string> assert, string dir)
+        {
+            string Kind(bool isStore) => isStore ? "a store" : "a catalog";
+            foreach (var (firstIsStore, secondIsStore) in new[] { (false, false), (true, false), (false, true), (true, true) })
+            {
+                var faults = new List<string>();
+                foreach (bool tempoFirst in new[] { true, false })
+                {
+                    string caseDir = Path.Combine(dir, $"one-{(firstIsStore ? "s" : "c")}{(secondIsStore ? "s" : "c")}-{(tempoFirst ? "ab" : "ba")}");
+                    Directory.CreateDirectory(caseDir);
+                    var tempo = One(tempoFirst ? firstIsStore : secondIsStore, ("bpm", "120"));
+                    var title = One(tempoFirst ? secondIsStore : firstIsStore, ("title", "\"Other title\""));
+                    Write(tempo, caseDir, "tempo");
+                    Write(title, caseDir, "title");
+                    string store = Path.Combine(caseDir, "truedat.db");
+                    string output = MergeInto(caseDir, store, tempoFirst ? new[] { tempo.File, title.File } : new[] { title.File, tempo.File }, out int exit);
+                    string order = tempoFirst ? "the tempo first" : "the title first";
+                    if (exit != 0) { faults.Add($"{order}: exit {exit}: {Last(output)}"); continue; }
+                    var e = Entry(store);
+                    string have = e == null ? "no track" : $"bpm {Value(e, "bpm")}, title {Value(e, "title")}";
+                    if (have != "bpm 120, title \"Other title\"") faults.Add($"{order}: {have}");
+                }
+                assert(faults.Count == 0, $"generated merge: {Kind(firstIsStore)} then {Kind(secondIsStore)} with one recording, one carrying its tempo and one its title: " +
+                    $"the result has both, whichever comes first{(faults.Count == 0 ? "" : " (" + string.Join(" // ", faults) + ")")}");
+            }
+
+            // Other audio at the same path.
+            {
+                string caseDir = Path.Combine(dir, "one-other-audio");
+                Directory.CreateDirectory(caseDir);
+                var tempo = One(false, ("bpm", "120"));
+                var title = One(false, ("title", "\"Other title\""));
+                title.Sha = new string('f', 64);
+                Write(tempo, caseDir, "tempo");
+                Write(title, caseDir, "title");
+                string store = Path.Combine(caseDir, "truedat.db");
+                string output = MergeInto(caseDir, store, new[] { tempo.File, title.File }, out int exit);
+                var e = exit == 0 ? Entry(store) : null;
+                bool right = e != null && e.AudioStreamSha256 == title.Sha && Value(e, "title") == "\"Other title\"" && !Holds(e, "bpm");
+                assert(right, "generated merge: a later source with other audio at the path has the entry whole, and the earlier source's tempo is not carried into it" +
+                    (right ? "" : e == null ? $" (exit {exit}: {Last(output)})" : $" (bpm {Value(e, "bpm")}, held {Holds(e, "bpm")}, title {Value(e, "title")})"));
+            }
+
+            // A value the catalog never shows (the tempo histogram), in two stores that have the recording.
+            {
+                TrackEntry Recording(double[]? histogram) => new TrackEntry
+                {
+                    Features = new TrackFeatures { Title = "Song", Bpm = 120, BpmHistogram = histogram },
+                    LastModified = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = ShaOf(0), AudioStreamSha256Source = "flac-frames",
+                };
+                var faults = new List<string>();
+                foreach (bool histogramFirst in new[] { true, false })
+                {
+                    string caseDir = Path.Combine(dir, "one-histogram-" + (histogramFirst ? "ab" : "ba"));
+                    Directory.CreateDirectory(caseDir);
+                    string StoreWith(string name, TrackEntry e)
+                    {
+                        string p = Path.Combine(caseDir, name);
+                        using (Store.StoreLog.Quiet())
+                            Store.ImportCommand.ExecuteEntries(p, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [PathOf(0)] = e }, Root, "primary", true, "essentia", "x", "fixture", null, null);
+                        return p;
+                    }
+                    var bins = new double[250]; bins[10] = 1.0;
+                    string with = StoreWith("with.db", Recording(bins)), without = StoreWith("without.db", Recording(null));
+                    string store = Path.Combine(caseDir, "truedat.db");
+                    string output = MergeInto(caseDir, store, histogramFirst ? new[] { with, without } : new[] { without, with }, out int exit);
+                    var histogram = exit == 0 ? Entry(store)?.Features.BpmHistogram : null;
+                    if (histogram == null || histogram.Length != 250 || histogram[10] != 1.0)
+                        faults.Add((histogramFirst ? "the store that has it first" : "the store that has it last") + (exit == 0 ? ": none" : $": exit {exit}: {Last(output)}"));
+                }
+                assert(faults.Count == 0, "generated merge: two stores with one recording, one of them holding its tempo histogram: the result holds it, whichever comes first" +
+                    (faults.Count == 0 ? "" : " (" + string.Join(" // ", faults) + ")"));
+            }
+
+            // An old name for an SMFM value in the later source, over the current name in the earlier one.
+            {
+                var into = JsonNode.Parse("{\"smfmBpm\":100,\"bpm\":90}")!.AsObject();
+                Store.TrackEntryMapper.OverlayCarried(into, JsonNode.Parse("{\"sensmeBpm\":120,\"bpm\":null}")!.AsObject(), null, null);
+                using var doc = JsonDocument.Parse(into.ToJsonString());
+                bool read = Program.SelectSmfmKey(doc.RootElement, "smfmBpm", out var smfm);
+                assert(read && smfm.GetDouble() == 120 && doc.RootElement.GetProperty("bpm").GetDouble() == 90,
+                    $"generated merge: a later entry's SMFM value under its old name is the one read, and its null leaves the earlier value alone ({into.ToJsonString()})");
+            }
+        }
+
+        /// <summary>A zero or an empty text that a source writes out is a value, also where the library's store holds nothing and shows
+        /// the same 0 or empty text. A store that took it hands it on as a value. A store that was given none hands on nothing.</summary>
+        static void WrittenOutZero(Action<bool, string> assert, string dir)
+        {
+            string root = Path.Combine(dir, "zero");
+            Directory.CreateDirectory(root);
+            string none = Path.Combine(root, "none.json");
+            File.WriteAllText(none, "{\"tracks\":{}}");
+
+            // A store filled by one merge for each step. The last step is merged twice, and the second time should write nothing.
+            (string Store, string Fault, long WrittenAgain) Filled(string name, params Source[] steps)
+            {
+                string d = Path.Combine(root, name), store = Path.Combine(d, "truedat.db");
+                Directory.CreateDirectory(d);
+                for (int i = 0; i < steps.Length; i++)
+                {
+                    Write(steps[i], d, "step" + (i + 1));
+                    string output = MergeInto(d, store, new[] { none, steps[i].File }, out int exit);
+                    if (exit != 0) return (store, $"step {i + 1} ended with exit {exit}: {Last(output)}", -1);
+                }
+                string again = MergeInto(d, store, new[] { none, steps[steps.Length - 1].File }, out int exitAgain);
+                return exitAgain != 0 ? (store, $"the last step again ended with exit {exitAgain}: {Last(again)}", -1) : (store, "", Written(d));
+            }
+            // What a library that holds a title and a tempo has after the store is merged into it.
+            string Into(string name, string sourceStore)
+            {
+                string d = Path.Combine(root, "library-" + name), store = Path.Combine(d, "truedat.db"), catalog = Path.Combine(d, "mbxmoods.json");
+                Directory.CreateDirectory(d);
+                string seed = Path.Combine(d, "seed.json");
+                File.WriteAllText(seed, CatalogText(One(false, ("title", "\"Song\""), ("bpm", "120"))));
+                using (Store.StoreLog.Quiet())
+                {
+                    Store.ImportCommand.Execute(new Store.ImportOptions { StorePath = store, CatalogPath = seed, LibraryRoot = Root, MachineAdopt = true });
+                    Store.ExportCommand.Execute(new Store.ExportOptions { StorePath = store, OutPath = catalog }, new Store.ExportReport());
+                }
+                string output = MergeInto(d, store, new[] { catalog, sourceStore }, out int exit);
+                var e = exit == 0 ? Entry(store) : null;
+                return e == null ? $"exit {exit}: {Last(output)}" : $"bpm {Value(e, "bpm")}, title {Value(e, "title")}";
+            }
+
+            var zero = Filled("tempo-zero", One(false, ("title", "\"Song\"")), One(false, ("title", "\"Song\""), ("bpm", "0")));
+            var held = zero.Fault == "" ? Entry(zero.Store) : null;
+            assert(held != null && Holds(held, "bpm") && Value(held, "bpm") == "0",
+                "generated merge: a tempo of 0 written out by a source is held by a store that held no tempo for the track" +
+                (held != null ? $" (held {Holds(held, "bpm")}, bpm {Value(held, "bpm")})" : $" ({zero.Fault})"));
+            assert(zero.WrittenAgain == 0, $"generated merge: the same merge again writes nothing once the 0 is held ({zero.WrittenAgain} written)");
+            string after = Into("tempo-zero", zero.Store);
+            assert(after == "bpm 0, title \"Song\"", $"generated merge: that store, merged into a library whose tempo is 120, gives it the 0 ({after})");
+
+            var plain = Filled("tempo-left-out", One(false, ("title", "\"Song\"")), One(false, ("title", "\"Song\"")));
+            held = plain.Fault == "" ? Entry(plain.Store) : null;
+            assert(held != null && !Holds(held, "bpm") && plain.WrittenAgain == 0,
+                "generated merge: a source that leaves the tempo out leaves a store with no tempo as it is, and writes nothing" +
+                (held != null ? $" (held {Holds(held, "bpm")}, {plain.WrittenAgain} written)" : $" ({plain.Fault})"));
+            after = Into("tempo-left-out", plain.Store);
+            assert(after == "bpm 120, title \"Song\"", $"generated merge: that store, merged into a library whose tempo is 120, leaves the 120 ({after})");
+
+            var empty = Filled("title-empty", One(false, ("bpm", "120")), One(false, ("bpm", "120"), ("title", "\"\"")));
+            held = empty.Fault == "" ? Entry(empty.Store) : null;
+            assert(held != null && Holds(held, "title") && Value(held, "title") == "\"\"" && empty.WrittenAgain == 0,
+                "generated merge: an empty title written out by a source is held by a store that held no title for the track" +
+                (held != null ? $" (held {Holds(held, "title")}, title {Value(held, "title")}, {empty.WrittenAgain} written again)" : $" ({empty.Fault})"));
+            after = Into("title-empty", empty.Store);
+            assert(after == "bpm 120, title \"\"", $"generated merge: that store, merged into a library whose title is Song, gives it the empty title ({after})");
         }
 
         static void WithoutStore(Action<bool, string> assert, string dir, int seed0, int cases)

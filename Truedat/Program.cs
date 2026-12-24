@@ -12371,12 +12371,38 @@ namespace Truedat
         /// the track data (<see cref="global::Truedat.Store.EdgeMerge"/>). Set by RunMergeMoods, read and cleared by RunStoreBackedVerb.</summary>
         static List<string>? _mergeStoreSources;
 
+        /// <summary>For a merge into a store: the library's own entries as its store holds them, and the catalog that was published from
+        /// them before the merge ran. With these set, sources that have one recording at a path are joined value by value, and that
+        /// catalog as a source carries only what the store holds. Set and cleared by RunStoreBackedVerb.</summary>
+        static IReadOnlyDictionary<string, TrackEntry>? _mergeLibraryEntries;
+        static string? _mergeLibraryCatalog;
+
+        /// <summary>For a merge into a store, by path: the columns the merged entry has a value in, where the entry began as one written
+        /// out from a store. Such an entry shows 0 or an empty text for a column the store holds nothing in, so the merged file alone
+        /// cannot say. A path that is not here has an entry that shows only what it carries. Set by RunMergeMoods, read and cleared by
+        /// RunStoreBackedVerb.</summary>
+        static Dictionary<string, (ulong[] Content, ulong Copy)>? _mergeHeld;
+
+        /// <summary>Whether two sources' catalog entries at one path are one recording: both have the same audio hash, of the same
+        /// kind (<see cref="SameContentIdentity"/>). An entry with no hash is one recording with no other source's entry.</summary>
+        static bool IsOneRecording(JsonObject earlier, JsonObject later, string path)
+        {
+            TrackEntry Identity(JsonObject o) => new TrackEntry
+            {
+                Features = new TrackFeatures(), AudioStreamSha256 = SafeStr(o, "audioStreamSha256"), AudioStreamSha256Source = SafeStr(o, "audioStreamSha256Source"),
+            };
+            return SameContentIdentity(Identity(earlier), Identity(later), path);
+        }
+
         static int RunMergeMoods(List<string> sources, string outputPath)
         {
             Console.WriteLine("=== Merge Moods ===");
             Console.WriteLine();
             _mergeStoreSourceEntries = null;
             _mergeStoreSources = null;
+            _mergeHeld = null;
+            // Into a store, each value is merged on its own. With no store the result is the last source's entry for each path.
+            bool byValue = _mergeLibraryEntries != null;
 
             // Merge reads N catalogs and writes one, so its cost sits on the load side — and
             // with shard files on a share, on how fast those arrive. Each source is timed by
@@ -12406,16 +12432,19 @@ namespace Truedat
                 // shard store's own root is read along with every other, which is exactly the shard's share.
                 JsonObject tracks;
                 bool sourceIsStore = global::Truedat.Store.StoreTransfer.LooksLikeStore(source);
+                // The entries this source's catalog entries were written out from, when a store holds them: the source store's own, or
+                // the library's for the catalog published from its store.
+                IReadOnlyDictionary<string, TrackEntry>? writtenFrom = null;
+                Dictionary<string, TrackEntry>? storeEntries = null;
                 if (sourceIsStore)
                 {
-                    Dictionary<string, TrackEntry> storeEntries;
                     try { storeEntries = global::Truedat.Store.StoreTransfer.ReadEntries(source); }
                     catch (Exception ex)
                     {
                         Console.WriteLine($"  Cannot read store: {source} ({ex.Message})");
                         return Failure.ExitFor(Failure.Kind.StoreUnusable);
                     }
-                    foreach (var kv in storeEntries) (_mergeStoreSourceEntries ??= new Dictionary<string, TrackEntry>(PathComparer.Instance))[kv.Key] = kv.Value;
+                    writtenFrom = storeEntries;
                     (_mergeStoreSources ??= new List<string>()).Add(Path.GetFullPath(source));
                     tracks = new JsonObject();
                     foreach (var kv in storeEntries)
@@ -12456,18 +12485,46 @@ namespace Truedat
                         return Failure.RefusedExit;
                     }
                     tracks = parsed;
+                    if (byValue && PathComparer.Instance.Equals(Path.GetFullPath(source), Path.GetFullPath(_mergeLibraryCatalog!))) writtenFrom = _mergeLibraryEntries;
                 }
 
                 int count = 0;
                 foreach (var kvp in tracks)
                 {
-                    if (mergedTracks.ContainsKey(kvp.Key))
-                        duplicatesOverwritten++;
-                    mergedTracks[kvp.Key] = kvp.Value?.DeepClone();
-                    // codex rescan 2026-10-23 R2: the store entry kept for a path belongs to the LAST source that won it. A catalog
-                    // winning the path afterwards leaves no store entry behind, so an earlier store's policy-cut fields can never be
-                    // attached to the catalog's content.
-                    if (!sourceIsStore) _mergeStoreSourceEntries?.Remove(kvp.Key);
+                    TrackEntry? shown = null;
+                    if (byValue && writtenFrom != null && writtenFrom.TryGetValue(kvp.Key, out var from) && from.StoreHoldsContent != null) shown = from;
+                    bool there = mergedTracks.TryGetPropertyValue(kvp.Key, out var earlier);
+                    if (there) duplicatesOverwritten++;
+                    // One recording in two sources: the later one gives the values it carries and leaves the rest. Anything else at
+                    // the path is taken as another recording, and the later source has the entry whole.
+                    bool joined = byValue && earlier is JsonObject into && kvp.Value is JsonObject later && IsOneRecording(into, later, kvp.Key);
+                    if (joined)
+                    {
+                        global::Truedat.Store.TrackEntryMapper.OverlayCarried((JsonObject)earlier!, (JsonObject)kvp.Value!, shown?.StoreHoldsContent, shown?.StoreHoldsCopy);
+                        if (_mergeHeld != null && _mergeHeld.TryGetValue(kvp.Key, out var held))
+                        {
+                            var carried = shown != null ? (Content: shown.StoreHoldsContent!, Copy: shown.StoreHoldsCopy ?? 0)
+                                                        : global::Truedat.Store.TrackEntryMapper.CarriedBy((JsonObject)kvp.Value!);
+                            _mergeHeld[kvp.Key] = (global::Truedat.Store.TrackEntryMapper.InEither(held.Content, carried.Content), held.Copy | carried.Copy);
+                        }
+                    }
+                    else
+                    {
+                        mergedTracks[kvp.Key] = kvp.Value?.DeepClone();
+                        if (shown != null) (_mergeHeld ??= new Dictionary<string, (ulong[] Content, ulong Copy)>(PathComparer.Instance))[kvp.Key] = (shown.StoreHoldsContent!, shown.StoreHoldsCopy ?? 0);
+                        else _mergeHeld?.Remove(kvp.Key);
+                    }
+                    // The store entry kept for a path gives the values the catalog's field policy cuts. It is the entry of the last
+                    // source store that has the recording, with what an earlier one of the same recording held and it does not. A
+                    // catalog that takes the path whole leaves no store entry behind, so one store's values are never attached to
+                    // another recording.
+                    if (storeEntries != null)
+                    {
+                        var kept = _mergeStoreSourceEntries ??= new Dictionary<string, TrackEntry>(PathComparer.Instance);
+                        kept[kvp.Key] = joined && kept.TryGetValue(kvp.Key, out var before)
+                            ? global::Truedat.Store.TrackEntryMapper.WithPolicyCutHeldBy(storeEntries[kvp.Key], before) : storeEntries[kvp.Key];
+                    }
+                    else if (!joined) _mergeStoreSourceEntries?.Remove(kvp.Key);
                     count++;
                 }
                 totalLoaded += count;
@@ -12478,10 +12535,11 @@ namespace Truedat
 
             Console.WriteLine();
             Console.WriteLine($"Total loaded:    {totalLoaded:N0}");
-            Console.WriteLine($"Duplicates:      {duplicatesOverwritten:N0} (later source wins)");
+            string duplicateRule = byValue ? "later source wins each value it carries" : "later source wins";
+            Console.WriteLine($"Duplicates:      {duplicatesOverwritten:N0} ({duplicateRule})");
             Console.WriteLine($"Merged entries:  {mergedTracks.Count:N0}");
             timing.Note("merged entries", $"{mergedTracks.Count:N0}");
-            timing.Note("duplicates", $"{duplicatesOverwritten:N0} (later source wins)");
+            timing.Note("duplicates", $"{duplicatesOverwritten:N0} ({duplicateRule})");
 
             // Backup if output already exists
             if (File.Exists(outputPath))
@@ -14536,10 +14594,13 @@ namespace Truedat
 
             // (3) The explicit remap records which original path won each output key while its existing later-wins loop runs.
             // A hash cannot identify a moved copy (and a hashless copy still has an identity). The caller's local map can.
-            int verbExit = runVerb();
+            bool merge = hubVerb == "merge-moods";
+            int verbExit;
+            if (merge) { _mergeLibraryEntries = before; _mergeLibraryCatalog = catalogPath; }
+            try { verbExit = runVerb(); }
+            finally { _mergeLibraryEntries = null; _mergeLibraryCatalog = null; }
 
             // (4) its result -> the store, one transaction
-            bool merge = hubVerb == "merge-moods";
             var after = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             // A merge's result is another library's entries: a copy fact its winning entry does not carry is UNOBSERVED (the import's
             // own rule), never the verb's "every field is exact" (codex 2026-10-24: a winning catalog that omitted smfm wrote NULL over it).
@@ -14569,6 +14630,7 @@ namespace Truedat
             // kept, and the cut-field comparison below then applied an unfinished merge's histogram over the destination's).
             var mergeSource = verbExit == 0 ? _mergeStoreSourceEntries : null; _mergeStoreSourceEntries = null;
             var edgeSources = merge && verbExit == 0 ? _mergeStoreSources : null; _mergeStoreSources = null;
+            var mergeHeld = verbExit == 0 ? _mergeHeld : null; _mergeHeld = null;
             var mergeBySha = new Dictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
             if (mergeSource != null) foreach (var kv in mergeSource) if (!string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) mergeBySha[kv.Value.AudioStreamSha256!] = kv.Value;
             // codex rescan 2026-10-23 R2/R3. The published file lacks the policy-cut fields, so the verb's result never carries them and
@@ -14586,15 +14648,15 @@ namespace Truedat
                 if (merge && own != null && ContentDiffersProvably(own, kv.Value, kv.Key)) own = null;
                 TrackEntry? src = null;
                 var contentObserved = kv.Value.ContentObserved;   // the merged file's own content mask (merge only); the mapper returns fresh entries
+                // The merged entry began as one written out from a store. It shows a value no source holds as 0 or empty, and that
+                // is not a value it carries.
+                if (mergeHeld != null && mergeHeld.TryGetValue(kv.Key, out var carried))
+                {
+                    contentObserved = global::Truedat.Store.TrackEntryMapper.InBoth(contentObserved, carried.Content);
+                    observedByFile = (observedByFile ?? global::Truedat.Store.TrackEntryMapper.VerbCopyObserved) & carried.Copy;
+                }
                 if (mergeSource != null)
                 {
-                    // An entry at this very path means a store won it. The merged file shows a value that store does not hold as 0 or
-                    // empty, and that is not a value it carries.
-                    if (mergeSource.TryGetValue(kv.Key, out var wonBy))
-                    {
-                        contentObserved = global::Truedat.Store.TrackEntryMapper.InBoth(contentObserved, wonBy.StoreHoldsContent);
-                        if (wonBy.StoreHoldsCopy is ulong heldCopy) observedByFile = (observedByFile ?? global::Truedat.Store.TrackEntryMapper.VerbCopyObserved) & heldCopy;
-                    }
                     if (!mergeSource.TryGetValue(kv.Key, out src) && !string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) mergeBySha.TryGetValue(kv.Value.AudioStreamSha256!, out src);
                     if (src != null && ContentDiffersProvably(src, kv.Value, kv.Key)) src = null;
                 }
@@ -14603,8 +14665,11 @@ namespace Truedat
                 // default the parser invented for a missing key — is unobserved, and the exact-arrival write below would otherwise clear it
                 // (labs 2026-10-24 defect 1; codex: bpm 0 / key "" for an omitted field). Plain verbs keep NULL = clear.
                 if (merge) entry = global::Truedat.Store.TrackEntryMapper.WithContentWhereUnobservedFrom(entry, contentObserved, src, own);
+                // The catalog bytes cannot show a value a merge's source carries where the store holds none, when it is the 0 or the
+                // empty text the store's own entry shows there. It is a change all the same.
+                bool newlyHeld = merge && verbExit == 0 && b0 != null && global::Truedat.Store.TrackEntryMapper.CarriesWhereNotHeld(contentObserved, observedByFile, b0);
                 // R3: the catalog bytes cannot show a policy-cut difference; the supplied fields are compared on their own.
-                if (!publicChanged && b0 != null && global::Truedat.Store.TrackEntryMapper.ExcludedContentEqual(b0, entry)) continue;
+                if (!publicChanged && !newlyHeld && b0 != null && global::Truedat.Store.TrackEntryMapper.ExcludedContentEqual(b0, entry)) continue;
                 // Every copy column the published file carries is observed (the verb's result is exact); the policy-cut ones it never
                 // saw are not — marked observed, a trackId arriving as the type's 0 replaced a stored NULL (execution review D5).
                 // A merge's observed set is what its winning entry carries.

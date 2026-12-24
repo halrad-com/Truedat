@@ -342,8 +342,11 @@ A store from another schema is refused with exit 2 and one sentence; a scan upda
   `truedat.db.damaged.<time>.db`, with its `-wal` and `-shm`, and the restore goes on; that file is not counted as a backup. A
   store held by another program, or a full disk, still stops the restore. An archive without a store is refused; to load a
   catalog, use `--store-import`. `--restore <a store file>` only reads that file.
-- **`--merge-moods`** takes catalogs and other stores as `--merge-source`. The later source wins a path, but only with what it
-  carries: a missing or null field never clears a stored value, and neither does a field another store holds nothing in. From another store come descriptions, file facts and edges, not
+- **`--merge-moods`** takes catalogs and other stores as `--merge-source`. Sources that have the same recording at a path (the
+  same audio hash) are joined value by value, in the order given, on top of what the store already holds. A later source wins
+  only with what it carries: a missing or null field never clears a value, and neither does a field another store holds nothing
+  in. A zero or an empty text that a source writes out is a value and replaces what was there. When the audio hashes differ, or
+  one of the two entries has none, the later source's entry replaces the earlier source's whole. From another store come descriptions, file facts and edges, not
   its conflicts or run history. Edges are matched by audio hash; a row this store already holds stays as it is, and a copied row
   points at no log line. A track with no audio hash keeps its edges in its own store. To join `--chunk` stores into a new library,
   name the new store with `--store`: when it does not exist and the merge's catalog is empty, the merge makes it. A merge keeps

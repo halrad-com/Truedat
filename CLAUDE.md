@@ -88,10 +88,16 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   replaces that SQLite cannot read (`StoreTransfer.IsDamaged`) is moved aside as `<store>.damaged.<time>.db`, never a
   backup that rotates; a held store or a full disk stays a refusal. A store file given to `--restore` is opened
   read-only.
-- **`--merge-moods`** reads a store `--merge-source` across every root. A later source wins a path only with what it
-  carries: absent or `null` never clears a value, a supplied zero or empty string does, a failed merge supplies nothing. A source
-  store's own NULLs count as absent: its entries show them as 0 or empty, so the merge goes by
-  `TrackEntry.StoreHoldsContent` / `StoreHoldsCopy`, and a value nobody supplied is stored as NULL.
+- **`--merge-moods`** reads a store `--merge-source` across every root. Into a store, sources that have one recording
+  at a path are joined value by value (`TrackEntryMapper.OverlayCarried`), and so is the result with the library's own
+  entry. A later source wins only with what it carries: absent or `null` never clears a value, a supplied zero or empty
+  string does, a failed merge supplies nothing. Two sources have one recording only when both carry the same audio hash
+  of the same kind (`Program.SameContentIdentity`); otherwise, an entry with no hash included, the later source's entry
+  stands whole. With no store the result is the last source's whole entry. A store's own NULLs count as absent, in a
+  source store and in the catalog published from the library's store: the entries show them as 0 or empty, so the
+  merge goes by `TrackEntry.StoreHoldsContent` / `StoreHoldsCopy` (`Program._mergeHeld`), and a value nobody supplied
+  is stored as NULL. A supplied zero or empty string is written also where the store holds NULL and its entry shows
+  the same (`TrackEntryMapper.CarriesWhereNotHeld`).
   A store source also gives its edges (`Store/EdgeMerge.cs`): appended by audio hash, a row already held stands,
   copied rows have no run, `entity:` rows stay behind. A merge makes its store only when it was named on the command
   line, does not exist and the catalog is empty (`ShouldMergeCreateStore`).

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace Truedat.Store
 {
@@ -904,6 +905,110 @@ namespace Truedat.Store
             return mask;
         }
         internal static bool ContentIsObserved(ulong[] mask, int k) => (k >> 6) < mask.Length && (mask[k >> 6] & (1UL << (k & 63))) != 0;
+
+        /// <summary>The column at a catalog key path, and the key paths that are objects with columns inside. The steps of a path are
+        /// joined by a line feed.</summary>
+        static readonly (Dictionary<string, (bool Copy, int K)> Column, HashSet<string> Group) JsonPaths = BuildJsonPaths();
+        static (Dictionary<string, (bool Copy, int K)>, HashSet<string>) BuildJsonPaths()
+        {
+            var column = new Dictionary<string, (bool Copy, int K)>(StringComparer.Ordinal);
+            var group = new HashSet<string>(StringComparer.Ordinal);
+            void Add(string[] path, bool copy, int k)
+            {
+                column[string.Join("\n", path)] = (copy, k);
+                for (int n = 1; n < path.Length; n++) group.Add(string.Join("\n", path, 0, n));
+            }
+            for (int k = 0; k < ContentIdx.Length; k++) Add(ContentJsonPath[k], false, k);
+            for (int k = 0; k < CopyIdx.Length; k++) Add(CopyJsonPath[k], true, k);
+            return (column, group);
+        }
+
+        /// <summary>Puts every value the catalog entry <paramref name="from"/> carries into <paramref name="into"/>, an earlier entry of
+        /// the same recording. A value <paramref name="from"/> leaves out or has as null leaves the earlier one alone; a zero or an
+        /// empty text it has replaces it. An entry written out from a store shows a column the store holds nothing in as 0 or empty:
+        /// give that store's masks (<c>TrackEntry.StoreHoldsContent</c>, <c>StoreHoldsCopy</c>) and such a column is passed over.
+        /// An SMFM value under its old <c>sensme</c> name takes the place of the earlier entry's value under the current name.</summary>
+        internal static void OverlayCarried(JsonObject into, JsonObject from, ulong[]? holdsContent, ulong? holdsCopy) => Overlay(into, from, "", holdsContent, holdsCopy);
+
+        static void Overlay(JsonObject into, JsonObject from, string prefix, ulong[]? holdsContent, ulong? holdsCopy)
+        {
+            foreach (var p in from)
+            {
+                if (p.Value == null) continue;
+                string path = prefix + p.Key;
+                if (p.Value is JsonObject inside && JsonPaths.Group.Contains(path))
+                {
+                    if (!(into[p.Key] is JsonObject there)) { there = new JsonObject(); into[p.Key] = there; }
+                    Overlay(there, inside, path + "\n", holdsContent, holdsCopy);
+                    if (there.Count == 0) into.Remove(p.Key);
+                    continue;
+                }
+                if (JsonPaths.Column.TryGetValue(path, out var column)
+                    && (column.Copy ? holdsCopy is ulong copy && (copy & (1UL << column.K)) == 0 : holdsContent != null && !ContentIsObserved(holdsContent, column.K)))
+                    continue;
+                into[p.Key] = p.Value.DeepClone();
+                // The reader takes the current name before the old one (Program.SelectSmfmKey), so the earlier entry's goes.
+                if (prefix.Length == 0 && p.Key.StartsWith("sensme", StringComparison.Ordinal) && from["smfm" + p.Key.Substring(6)] == null
+                    && !(p.Value is JsonValue text && text.TryGetValue<string>(out var s) && s.Length == 0))
+                    into.Remove("smfm" + p.Key.Substring(6));
+            }
+        }
+
+        /// <summary>Which columns a catalog entry carries, as the catalog reader counts them (<see cref="ObservedMasks"/>). The
+        /// fingerprint columns are counted where they are, whether or not the reader would take the block on its own.</summary>
+        internal static (ulong[] Content, ulong Copy) CarriedBy(JsonObject entry)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(entry.ToJsonString());
+            var masks = ObservedMasks(doc.RootElement, fingerprintParsed: true);
+            return (masks.Content, masks.Copy);
+        }
+
+        /// <summary>The columns set in either mask.</summary>
+        internal static ulong[] InEither(ulong[] a, ulong[] b)
+        {
+            var either = new ulong[Math.Max(a.Length, b.Length)];
+            for (int i = 0; i < either.Length; i++) either[i] = (i < a.Length ? a[i] : 0) | (i < b.Length ? b[i] : 0);
+            return either;
+        }
+
+        /// <summary>Whether an arrival carries a value in a column the store's own entry holds nothing in. The two entries can show
+        /// the same there: the store's shows 0 or an empty text for a column it holds nothing in.</summary>
+        internal static bool CarriesWhereNotHeld(ulong[]? content, ulong? copy, TrackEntry stored)
+        {
+            if (content != null && stored.StoreHoldsContent is ulong[] held)
+                for (int i = 0; i < content.Length; i++)
+                    if ((content[i] & ~(i < held.Length ? held[i] : 0)) != 0) return true;
+            return copy is ulong carried && stored.StoreHoldsCopy is ulong heldCopy && (carried & ~heldCopy) != 0;
+        }
+
+        /// <summary>A store's entry, with each value the catalog's field policy cuts that it does not hold taken from an earlier
+        /// store's entry of the same recording. Both entries were read from a store.</summary>
+        internal static TrackEntry WithPolicyCutHeldBy(TrackEntry later, TrackEntry earlier)
+        {
+            if (later.StoreHoldsContent == null || earlier.StoreHoldsContent == null) return later;
+            object?[]? row = null, from = null;
+            var content = later.StoreHoldsContent;
+            ulong copy = later.StoreHoldsCopy ?? 0, earlierCopy = earlier.StoreHoldsCopy ?? 0;
+            void Take(int i) { row ??= ToRow(later); from ??= ToRow(earlier); row[i] = from[i]; }
+            for (int k = 0; k < ContentIdx.Length; k++)
+            {
+                if (!FieldPolicy.IsExcluded(Cols[ContentIdx[k]].Name) || ContentIsObserved(content, k) || !ContentIsObserved(earlier.StoreHoldsContent, k)) continue;
+                Take(ContentIdx[k]);
+                if (ReferenceEquals(content, later.StoreHoldsContent)) content = (ulong[])content.Clone();
+                content[k >> 6] |= 1UL << (k & 63);
+            }
+            for (int k = 0; k < CopyIdx.Length; k++)
+            {
+                if (!FieldPolicy.IsExcluded(Cols[CopyIdx[k]].Name) || (copy & (1UL << k)) != 0 || (earlierCopy & (1UL << k)) == 0) continue;
+                Take(CopyIdx[k]);
+                copy |= 1UL << k;
+            }
+            if (row == null) return later;
+            var e = FromValues(row, later.LastModified);
+            e.Features.FilePath = later.Features.FilePath;
+            e.StoreHoldsContent = content; e.StoreHoldsCopy = copy;
+            return e;
+        }
 
         /// <summary>A ToRow() row with every content column the catalog did NOT carry set to NULL — so the import's write rules read a
         /// parser default (bpm 0, key "") as "not observed" instead of a value. Columns in the mask are untouched, zero and empty included.</summary>
