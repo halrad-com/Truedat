@@ -6,6 +6,15 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV4.3] — 2026-12-24
+
+### Fixed
+
+- A merge no longer clears a value that the source store does not have.
+- `--merge-moods` stops with exit 2 when a source is not a mood catalog.
+- `--duplicates` stops with exit 2 when it finds no library. Before, it printed the help and ended with exit 0.
+- No command writes its output over a library XML, a store, an edges file or the list it reads. Only `--store-export` and `--merge-output` replace an existing catalog.
+
 ## [0.5.5.5-EV4.2] — 2026-12-22
 
 ### Fixed
