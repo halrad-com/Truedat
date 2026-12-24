@@ -59,11 +59,11 @@ def decode_gbpm(b: bytes) -> Optional[float]:
     return struct.unpack('>f', b)[0]
 
 
-def decode_stsa(b: bytes) -> tuple:
-    if len(b) != 8:
-        return (None, None)
-    a, c = struct.unpack('>II', b)
-    return (a, c)
+def decode_stsa(b: bytes) -> list:
+    """Return the chorus start times in ms, the main chorus first."""
+    if len(b) % 4:
+        return []
+    return list(struct.unpack(f'>{len(b) // 4}I', b))
 
 
 def decode_stmo(b: bytes) -> list:
@@ -86,6 +86,7 @@ def decode_stmo(b: bytes) -> list:
 
 
 def decode_sthf(b: bytes) -> list:
+    """Return the 40 high-level feature scores (0-255), in feature id order."""
     if len(b) != 160:
         return []
     return [b[i+2] for i in range(0, 160, 4)]
@@ -140,9 +141,7 @@ def main():
 
             stats['from_' + ('sidecar' if source == 'sidecar' else 'flac')] += 1
 
-            stsa_a, stsa_b = decode_stsa(blocks.get('STSA', b''))
             stmo = decode_stmo(blocks.get('STMO', b''))
-            sthf = decode_sthf(blocks.get('STHF', b''))
 
             rows.append({
                 '_id': rec.get('_id', ''),
@@ -155,14 +154,12 @@ def main():
                 'payload_bytes': len(payload),
                 'sub_tags': '|'.join(blocks.keys()),
                 'gbpm': round(decode_gbpm(blocks['GBPM']) or 0, 3),
-                'stsa_a': stsa_a,
-                'stsa_b': stsa_b,
+                'chorus_starts_ms': decode_stsa(blocks.get('STSA', b'')),
                 'stmo_scores': stmo,
                 'stmo_max_slot': stmo.index(max(stmo)) if stmo else '',
                 'stmo_max_val': max(stmo) if stmo else '',
                 'stbf_hex': blocks.get('STBF', b'').hex(),
-                'sthf_min': min(sthf) if sthf else '',
-                'sthf_max': max(sthf) if sthf else '',
+                'feature_scores': decode_sthf(blocks.get('STHF', b'')),
                 'stmm_bytes': len(blocks.get('STMM', b'')),
                 'uri': uri,
             })

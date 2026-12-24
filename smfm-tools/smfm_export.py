@@ -18,11 +18,19 @@ Two modes:
 
 Output is keyed by file URI. Fields per track:
   mc_id, sha256(null), bpm, duration_ms, sample_rate, codec, smfm_source,
-  smfm_scores[10], smfm_top_slot, smfm_top_score, energy_curve[40], highlight_cs
+  smfm_scores[10], smfm_top_slot, smfm_top_score, feature_scores[40],
+  chorus_starts_ms[]
 
 smfm_top_slot is the argmax of the 10 mood-model scores — it is NOT a SensMe
 channel (see SMFM-KNOWLEDGE.md: channels are regions on a 2-D arousal/valence
 canvas, not bins of the slots).
+
+feature_scores is the STHF block: 40 scores of 40 different whole-track features,
+in feature id order (0800-0827). It is not a curve over time.
+
+chorus_starts_ms is the STSA block as stored: the main chorus first, then every
+chorus in order, the main one included. A song with no chorus holds the time of
+its first beat, twice.
 
 sha256 reserved for content-hash identity — null until a hashing pass runs.
 
@@ -44,7 +52,7 @@ TRACKS_DB = os.path.join(os.environ.get('APPDATA', ''),
                          'Sony', 'Music Center', 'db', 'tracks.db')
 DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'smfm_library.json')
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 # ---------------------------------------------------------------------------
@@ -203,13 +211,10 @@ def decode_gbpm(b: bytes) -> Optional[float]:
 
 
 def decode_stsa(b: bytes) -> Optional[list]:
-    """Return [in_cs, out_cs] or None if unset / identical-zero."""
-    if len(b) != 8:
+    """Return the chorus start times in ms, the main chorus first, or None."""
+    if not b or len(b) % 4:
         return None
-    a, c = struct.unpack('>II', b)
-    if a == 0 and c == 0:
-        return None
-    return [a, c]
+    return list(struct.unpack(f'>{len(b) // 4}I', b))
 
 
 def decode_stmo(b: bytes) -> Optional[list]:
@@ -234,7 +239,7 @@ def decode_stmo(b: bytes) -> Optional[list]:
 
 
 def decode_sthf(b: bytes) -> Optional[list]:
-    """Return 40-bin energy curve as list of ints."""
+    """Return the 40 high-level feature scores (0-255), in feature id order."""
     if len(b) != 160:
         return None
     return [b[i + 2] for i in range(0, 160, 4)]
@@ -264,8 +269,8 @@ def _make_track_record(uri: str, payload: bytes, source: str, mc_id: str = '',
         'smfm_scores':    stmo,
         'smfm_top_slot':  top_slot,
         'smfm_top_score': top_score,
-        'energy_curve':   decode_sthf(blocks.get('STHF', b'')),
-        'highlight_cs':   decode_stsa(blocks.get('STSA', b'')),
+        'feature_scores': decode_sthf(blocks.get('STHF', b'')),
+        'chorus_starts_ms': decode_stsa(blocks.get('STSA', b'')),
     }
 
 
