@@ -89,7 +89,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   backup that rotates; a held store or a full disk stays a refusal. A store file given to `--restore` is opened
   read-only.
 - **`--merge-moods`** reads a store `--merge-source` across every root. A later source wins a path only with what it
-  carries: absent or `null` never clears a value, a supplied zero or empty string does, a failed merge supplies nothing.
+  carries: absent or `null` never clears a value, a supplied zero or empty string does, a failed merge supplies nothing. A source
+  store's own NULLs count as absent: its entries show them as 0 or empty, so the merge goes by
+  `TrackEntry.StoreHoldsContent` / `StoreHoldsCopy`, and a value nobody supplied is stored as NULL.
   A store source also gives its edges (`Store/EdgeMerge.cs`): appended by audio hash, a row already held stands,
   copied rows have no run, `entity:` rows stay behind. A merge makes its store only when it was named on the command
   line, does not exist and the catalog is empty (`ShouldMergeCreateStore`).
@@ -290,6 +292,8 @@ the hub's maintainers first.
 ## Conventions
 
 - Offline: no network at runtime, no CDN, no cloud.
+- A flag that writes to a path typed after it goes in the output list before the verbs in `MainCore`
+  (`Program.OutputPathRefusal`), so it never writes over a library XML, a store, an edges file, a catalog or a list.
 - Never push, never change repo visibility, never mark a status ("stable", "production ready").
 - Never add Co-Authored-By lines to commits.
 - Commits: `feat(scope):`, `fix(scope):`, `docs:`, `build:` (exe rebuilds only). Short message; the body says why.

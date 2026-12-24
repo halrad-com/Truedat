@@ -49,9 +49,7 @@ namespace Truedat
 
         static string Empty(char kind) => kind == 'n' ? "0" : "\"\"";
 
-        /// <param name="held">The source is a store. A store writes out a text or a number it does not hold as empty or zero,
-        /// so here it always holds one.</param>
-        static (Cell, string)[] Cells(Random r, bool held)
+        static (Cell, string)[] Cells(Random r)
         {
             var cells = new (Cell, string)[Fields.Length];
             for (int f = 0; f < Fields.Length; f++)
@@ -60,7 +58,6 @@ namespace Truedat
                 // A list of numbers has no empty form here: it is carried or it is not.
                 var cell = (Cell)Math.Min(r.Next(6), (int)Cell.Value);
                 if (kind == 'a' && cell == Cell.Empty) cell = Cell.Value;
-                if (held && kind != 'a' && cell < Cell.Empty) cell = Cell.Value;
                 cells[f] = (cell, cell == Cell.Value ? values[r.Next(values.Length)] : cell == Cell.Empty ? Empty(kind) : "");
             }
             return cells;
@@ -70,8 +67,8 @@ namespace Truedat
         {
             var s = new Source { IsStore = asStore };
             for (int t = 0; t < tracks; t++)
-                if (r.Next(3) != 0) s.Tracks[t] = Cells(r, asStore);
-            if (s.Tracks.Count == 0 && !mayBeEmpty) s.Tracks[r.Next(tracks)] = Cells(r, asStore);
+                if (r.Next(3) != 0) s.Tracks[t] = Cells(r);
+            if (s.Tracks.Count == 0 && !mayBeEmpty) s.Tracks[r.Next(tracks)] = Cells(r);
             return s;
         }
 
@@ -152,6 +149,8 @@ namespace Truedat
                 catch (Exception ex) { assert(false, $"generated merge: threw {ex.GetType().Name}: {ex.Message}"); }
                 try { WithoutStore(assert, dir, seed0, 12 * rounds); }
                 catch (Exception ex) { assert(false, $"generated merge, no store: threw {ex.GetType().Name}: {ex.Message}"); }
+                try { FromAMergedStore(assert, dir); }
+                catch (Exception ex) { assert(false, $"generated merge, from a merged store: threw {ex.GetType().Name}: {ex.Message}"); }
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
@@ -243,6 +242,63 @@ namespace Truedat
             }
             assert(faults.Count == 0, $"generated merge: over {merges} merges into a store and {values} values, the store holds the tracks of the sources, " +
                 $"and each value is the one the last source with the track wrote out, or else the one the library held{(faults.Count == 0 ? "" : $" ({faults.Count} of {merges} merges differ): " + string.Join(" // ", faults.Take(4)))}");
+        }
+
+        /// <summary>A store that a merge filled is itself a source. What its own sources left out it does not hold, so it clears
+        /// nothing in the library it is merged into.</summary>
+        static void FromAMergedStore(Action<bool, string> assert, string dir)
+        {
+            string exe = typeof(Program).Assembly.Location, caseDir = Path.Combine(dir, "chain"), partDir = Path.Combine(caseDir, "part");
+            Directory.CreateDirectory(partDir);
+            (Cell, string)[] All(Cell cell) => Fields.Select(f => (cell, cell == Cell.Value ? f.Values[0] : "")).ToArray();
+            (Cell, string)[] TitleOnly()
+            {
+                var cells = All(Cell.Absent);
+                cells[0] = (Cell.Value, Fields[0].Values[1]);
+                return cells;
+            }
+            void Import(Source s, string into, string name, string store, string published)
+            {
+                string text = Path.Combine(into, name);
+                File.WriteAllText(text, CatalogText(s));
+                using (Store.StoreLog.Quiet())
+                {
+                    Store.ImportCommand.Execute(new Store.ImportOptions { StorePath = store, CatalogPath = text, LibraryRoot = Root, MachineAdopt = true });
+                    Store.ExportCommand.Execute(new Store.ExportOptions { StorePath = store, OutPath = published }, new Store.ExportReport());
+                }
+            }
+            string Merge(string into, string store, string catalog, string source, out int exit)
+                => ListRecordSelfTest.RunChild(exe, into, "--no-config --store " + Q(store) + " --merge-moods --merge-source " + Q(catalog)
+                    + " --merge-source " + Q(source) + " --merge-output " + Q(catalog), out exit);
+
+            // The part: a store that has t1 and holds nothing for it, then a merge that brings t0 and t1 with a title and nothing else.
+            string partStore = Path.Combine(partDir, "truedat.db"), partCatalog = Path.Combine(partDir, "mbxmoods.json");
+            var bare = new Source(); bare.Tracks[1] = All(Cell.Absent);
+            Import(bare, partDir, "bare.json", partStore, partCatalog);
+            var titles = new Source(); titles.Tracks[0] = TitleOnly(); titles.Tracks[1] = TitleOnly();
+            Write(titles, partDir, "titles");
+            string output = Merge(partDir, partStore, partCatalog, titles.File, out int exit);
+            assert(exit == 0, $"generated merge: a store is filled by a merge (exit {exit}){(exit == 0 ? "" : ": " + Last(output))}");
+
+            // The library, which holds every value of both tracks.
+            string store = Path.Combine(caseDir, "truedat.db"), catalog = Path.Combine(caseDir, "mbxmoods.json");
+            var library = new Source(); library.Tracks[0] = All(Cell.Value); library.Tracks[1] = All(Cell.Value);
+            Import(library, caseDir, "library.json", store, catalog);
+            output = Merge(caseDir, store, catalog, partStore, out exit);
+            assert(exit == 0, $"generated merge: that store is merged into a library (exit {exit}){(exit == 0 ? "" : ": " + Last(output))}");
+            Dictionary<string, TrackEntry> got;
+            using (Store.StoreLog.Quiet()) got = Store.StoreTransfer.ReadEntries(store);
+            foreach (var (t, what) in new[] { (0, "a track the first merge added"), (1, "a track the first merge changed") })
+            {
+                var faults = new List<string>();
+                for (int f = 0; f < Fields.Length; f++)
+                {
+                    string want = Shown(f, Fields[f].Values[f == 0 ? 1 : 0]);
+                    string have = got.TryGetValue(PathOf(t), out var e) ? Read(f, e.Features) : "no track";
+                    if (have != want) faults.Add($"{Fields[f].Name} should be {want} and is {have}");
+                }
+                assert(faults.Count == 0, $"generated merge: {what} keeps the library's values where the merged store holds none{(faults.Count == 0 ? "" : ": " + string.Join(", ", faults))}");
+            }
         }
 
         static void WithoutStore(Action<bool, string> assert, string dir, int seed0, int cases)

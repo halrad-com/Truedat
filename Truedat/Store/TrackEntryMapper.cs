@@ -837,11 +837,12 @@ namespace Truedat.Store
         /// catalog that lacked mfcc clear the stored blob). "Does not carry" is the entry's <see cref="ObservedContentMask"/> when the
         /// catalog reader recorded one — so a field the parser turned into a default (bpm 0, key "") counts as absent — else a NULL
         /// value. Present values are untouched, zero and empty included when observed. The caller has already bound both supplies to the
-        /// winner's identity; this never looks across it.</summary>
+        /// winner's identity; this never looks across it. The entry returned for a mask says in its own <c>ContentObserved</c> which
+        /// columns hold a value in the end, so one that nothing supplied is stored as NULL and not as the 0 or "" the entry shows.</summary>
         internal static TrackEntry WithContentWhereUnobservedFrom(TrackEntry arriving, ulong[]? observed, TrackEntry? first, TrackEntry? second)
         {
-            if (first == null && second == null) return arriving;
-            var row = ToRow(arriving); var f = first != null ? ToRow(first) : null; var s = second != null ? ToRow(second) : null; bool any = false;
+            if (first == null && second == null && observed == null) return arriving;
+            var row = ToRow(arriving); var f = HeldRow(first); var s = HeldRow(second); bool any = false;
             bool ownMarker = KeepsOwnChromaMarker(row);
             for (int k = 0; k < ContentIdx.Length; k++)
             {
@@ -860,7 +861,30 @@ namespace Truedat.Store
                 if (v != null) { row[i] = v; any = true; }
                 else if (observed != null && row[i] != null) { row[i] = null; any = true; }   // a parser default with nothing to supply is not a value
             }
-            return any ? FromValues(row, arriving.LastModified) : arriving;
+            var result = any ? FromValues(row, arriving.LastModified) : arriving;
+            if (observed != null) result.ContentObserved = ContentHeldIn(row);
+            return result;
+        }
+
+        /// <summary>The entry's ToRow() row. For an entry read from a store, every content column the store holds nothing in is NULL.</summary>
+        static object?[]? HeldRow(TrackEntry? e)
+            => e == null ? null : e.StoreHoldsContent == null ? ToRow(e) : WithContentNullWhereUnobserved(ToRow(e), e.StoreHoldsContent);
+
+        /// <summary>The content columns a row in ToRow() order has a value in.</summary>
+        static ulong[] ContentHeldIn(object?[] row)
+        {
+            var mask = new ulong[(ContentIdx.Length + 63) / 64];
+            for (int k = 0; k < ContentIdx.Length; k++) if (row[ContentIdx[k]] != null) mask[k >> 6] |= 1UL << (k & 63);
+            return mask;
+        }
+
+        /// <summary>The columns set in both masks. A null mask is every column.</summary>
+        internal static ulong[]? InBoth(ulong[]? a, ulong[]? b)
+        {
+            if (a == null || b == null) return a ?? b;
+            var both = new ulong[Math.Min(a.Length, b.Length)];
+            for (int i = 0; i < both.Length; i++) both[i] = a[i] & b[i];
+            return both;
         }
 
         /// <summary>The catalog key path of content column k: a name with underscores is a nested object (<c>keyVotes_krumhansl_key</c> is
@@ -925,7 +949,12 @@ namespace Truedat.Store
                     _ => DecodeI32(st.GetBlob(c)!, Cols[i].Name),
                 };
             }
-            return FromValues(values, lastModified);
+            var e = FromValues(values, lastModified);
+            // The entry shows an unheld number as 0 and an unheld text as empty, so which columns hold a value is kept beside it.
+            ulong copy = 0;
+            for (int k = 0; k < CopyIdx.Length; k++) if (values[CopyIdx[k]] != null) copy |= 1UL << k;
+            e.StoreHoldsContent = ContentHeldIn(values); e.StoreHoldsCopy = copy;
+            return e;
         }
 
         /// <summary>1-based parameter index of the first content column in <see cref="UpsertContentSql"/>

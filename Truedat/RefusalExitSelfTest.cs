@@ -41,6 +41,14 @@ namespace Truedat
             var bare = P("bare"); Directory.CreateDirectory(bare);
             string bareCatalog = Path.Combine(bare, "mbxmoods.json");
             File.WriteAllText(bareCatalog, "{\"version\":\"1.0\",\"trackCount\":0,\"tracks\":{}}");
+            // Files a merge cannot read as a catalog.
+            string notJson = P("not-json.json"), list1 = P("array.json"), tracksList = P("tracks-array.json"), cut = P("cut.json"), twice = P("twice.json");
+            File.WriteAllText(notJson, "not a catalog");
+            File.WriteAllText(list1, "[]");
+            File.WriteAllText(tracksList, "{\"tracks\":[]}");
+            File.WriteAllText(cut, Tracks.Substring(0, Tracks.Length / 2));
+            File.WriteAllText(twice, "{\"tracks\":{\"a\":{},\"a\":{}}}");
+            string Merge(string source) => $"--no-config --no-store --merge-moods --merge-source {Q(catalog)} --merge-source {Q(source)} --merge-output {Q(P("merged.json"))}";
             string rules = P("mbxmoods-exclude.json"), read = $"--no-store --moods {Q(catalog)}";
 
             int refused = Failure.ExitFor(Failure.Kind.Refused);
@@ -70,6 +78,12 @@ namespace Truedat
                 ("--merge-moods with no output", $"--no-config --merge-moods --merge-source {Q(catalog)} --merge-source {Q(other)}", refused),
                 ("--merge-moods with a source that is not there", $"--no-config --no-store --merge-moods --merge-source {Q(catalog)} --merge-source {Q(noCatalog)} --merge-output {Q(P("merged.json"))}", refused),
                 ("--merge-moods with a source that is not a catalog", $"--no-config --no-store --merge-moods --merge-source {Q(catalog)} --merge-source {Q(broken)} --merge-output {Q(P("merged.json"))}", refused),
+                ("--merge-moods with a source that is not JSON", Merge(notJson), refused),
+                ("--merge-moods with a source that is a list", Merge(list1), refused),
+                ("--merge-moods with a source whose tracks are a list", Merge(tracksList), refused),
+                ("--merge-moods with a source that is cut short", Merge(cut), refused),
+                ("--merge-moods with a source that names a track twice", Merge(twice), refused),
+                ("--merge-moods into a store with a source that is not JSON", $"--no-config --store {Q(Path.Combine(led, "truedat.db"))} --merge-moods --merge-source {Q(ledCatalog)} --merge-source {Q(notJson)} --merge-output {Q(ledCatalog)}", refused),
                 ("--inspect of a file that is not there", $"--no-config --inspect {Q(P("no.flac"))}", refused),
                 ("--config with a key and no value", "--config long-track-mins", refused),
                 ("--config with a key that does not exist", "--config no-such-key 1", refused),
@@ -81,6 +95,7 @@ namespace Truedat
 
                 // A catalog that is not there
                 ("--stats", $"--no-config --no-store --stats --moods {Q(noCatalog)}", refused),
+                ("--duplicates with a library that is not there", $"--no-config --no-store --duplicates {Q(P("no-library.xml"))}", refused),
                 ("--list-speech", $"--no-config --no-store --list-speech --moods {Q(noCatalog)}", refused),
                 ("--list-smfm", $"--no-config --no-store --list-smfm --moods {Q(noCatalog)}", refused),
                 ("--list-formats", $"--no-config --no-store --list-formats --moods {Q(noCatalog)}", refused),
@@ -114,7 +129,10 @@ namespace Truedat
                 var log = ListRecordSelfTest.RunChild(exe, dir, args, out int exit);
                 assert(exit == want, $"refusal: {what} ends with exit {want} (exit {exit}){(exit == want ? "" : " " + Tail(log))}");
             }
-            assert(File.ReadAllText(catalog) == Tracks, "refusal: none of them changed the catalog");
+            assert(File.ReadAllText(catalog) == Tracks && File.ReadAllText(ledCatalog) == Tracks, "refusal: none of them changed the catalog");
+            assert(!File.Exists(P("merged.json")), "refusal: a merge that is refused writes no catalog");
+            assert(Program.XmlNotFoundRefuses(false, false, false, false, false, duplicates: true) && !Program.XmlNotFoundRefuses(false, false, false, false, false),
+                "refusal: --duplicates with nothing typed and no library found is refused, and a bare truedat is not");
         }
 
         static string Tail(string log)

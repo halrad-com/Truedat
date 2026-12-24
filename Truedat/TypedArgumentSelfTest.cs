@@ -22,7 +22,7 @@ namespace Truedat
             {
                 foreach (var (name, test) in new (string, Action<Action<bool, string>, string>)[]
                 {
-                    ("output", Output), ("edges", EdgesOutput), ("remap", Remap), ("dryrun", DryRun), ("position", FlagPosition),
+                    ("output", Output), ("edges", EdgesOutput), ("written", Written), ("remap", Remap), ("dryrun", DryRun), ("position", FlagPosition),
                     ("level", BackfillLevel), ("config", ConfigWrite), ("synth", Synthesize),
                 })
                 {
@@ -138,6 +138,79 @@ namespace Truedat
             {
                 log = Child(dir, $"--no-config --edges-export {Q(edges)} --store {Q(store)} --moods {Q(catalog)}", out exit);
                 assert(exit == 0 && File.Exists(edges), $"typed: --edges-export with a file of its own after it writes the edges there, the {time} time (exit {exit}) {(exit == 0 ? "" : Tail(log))}");
+            }
+        }
+
+        /// <summary>Every flag that writes to a path it is given, against every kind of file it must leave alone.</summary>
+        static void Written(Action<bool, string> assert, string dir)
+        {
+            string P(string name) => Path.Combine(dir, name);
+            string xml = P("iTunes Music Library.xml"), catalog = P("mbxmoods.json"), other = P("other.json"), part = P("split.json.1"), edges = P("mbxedges.v1.json"),
+                store = P("truedat.db"), store2 = P("second.db"), list = P("list.txt"), sound = P("a.wav");
+            const string Track = @"D:\Music\good.wav";
+            SafeWriteSelfTest.Put(store, new[] { Track });
+            SafeWriteSelfTest.Put(store2, new[] { Track });
+            File.WriteAllText(sound, "RIFF");
+            WriteLibrary(xml, sound);
+            WriteCatalog(catalog, Track); WriteCatalog(other, Track);
+            File.WriteAllText(part, "{\"version\":\"1.0\",\"totalTrackCount\":2,\"partIndex\":1,\"tracks\":{" + Tracks(Track) + "},\"trackCount\":1}");
+            File.WriteAllText(edges, "{\"contract\":\"" + Edges.EdgeCompanion.Contract + "\",\"trackCount\":1,\"tracks\":{}}");
+            File.WriteAllText(list, sound + "\n");
+            var files = Directory.GetFiles(dir).ToDictionary(f => f, File.ReadAllBytes);
+            string Changed() => string.Join(", ", files.Where(f => !File.Exists(f.Key) || !File.ReadAllBytes(f.Key).SequenceEqual(f.Value)).Select(f => Path.GetFileName(f.Key) + " changed")
+                .Concat(Directory.GetFiles(dir).Where(f => !files.ContainsKey(f)).Select(f => Path.GetFileName(f) + " is new")));
+            void Restore()
+            {
+                foreach (var f in Directory.GetFiles(dir)) if (!files.ContainsKey(f)) File.Delete(f);
+                foreach (var f in files) if (!File.Exists(f.Key) || !File.ReadAllBytes(f.Key).SequenceEqual(f.Value)) File.WriteAllBytes(f.Key, f.Value);
+            }
+
+            var flags = new (string Flag, Func<string, string> Args, string[] Never)[]
+            {
+                ("--output", to => $"--no-store --hash-only --level stream --file-list {Q(list)} --output {Q(to)}", new[] { xml, catalog, part, edges, store, list }),
+                ("--progress", to => $"--no-store -p 1 --file-list {Q(list)} --moods {Q(other)} --progress {Q(to)}", new[] { xml, catalog, other, part, edges, store, list }),
+                ("--tag-matrix", to => $"--tag-matrix {Q(to)} --store {Q(store)}", new[] { xml, catalog, part, edges, store, store2 }),
+                ("--transcode-out", to => $"--no-store --transcode {Q(sound)} --transcode-out {Q(to)}", new[] { xml, catalog, part, edges, store }),
+                ("--store-export", to => $"--store-export {Q(to)} --store {Q(store)}", new[] { xml, part, edges, store, store2 }),
+                ("--merge-output", to => $"--no-store --merge-moods --merge-source {Q(catalog)} --merge-source {Q(store)} --merge-output {Q(to)}", new[] { xml, part, edges, store, store2 }),
+                ("--prettify", to => $"--no-store --prettify {Q(catalog)} {Q(to)}", new[] { xml, other, part, edges, store }),
+                ("--manifest", to => $"--no-store --duplicates --moods {Q(catalog)} --manifest {Q(to)}", new[] { edges, store }),
+                ("--snapshot", to => $"--no-store --moods {Q(catalog)} --snapshot {Q(to)}", new[] { edges, store }),
+                ("--edges-export", to => $"--moods {Q(catalog)} --store {Q(store)} --edges-export {Q(to)}", new[] { xml, part, store2 }),
+            };
+            foreach (var (flag, args, never) in flags)
+                foreach (var to in never)
+                {
+                    var log = Child(dir, "--no-config " + args(to), out int exit);
+                    var changed = Changed();
+                    bool ok = exit == Refused && changed == "" && log.Contains($"Error: {flag} writes to the path typed after it, and {to} is ");
+                    assert(ok, $"typed: {flag} never writes over {Path.GetFileName(to)}: refused, and nothing is written (exit {exit}{(changed == "" ? "" : "; " + changed)}) {(ok ? "" : Tail(log))}");
+                    Restore();
+                }
+
+            // What each of them is for still works: a file of its own, there already or not, and a catalog where a catalog is written.
+            string own = P("own.csv");
+            foreach (var time in new[] { "first", "second" })
+            {
+                foreach (var (flag, args) in flags.Where(f => f.Flag == "--output" || f.Flag == "--tag-matrix").Select(f => (f.Flag, f.Args)))
+                {
+                    var to = own + flag;
+                    var log = Child(dir, "--no-config " + args(to), out int exit);
+                    assert(File.Exists(to) && exit != Refused, $"typed: {flag} writes a file of its own, the {time} time (exit {exit}) {(exit != Refused ? "" : Tail(log))}");
+                }
+            }
+            Restore();
+            foreach (var (flag, args) in flags.Where(f => f.Flag == "--store-export" || f.Flag == "--merge-output").Select(f => (f.Flag, f.Args)))
+            {
+                var log = Child(dir, "--no-config " + args(catalog), out int exit);
+                assert(exit == 0 && Keys(catalog).SequenceEqual(new[] { Track }), $"typed: {flag} still writes the catalog that is there (exit {exit}) {(exit == 0 ? "" : Tail(log))}");
+                Restore();
+            }
+            {
+                var log = Child(dir, "--no-config " + flags.First(f => f.Flag == "--prettify").Args(catalog), out int exit);
+                assert(exit == 0 && File.ReadAllLines(catalog).Length > 4 && Directory.GetFiles(dir, "mbxmoods.json.bak.*").Length == 1,
+                    $"typed: --prettify with its own catalog typed twice still rewrites it in place, with a backup (exit {exit}) {(exit == 0 ? "" : Tail(log))}");
+                Restore();
             }
         }
 

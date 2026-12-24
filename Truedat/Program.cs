@@ -300,6 +300,10 @@ namespace Truedat
         // Likewise for the CONTENT columns (TrackEntryMapper.ObservedContentMask, ContentIdx order): set beside CopyObserved when a catalog
         // is read for the store, so a merge can tell an omitted field from a supplied zero or empty string. Null = not recorded.
         public ulong[]? ContentObserved;
+        // Transient, never written: for an entry read from a store, the columns the store holds a value in (the same bit orders as
+        // ContentObserved and CopyObserved). Only a merge reads them. Null = not read from a store.
+        public ulong[]? StoreHoldsContent;
+        public ulong? StoreHoldsCopy;
         // Transient, never written to the catalog: the Chromaprint fingerprint fpcalc gave for this file in this run, for the store.
         // Null = not computed (no fpcalc, no store, a cache hit) or fpcalc gave none.
         public Fpcalc.Result? Chromaprint;
@@ -4057,21 +4061,40 @@ namespace Truedat
             _storePath = storePath;
             _storeExportRoot = storeExportRoot;
 
-            // --snapshot, --manifest and --edges-export take the next word as the file they WRITE, where the verbs beside them take
-            // it as the catalog they read. Checked here, once the catalog, the library and the store are known and before any
-            // verb runs: a library, a catalog or a file this run reads is never the output.
-            if (!showHelp && ((snapshotMode && snapshotOutPath != null) || _manifestPath != null || edgesExportPath != null))
+            // Every flag that writes to a path typed after it. Three of them (--snapshot, --manifest, --edges-export) take the next
+            // word as the file they WRITE, where the verbs beside them take it as the catalog they read, so theirs also give the
+            // line that reads it. Checked here, once the catalog, the library and the store are known and before any verb runs: a
+            // library, a store, an edges file, a catalog or a list this run reads is never the output. --store-export and
+            // --merge-output write a catalog, so a whole catalog may be there. A new flag that writes to a typed path joins this list.
+            if (!showHelp)
             {
-                string? readsCatalog = null, readsLibrary = null;
-                try { readsCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _); } catch (Exception) { }
-                try { readsLibrary = ResolveITunesXml(xmlPath); } catch (Exception) { }
-                var taken = OutputPathRefusal("--snapshot", "--snapshot", snapshotMode ? snapshotOutPath : null, readsCatalog, readsLibrary, _storePath)
-                    ?? OutputPathRefusal("--manifest", "--duplicates --manifest", _manifestPath, readsCatalog, readsLibrary, _storePath)
-                    ?? OutputPathRefusal("--edges-export", "--edges-export", edgesExportPath, readsCatalog, readsLibrary, _storePath);
-                if (taken != null)
+                var outputs = new (string Flag, string? ReadsWith, string? Path, OutputMay May)[]
                 {
-                    Failure.Report(Failure.Kind.Refused, taken);
-                    return;
+                    ("--snapshot", "--snapshot", snapshotMode ? snapshotOutPath : null, OutputMay.Nothing),
+                    ("--manifest", "--duplicates --manifest", _manifestPath, OutputMay.Nothing),
+                    ("--edges-export", "--edges-export", edgesExportPath, OutputMay.ReplaceEdges),
+                    ("--output", null, hashOnlyMode ? hashOutputPath : null, OutputMay.Nothing),
+                    ("--progress", null, _progressPath, OutputMay.Nothing),
+                    ("--tag-matrix", null, tagMatrixPath, OutputMay.Nothing),
+                    ("--transcode-out", null, transcodeMode ? transcodeOutput : null, OutputMay.Nothing),
+                    ("--store-export", null, storeExportPath, OutputMay.ReplaceCatalog),
+                    ("--merge-output", null, mergeMode ? mergeOutput : null, OutputMay.ReplaceCatalog),
+                    ("--prettify", null, prettifyMode ? prettifyOutPath : null, OutputMay.Nothing),
+                };
+                // Nothing is looked up for a path with no file at it, which is most runs.
+                if (outputs.Any(o => !string.IsNullOrEmpty(o.Path) && File.Exists(o.Path)))
+                {
+                    string? readsCatalog = null, readsLibrary = xmlPath;   // a library that is looked for is always an .xml, which is known by its name
+                    try { readsCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out _); } catch (Exception) { }
+                    foreach (var o in outputs)
+                    {
+                        // --prettify with its own catalog typed twice rewrites it in place, with a backup.
+                        if (o.Flag == "--prettify" && SamePath(o.Path, readsCatalog)) continue;
+                        var taken = OutputPathRefusal(o.Flag, o.ReadsWith, o.Path, readsCatalog, readsLibrary, _storePath, o.May, fileListPaths);
+                        if (taken == null) continue;
+                        Failure.Report(Failure.Kind.Refused, taken);
+                        return;
+                    }
                 }
             }
 
@@ -7202,9 +7225,15 @@ namespace Truedat
                 // store is in force; only the bare "truedat" with nothing found and no store keeps the help page + exit 0 (a separate call).
                 // --reset names what it wants as plainly as a typed library does: with none found it is a refusal, never the help
                 // page and exit 0, which a script would record as a reset that happened.
-                if (XmlNotFoundRefuses(libraryScan, migrateMode || fixupMode, xmlExplicit || StartOverRequested, _storePath != null, !string.IsNullOrEmpty(analyzeFileMoods)))
+                if (XmlNotFoundRefuses(libraryScan, migrateMode || fixupMode, xmlExplicit || StartOverRequested, _storePath != null, !string.IsNullOrEmpty(analyzeFileMoods), duplicatesMode))
                 {
-                    if (libraryScan) Environment.ExitCode = RefuseScan(_storePath, $"Error: iTunes library not found: {xmlPath} (run --paths to see what resolved)", 2);
+                    if (duplicatesMode)
+                    {
+                        Console.Error.WriteLine((xmlExplicit ? $"Error: iTunes library not found: {xmlPath}." : "Error: no library was found (run --paths to see where truedat looked).")
+                            + " --duplicates reads a mood catalog. Name the catalog, --duplicates --moods <mbxmoods.json>, or the library, <library.xml> --duplicates.");
+                        Environment.ExitCode = xmlExplicit ? MissingExit(xmlPath) : Failure.RefusedExit;
+                    }
+                    else if (libraryScan) Environment.ExitCode = RefuseScan(_storePath, $"Error: iTunes library not found: {xmlPath} (run --paths to see what resolved)", 2);
                     else
                     {
                         // D7: --migrate / --fixup given --moods but no positional printed the help page and exited 0 — a launcher read success.
@@ -12401,14 +12430,26 @@ namespace Truedat
                 }
                 else
                 {
-                    var root = LoadCatalogRoot(source, docOptions);
+                    JsonObject? root, parsed;
+                    try
+                    {
+                        root = LoadCatalogRoot(source, docOptions);
+                        parsed = root?["tracks"]?.AsObject();
+                        _ = parsed?.Count;   // a name given twice shows when the names are first read
+                    }
+                    catch (Exception ex)
+                    {
+                        // Not JSON, or JSON of another shape, is a refusal. A file that could not be opened keeps its own cause.
+                        int exit = ex is InvalidOperationException || ex is ArgumentException ? Failure.RefusedExit : CatalogExitFor(ex);
+                        Console.Error.WriteLine($"Error: --merge-moods could not read {source} as a mood catalog: {ex.Message} Nothing was merged.");
+                        return exit;
+                    }
                     if (root == null)
                     {
                         Console.WriteLine($"  Invalid JSON: {source}");
                         return Failure.RefusedExit;
                     }
 
-                    var parsed = root["tracks"]?.AsObject();
                     if (parsed == null)
                     {
                         Console.WriteLine($"  No tracks object: {source}");
@@ -14544,12 +14585,19 @@ namespace Truedat
                 if (own == null && !string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) beforeBySha.TryGetValue(kv.Value.AudioStreamSha256!, out own);
                 if (merge && own != null && ContentDiffersProvably(own, kv.Value, kv.Key)) own = null;
                 TrackEntry? src = null;
+                var contentObserved = kv.Value.ContentObserved;   // the merged file's own content mask (merge only); the mapper returns fresh entries
                 if (mergeSource != null)
                 {
+                    // An entry at this very path means a store won it. The merged file shows a value that store does not hold as 0 or
+                    // empty, and that is not a value it carries.
+                    if (mergeSource.TryGetValue(kv.Key, out var wonBy))
+                    {
+                        contentObserved = global::Truedat.Store.TrackEntryMapper.InBoth(contentObserved, wonBy.StoreHoldsContent);
+                        if (wonBy.StoreHoldsCopy is ulong heldCopy) observedByFile = (observedByFile ?? global::Truedat.Store.TrackEntryMapper.VerbCopyObserved) & heldCopy;
+                    }
                     if (!mergeSource.TryGetValue(kv.Key, out src) && !string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) mergeBySha.TryGetValue(kv.Value.AudioStreamSha256!, out src);
                     if (src != null && ContentDiffersProvably(src, kv.Value, kv.Key)) src = null;
                 }
-                var contentObserved = kv.Value.ContentObserved;   // the merged file's own content mask (merge only); the mapper returns fresh entries
                 var entry = src != null || own != null ? global::Truedat.Store.TrackEntryMapper.WithPolicyCutFrom(kv.Value, src, own) : kv.Value;
                 // A merge's winning entry is another library's catalog entry: a content measurement it does NOT carry — absent, null, or a
                 // default the parser invented for a missing key — is unobserved, and the exact-arrival write below would otherwise clear it
@@ -15736,11 +15784,11 @@ namespace Truedat
         internal static string? CatalogForVerb(string? moods, string? positional, string? discoveredAnchor)
             => !string.IsNullOrEmpty(moods) ? moods : !string.IsNullOrEmpty(positional) ? positional : discoveredAnchor;
 
-        /// <summary>Whether an iTunes XML that did not resolve is a REFUSAL (exit 2) rather than the bare-command help page: for the
-        /// library scan when the library was named or a store is in force (keeper P2-d); for --migrate / --fixup also when <c>--moods</c>
-        /// was given — those printed the help page and exited 0 on a named input (execution review 2026-10-21, D7).</summary>
-        internal static bool XmlNotFoundRefuses(bool libraryScan, bool migrateOrFixup, bool xmlExplicit, bool storeInForce, bool moodsNamed)
-            => (libraryScan && (xmlExplicit || storeInForce)) || (migrateOrFixup && (xmlExplicit || storeInForce || moodsNamed));
+        /// <summary>Whether an iTunes XML that did not resolve is a refusal (exit 2) rather than the bare command's help page: for
+        /// the library scan when the library was named or a store is in force; for --migrate / --fixup also when <c>--moods</c> was
+        /// given; for --duplicates always, since it then has nothing to report on.</summary>
+        internal static bool XmlNotFoundRefuses(bool libraryScan, bool migrateOrFixup, bool xmlExplicit, bool storeInForce, bool moodsNamed, bool duplicates = false)
+            => duplicates || (libraryScan && (xmlExplicit || storeInForce)) || (migrateOrFixup && (xmlExplicit || storeInForce || moodsNamed));
 
         internal static bool IsBareCwdCatalog(string? explicitPath, string? libraryXmlPath, string? discoveredCatalog)
             => string.IsNullOrEmpty(explicitPath)
@@ -16544,26 +16592,36 @@ namespace Truedat
         internal static string? PathsRefusedWith(IEnumerable<(string Verb, bool On)> verbs)
             => verbs.Where(v => v.On).Select(v => v.Verb).FirstOrDefault();
 
+        /// <summary>What a flag that writes to a typed path may write over, among the files <see cref="OutputPathRefusal"/> knows.</summary>
+        internal enum OutputMay { Nothing, ReplaceEdges, ReplaceCatalog }
+
+        /// <summary>True when both name the same file.</summary>
+        static bool SamePath(string? a, string? b)
+        {
+            try { return !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) && string.Equals(Path.GetFullPath(a!), Path.GetFullPath(b!), StringComparison.OrdinalIgnoreCase); }
+            catch (Exception) { return false; }
+        }
+
         /// <summary>The refusal for a flag that writes to the path typed after it, when that path holds something a run must never write
-        /// over: a library XML, a mood catalog or one numbered part of one, or a file this run reads. Null when the path may be
-        /// written: a file that is not there, or one that holds none of those. An edges file has <c>tracks</c> too and is not a
-        /// catalog. The sentence says the path is where <paramref name="flag"/> writes and gives the line that reads the file,
-        /// built from <paramref name="verbs"/>.</summary>
-        internal static string? OutputPathRefusal(string flag, string verbs, string? outPath, string? readsCatalog, string? readsLibrary, string? readsStore)
+        /// over: a library XML, a store, an edges file, a mood catalog or one numbered part of one, or a file this run reads. Null when
+        /// the path may be written: a file that is not there, one that holds none of those, or the one kind <paramref name="may"/>
+        /// lets the flag replace (a numbered part is never a whole catalog). The sentence says the path is where
+        /// <paramref name="flag"/> writes. With <paramref name="verbs"/> it also gives the line that reads the file; without, the
+        /// flag has no such line.</summary>
+        internal static string? OutputPathRefusal(string flag, string? verbs, string? outPath, string? readsCatalog, string? readsLibrary, string? readsStore,
+            OutputMay may = OutputMay.Nothing, IEnumerable<string>? readsLists = null)
         {
             if (string.IsNullOrEmpty(outPath)) return null;
             string full;
             try { full = Path.GetFullPath(outPath!); }
             catch (Exception) { return null; }   // a path the system does not take fails where it is opened
             if (!File.Exists(full)) return null;
-            bool Is(string? other)
-            {
-                try { return !string.IsNullOrEmpty(other) && string.Equals(Path.GetFullPath(other!), full, StringComparison.OrdinalIgnoreCase); }
-                catch (Exception) { return false; }
-            }
+            bool Is(string? other) => SamePath(other, full);
 
-            string what, type;
+            string what; string? type = null;
             if (Is(readsStore)) { what = "the store this run reads"; type = $"truedat {verbs} --store \"{outPath}\""; }
+            else if (global::Truedat.Store.StoreTransfer.LooksLikeStore(full)) what = "a store";
+            else if (readsLists != null && readsLists.Any(Is)) what = "the list this run reads";
             else if (full.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) { what = "a library XML"; type = $"truedat \"{outPath}\" {verbs}"; }
             else
             {
@@ -16572,13 +16630,21 @@ namespace Truedat
                 bool part = dot > 0 && TryCatalogPartNumber(outPath.Substring(dot + 1), out _) && outPath.Substring(0, dot).EndsWith(".json", StringComparison.OrdinalIgnoreCase);
                 bool reads = false;
                 try { reads = !string.IsNullOrEmpty(readsCatalog) && CatalogArchive.CatalogFiles(readsCatalog!).Any(Is); } catch (Exception) { }
-                bool catalog = reads || (PreviewWriter.IsProtectedTarget(full, out _) && !global::Truedat.Edges.EdgeCompanion.TryReadSummary(full, out _, out _));
-                if (catalog) { what = part ? "one part of a mood catalog" : "a mood catalog"; type = $"truedat {verbs} --moods \"{(part ? outPath.Substring(0, dot) : outPath)}\""; }
+                bool edges = !reads && global::Truedat.Edges.EdgeCompanion.TryReadSummary(full, out _, out _);
+                bool catalog = reads || (!edges && PreviewWriter.IsProtectedTarget(full, out _));
+                if (edges)
+                {
+                    if (may == OutputMay.ReplaceEdges) return null;
+                    what = "an edges file";
+                }
+                else if (catalog && !part && may == OutputMay.ReplaceCatalog) return null;
+                else if (catalog) { what = part ? "one part of a mood catalog" : "a mood catalog"; type = $"truedat {verbs} --moods \"{(part ? outPath.Substring(0, dot) : outPath)}\""; }
                 else if (Is(readsLibrary)) { what = "the library this run reads"; type = $"truedat \"{outPath}\" {verbs}"; }
                 else return null;
             }
             global::Truedat.Store.StoreLog.Debug($"output path refused ({flag}): {full} is {what}");
-            return $"Error: {flag} writes to the path typed after it, and {outPath} is {what}. Nothing was written. To read that file instead, type: {type}";
+            return $"Error: {flag} writes to the path typed after it, and {outPath} is {what}. Nothing was written. "
+                + (verbs != null && type != null ? $"To read that file instead, type: {type}" : "Type another path, or move that file away first.");
         }
 
         /// <summary>Under --dry-run: the verb this line runs, when that verb has no dry run; "" when it runs none of the verbs listed,

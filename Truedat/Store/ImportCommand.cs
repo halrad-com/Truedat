@@ -743,10 +743,11 @@ namespace Truedat.Store
             var row = arrivingRow ?? TrackEntryMapper.ToRow(entry);   // the caller's row when it already mapped this entry
             // The catalog reader turns an absent bpm into 0 and an absent key into "" — the type's defaults, not values. A catalog import
             // supplies only what the catalog CARRIED (the reader's ContentObserved mask); every other content column arrives NULL, which the
-            // rules below read as "not observed" (keeps the stored value). A supplied 0 or "" is in the mask and lands. Not for a verb's
-            // exact result (its NULL is a clear, and WithPolicyCutFrom has already put the cut fields back) nor the scan's cache-hit flush.
-            bool plainCatalogImport = string.Equals(producerKey, "import", StringComparison.Ordinal) && !ExactArrival && !scanCacheHit;
-            if (plainCatalogImport && entry.ContentObserved != null) row = TrackEntryMapper.WithContentNullWhereUnobserved(row, entry.ContentObserved);
+            // rules below read as "not observed" (keeps the stored value). A supplied 0 or "" is in the mask and lands. A merge's result
+            // has the mask too: every value it could take from the library is in it already, so what is left out is written as NULL. No
+            // other verb's result has one (its NULL is a clear), nor does the scan's cache-hit flush use it.
+            bool catalogValues = string.Equals(producerKey, "import", StringComparison.Ordinal) && !scanCacheHit;
+            if (catalogValues && entry.ContentObserved != null) row = TrackEntryMapper.WithContentNullWhereUnobserved(row, entry.ContentObserved);
             bool contentWritten = false, copyWritten = locationChanged, drifted = false;   // a new or changed location (mtime, state) is a copy fact too
 
             var existing = dal.ReadContent(entityId);
