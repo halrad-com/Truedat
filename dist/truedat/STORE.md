@@ -343,7 +343,7 @@ A store from another schema is refused with exit 2 and one sentence; a scan upda
   store held by another program, or a full disk, still stops the restore. An archive without a store is refused; to load a
   catalog, use `--store-import`. `--restore <a store file>` only reads that file.
 - **`--merge-moods`** takes catalogs and other stores as `--merge-source`. The later source wins a path, but only with what it
-  carries: a missing or null field never clears a stored value. From another store come descriptions, file facts and edges, not
+  carries: a missing or null field never clears a stored value, and neither does a field another store holds nothing in. From another store come descriptions, file facts and edges, not
   its conflicts or run history. Edges are matched by audio hash; a row this store already holds stays as it is, and a copied row
   points at no log line. A track with no audio hash keeps its edges in its own store. To join `--chunk` stores into a new library,
   name the new store with `--store`: when it does not exist and the merge's catalog is empty, the merge makes it. A merge keeps
