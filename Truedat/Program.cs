@@ -14267,15 +14267,74 @@ namespace Truedat
             return sb.ToString();
         }
 
+        // The build and capability tables use the original MinGW file's MD5 as a label.
+        // A signature changes the PE checksum, certificate directory and file length.
+        // Resolve only known builds here. Publisher verification is a separate concern.
         static string? ExtractorMd5(string exePath)
         {
             try
             {
-                using (var m = System.Security.Cryptography.MD5.Create())
-                using (var fs = File.OpenRead(exePath))
-                    return BitConverter.ToString(m.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                using var fs = File.OpenRead(exePath);
+                using var md5 = MD5.Create();
+                var build = SignedExtractorKey(fs, md5);
+                if (build != null) return build;
+                fs.Position = 0;
+                return HexLower(md5.ComputeHash(fs));
             }
             catch { return null; }
+        }
+
+        static string? SignedExtractorKey(FileStream fs, MD5 md5)
+        {
+            // Our x64 extractors end with the COFF string table. Its size gives the exact
+            // original length, even when the last bytes were zero before signing.
+            using var reader = new BinaryReader(fs, Encoding.UTF8, leaveOpen: true);
+            if (fs.Length < 64 || reader.ReadUInt16() != 0x5a4d) return null;
+            fs.Position = 0x3c;
+            long pe = reader.ReadUInt32();
+            long optional = pe + 24;
+            const int checksum = 64, securityDirectory = 112 + 4 * 8; // PE32+ optional header offsets
+            if (pe < 64 || optional + securityDirectory + 8 > fs.Length) return null;
+            fs.Position = pe;
+            if (reader.ReadUInt32() != 0x4550 || reader.ReadUInt16() != 0x8664) return null;
+            fs.Position = pe + 12;
+            long symbols = reader.ReadUInt32();
+            long strings = symbols + 18L * reader.ReadUInt32();
+            int headerSize = reader.ReadUInt16();
+            if (headerSize < securityDirectory + 8 || symbols < optional + headerSize) return null;
+            fs.Position = optional;
+            if (reader.ReadUInt16() != 0x20b) return null;
+            fs.Position = optional + 108;
+            if (reader.ReadUInt32() < 5) return null;
+            fs.Position = optional + securityDirectory;
+            long certificate = reader.ReadUInt32();
+            long size = reader.ReadUInt32();
+            if (size < 8 || certificate + size != fs.Length || strings + 4 > certificate) return null;
+
+            fs.Position = strings;
+            long length = strings + reader.ReadUInt32();
+            if (length < strings + 4 || length > 128L * 1024 * 1024 || ((length + 7) & ~7L) != certificate)
+                return null;
+            fs.Position = length;
+            while (fs.Position < certificate)
+                if (reader.ReadByte() != 0) return null;
+
+            // Work only on a bounded, in-memory copy. Recover the linker's checksum
+            // by folding little-endian words with end-around carry, then adding length.
+            fs.Position = 0;
+            byte[] image = reader.ReadBytes((int)length);
+            if (image.Length != length) return null;
+            int checksumOffset = (int)optional + checksum;
+            Array.Clear(image, checksumOffset, 4);
+            Array.Clear(image, (int)optional + securityDirectory, 8);
+            long sum = 0;
+            for (int i = 1; i < image.Length; i += 2)
+                sum += image[i - 1] | (image[i] << 8);
+            if ((image.Length & 1) != 0) sum += image[image.Length - 1];
+            while (sum > 0xffff) sum = (sum & 0xffff) + (sum >> 16);
+            Buffer.BlockCopy(BitConverter.GetBytes((uint)(sum + length)), 0, image, checksumOffset, 4);
+            string key = HexLower(md5.ComputeHash(image));
+            return KnownExtractors.ContainsKey(key) ? key : null;
         }
 
         /// <summary>The extractor build as a short producer version for the store's run rows: the known build name
@@ -15688,11 +15747,8 @@ namespace Truedat
         {
             try
             {
-                string md5;
-                using (var m = System.Security.Cryptography.MD5.Create())
-                using (var fs = File.OpenRead(exePath))
-                    md5 = BitConverter.ToString(m.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
-                Console.WriteLine($"  Extractor:  {ExtractorBuildLabel(md5)}");
+                string? md5 = ExtractorMd5(exePath);
+                if (md5 != null) Console.WriteLine($"  Extractor:  {ExtractorBuildLabel(md5)}");
             }
             catch { /* extractor-build detection is best-effort */ }
         }
