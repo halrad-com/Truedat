@@ -461,10 +461,18 @@ namespace Truedat
 
         // -- persistence ---------------------------------------------------
 
-        /// <summary>Tolerant read: a missing file is an empty ledger (not an error), and
-        /// unknown fields are ignored so a newer truedat's ledger does not break an older
-        /// one. A CORRUPT file is different — it is returned as a failure so the caller can
-        /// refuse rather than silently start from empty and lose the operator's states.</summary>
+        /// <summary>True when the file read had no decisions section: a build from before decisions wrote it last.
+        /// Such a build writes the list without the section, so a decision saved now is gone at its next write.</summary>
+        internal bool WrittenBeforeDecisions { get; private set; }
+
+        /// <summary>The build that wrote the file read, as the file names it, or null.</summary>
+        internal string? WrittenBy { get; private set; }
+
+        /// <summary>Tolerant read: a missing file is an empty ledger (not an error), and so is a file with no
+        /// records array. Unknown members are ignored, and a decision whose word this build does not know is
+        /// kept as written, so a newer truedat's ledger does not break an older one. A file that cannot be read
+        /// is different: <paramref name="error"/> says why and the ledger returned is empty, so the caller can
+        /// refuse rather than start from empty and lose the decisions in it.</summary>
         internal static ReviewLedger Load(string path, out string? error)
         {
             error = null;
@@ -474,20 +482,23 @@ namespace Truedat
                 var text = File.ReadAllText(path);
                 var root = JsonNode.Parse(text)?.AsObject();
                 var arr = root? ["records"]?.AsArray();
-                if (arr == null) throw new InvalidDataException("Review list has no records array.");
-                foreach (var node in arr)
-                {
-                    var o = node?.AsObject();
-                    if (o == null) continue;
-                    var rec = FromJson(o);
-                    if (rec != null && rec.Path.Length > 0) ledger._byPath[rec.Path] = rec;
-                }
+                if (arr != null)
+                    foreach (var node in arr)
+                    {
+                        var o = node?.AsObject();
+                        if (o == null) continue;
+                        var rec = FromJson(o);
+                        if (rec != null && rec.Path.Length > 0) ledger._byPath[rec.Path] = rec;
+                    }
                 ledger.ReadHistory(root?["decisions"]);
+                ledger.WrittenBeforeDecisions = root != null && !root.ContainsKey("decisions");
+                ledger.WrittenBy = root?["generatedBy"] is JsonValue by && by.TryGetValue<string>(out var name) ? name : null;
             }
             catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException) { }
             catch (Exception ex)
             {
                 error = ex.Message;
+                return new ReviewLedger();
             }
             return ledger;
         }

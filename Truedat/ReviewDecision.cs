@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Truedat
 {
@@ -24,7 +25,18 @@ namespace Truedat
         public string? Outcome { get; set; }
         public DateTime? EndedUtc { get; set; }
 
-        internal const string Corrupt = "corrupt", Removed = "removed", Ignore = "ignore";
+        // Members this build has no name for, written back as they were read.
+        [JsonExtensionData] public Dictionary<string, JsonElement>? Other { get; set; }
+
+        internal const string Corrupt = "corrupt", Removed = "removed", Ignore = "ignore", Undone = "undo";
+
+        // The two decisions that speak for one version of a file, or for its absence. Only these are checked
+        // against the disk and reported by name.
+        internal bool AboutFile => Action == Corrupt || Action == Removed;
+
+        // False for a word another build wrote. Such a decision is kept as it is: its record stays on ignore,
+        // nothing on disk ends it, and only an undo or an analysis of the file closes it.
+        internal bool Known => AboutFile || Action == Ignore || Action == Undone;
 
         internal ReviewDecision Copy() => (ReviewDecision)MemberwiseClone();
 
@@ -42,7 +54,7 @@ namespace Truedat
         // a missing volume, access failure, or a transient I/O error.
         internal string? Change(bool readBytes, bool requireReadable = false)
         {
-            if (Action == Ignore) return null;
+            if (!AboutFile) return null;
             try
             {
                 var file = new FileInfo(Program.PathForFileIO(Path));
@@ -81,24 +93,46 @@ namespace Truedat
         void ReadHistory(JsonNode? node)
         {
             if (node == null) return;
+            int n = 0;
             foreach (var item in node.AsArray())
             {
+                n++;
                 var d = item?.Deserialize<ReviewDecision>(DecisionJson);
-                if (d == null || string.IsNullOrWhiteSpace(d.Path) || d.DecidedUtc == default ||
-                    (d.Action != ReviewDecision.Corrupt && d.Action != ReviewDecision.Removed && d.Action != ReviewDecision.Ignore
-                        && !(d.Action == "undo" && d.Outcome != null)) ||
-                    (d.Action == ReviewDecision.Corrupt && (d.Size == null || d.Size < 0 || d.ModifiedUtc == null
-                        || d.Sha256 == null || Convert.FromBase64String(d.Sha256).Length != 32)) ||
-                    (d.Outcome == null) != (d.EndedUtc == null))
-                    throw new InvalidDataException("Invalid review decision.");
+                if (d == null || string.IsNullOrWhiteSpace(d.Path))
+                    throw new InvalidDataException($"decision {n} names no file");
+                string? wrong = Incomplete(d);
+                if (wrong != null) throw new InvalidDataException($"decision {n}, for {d.Path}, {wrong}");
                 if (d.Outcome == null)
                 {
-                    if (Find(d.Path)?.State != ReviewState.Ignore || _active.ContainsKey(d.Path))
-                        throw new InvalidDataException("Inconsistent review decision for " + d.Path);
-                    _active.Add(d.Path, d);
+                    bool held = Find(d.Path)?.State == ReviewState.Ignore;
+                    bool other = _active.TryGetValue(d.Path, out var first);
+                    if (d.Known && !held)
+                        throw new InvalidDataException($"decision {n}, for {d.Path}, is active and its record is not on ignore");
+                    if (d.Known && other && first!.Known)
+                        throw new InvalidDataException($"decision {n} is a second active decision for {d.Path}");
+                    if (held && (!other || d.Known)) _active[d.Path] = d;
                 }
                 _history.Add(d);
             }
+        }
+
+        // What a decision lacks, or null. A word this build does not know is held to nothing but its path.
+        static string? Incomplete(ReviewDecision d)
+        {
+            if (!d.Known) return null;
+            if (d.DecidedUtc == default) return "has no time";
+            if (d.Action == ReviewDecision.Undone && d.Outcome == null) return "is an undo with no outcome";
+            if ((d.Outcome == null) != (d.EndedUtc == null)) return "has an outcome or its time, and not both";
+            if (d.Action == ReviewDecision.Corrupt && (d.Size == null || d.Size < 0 || d.ModifiedUtc == null || !IsFileHash(d.Sha256)))
+                return "lacks the size, time or hash of the file it was made for";
+            return null;
+        }
+
+        static bool IsFileHash(string? text)
+        {
+            if (text == null) return false;
+            try { return Convert.FromBase64String(text).Length == 32; }
+            catch (FormatException) { return false; }
         }
 
         // A shard may still have an active copy of a decision already undone or
@@ -117,7 +151,7 @@ namespace Truedat
                 var last = events.Last();
                 foreach (var d in events)
                 {
-                    if (d.Outcome == null && d != last)
+                    if (d.Outcome == null && d != last && d.Known)
                     {
                         d.Outcome = "superseded";
                         d.EndedUtc = last.DecidedUtc;
@@ -136,7 +170,7 @@ namespace Truedat
             Console.WriteLine("\n--- Decision history (UTC) ---");
             foreach (var d in _history)
             {
-                string end = d.EndedUtc.HasValue ? $"{d.Outcome} {d.EndedUtc:o}" : "active";
+                string end = d.Outcome != null ? $"{d.Outcome} {d.EndedUtc:o}".TrimEnd() : "active";
                 Console.WriteLine($"  {d.DecidedUtc:o}  {d.Action}  {d.Path}  [{end}]");
                 if (!string.IsNullOrEmpty(d.RecordedReason)) Console.WriteLine($"    Original finding: {d.RecordedReason}");
             }
@@ -177,18 +211,19 @@ namespace Truedat
                 if (rec.State == ReviewState.Review) return false;
                 // Pre-history ignores and automatic conclusions keep the old undo behavior.
                 var now = DateTime.UtcNow;
-                _history.Add(new ReviewDecision { Path = rec.Path, Action = "undo",
+                _history.Add(new ReviewDecision { Path = rec.Path, Action = ReviewDecision.Undone,
                     PreviousState = StateName(rec.State), PreviousReason = rec.StateReason, RecordedReason = rec.Reason,
                     DecidedUtc = now, EndedUtc = now, Outcome = "restored to review" });
                 return SetState(path, ReviewState.Review);
             }
             CloseDecision(path, "undone");
-            if (d.PreviousState == null) _byPath.Remove(path);
-            else
+            if (d.PreviousState != null)
             {
                 rec.State = ParseState(d.PreviousState);
                 rec.StateReason = d.PreviousReason;
             }
+            else if (d.Action == ReviewDecision.Removed) _byPath.Remove(path);
+            else SetState(path, ReviewState.Review);
             return true;
         }
 

@@ -206,6 +206,9 @@ the hub's maintainers first.
   findings, including individual file errors. Neither the report nor its matches are evidence for audio verification
   or coverage. REMOVED and CORRUPT acknowledge active decisions without reading audio or changing the ledger.
   A returned file or changed metadata reports UPDATED pending a scan. Full verification still checks present audio.
+  A review list that cannot be read stops neither `--verify --quick` nor a `--verify` with no backfill: each goes on,
+  applies no decision and says so in one line (`Program.ReviewDecisionsNotApplied`). `--duplicates`, a backfill, a scan
+  and the deciding verbs refuse (exit 2) and name the file.
 - **Duplicate review.** Each `kind:dupes` manifest row has `fileState` (matched, updated, missing, unavailable,
   error, unknown). Exactly one matched row is recommended if any match exists. Otherwise no row is a keeper.
   Filter active corrupt and removed decisions before grouping, including provisional ranks and playlists.
@@ -302,6 +305,12 @@ the hub's maintainers first.
   prior failures can block a retry. Compare size and exact UTC timestamp, then whole-file SHA-256 if both match.
   Hash only confirmed corrupt paths for this check. An unavailable root gives no evidence of a change.
   `RetireNotListed` preserves ignore records. Explicit `--fixup` may retire confirmed absences after root checks.
+  A list with no `records` array is an empty list. A decision whose `action` this build does not know is kept as
+  written, with every member this build has no name for (`ReviewDecision.Other`): its record stays on ignore, nothing
+  on disk ends it, and only `corrupt` and `removed` (`ReviewDecision.AboutFile`) are reported by name or left out of
+  duplicates. A new action word is therefore safe to add; a new rule for the known words is not. A list with no
+  `decisions` section was last written by a build from before decisions, which writes it back without them; saving a
+  corrupt or removed decision into such a list says so once (`Program.EarlierBuildDropsDecisions`).
 - **`ruleId`** in the review list is 64-bit FNV-1a over `ExclusionRule.Identity()`, 16 lowercase hex characters. Nothing
   reads it today; keep the format anyway.
 

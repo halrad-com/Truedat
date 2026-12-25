@@ -11402,14 +11402,11 @@ namespace Truedat
 
             // Full verify still checks the bytes of every present file. A previously
             // acknowledged absence is reported separately when the root answers.
-            var readLedger = ReviewLedger.Load(ResolveReviewLedgerPath(
-                Path.GetDirectoryName(Path.GetFullPath(moodsPath))!, forWrite: false), out var readError);
-            if (readError != null)
-            {
-                Console.Error.WriteLine("Cannot read review decisions: " + readError);
-                KeepAwakeRelease();
-                return Failure.RefusedExit;
-            }
+            // A list that cannot be read stops only the backfill, below: a check that writes nothing goes on
+            // and reports every missing file as missing.
+            string readListPath = ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moodsPath))!, forWrite: false);
+            var readLedger = ReviewLedger.Load(readListPath, out var readError);
+            if (readError != null && !backfill) Console.WriteLine(ReviewDecisionsNotApplied(readListPath, readError));
             int removed = 0;
             string? verifyLedgerPath = null;
             if (backfill)
@@ -18984,14 +18981,16 @@ namespace Truedat
 
             // Do not rank a confirmed removal or a known corrupt file, even
             // provisionally. A scan must reconsider a returned or repaired copy first.
-            var ledger = ReviewLedger.Load(ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moodsPath))!,
-                forWrite: false), out var ledgerError);
+            string listPath = ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moodsPath))!, forWrite: false);
+            var ledger = ReviewLedger.Load(listPath, out var ledgerError);
             if (ledgerError != null)
             {
-                Failure.Report(Failure.Kind.Refused, "Cannot read duplicate review decisions: " + ledgerError);
+                Failure.Report(Failure.Kind.Refused, ReviewListNotRead(listPath, ledgerError)
+                    + " This report leaves out the files marked corrupt or removed, and cannot tell which they are."
+                    + " Fix the file or move it away, then run --duplicates again. Nothing was written.");
                 return Failure.RefusedExit;
             }
-            var held = new HashSet<string>(ledger.Decisions.Where(d => d.Action != ReviewDecision.Ignore)
+            var held = new HashSet<string>(ledger.Decisions.Where(d => d.AboutFile)
                 .Select(d => d.Path), PathComparer.Instance);
             if (held.Count != 0)
             {
@@ -19274,7 +19273,8 @@ namespace Truedat
             var ledger = ReviewLedger.Load(ledgerPath, out var loadError);
             if (loadError != null)
             {
-                Console.Error.WriteLine($"Error: the review list at {ledgerPath} could not be read ({loadError}).");
+                Console.Error.WriteLine("Error: " + ReviewListNotRead(ledgerPath, loadError)
+                    + " Fix the file or move it away, then run this again. Nothing was changed.");
                 return Failure.ExitFor(Failure.Kind.Refused);
             }
             Console.WriteLine($"Ledger: {ledgerPath}");
@@ -19332,8 +19332,25 @@ namespace Truedat
             }
             foreach (var request in requests) Console.WriteLine($"  {request.Value}: {request.Key}");
             Console.WriteLine($"  {changed:N0} decision(s) saved. {ledger.NeedsReviewCount:N0} still need review.");
+            if (ledger.WrittenBeforeDecisions && requests.Values.Any(a => a == ReviewDecision.Corrupt || a == ReviewDecision.Removed))
+                Console.WriteLine(EarlierBuildDropsDecisions(ledger.WrittenBy));
             return 0;
         }
+
+        /// <summary>The one sentence for a review list that is there and could not be read.</summary>
+        internal static string ReviewListNotRead(string path, string why)
+            => $"The review list {path} could not be read ({why.TrimEnd('.')}).";
+
+        /// <summary>What a check that writes nothing says when it went on without the review list.</summary>
+        internal static string ReviewDecisionsNotApplied(string path, string why)
+            => ReviewListNotRead(path, why) + " No review decision was applied to this check.";
+
+        /// <summary>Printed once, when a corrupt or removed decision is saved into a list a build from before decisions
+        /// wrote last: that build is the one that would lose it.</summary>
+        internal static string EarlierBuildDropsDecisions(string? writtenBy)
+            => "  An earlier truedat" + (string.IsNullOrEmpty(writtenBy) ? "" : $" ({writtenBy})") + " wrote this list last. A build that old"
+             + " drops a corrupt or removed decision the next time it writes the list, and leaves the file on ignore for good."
+             + " Use this build or a later one for every scan of this library.";
 
         /// <summary>The review ledger belongs beside its catalog. Only older installations used the Hub review folder.</summary>
         /// <param name="forWrite">A run that will WRITE the ledger moves an earlier build's one across first.
@@ -20986,6 +21003,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SameFileSelfTest.Run(Assert);
             ScanEndSelfTest.Run(Assert);
             ReviewDecisionSelfTest.Run(Assert);
+            ReviewListSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
             CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);

@@ -106,7 +106,9 @@ truedat --moods "C:\Library\mbxmoods.json" --review-unignore "D:\Music\Old copy.
 
 Repeat the switches to decide several paths in one command. A typo, conflicting decisions, or invalid evidence refuses the whole batch. Repeating the same decision for an unchanged file leaves its original timestamp intact. The command writes only the review ledger. It never deletes music or prunes the catalog.
 
-`--list-review` shows when each decision was made and when it ended. The ledger keeps the original reason and evidence along with the outcome. XML, folder, and file-list scans reconsider the paths they encounter. Include the affected paths in a scan after replacing or restoring files. Use the same decision-aware Truedat version for every writer of the library to preserve this history.
+`--list-review` shows when each decision was made and when it ended. The ledger keeps the original reason and evidence along with the outcome. XML, folder, and file-list scans reconsider the paths they encounter. Include the affected paths in a scan after replacing or restoring files. Use the same decision-aware Truedat version for every writer of the library to preserve this history. A build from before review decisions writes the list back without them: the history is gone and the file stays on ignore for good. Truedat says so when you save a corrupt or removed decision into a list such a build wrote last.
+
+When the review list cannot be read, `--verify` and `--verify --quick` still run, apply no decision, and say so in one line. `--duplicates`, scans and the deciding commands stop and name the file: fix it or move it away, then run the command again.
 
 ### Quick file check (`--verify --quick`)
 

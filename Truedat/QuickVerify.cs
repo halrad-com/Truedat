@@ -122,15 +122,12 @@ namespace Truedat
             }
 
             string dir = Path.GetDirectoryName(catalog)!;
-            var ledger = ReviewLedger.Load(Program.ResolveReviewLedgerPath(dir, forWrite: false), out var error);
-            if (error != null)
-            {
-                Console.Error.WriteLine("Cannot read review decisions: " + error);
-                return Failure.RefusedExit;
-            }
+            // A list that cannot be read changes no row: the check reports the files as it finds them and says so.
+            string listPath = Program.ResolveReviewLedgerPath(dir, forWrite: false);
+            var ledger = ReviewLedger.Load(listPath, out var error);
             foreach (var d in ledger.Decisions)
             {
-                if (d.Action == ReviewDecision.Ignore || !states.TryGetValue(d.Path, out var status)
+                if (!d.AboutFile || !states.TryGetValue(d.Path, out var status)
                     || status == Unavailable || status == Error) continue;
                 if (d.Action == ReviewDecision.Removed && status == Missing)
                     states[d.Path] = ReviewDecision.Removed;
@@ -150,6 +147,7 @@ namespace Truedat
                 if (log != null) { Console.SetOut(log); Program._tee = log; }
                 Console.WriteLine("Moods file: " + catalog);
                 Console.WriteLine($"Quick verify (size and modification time only): {states.Count} entries");
+                if (error != null) Console.WriteLine(Program.ReviewDecisionsNotApplied(listPath, error));
                 Summary(states.Values);
                 using (var writer = new StreamWriter(tmp, false, Encoding.UTF8))
                 {
