@@ -6,6 +6,16 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV5.1] — 2026-12-25
+
+### Changed
+
+- The Essentia extractor is now signed by Halrad LLC.
+
+### Fixed
+
+- truedat recognizes a signed extractor as the same build.
+
 ## [0.5.5.5-EV5] — 2026-12-25
 
 ### Added
