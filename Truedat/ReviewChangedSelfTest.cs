@@ -38,10 +38,10 @@ namespace Truedat
                 File.WriteAllBytes(bad, new byte[] { 1, 2, last });
                 File.SetLastWriteTimeUtc(bad, then.AddMinutes(minutes));
             }
-            void Marked(string state) => File.WriteAllText(list, new JsonObject { ["kind"] = "review", ["version"] = 1,
+            void Marked(string state, string? why = null, int attempts = 2) => File.WriteAllText(list, new JsonObject { ["kind"] = "review", ["version"] = 1,
                 ["decisions"] = new JsonArray(), ["records"] = new JsonArray(new JsonObject { ["path"] = bad, ["disposition"] = "failed",
-                    ["reason"] = "decode failed", ["state"] = state, ["firstSeen"] = then.ToString("o"), ["lastSeen"] = then.ToString("o"),
-                    ["attempts"] = 2 }) }.ToJsonString());
+                    ["reason"] = "decode failed", ["state"] = state, ["stateReason"] = why, ["firstSeen"] = then.ToString("o"), ["lastSeen"] = then.ToString("o"),
+                    ["attempts"] = attempts }) }.ToJsonString());
             try
             {
                 File.WriteAllText(catalog, new JsonObject { ["trackCount"] = 1, ["tracks"] = new JsonObject { [gone] = new JsonObject() } }.ToJsonString());
@@ -98,6 +98,28 @@ namespace Truedat
                 exit = Run(scan, out log);
                 assert(exit == 0 && !log.Contains("reconsidering"), $"review changed: the same file is not tried again (exit {exit})");
 
+                // truedat's own conclusion in a record with no version may be about a file that is no longer there.
+                Marked("auto", "the extractor identified the content as silent", 1);
+                exit = Run(scan, out _);
+                assert(exit == 0 && (string?)Record(bad)?["state"] == "auto" && Record(bad)?["size"] == null,
+                    $"review retry: a scan leaves a conclusion with no version alone (exit {exit})");
+                exit = Run(scan + " --retry-errors", out _);
+                assert(exit == 6 && (long?)Record(bad)?["size"] == 3 && (string?)Record(bad)?["modifiedUtc"] == then.ToString("o"),
+                    $"review retry: --retry-errors tries a file an earlier build gave up on (exit {exit}, {Record(bad)?["size"]})");
+                assert((string?)Record(bad)?["state"] == "review" && Record(bad)?["stateReason"] == null,
+                    $"review retry: the new failure is judged on its own, not by the old conclusion ({Record(bad)?["state"]}, {Record(bad)?["stateReason"]})");
+                Marked("auto", "attempted 3 times, failing each time", 3);
+                exit = Run(scan + " --retry-errors", out _);
+                assert(exit == 6 && (string?)Record(bad)?["state"] == "auto" && ((string?)Record(bad)?["stateReason"] ?? "").Contains("attempted 4 times"),
+                    $"review retry: a file that fails once more is given up on again (exit {exit}, {Record(bad)?["stateReason"]})");
+                exit = Run(scan + " --retry-errors", out _);
+                assert(exit == 0 && (int?)Record(bad)?["attempts"] == 4, $"review retry: and is not tried a second time (exit {exit}, attempts {Record(bad)?["attempts"]})");
+                Marked("ignore");
+                exit = Run(scan + " --retry-errors", out _);
+                assert(exit == 0 && (string?)Record(bad)?["state"] == "ignore", $"review retry: an ignore with no version holds (exit {exit})");
+                Marked("review");
+                exit = Run(scan + " --retry-errors", out _);
+
                 Put(4, 5);
                 exit = Run(scan, out log);
                 var second = Record(bad);
@@ -143,6 +165,16 @@ namespace Truedat
                     $"review changed: a library scan analyzes a repaired file and clears its failure (exit {exit}, in the catalog {saved})");
                 assert(log.Contains("Intentionally removed: 1") && log.Split('\n').Any(l => l.Trim().StartsWith("Processed:") && l.Trim().EndsWith(" 2")),
                     "review changed: the scan summary counts a confirmed removal as processed");
+
+                bool Saved() => JsonNode.Parse(File.ReadAllText(catalog))!["tracks"]!.AsObject().Any(t => PathComparer.Instance.Equals(t.Key, bad));
+                File.WriteAllText(catalog, new JsonObject { ["trackCount"] = 1, ["tracks"] = new JsonObject { [gone] = new JsonObject() } }.ToJsonString());
+                foreach (var sidecar in Directory.GetFiles(dir, "mbxmoods.mbx*")) File.Delete(sidecar);
+                Marked("auto", "the extractor identified the content as silent", 1);
+                exit = Run(Q(xml) + options, out _);
+                assert(exit == 0 && !Saved(), $"review retry: a library scan holds a file an earlier build gave up on (exit {exit}, in the catalog {Saved()})");
+                exit = Run(Q(xml) + options + " --retry-errors", out _);
+                assert(exit == 0 && Saved() && Record(bad) == null,
+                    $"review retry: a library scan with --retry-errors analyzes its replacement (exit {exit}, in the catalog {Saved()})");
             }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }

@@ -40,7 +40,9 @@ namespace Truedat
             }
             ReviewLedger Merge(params ReviewLedger[] sources)
                 => Program.FoldReviewLists(new ReviewLedger(), sources, _ => false);
-            JsonArray History(ReviewLedger led) => led.ToJson("test", stamp)["decisions"]!.AsArray();
+            JsonNode[] Rows(ReviewLedger led, bool endings) => led.ToJson("test", stamp)["decisions"]!.AsArray()
+                .Where(d => ((string?)d!["action"] == "undo") == endings).Select(d => d!).ToArray();
+            JsonNode[] History(ReviewLedger led) => Rows(led, false);
             bool Conflict(ReviewLedger led) => (int?)led.ToJson("test", stamp)["counts"]!["conflicts"] == 1;
             try
             {
@@ -63,13 +65,13 @@ namespace Truedat
                 Check(joined.Decision(file)?.Action == "corrupt" && Merge(next, fast).Decision(file)?.Action == "corrupt",
                     "undo and a new choice on a slow clock defeat the stale fast clock in either order");
                 var first = History(next).Single(d => (string?)d!["action"] == "ignore")!;
-                Check(first["id"] != null && first["source"] != null && next.ToJson("test", stamp)["decisionEnds"]?[0]?["parents"]?[0]?.ToString() == first["id"]?.ToString(),
+                Check(first["id"] != null && first["source"] != null && Rows(next, true).SingleOrDefault()?["parents"]?[0]?.ToString() == first["id"]?.ToString(),
                     "the undo records the specific choice and its source");
 
                 var bad = Make("corrupt", stamp);
                 var same = Make("corrupt", stamp);
                 var agree = Merge(bad, same, bad);
-                Check(!Conflict(agree) && agree.Decisions.Count() == 1 && History(agree).Count == 2,
+                Check(!Conflict(agree) && agree.Decisions.Count() == 1 && History(agree).Length == 2,
                     "equal timestamps keep independent evidence, coalesce identical holds and deduplicate replay");
                 agree.Undo(file);
                 Check(!Merge(bad, agree, same).Decisions.Any() && !Conflict(Merge(agree, bad, same)),
@@ -102,7 +104,7 @@ namespace Truedat
                 var legacy = Load(old);
                 var closed = Load(old);
                 closed.Undo(file);
-                Check(!Merge(closed, legacy).Decisions.Any() && History(Merge(legacy, closed)).Count == 1,
+                Check(!Merge(closed, legacy).Decisions.Any() && History(Merge(legacy, closed)).Length == 1,
                     "re-importing a legacy decision gives it the same identity after undo");
                 // A legacy list had one active slot per path. Its current choice
                 // follows the ended rows it contains, even when its clock went back.
@@ -115,11 +117,11 @@ namespace Truedat
                 var sequence = single.DeepClone().AsObject();
                 sequence["decisions"]!.AsArray().Insert(0, earlier);
                 var upgraded = Load(sequence);
-                Check(!Conflict(upgraded) && upgraded.Decision(file)?.Action == "corrupt" && History(upgraded).Count == 2,
+                Check(!Conflict(upgraded) && upgraded.Decision(file)?.Action == "corrupt" && History(upgraded).Length == 2,
                     "an EV4.4 list with an undo and a new decision keeps its sole active choice");
                 var shortCopy = Load(single);
                 var upgradeReplay = Merge(legacy, shortCopy, upgraded);
-                Check(!Conflict(upgradeReplay) && History(upgradeReplay).Count == 2 &&
+                Check(!Conflict(upgradeReplay) && History(upgradeReplay).Length == 2 &&
                     Merge(upgraded, shortCopy, legacy).Decision(file)?.Action == "corrupt",
                     "the same legacy choice imported without the older history keeps a stable identity");
                 var allClosed = sequence.DeepClone().AsObject();
@@ -133,6 +135,76 @@ namespace Truedat
                 var different = Make("corrupt", stamp).ToJson("test", stamp);
                 different["decisions"]![0]!["sha256"] = new string('b', 64);
                 Check(Conflict(Merge(bad, Load(different))), "different versions cannot agree by action alone");
+
+                // A build that knows only `decisions` writes back each row it read with every member, and drops
+                // any other section. It closes a choice in place and adds a choice as a row with no ID.
+                JsonObject Earlier(ReviewLedger led)
+                {
+                    var json = led.ToJson("earlier build", stamp);
+                    foreach (var name in json.Select(p => p.Key).Except(new[] { "kind", "version", "generatedAt", "generatedBy", "counts", "decisions", "records" }).ToList())
+                        json.Remove(name);
+                    return json;
+                }
+                void EarlierUndo(JsonObject json)
+                {
+                    var live = json["decisions"]!.AsArray().Single(d => d!["outcome"] == null)!;
+                    live["outcome"] = "undone";
+                    live["endedUtc"] = stamp.AddDays(12).ToString("o");
+                    json["records"]![0]!["state"] = "review";
+                }
+                void EarlierIgnore(JsonObject json, int day)
+                {
+                    json["decisions"]!.AsArray().Add(new JsonObject { ["path"] = file, ["action"] = "ignore",
+                        ["decidedUtc"] = stamp.AddDays(day).ToString("o"), ["previousState"] = "review", ["recordedReason"] = "decode failed" });
+                    json["records"]![0]!["state"] = "ignore";
+                }
+                ReviewLedger? Reread(JsonObject json, out string why)
+                {
+                    File.WriteAllText(list, json.ToJsonString());
+                    var led = ReviewLedger.Load(list, out var error);
+                    why = error ?? "read";
+                    return error == null ? led : null;
+                }
+                var reread = Reread(Earlier(next), out var why);
+                Check(reread != null && !Conflict(reread) && reread.Decision(file)?.Action == "corrupt" &&
+                    reread.ToJson("test", stamp).ToJsonString() == next.ToJson("test", stamp).ToJsonString(),
+                    $"an earlier build writing the list loses no decision, ending or link ({why})");
+                Check(reread != null && !Conflict(Merge(reread, next, fast)) && Merge(fast, reread).Decision(file)?.Action == "corrupt",
+                    "a list an earlier build rewrote still merges with a copy it never touched");
+                var redone = Earlier(fast);
+                EarlierUndo(redone);
+                EarlierIgnore(redone, 13);
+                reread = Reread(redone, out why);
+                Check(reread != null && !Conflict(reread) && reread.Decision(file)?.Action == "ignore" && reread.Undo(file) && !reread.Decisions.Any(),
+                    $"an undo and a new choice made by an earlier build are one history, and can be undone ({why})");
+                var undone = Load(fast.ToJson("test", stamp));
+                undone.Undo(file);
+                redone = Earlier(undone);
+                EarlierIgnore(redone, 13);
+                reread = Reread(redone, out why);
+                Check(reread != null && !Conflict(reread) && reread.Decision(file)?.Action == "ignore",
+                    $"a choice an earlier build adds after this build's undo follows that undo ({why})");
+                // The same through two more changes by the earlier build: every row has its place in one chain.
+                if (reread != null)
+                {
+                    redone = Earlier(reread);
+                    EarlierUndo(redone);
+                    EarlierIgnore(redone, 14);
+                }
+                reread = Reread(redone, out why);
+                Check(reread != null && !Conflict(reread) && History(reread).Length == 3 && reread.Decisions.Count() == 1 && !Conflict(Merge(undone, reread)),
+                    $"several changes by an earlier build stay one history ({why})");
+                var restored = fast.ToJson("test", stamp);
+                restored["decisions"] = new JsonArray(new JsonObject { ["path"] = file, ["action"] = "undo", ["decidedUtc"] = stamp.ToString("o"),
+                    ["previousState"] = "auto", ["outcome"] = "restored to review", ["endedUtc"] = stamp.ToString("o") });
+                EarlierIgnore(restored, 1);
+                reread = Reread(restored, out why);
+                Check(reread != null && !Conflict(reread) && reread.Decision(file)?.Action == "ignore" && Rows(reread, true).Length == 1,
+                    $"an earlier build's undo of an ignore with no decision behind it is an ending, not a choice ({why})");
+                // A choice this build made says what it followed. Losing sight of another branch is not a settlement.
+                var halfUndone = Merge(undone, bad);
+                Check(Conflict(halfUndone) && Reread(Earlier(halfUndone), out _) is ReviewLedger still && Conflict(still),
+                    "a conflict between an undo and another choice survives an earlier build writing the list");
 
                 var absent = new ReviewLedger();
                 absent.Decide(file, "removed", new Dictionary<string, string> { [file] = QuickVerify.Missing });

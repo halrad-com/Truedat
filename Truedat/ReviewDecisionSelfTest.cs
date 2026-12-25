@@ -83,7 +83,7 @@ namespace Truedat
                 var merged = Program.FoldReviewLists(ledger, new[] { snapshot }, _ => false);
                 var reverse = Program.FoldReviewLists(snapshot, new[] { ledger }, _ => false);
                 assert(merged.Count == 0 && reverse.Count == 0 && !merged.Decisions.Any() && !reverse.Decisions.Any()
-                    && snapshot.Decisions.Count() == 2 && merged.ToJson("test", stamp)["decisions"]!.AsArray().Count == 4,
+                    && snapshot.Decisions.Count() == 2 && merged.ToJson("test", stamp)["decisions"]!.AsArray().Count(d => (string?)d!["action"] != "undo") == 4,
                     "review decision: a stale shard cannot restore retired holds in either merge order");
                 assert(ResetCommand.CarriedLedger(ResetCommand.Verb.Clear, ledger)?.HasHistory == true,
                     "review decision: clear preserves history after the last active hold ends");

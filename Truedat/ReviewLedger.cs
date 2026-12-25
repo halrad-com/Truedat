@@ -106,8 +106,11 @@ namespace Truedat
         /// each side, and never for a record on <see cref="ReviewState.Ignore"/>.</summary>
         internal static bool AnotherVersion(ReviewRecord r, long? size, DateTime? modifiedUtc)
             => r.Disposition == ReviewDisposition.Failed && r.State != ReviewState.Ignore
-               && r.Size.HasValue && r.ModifiedUtc.HasValue && size.HasValue && modifiedUtc.HasValue
+               && NamesVersion(r) && size.HasValue && modifiedUtc.HasValue
                && (r.Size != size || r.ModifiedUtc != modifiedUtc);
+
+        /// <summary>Does the record say which version of the file failed?</summary>
+        internal static bool NamesVersion(ReviewRecord r) => r.Size.HasValue && r.ModifiedUtc.HasValue;
 
         /// <summary>A file at or under this size cannot carry analyzable audio.</summary>
         internal const long TinyFileBytes = 5 * 1024;
@@ -188,15 +191,15 @@ namespace Truedat
         /// scan never reached the rule: a file once recorded as too short stayed skipped after
         /// <c>--enableshortfiles</c>, and the summary's own advice to pass that flag could not work.
         ///
-        /// <c>--retry-errors</c> re-attempts a failure still in <see cref="ReviewState.Review"/>
-        /// only; an <see cref="ReviewState.Auto"/> conclusion on a failure holds.
+        /// <c>--retry-errors</c> re-attempts a failure still in <see cref="ReviewState.Review"/>, and an
+        /// <see cref="ReviewState.Auto"/> conclusion that does not name the version it was made for: the file may
+        /// have been replaced since, and nothing else would notice. A conclusion that names its version holds.
         /// </summary>
         internal static bool StopsAttempt(ReviewRecord r, bool retryErrors)
         {
             if (r.State == ReviewState.Ignore) return true;
             if (r.Disposition != ReviewDisposition.Failed) return false;
-            if (r.State == ReviewState.Review) return !retryErrors;
-            return true;
+            return !(retryErrors && (r.State == ReviewState.Review || !NamesVersion(r)));
         }
 
         /// <summary>
@@ -308,8 +311,15 @@ namespace Truedat
                 existing.Components = incoming.Components;
                 existing.RuleId = incoming.RuleId;
             }
-            if (incoming.Size.HasValue && incoming.ModifiedUtc.HasValue)
+            if (ReviewLedgerRules.NamesVersion(incoming))
             {
+                // A conclusion about an unnamed version is judged again on this failure.
+                if (incoming.Disposition == ReviewDisposition.Failed && existing.State == ReviewState.Auto
+                    && !ReviewLedgerRules.NamesVersion(existing))
+                {
+                    existing.State = ReviewState.Review;
+                    existing.StateReason = null;
+                }
                 existing.Size = incoming.Size;
                 existing.ModifiedUtc = incoming.ModifiedUtc;
             }
@@ -527,7 +537,7 @@ namespace Truedat
                         var rec = FromJson(o);
                         if (rec != null && rec.Path.Length > 0) ledger._byPath[rec.Path] = rec;
                     }
-                ledger.ReadHistory(root?["decisions"], root?["decisionEnds"]);
+                ledger.ReadHistory(root?["decisions"]);
                 ledger.WrittenBeforeDecisions = root != null && !root.ContainsKey("decisions");
                 ledger.WrittenBy = root?["generatedBy"] is JsonValue by && by.TryGetValue<string>(out var name) ? name : null;
             }
@@ -678,8 +688,7 @@ namespace Truedat
                     ["skipped"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Skipped),
                     ["failed"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Failed),
                 },
-                ["decisions"] = JsonSerializer.SerializeToNode(Events(false), DecisionJson),
-                ["decisionEnds"] = JsonSerializer.SerializeToNode(Events(true), DecisionJson),
+                ["decisions"] = JsonSerializer.SerializeToNode(Events(), DecisionJson),
                 ["records"] = arr,
             };
         }

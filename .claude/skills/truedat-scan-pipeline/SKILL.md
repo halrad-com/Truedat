@@ -9,7 +9,7 @@ After confirming presence, call `ReviewSkipReason` before the XML and file-list/
 
 An unchanged decision survives `--retry-errors`. Keep plain ignores across changes. Report a confirmed absence separately when the root is reachable. Never infer a removal from an unavailable root. Flush decision history even when no active records remain.
 
-A changed file with an undecided failure is let through by `ReviewSkipReason` with its record left in place. An analysis clears the record and a new failure replaces it, so a scan stopped in between loses nothing.
+A changed file with an undecided failure is let through by `ReviewSkipReason` with its record left in place. An analysis clears the record and a new failure replaces it, so a scan stopped in between loses nothing. `--retry-errors` lets through an `auto` conclusion only when its record holds no `size` and `modifiedUtc`.
 
 A corrupt decision whose file is gone ends once, after the workers and before the ledger is written (`EndCorruptDecisionsOfGoneFiles`), never at the missing-file check: the library may no longer list the path, and a folder walk never meets it.
 

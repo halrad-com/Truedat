@@ -302,6 +302,9 @@ the hub's maintainers first.
   Keep dated evidence and outcomes in `decisions` even when there are no active records. A stale shard must
   never restore an ended decision. Preserve history through `--clear`.
   `ReviewMerge.cs` combines event IDs and parent links per path. Each decision or ending records its source.
+  An ending is a row of `decisions` with the action `undo`, never a section of its own: a build that knows only
+  `decisions` keeps every member of each row it read and drops any other section. A choice such a build added has no
+  `id`; on read it follows every ending its list holds for that path.
   Use UTC only for audit and display of decisions. Concurrent incompatible choices are counted in `counts.conflicts`
   and `needsReview`. Keep their ignore records and expose `conflictingEventIds`. Only an explicit
   `--resolve-conflicts` command can close them. A retry requested this way must bypass old cache hits and errors.
@@ -312,9 +315,11 @@ the hub's maintainers first.
   Hash only confirmed corrupt paths for this check. An unavailable root gives no evidence of a change.
   A failed record nobody decided on holds `size` and `modifiedUtc` of the file that failed. A scan tries the file again
   when either differs (`ReviewLedgerRules.AnotherVersion`), whatever truedat concluded about the old one. A record
-  without them, from an earlier build, holds until `--retry-errors`. A plain ignore holds always.
-  At its end a scan ends each corrupt decision whose file is gone, with outcome `gone`, and drops its record and its row
-  in `mbxmoods-errors.csv` (`Program.EndCorruptDecisionsOfGoneFiles`): a library scan for every path, a list or folder
+  without them, from an earlier build, holds until `--retry-errors`, truedat's own conclusion (`auto`) included; the
+  retry judges it again and saves both. An `auto` record that has them holds until the file changes. A plain ignore
+  holds always.
+  At its end a scan ends each corrupt or retry decision whose file is gone, with outcome `gone`, and drops its record and its row
+  in `mbxmoods-errors.csv` (`Program.EndDecisionsOfGoneFiles`): a library scan for every path, a list or folder
   scan for what it was given. The drive must answer. Confirmed removals and plain ignores stay. `--fixup` uses the same
   outcome. A decision's `sha256` is lowercase hex.
   `RetireNotListed` preserves ignore records. Explicit `--fixup` may retire confirmed absences after root checks.

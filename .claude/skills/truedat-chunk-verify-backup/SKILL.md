@@ -5,7 +5,7 @@ description: Chunked scanning across machines, --verify and --backfill tiers wit
 
 ## Chunked scanning across machines
 
-`--merge-moods` validates shard review lists before replacing the catalog. `ReviewMerge.cs` unions `decisions` and `decisionEnds` by event ID and follows `parents` per path. The source machine and UTC times are audit data. Never choose a decision by timestamp or shard order. Old records get deterministic IDs. An ending targets the precise decisions it closes. Replaying a stale shard cannot undo a resolution.
+`--merge-moods` validates shard review lists before replacing the catalog. `ReviewMerge.cs` unions the rows of `decisions` by event ID and follows `parents` per path. A choice and its ending are separate rows; an ending has the action `undo`. The source machine and UTC times are audit data. Never choose a decision by timestamp or shard order. Old records get deterministic IDs. An ending targets the precise decisions it closes. Replaying a stale shard cannot undo a resolution.
 
 Compatible holds with the same evidence share an effective decision. Independent incompatible choices stay on hold and carry `conflictingEventIds` on the record. Count them in `needsReview`, preserve them across scans and `--clear`, and require `--resolve-conflicts` with the existing review verbs. A resolution names all current competing events as parents. A missing shard list is normal. Refuse unreadable lists, invalid graphs and inconsistent evidence under a single ID.
 

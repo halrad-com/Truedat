@@ -36,7 +36,7 @@ namespace Truedat
             string Moods() => "--moods " + Q(catalog) + " ";
             JsonNode Json() => JsonNode.Parse(File.ReadAllText(list))!;
             string? Outcome(string path) => (string?)Json()["decisions"]!.AsArray()
-                .Last(d => PathComparer.Instance.Equals((string?)d!["path"] ?? "", path))!["outcome"];
+                .Last(d => (string?)d!["action"] != "undo" && PathComparer.Instance.Equals((string?)d!["path"] ?? "", path))!["outcome"];
             bool Listed(string path) => Json()["records"]!.AsArray().Any(r => PathComparer.Instance.Equals((string?)r!["path"] ?? "", path));
             bool Active(string path) => Listed(path) && Outcome(path) == null;
             bool ErrorRow(string path) => File.ReadAllText(errors).Contains(path);
@@ -104,6 +104,21 @@ namespace Truedat
                 Untouched("a list scan");
                 exit = Run(Moods() + "--file-list " + Q(inputs) + options, out log1);
                 assert(exit == 0 && !log1.Contains("marked corrupt"), "review gone: the next scan has nothing more to say about it");
+
+                // A retry asked for while settling a conflict: with the file deleted there is nothing left to try.
+                void AskForRetry()
+                {
+                    Fresh();
+                    var root = Json();
+                    foreach (var d in root["decisions"]!.AsArray().Where(d => (string?)d!["path"] == gone || (string?)d!["path"] == elsewhere))
+                        d!["action"] = "retry";
+                    File.WriteAllText(list, root.ToJsonString());
+                }
+                AskForRetry();
+                exit = Run(Moods() + "--file-list " + Q(inputs) + options, out log1);
+                assert(exit == 0 && !Listed(gone) && Outcome(gone) == "gone" && !log1.Contains("marked corrupt"),
+                    $"review gone: a list scan ends a retry whose file was deleted (exit {exit}, {Outcome(gone) ?? "active"})");
+                assert(Active(elsewhere), "review gone: a list scan leaves a retry it was not given");
 
                 Fresh();
                 exit = Run(Moods() + "--folder " + Q(music) + options, out _);

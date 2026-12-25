@@ -24,9 +24,10 @@ namespace Truedat
         internal IEnumerable<string> ExcludedFromDuplicates =>
             Decisions.Where(d => d.AboutFile || d.Action == ReviewDecision.Retry).Select(d => d.Path).Concat(_conflicts);
 
-        // Keep the public decisions array and its outcome fields for existing readers.
-        // Endings have their own identity, including two independent undos of one decision.
-        IEnumerable<ReviewDecision> Events(bool endings) => _events.Values.Where(d => d.IsEnd == endings)
+        // Choices and endings are rows of one array. A build without event links writes back
+        // each row of that array whole, and drops a section it does not know. An ending is a
+        // row with the action undo. A closed choice also has its outcome, for existing readers.
+        IEnumerable<ReviewDecision> Events() => _events.Values
             .OrderBy(d => d.Path, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.DecidedUtc).ThenBy(d => d.Id, StringComparer.Ordinal);
 
         static string Identity(ReviewDecision d)
@@ -65,57 +66,47 @@ namespace Truedat
             _events.Add(d.Id, d);
         }
 
-        void ReadHistory(JsonNode? decisions, JsonNode? endings)
+        void ReadHistory(JsonNode? decisions)
         {
-            var legacy = new List<ReviewDecision>();
+            var unnamed = new List<ReviewDecision>();
             int n = 0;
-            void Read(JsonNode? node, bool isEnd)
+            foreach (var item in decisions?.AsArray() ?? new JsonArray())
             {
-                if (node == null) return;
-                foreach (var item in node.AsArray())
+                n++;
+                var d = item?.Deserialize<ReviewDecision>(DecisionJson);
+                if (d == null || string.IsNullOrWhiteSpace(d.Path))
+                    throw new InvalidDataException($"decision {n} names no file");
+                string? wrong = Incomplete(d);
+                if (wrong != null) throw new InvalidDataException($"decision {n}, for {d.Path}, {wrong}");
+                d.IsEnd = d.Action == ReviewDecision.Undone;
+                if (d.IsEnd && (d.Parents == null || (d.Parents.Length == 0 && d.Outcome != "restored to review")))
+                    throw new InvalidDataException($"Invalid decision ending for {d.Path}");
+                if (d.Id == null)
                 {
-                    n++;
-                    var d = item?.Deserialize<ReviewDecision>(DecisionJson);
-                    if (d == null || string.IsNullOrWhiteSpace(d.Path))
-                        throw new InvalidDataException($"decision {n} names no file");
-                    d.IsEnd = isEnd;
-                    if (isEnd && (d.Action != ReviewDecision.Undone || d.Parents == null || (d.Parents.Length == 0 && d.Outcome != "restored to review")))
-                        throw new InvalidDataException($"Invalid decision ending for {d.Path}");
-                    string? wrong = Incomplete(d);
-                    if (wrong != null) throw new InvalidDataException($"decision {n}, for {d.Path}, {wrong}");
-                    if (d.Id == null && !isEnd)
-                    {
-                        d.Id = LegacyId(d);
-                        legacy.Add(d);
-                    }
-                    Import(d);
+                    d.Id = LegacyId(d);
+                    if (!d.IsEnd) unnamed.Add(d);
                 }
+                Import(d);
             }
-            Read(decisions, false);
-            Read(endings, true);
 
             // A pre-ID writer closes an existing row in place. Reconstruct only that
             // direct relationship. Never infer order between unrelated legacy rows.
-            var closed = new Dictionary<string, string>(StringComparer.Ordinal);
             var referenced = new HashSet<string>(_events.Values.SelectMany(d => d.Parents), StringComparer.Ordinal);
-            foreach (var d in Events(false).Where(d => d.Outcome != null && d.EndedUtc.HasValue && !referenced.Contains(d.Id)).ToList())
+            foreach (var d in _events.Values.Where(d => !d.IsEnd && d.Outcome != null && d.EndedUtc.HasValue && !referenced.Contains(d.Id)).ToList())
             {
                 var end = Ending(d.Path, d.Outcome!, d.EndedUtc ?? d.DecidedUtc, new[] { d.Id });
                 end.Source = null;
                 end.Id = LegacyId(end);
                 Import(end);
-                closed[d.Id] = end.Id;
             }
-            // An EV4.4 list allowed only one active known choice for a path.
-            // That choice follows its own list's closed rows, never those seen
-            // only in another shard. Compute this before joining any sources.
-            foreach (var path in legacy.GroupBy(d => d.Path, PathComparer.Instance))
-            {
-                var live = path.Where(d => d.Outcome == null).Take(2).ToArray();
-                if (live.Length != 1 || !live[0].Known) continue;
-                live[0].Parents = path.Where(d => closed.ContainsKey(d.Id)).Select(d => closed[d.Id])
-                    .OrderBy(id => id, StringComparer.Ordinal).ToArray();
-            }
+            // Such a writer allows only one active known choice for a path. A choice it
+            // added, which has no ID, follows every ending its own list holds, never those
+            // seen only in another shard. Compute this before joining any sources. A choice
+            // read with an ID says itself what it follows.
+            var ends = _events.Values.Where(d => d.IsEnd && !referenced.Contains(d.Id)).ToLookup(d => d.Path, PathComparer.Instance);
+            var open = _events.Values.Where(d => !d.IsEnd && d.Outcome == null).ToLookup(d => d.Path, PathComparer.Instance);
+            foreach (var d in unnamed.Where(d => d.Outcome == null && d.Known && open[d.Path].Count() == 1 && _events[d.Id] == d))
+                d.Parents = ends[d.Path].Select(e => e.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray();
             Rebuild();
             foreach (var pair in _tips)
             {

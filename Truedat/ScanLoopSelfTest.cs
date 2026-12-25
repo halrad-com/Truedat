@@ -407,7 +407,7 @@ namespace Truedat
 
             const string sentence = "File looks like a completely silent file... Aborting...";
             var silent = After(@"D:\Music\Carols\Silent Night.mp3", sentence);
-            assert(silent.State == ReviewState.Auto && (silent.StateReason ?? "").Contains("silent") && ReviewLedgerRules.StopsAttempt(silent, retryErrors: true),
+            assert(silent.State == ReviewState.Auto && (silent.StateReason ?? "").Contains("silent") && ReviewLedgerRules.StopsAttempt(silent, retryErrors: false),
                 $"scan loops: the extractor's own sentence for a file with no signal is still recorded as silent content ({silent.State}: {silent.StateReason})");
 
             const string odd = @"D:\Music\a completely silent file\01.flac";

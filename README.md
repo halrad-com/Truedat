@@ -14,7 +14,7 @@ Around that sit the library-scale operations: incremental, cache-aware scanning,
 **What a scan writes**, all beside the library's catalog:
 
 - `mbxmoods.json` — the catalog: features, identity and authenticity for every track. `mbxmoods.mbxs` is the same data in a compact binary form MBXHub loads first.
-- `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written and later scans skip it until `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
+- `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written, and later scans skip it until the file changes or you run `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
 - `mbxmoods-skipped.csv` — every track dropped before analysis and why: stream URLs, DSD, video, playlist entries, missing files, files over `--max-duration`, files under 5 seconds (`--enableshortfiles` analyzes them), and tracks an `exclude` rule covers (see [Excluding files from analysis](#excluding-files-from-analysis)). Columns `path,extension,reason,timestamp`, appended per run.
 - `mbxmoods-review.json` stores failures, active decisions, and their history beside the catalog. Run `truedat --list-review` to see the paths and [record or undo a decision](#review-decisions).
 - `mbxmoods-scan-<date>-<n>.txt` — the end-of-scan summary as printed (config `scan-summary false` turns it off).
@@ -101,8 +101,8 @@ truedat --moods "C:\Library\mbxmoods.json" --review-unignore "D:\Music\Old copy.
 
 - `--review-corrupt` confirms a readable file with a recorded analysis failure. Truedat saves the file size, exact UTC modification time, and SHA-256 of the whole file. When a scan encounters that path again, it checks the metadata and, if needed, reads the bytes. A change to any of the three starts a fresh attempt, even when a replacement kept the old size and timestamp.
 - `--review-removed` confirms an intentional absence. The path must be in the catalog or selected store, the root must respond, and the file must be missing. A scan that encounters the file again retries it automatically. A disconnected drive cannot confirm a removal.
-- When a file marked corrupt is deleted, the next scan ends the decision and takes the file off the review list. A library scan does this for every marked file. A folder or file-list scan does it for the folders or files it was given. The drive must answer, and the history keeps the decision with the outcome `gone`.
-- A failed file you have not decided on needs no command either. Replace it, and the next scan that reaches it tries it again, because its size or modification time differs from the file that failed. Failures an earlier build recorded do not have these: use `--retry-errors` once.
+- When a file marked corrupt is deleted, the next scan ends the decision and takes the file off the review list. A library scan does this for every marked file. A folder or file-list scan does it for the folders or files it was given. The drive must answer, and the history keeps the decision with the outcome `gone`. A retry you asked for ends the same way when its file is deleted.
+- A failed file you have not decided on needs no command either. Replace it, and the next scan that reaches it tries it again, because its size or modification time differs from the file that failed. Failures an earlier build recorded do not have these: use `--retry-errors` once. It tries all of them, including the files truedat had given up on. A file truedat gives up on now (silent, 5 KB or smaller, or failed more than twice) is tried again only when it changes.
 - `--review-ignore` is a persistent choice for an existing review record. Use it only when the choice should survive file changes.
 - `--review-unignore` undoes an active decision. It restores the previous review state or drops a record created solely to acknowledge a removal. Use `--retry-errors` on the next scan to retry a restored failure. Undo never restores deleted audio.
 
@@ -114,7 +114,7 @@ When the review list cannot be read, `--verify` and `--verify --quick` still run
 
 #### Review decisions from multiple machines
 
-Upgrade every machine that writes the review list before making decisions on separate machines. Older versions can drop the links between choices. Keep the catalog and its review list together when moving a library.
+Upgrade every machine that writes the review list before making decisions on separate machines. A 0.5.5.5-EV4.4 truedat can still write the list, and no decision or history is lost. It refuses a list with two competing choices for one file until you resolve them. Builds before that drop the decisions. Keep the catalog and its review list together when moving a library.
 
 `--merge-moods` follows the choices each machine had seen. For example, an undo on a laptop takes effect even when its clock is a day behind the desktop where you made the decision. Both choices stay in the history. Matching independent choices with the same file evidence share one hold. Repeating a merge with an old copy cannot bring back a choice you already resolved.
 
@@ -358,7 +358,8 @@ Scanning
   --file-list <path>      Analyze the files listed in a text file (one per line, UTF-8, # comments;
                           - reads the list from standard input)
   --moods <path>          The catalog for the per-file modes, --verify and --stats
-  --retry-errors          Re-attempt every file that failed before
+  --retry-errors          Try failed files again, except ones you ignore or marked, and
+                          ones truedat gave up on (those wait until the file changes)
   --refresh               Re-analyze entries missing the newest fields; with a store, tracks without edges
   --refresh-chroma        Re-analyze every track analyzed under older rules for saving values (its chromaFold
                           marker is behind): the chroma grouping, the energy fields kept in full, tempo /
@@ -489,7 +490,7 @@ A first scan of a large library takes a long time. The scan is built for that:
 - **Resumable** — progress is saved every 5 minutes. Ctrl+C twice, closing the console, logging off or shutting down saves what has completed before the process ends, and `store-result.json` records that the run was stopped. Only a hard kill falls back to the last save.
 - **Long tracks first, within memory** — tracks are ordered and the decode buffer is shared so a few very long files do not exhaust RAM or leave one worker running alone at the end.
 - **Progress** — each per-track line shows the count, percent, audio done, estimated time left, cost per track, rate and busy workers. A long track carries its length on its line. The end-of-scan summary gives the throughput and a breakdown by outcome, and is saved beside the catalog.
-- **Failures** — a failed track is tried once more in the same scan, then recorded in `mbxmoods-errors.csv` and skipped until `--retry-errors`.
+- **Failures** — a failed track is tried once more in the same scan, then recorded in `mbxmoods-errors.csv` and skipped until the file changes or you run `--retry-errors`.
 - **Several machines** — split one large library across two or more machines. `--chunk M/N` means "this is machine M of N". With three machines:
   - Run `truedat --chunk 1/3` on the first, `truedat --chunk 2/3` on the second and `truedat --chunk 3/3` on the third.
   - Each machine analyzes its share and writes it to `mbxmoods.<machine name>.json`. With a store it also writes `truedat.<machine name>.db`.

@@ -112,7 +112,7 @@ namespace Truedat
                 later["records"]!.AsArray().Add(Record(held, "ignore"));
                 File.WriteAllText(list, later.ToJsonString());
                 JsonObject? Saved(string path) => JsonNode.Parse(File.ReadAllText(list))!["decisions"]!.AsArray()
-                    .Select(d => d!.AsObject()).LastOrDefault(d => (string?)d["path"] == path);
+                    .Select(d => d!.AsObject()).LastOrDefault(d => (string?)d["path"] == path && (string?)d["action"] != "undo");
 
                 rc = Run("--list-review", out log);
                 assert(rc == 0 && log.Contains("quarantine") && log.Contains(held) && log.Contains("archive") && log.Contains("[done]"),

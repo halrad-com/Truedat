@@ -1153,7 +1153,8 @@ namespace Truedat
             Console.WriteLine("  --file-md5          Maintain whole-file fileMd5 (default off: never written — nothing");
             Console.WriteLine("                      consumes it; audioStreamSha256 is the durable identity). Also gates");
             Console.WriteLine("                      the --backfill fileMd5 fill and the --migrate fileMd5 strip.");
-            Console.WriteLine("  --retry-errors      Re-attempt all previously failed files (clears error log)");
+            Console.WriteLine("  --retry-errors      Try failed files again (clears error log). Not ones you ignore or marked,");
+            Console.WriteLine("                      nor ones truedat gave up on: those wait until the file changes");
             Console.WriteLine("  --clear             Start over and keep how it is set up: archive truedat's analysis for this library");
             Console.WriteLine("                      (catalog, sidecar, edges file, store, lists, summaries, logs, backups, the review list)");
             Console.WriteLine("                      into mbxmoods-clear-<time>.zip beside the catalog, remove it, then scan from nothing.");
@@ -7121,7 +7122,7 @@ namespace Truedat
                 Console.Error.WriteLine($"Done: {flProcessed} processed ({flCachedTotal} cached, {flAnalyzed} analyzed), {flFailed} failed{(flRetryRecovered > 0 ? $" ({flRetryRecovered} more recovered on retry)" : "")}, {flDsdSkipped + walkSkipped} skipped{(flSmfmAdded > 0 ? $", {flSmfmAdded} SMFM-added" : "")} in {flSw.Elapsed.TotalSeconds:F1}s");
                 EmitStagingSummary();
                 EmitDirStatSummary();
-                EndCorruptDecisionsOfGoneFiles(folderMode ? UnderFolders(folderPaths) : new HashSet<string>(filePaths, PathComparer.Instance).Contains);
+                EndDecisionsOfGoneFiles(folderMode ? UnderFolders(folderPaths) : new HashSet<string>(filePaths, PathComparer.Instance).Contains);
                 FlushRunLedger(flLedgerPath);
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
                     PruneErrorsCsv(WorkFolder.Read(flLedgerDir, "mbxmoods-errors.csv"));
@@ -9054,7 +9055,7 @@ namespace Truedat
                 Console.WriteLine($"  Contention: {_fpReadsGaveUp:N0} file(s) fingerprint still locked after retries"
                                   + "   (no catalog entry written — listed in mbxmoods-errors.csv)");
             RetireUnlistedReviewRecords(libraryKeys);
-            EndCorruptDecisionsOfGoneFiles(_ => true);
+            EndDecisionsOfGoneFiles(_ => true);
             FlushRunLedger(runLedgerPath);
             PruneErrorsCsv(errorsPath);
             ReportPhantomKeys(_analyzeCount, _audit);   // surface any wrong/absent extractor key this scan
@@ -11841,8 +11842,9 @@ namespace Truedat
             // they're a needle in a multi-thousand-row CSV. OK / BACKFILLED aren't listed.
             //
             // The important nuance: a "changed" file that is ALSO on the error skip-list
-            // (mbxmoods-errors.csv) is SKIPPED by a normal scan — so telling the user to
-            // "rescan" it would be a lie; it needs --retry-errors. We cross-reference that
+            // (mbxmoods-errors.csv) is tried again by a normal scan only when its review
+            // record names the version that failed. One from an earlier build needs
+            // --retry-errors. We cross-reference that
             // list here and bucket accordingly, and show the prior Essentia failure reason
             // (the actionable fact) instead of the sha pair for those entries.
             var errIndex = LoadExistingErrors(WorkFolder.Read(verifyCatDir, "mbxmoods-errors.csv"));
@@ -11873,7 +11875,7 @@ namespace Truedat
                 var order = new (string Key, string Header)[]
                 {
                     ("drift_plain",   "CHANGED — audio differs from last analysis; a normal rescan re-analyzes these"),
-                    ("drift_errored", "CHANGED + PREVIOUSLY FAILED — on the error list, so a normal scan SKIPS them. Re-attempt with  --retry-errors  (if they still fail, the file itself is bad)"),
+                    ("drift_errored", "CHANGED + PREVIOUSLY FAILED — a scan tries these again; if an earlier truedat recorded the failure, add  --retry-errors"),
                     ("missing",       "MISSING — file not found on disk; restore it or drop the entry from your library"),
                     ("nohash",        "NO HASH — no audioStreamSha256 stored to verify against"),
                     ("error",         "ERROR — could not read/hash the file during verify"),
@@ -28035,7 +28037,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ReviewLedgerRules.StopsAttempt(rFail, false), "review-stop: a recorded failure stops the attempt");
                 Assert(!ReviewLedgerRules.StopsAttempt(rFail, retryErrors: true), "review-stop: --retry-errors re-attempts a failure still in review");
                 var rFailAuto = Rec(@"D:\m\silent.flac", "silent file"); rFailAuto.State = ReviewState.Auto; rFailAuto.StateReason = "silent";
-                Assert(ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: true), "review-stop: --retry-errors does not resurrect an auto-concluded failure");
+                Assert(ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: false) && !ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: true),
+                    "review-stop: an auto-concluded failure with no version holds until --retry-errors");
+                rFailAuto.Size = 10; rFailAuto.ModifiedUtc = t0;
+                Assert(ReviewLedgerRules.StopsAttempt(rFailAuto, retryErrors: true), "review-stop: --retry-errors does not resurrect an auto-concluded failure that names its version");
                 var rIgnSkip = Skip(@"D:\m\ign.flac", "short file (4s < 20s)"); rIgnSkip.State = ReviewState.Ignore;
                 Assert(ReviewLedgerRules.StopsAttempt(rIgnSkip, retryErrors: true), "review-stop: the operator's ignore stops the attempt whatever the disposition");
 
@@ -31102,27 +31107,31 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (n > 0) Interlocked.Add(ref _reviewRecordsRetired, n);
         }
 
-        /// <summary>Files marked corrupt whose decision this run ended because the file is gone.</summary>
-        static readonly HashSet<string> _corruptFilesGone = new HashSet<string>(PathComparer.Instance);
+        /// <summary>Files whose decision this run ended because the file is gone, and how many of them were marked corrupt.</summary>
+        static readonly HashSet<string> _decidedFilesGone = new HashSet<string>(PathComparer.Instance);
+        static int _corruptFilesGone;
 
         /// <summary>End of a scan: end each corrupt decision whose file is gone, and drop its record. It speaks for one version
-        /// of a file, and that version is no longer there. Only a drive that answers can say so. A library scan covers every
+        /// of a file, and that version is no longer there. A requested retry ends the same way: there is nothing to try.
+        /// Only a drive that answers can say so. A library scan covers every
         /// path, listed or not; a list or folder scan covers what it was given. A confirmed removal and a plain ignore stay.
         /// One look at the disk per decision.</summary>
-        static void EndCorruptDecisionsOfGoneFiles(Func<string, bool> covers)
+        static void EndDecisionsOfGoneFiles(Func<string, bool> covers)
         {
             var led = _runLedger;
             if (led == null) return;
-            List<string> marked;
+            List<ReviewDecision> marked;
             lock (_runLedgerLock)
-                marked = led.Decisions.Where(d => d.Action == ReviewDecision.Corrupt && covers(d.Path)).Select(d => d.Path).ToList();
+                marked = led.Decisions.Where(d => (d.Action == ReviewDecision.Corrupt || d.Action == ReviewDecision.Retry) && covers(d.Path)).ToList();
             var check = new QuickVerify();
-            foreach (var path in marked)
+            foreach (var d in marked)
             {
-                if (check.Check(path, default, 0) != QuickVerify.Missing) continue;
-                lock (_runLedgerLock) led.Remove(path, ReviewLedger.FileGone);
-                _corruptFilesGone.Add(path);
-                LogNote($"  Review: marked corrupt and now gone: {path}");
+                if (check.Check(d.Path, default, 0) != QuickVerify.Missing) continue;
+                lock (_runLedgerLock) led.Remove(d.Path, ReviewLedger.FileGone);
+                _decidedFilesGone.Add(d.Path);
+                bool corrupt = d.Action == ReviewDecision.Corrupt;
+                if (corrupt) _corruptFilesGone++;
+                LogNote($"  Review: {(corrupt ? "marked corrupt" : "set to retry")} and now gone: {d.Path}");
             }
         }
 
@@ -31251,7 +31260,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// parse, and swaps atomically so a failure leaves the old file intact.</summary>
         static void PruneErrorsCsv(string errorsPath)
         {
-            if ((_analyzedOkPaths.IsEmpty && _corruptFilesGone.Count == 0) || !File.Exists(errorsPath)) return;
+            if ((_analyzedOkPaths.IsEmpty && _decidedFilesGone.Count == 0) || !File.Exists(errorsPath)) return;
             var ok = new HashSet<string>(_analyzedOkPaths, PathComparer.Instance);
             var tmp = errorsPath + ".tmp";
             try
@@ -31266,7 +31275,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         var parts = ParseCsvLine(lines[i]);
                         if (parts.Length >= 4 && ok.Contains(parts[3])) { removed++; continue; }
                         // A row left behind would skip whatever file is put at that path later.
-                        if (parts.Length >= 4 && _corruptFilesGone.Contains(parts[3])) { goneRows++; continue; }
+                        if (parts.Length >= 4 && _decidedFilesGone.Contains(parts[3])) { goneRows++; continue; }
                     }
                     kept.Add(lines[i]);
                 }
@@ -31298,10 +31307,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// The one skip rule, for every mode: a review record stops the attempt, and its
         /// reason is what gets printed. Returns null when the file should be attempted.
         ///
-        /// <c>--retry-errors</c> re-attempts <see cref="ReviewState.Review"/> records ONLY.
+        /// <c>--retry-errors</c> re-attempts <see cref="ReviewState.Review"/> records.
         /// The other two states are decisions and both hold: <see cref="ReviewState.Ignore"/>
         /// is the operator saying leave it alone, and <see cref="ReviewState.Auto"/> is
-        /// truedat's own conclusion recorded with its evidence. A blanket retry must not
+        /// truedat's own conclusion recorded with its evidence. The one exception is a conclusion
+        /// that does not name the version of the file it was made for
+        /// (<see cref="ReviewLedgerRules.StopsAttempt"/>). A blanket retry must not
         /// quietly resurrect either — that would make the operator's decision depend on which
         /// flag they last typed, and would keep re-driving files already proven hopeless,
         /// which is the loop this ledger exists to end.
@@ -31390,8 +31401,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 if (cleared > 0)
                     Console.WriteLine($"  Review:     {cleared:N0} record(s) cleared — file is now in the catalog");
-                if (_corruptFilesGone.Count > 0)
-                    Console.WriteLine($"  Review:     {_corruptFilesGone.Count:N0} file(s) marked corrupt are gone — taken off the review list");
+                if (_corruptFilesGone > 0)
+                    Console.WriteLine($"  Review:     {_corruptFilesGone:N0} file(s) marked corrupt are gone — taken off the review list");
+                if (_decidedFilesGone.Count > _corruptFilesGone)
+                    Console.WriteLine($"  Review:     {_decidedFilesGone.Count - _corruptFilesGone:N0} file(s) set to retry are gone — taken off the review list");
                 if (retired > 0)
                     Console.WriteLine($"  Review:     {retired:N0} record(s) retired — no longer in the library");
                 if (drained > 0)
