@@ -24,6 +24,9 @@ namespace Truedat.Store
             catch (Exception ex) { assert(false, $"StoreResult.Export: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ExportCommand.AfterPublished = null; }
             Console.WriteLine("Store-result self-test (store-v3 T11: the scan's record is provisional until the process boundary; outcome follows the verb)");
+            try { TestReceiptReplacement(assert); }
+            catch (Exception ex) { assert(false, $"StoreResult.Replacement: threw {ex.GetType().Name}: {ex.Message}"); }
+            finally { StoreResult.ResetScanForTest(); }
             try { TestScanRecord(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Scan: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { StoreResult.ResetScanForTest(); }
@@ -389,6 +392,71 @@ namespace Truedat.Store
                     f => !string.Equals(f, first, StringComparison.OrdinalIgnoreCase));
                 assert(leftBeside.Length == 0,
                     $"record follows the store: and nothing is left beside it ({string.Join(", ", Array.ConvertAll(leftBeside, Path.GetFileName))})");
+            }
+        }
+
+        static void TestReceiptReplacement(Action<bool, string> assert)
+        {
+            using var d = new Dir();
+            var store = d.P("truedat.db");
+            var path = StoreResult.PathFor(store);
+            StoreResult.ResetScanForTest();
+            StoreResult.BeginScan(store, "2026-12-24T00:00:00Z");
+            using (var snapshot = StoreResult.OpenSnapshot(path))
+            {
+                var written = StoreResult.FinishScan(5);
+                using var prior = JsonDocument.Parse(snapshot);
+                assert(prior.RootElement.GetProperty("exitCode").ValueKind == JsonValueKind.Null
+                    && written == path && StoreResult.TryRead(path, out var final) && final.ExitCode == 5 && final.Outcome == "failed",
+                    "a reader keeps the provisional snapshot and the next reader sees the actual failed exit");
+            }
+
+            var waits = new List<int>();
+            var tmp = path + ".tmp";
+            File.Copy(path, tmp);
+            File.WriteAllText(path, "prior");
+            using (var held = File.OpenRead(path))
+            {
+                StoreResult.RetryReplace(path, () => File.Replace(tmp, path, null), ms =>
+                {
+                    waits.Add(ms);
+                    held.Dispose();
+                });
+            }
+            assert(waits.SequenceEqual(new[] { 25 }) && StoreResult.TryRead(path, out var recovered) && recovered.ExitCode == 5,
+                "a brief sharing violation publishes the prepared receipt on the first retry");
+
+            StoreResult.BeginScan(store, "2026-12-24T00:01:00Z");
+            var before = File.ReadAllBytes(path);
+            var sink = StoreLog.Sink;
+            var log = new List<string>();
+            try
+            {
+                StoreLog.Sink = log.Add;
+                using (File.OpenRead(path))
+                    assert(StoreResult.FinishScan(0) == null, "a persistent lock prevents the final write");
+            }
+            finally { StoreLog.Sink = sink; }
+            assert(log.Any(line => line.Contains("store-result.json not written") && line.Contains(path) && line.Contains("0x80070020")),
+                "a persistent lock identifies the receipt and the sharing violation");
+            assert(StoreResult.FinishScan(0) == null && !File.Exists(tmp) && before.SequenceEqual(File.ReadAllBytes(path))
+                && StoreResult.TryRead(path, out var pending) && pending.ExitCode == null,
+                "a failed final write leaves the provisional receipt intact and cannot be finalized twice");
+
+            foreach (int code in new[] { 32, 33, 1175, 1176, 1177, 5, 112 })
+            {
+                var failure = new IOException("replace failed", unchecked((int)0x80070000) | code);
+                int attempts = 0;
+                waits.Clear();
+                try { StoreResult.RetryReplace(path, () => { attempts++; throw failure; }, waits.Add); }
+                catch (IOException ex) when (ex == failure)
+                {
+                    bool retry = code == 32 || code == 33 || code == 1175;
+                    assert(retry ? attempts == 4 && waits.SequenceEqual(new[] { 25, 50, 100 }) : attempts == 1 && waits.Count == 0,
+                        $"replace error {code} has the expected retry limit and delays");
+                    continue;
+                }
+                assert(false, $"replace error {code} must reach the writer");
             }
         }
 

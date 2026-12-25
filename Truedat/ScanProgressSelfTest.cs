@@ -343,10 +343,11 @@ namespace Truedat
                 Console.WriteLine("  NOT RUN  progress after a save that fails: needs essentia_streaming_extractor_music.exe beside the test binary");
                 return;
             }
-            foreach (bool store in new[] { false, true })
+            foreach (var (store, seeded) in new[] { (false, false), (true, false), (true, true) })
             {
                 var root = NewDir();
-                string label = store ? "progress, publication that fails" : "progress, catalog write that fails";
+                string label = !store ? "progress, catalog write that fails"
+                    : seeded ? "progress, publication over an older store catalog" : "progress, publication over a catalog without an origin";
                 try
                 {
                     var lib = Path.Combine(root, "Library"); var music = Path.Combine(root, "music");
@@ -362,22 +363,58 @@ namespace Truedat
                         Arguments = "--file-list " + Q(list) + " --moods " + Q(catalog) + (store ? " --store " + Q(Path.Combine(lib, "truedat.db")) : " --no-store")
                             + " --no-config --no-edges --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1 --progress " + Q(progress),
                     };
-                    int exit; string log;
-                    using (new FileStream(catalog, FileMode.Open, FileAccess.Read, FileShare.Read))   // readable by everyone, replaceable by nobody
-                    using (var child = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("could not start the child"))
+                    (int Exit, string Log) RunScan()
                     {
+                        using var child = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("could not start the child");
                         child.StandardInput.Close();
                         var o = child.StandardOutput.ReadToEndAsync(); var e = child.StandardError.ReadToEndAsync();
                         if (!child.WaitForExit(180000)) { try { child.Kill(); } catch { } throw new TimeoutException("the scan did not exit within 180 seconds"); }
-                        exit = child.ExitCode; log = o.GetAwaiter().GetResult() + e.GetAwaiter().GetResult();
+                        return (child.ExitCode, o.GetAwaiter().GetResult() + e.GetAwaiter().GetResult());
                     }
+                    if (seeded)
+                    {
+                        var seed = RunScan();
+                        if (seed.Exit != 0) throw new InvalidOperationException("could not publish the first track: " + seed.Log);
+                        var second = Path.Combine(music, "b.wav"); Tone(second, 550, 31);
+                        File.AppendAllText(list, second + "\r\n");
+                    }
+                    var original = File.ReadAllBytes(catalog);
+                    int exit; string log;
+                    using (File.OpenRead(catalog))   // readable by everyone, replaceable by nobody
+                        (exit, log) = RunScan();
+                    assert(original.SequenceEqual(File.ReadAllBytes(catalog)), $"{label}: the original catalog survives the failed write");
                     var end = Read(progress);
                     // A publication that cannot write ends with the code that says so (5), not a bare 1 (operator, 2026-12-15);
                     // without a store a catalog that cannot be replaced ends with the same code.
                     bool ok = exit == Failure.ExitFor(Failure.Kind.CannotWrite)
                               && end.GetProperty("failed").GetInt64() == 0 && end.GetProperty("analyzed").GetInt64() == 1;
-                    assert(ok, $"{label}: the fixture's one track is analyzed and the run ends with exit {Failure.ExitFor(Failure.Kind.CannotWrite)} (exit {exit}, failed {end.GetProperty("failed").GetInt64()}){(ok ? "" : " " + log)}");
+                    assert(ok, $"{label}: one new track is analyzed and the run ends with exit {Failure.ExitFor(Failure.Kind.CannotWrite)} (exit {exit}, failed {end.GetProperty("failed").GetInt64()}){(ok ? "" : " " + log)}");
                     assert(end.GetProperty("state").GetString() == "failed", $"{label}: the file says failed, not {end.GetProperty("state").GetString()}");
+                    if (!store) continue;
+
+                    var receipt = Path.Combine(lib, "store-result.json");
+                    assert(Store.StoreResult.TryRead(receipt, out var failed) && failed.ExitCode == 5 && !failed.Export.Performed
+                        && failed.Messages.Any(m => m.Id == "publish-failed" && m.Action == null
+                            && m.Text.Contains("--store-info") && m.Text.Contains("disagree"))
+                        && log.Contains("--store-info") && log.Contains("disagree"),
+                        $"{label}: the receipt and console explain how to check for a conflict before retrying");
+
+                    var retry = RunScan();
+                    if (seeded)
+                    {
+                        var after = Read(progress);
+                        assert(retry.Exit == 0 && after.GetProperty("cached").GetInt64() == 2 && after.GetProperty("analyzed").GetInt64() == 0
+                            && Read(catalog).GetProperty("tracks").EnumerateObject().Count() == 2
+                            && Store.StoreResult.TryRead(receipt, out var done) && done.ExitCode == 0 && done.Export.Performed,
+                            $"{label}: retry republishes both tracks from the store without analysis (exit {retry.Exit})");
+                    }
+                    else
+                    {
+                        assert(retry.Exit == Failure.ExitFor(Failure.Kind.Refused) && retry.Log.Contains("catalog and the store disagree")
+                            && original.SequenceEqual(File.ReadAllBytes(catalog))
+                            && Store.StoreResult.TryRead(receipt, out var refused) && refused.ExitCode == 2 && !refused.Export.Performed,
+                            $"{label}: retry refuses the conflict and preserves the original catalog (exit {retry.Exit})");
+                    }
                 }
                 catch (Exception ex) { assert(false, label + ": " + ex.GetType().Name + ": " + ex.Message); }
                 finally { try { Directory.Delete(root, true); } catch { } }

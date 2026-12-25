@@ -463,7 +463,12 @@ namespace Truedat.Store
                 _scan.Messages.Add(new StoreResultMessage { Id = "publication-off", Text = "publication is off (config publish false / --no-publish): the store is the only output; no catalog, sidecar or mbxedges.v1.json was written" });
                 return;
             }
-            if (!ok) _scan.Messages.Add(new StoreResultMessage { Id = "publish-failed", Text = "the files were not published from the store: " + (error?.Message ?? "the export did not publish") + "; the store is ahead of the files; " + StoreScan.ScanPublishes, Action = "truedat" });
+            if (!ok) _scan.Messages.Add(new StoreResultMessage
+            {
+                Id = "publish-failed",
+                Text = "The files were not published from the store (" + (error?.Message ?? "the export did not publish") + "). "
+                    + global::Truedat.Program.PublicationRecovery,
+            });
         }
 
         /// <summary>--defer-publish: the store was written and the files were left as they were on purpose. Not a failed publication.</summary>
@@ -788,16 +793,38 @@ namespace Truedat.Store
                     w.Flush();
                     fs.Flush(true);
                 }
-                if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+                if (File.Exists(path)) RetryReplace(path, () => File.Replace(tmp, path, null), Thread.Sleep);
+                else File.Move(tmp, path);
                 return path;
             }
             catch (Exception ex)
             {
                 try { File.Delete(tmp); } catch { }
-                StoreLog.Error($"store-result.json not written: {ex.Message}");
+                StoreLog.Error($"store-result.json not written: {path} (HRESULT 0x{ex.HResult:X8}): {ex.Message}");
                 return null;
             }
         }
+
+        // Only retry the atomic swap of the already flushed receipt. Errors 1176 and 1177
+        // can mean files have moved, so retrying those could lose the previous receipt.
+        internal static void RetryReplace(string path, Action replace, Action<int> wait)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try { replace(); return; }
+                catch (IOException ex)
+                {
+                    StoreLog.Debug($"Replace {path} failed on attempt {attempt} (HRESULT 0x{ex.HResult:X8})");
+                    if (attempt >= 4 || !IsTransientReplaceError(ex.HResult)) throw;
+                    wait(25 << (attempt - 1));
+                }
+            }
+        }
+
+        static bool IsTransientReplaceError(int hr) =>
+            hr == unchecked((int)0x80070020)    // sharing violation
+            || hr == unchecked((int)0x80070021) // lock violation
+            || hr == unchecked((int)0x80070497); // unable to remove the replaced file
 
         static void WriteCount(Utf8JsonWriter w, string name, long? v) { if (v.HasValue) w.WriteNumber(name, v.Value); else w.WriteNull(name); }
 
@@ -811,6 +838,10 @@ namespace Truedat.Store
             w.WriteEndObject();
         }
 
+        // Keep reading this version even if the writer replaces it with the final receipt.
+        internal static FileStream OpenSnapshot(string path) =>
+            new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
         /// <summary>Read a record back (the self-tests and <c>--store-info</c>). False for a missing, malformed, or
         /// other-kind file; never throws.</summary>
         internal static bool TryRead(string path, out StoreResultFile r)
@@ -818,7 +849,8 @@ namespace Truedat.Store
             r = new StoreResultFile();
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+                using var snapshot = OpenSnapshot(path);
+                using var doc = JsonDocument.Parse(snapshot);
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object) return false;
                 if (!root.TryGetProperty("kind", out var k) || k.GetString() != StoreResultFile.KindValue) return false;

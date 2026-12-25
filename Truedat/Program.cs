@@ -6467,7 +6467,7 @@ namespace Truedat
                     saveSw.Stop();
                     Interlocked.Add(ref _saveTicksTotal, saveSw.ElapsedTicks);
                     Interlocked.Increment(ref _saveCount);
-                    Console.Error.WriteLine($"  [Saved {flMoodsTracks.Count} entries in {saveSw.Elapsed.TotalSeconds:F1}s · {FormatTimeSpan(flSw.Elapsed)} elapsed]");
+                    Console.Error.WriteLine(CheckpointMessage(saveSw.Elapsed, flSw.Elapsed));
                     return CheckpointOutcome.Durable;
                 };
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
@@ -7770,7 +7770,7 @@ namespace Truedat
                 saveSw.Stop();
                 Interlocked.Add(ref _saveTicksTotal, saveSw.ElapsedTicks);
                 Interlocked.Increment(ref _saveCount);
-                Console.WriteLine($"  [Saved {allTracks.Count} tracks in {saveSw.Elapsed.TotalSeconds:F1}s · {FormatTimeSpan(sw.Elapsed)} elapsed]");
+                Console.WriteLine(CheckpointMessage(saveSw.Elapsed, sw.Elapsed));
                 PrintAnalysisTimings();
                 return CheckpointOutcome.Durable;
             };
@@ -9086,7 +9086,7 @@ namespace Truedat
                 // EXIST is how the 2026-10-18 MTest summary named three files last written 90 minutes before the run ended.
                 Console.WriteLine($"Output: {_storePath}");
                 Console.WriteLine($"        not published: {Path.GetFileName(moodsPath)}, {Path.GetFileName(Path.ChangeExtension(moodsPath, ".mbxs"))}, " +
-                                  $"{(global::Truedat.Edges.EdgeCompanion.FileName)} — fix the reason above; {ScanPublishesNote}");
+                                  $"{(global::Truedat.Edges.EdgeCompanion.FileName)}. {PublicationRecovery}");
             }
             else
             {
@@ -14939,6 +14939,10 @@ namespace Truedat
             }
         }
 
+        // Workers can finish after the checkpoint takes its snapshot. Only report timing here.
+        static string CheckpointMessage(TimeSpan duration, TimeSpan elapsed) =>
+            $"  [Checkpoint saved in {duration.TotalSeconds:F1}s · {FormatTimeSpan(elapsed)} elapsed]";
+
         /// <summary>
         /// T18a-d: the STORE-AUTHORITATIVE checkpoint — commit the store (the durable step), then publish the catalog + sidecar + companion
         /// derived from it. A failed commit is a failed checkpoint (stage <c>store</c>). A failed PUBLICATION is not: the store holds the
@@ -14987,6 +14991,12 @@ namespace Truedat
         /// cannot sit inside an interpolation hole).</summary>
         internal static string ScanPublishesNote => global::Truedat.Store.StoreScan.ScanPublishes;
 
+        // An older publication from this store can be refreshed. A conflicting catalog
+        // without a store origin will stop the scan before it can publish anything.
+        internal const string PublicationRecovery =
+            "Fix the write error and run truedat --store-info with the same --store and --moods paths. "
+            + "If the files are behind, scan again. If the catalog and store disagree, decide which to keep first.";
+
         /// <summary>T18a-d: publish the triple derived from the store (the --store-export publisher) and note it in the scan's record.</summary>
         internal static bool PublishFromStore(string catalogPath, bool checkpoint)
         {
@@ -14998,7 +15008,7 @@ namespace Truedat
             {
                 p.Ok = false; p.Error = CheckpointCause.Describe(ex); p.LastError = ex; p.Failed++;
                 Console.Error.WriteLine($"  WARNING: {(checkpoint ? "checkpoint" : "final")} publication from the store failed ({p.Error}); " +
-                                        "the store holds the work and is ahead of the files — the next publication brings them level");
+                                        "the files may be out of date");
                 return false;
             }
             p.Ok = true; p.Error = null; p.Entries = rep.Entries; p.Generation = rep.Generation; p.Succeeded++;
@@ -15506,7 +15516,7 @@ namespace Truedat
             if (w.Catalog == FinalWrite.Failed)
                 return w.Store == FinalWrite.NotAttempted
                     ? w.CatalogSentence ?? $"the final catalog write failed ({(w.CatalogError != null ? CheckpointCause.Describe(w.CatalogError) : "unknown cause")})"
-                    : "the final publication from the store failed; the store is ahead of the files; " + global::Truedat.Store.StoreScan.ScanPublishes;
+                    : "the final publication from the store failed. " + PublicationRecovery;
             return null;
         }
 
@@ -15582,10 +15592,10 @@ namespace Truedat
         internal static string AuthoritativeSurvivorFacts(FinalWrites w, int pendingUncommitted)
         {
             string files = w.Catalog == FinalWrite.Written ? "the files were published from the store at the end"
-                : $"the files were {Word(w.Catalog)} at the end and show the last publication (behind the store; {ScanPublishesNote})";
+                : $"the files were {Word(w.Catalog)} at the end";
             int lost = w.Store == FinalWrite.Written ? 0 : pendingUncommitted;
             return $"the store holds every analysis committed up to its last durable checkpoint{(w.Store == FinalWrite.Written ? ", and the final commit landed" : "")}; {files}; " +
-                   $"analyses never committed to the store (lost): {lost}";
+                   $"analyses never committed to the store (lost): {lost}" + (w.Catalog == FinalWrite.Failed ? ". " + PublicationRecovery : "");
         }
 
         static string Word(FinalWrite f) => f == FinalWrite.Skipped ? "skipped" : f == FinalWrite.Failed ? "not written (failed)" : f == FinalWrite.NotAttempted ? "not in force" : "written";
@@ -21394,8 +21404,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var sf = FinalWriteFailure(W(FinalWrite.Skipped, FinalWrite.Failed));
                 Assert(sf != null && sf.Contains("store write failed") && sf.Contains("disk full") && sf.Contains("7 analyses"), $"final writes: a failed store flush is a failure naming the cause and the loss ({sf})");
                 var pf = FinalWriteFailure(W(FinalWrite.Failed, FinalWrite.Written));
-                Assert(pf != null && pf.Contains("publication") && pf.Contains(global::Truedat.Store.StoreScan.ScanPublishes) && !pf.Contains("--store-export"),
-                    $"final writes: store committed but the publication failed -> a failure naming the remedy, which is a scan, never --store-export ({pf})");
+                Assert(pf != null && pf.Contains("publication") && pf.Contains("--store-info") && pf.Contains("scan again")
+                    && pf.Contains("disagree") && !pf.Contains(global::Truedat.Store.StoreScan.ScanPublishes) && !pf.Contains("--store-export"),
+                    $"final writes: a failed publication distinguishes a retry from a catalog conflict ({pf})");
+                var skipped = AuthoritativeSurvivorFacts(W(FinalWrite.Failed, FinalWrite.Skipped), 2);
+                Assert(skipped.Contains("never committed to the store (lost): 2") && skipped.Contains("--store-info"),
+                    $"a skipped store flush still reports lost analyses alongside publication advice ({skipped})");
                 var cf = FinalWriteFailure(new FinalWrites { Catalog = FinalWrite.Failed, Store = FinalWrite.NotAttempted, CatalogError = new IOException("no space") });
                 Assert(cf != null && cf.Contains("catalog write failed"), $"final writes: no store, the catalog save failed -> a failure ({cf})");
                 Assert(FinalWriteFailure(W(FinalWrite.Skipped, FinalWrite.Skipped)) == null, "final writes: skipped stages belong to the checkpoint-failure report, not counted twice");

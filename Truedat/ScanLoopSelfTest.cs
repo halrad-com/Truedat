@@ -553,9 +553,16 @@ namespace Truedat
                 return;
             }
 
-            var root = NewDir("break");
+            CheckBreakCheckpoint(assert, listWithStore: false);
+            CheckBreakCheckpoint(assert, listWithStore: true);
+        }
+
+        static void CheckBreakCheckpoint(Action<bool, string> assert, bool listWithStore)
+        {
+            var mode = listWithStore ? "--file-list with store" : "--folder without store";
+            var root = NewDir(listWithStore ? "break-list" : "break");
             bool keep = false;
-            void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "scan loops: " + what + (ok ? "" : "  [fixture kept: " + root + "]")); }
+            void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "scan loops: " + mode + " " + what + (ok ? "" : "  [fixture kept: " + root + "]")); }
             var pi = new ProcessInformation();
             try
             {
@@ -565,8 +572,15 @@ namespace Truedat
                 for (int i = 0; i < hz.Length; i++) Tone(Path.Combine(music, "t" + i + ".wav"), hz[i], 150 - 10 * i);
                 var moods = Path.Combine(root, "mbxmoods.json");
                 var progress = Path.Combine(root, "progress.json");
-                var command = new StringBuilder(Q(typeof(Program).Assembly.Location) + " --no-config --folder " + Q(music) + " --moods " + Q(moods)
-                    + " --no-store --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1 --progress " + Q(progress));
+                var input = " --folder " + Q(music) + " --no-store";
+                if (listWithStore)
+                {
+                    var list = Path.Combine(root, "list.txt");
+                    File.WriteAllLines(list, Directory.GetFiles(music, "*.wav"));
+                    input = " --file-list " + Q(list) + " --store " + Q(Path.Combine(root, "truedat.db"));
+                }
+                var command = new StringBuilder(Q(typeof(Program).Assembly.Location) + " --no-config" + input + " --moods " + Q(moods)
+                    + " --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1 --progress " + Q(progress));
 
                 using (var log = new FileStream(Path.Combine(root, "scan.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Inheritable))
                 using (var nul = new FileStream(Path.Combine(root, "empty.in"), FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Inheritable))
@@ -594,15 +608,22 @@ namespace Truedat
                 Check(sent, "(fixture) Ctrl+Break is sent to the scan" + (sent ? "" : " (error " + Marshal.GetLastWin32Error() + ")"));
                 bool exited = WaitForSingleObject(pi.hProcess, 60000) == 0;
                 Check(exited, "the scan ends after Ctrl+Break");
+                if (!sent || !exited) return;
 
                 var end = ProgressState(progress, out long endDone);
-                Check(end == "stopped", $"Ctrl+Break in a --folder run leaves the progress file saying stopped ({end})");
+                Check(end == "stopped", $"Ctrl+Break leaves the progress file saying stopped ({end})");
                 Check(endDone >= 1 && endDone < 4, $"the progress file keeps the count the scan reached ({endDone} of 4)");
                 int entries = 0;
                 if (File.Exists(moods))
                     using (var cat = JsonDocument.Parse(File.ReadAllText(moods)))
                         entries = cat.RootElement.GetProperty("tracks").EnumerateObject().Count();
                 Check(entries >= 1, $"what the scan finished before Ctrl+Break is in the catalog ({entries} entries)");
+                var output = File.ReadAllText(Path.Combine(root, "scan.log"));
+                Check(output.Contains("[Checkpoint saved in ") && !output.Contains("[Saved "),
+                    "the checkpoint reports elapsed time without claiming a live track count");
+                // A worker may add one more track after the stop captures the pending count.
+                Check(Enumerable.Range(1, entries).Any(n => output.Contains($"Ctrl+Break: saved {n} completed analyses")),
+                    $"the stop reports a positive count no greater than the {entries} tracks in the fresh catalog");
             }
             finally
             {
