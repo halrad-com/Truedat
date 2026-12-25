@@ -10,7 +10,7 @@
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET Framework 4.8                                                                                                                                                                                            |
 | Output       | `truedat.exe` (single file, ILRepack merged)                                                                                                                                                                  |
-| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd`. The other binaries shipped beside them (`ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`) are not signed by Halrad. |
+| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd` and `dist/sign-essentia.cmd`. The other binaries shipped beside them (`ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`) are not signed by Halrad. |
 
 ## Components
 
@@ -37,7 +37,7 @@
 | Tool     | Version                                  | Purpose                                                       |
 | -------- | ---------------------------------------- | ------------------------------------------------------------- |
 | ILRepack | 2.0.34.2                                 | Merge assemblies into single exe                              |
-| signtool | Windows SDK (via VS 2022 `VsDevCmd.bat`) | Authenticode-sign `truedat.exe` and the extractor after build (`dist/sign.cmd`) |
+| signtool | Windows SDK (via VS 2022 `VsDevCmd.bat`) | Authenticode-sign `truedat.exe` after each build (`dist/sign.cmd`) and the extractor once per extractor build (`dist/sign-essentia.cmd`) |
 
 ### essentia_streaming_extractor_music.exe (Built from Source)
 

@@ -5,8 +5,9 @@ REM Sign dist\truedat\truedat.exe with the Halrad LLC certificate.
 REM Run after build-truedat.cmd, before make-zips.cmd - the zips must carry the signed bytes.
 REM
 REM Modelled on mbxspout\sign.cmd (same certificate, same timestamp authority, RFC3161
-REM /tr + /td sha256). Only truedat.exe is signed: essentia, ffmpeg and ffprobe beside it
-REM are third-party binaries and are shipped as their publishers built them.
+REM /tr + /td sha256). The Essentia extractor has its own script, sign-essentia.cmd: it is signed once
+REM per extractor build, not on every truedat build. ffmpeg, ffprobe and fpcalc beside them are
+REM third-party binaries and are shipped as their publishers built them.
 REM
 REM Signing rewrites the exe, so it also changes the file committed in the build commit -
 REM sign first, then commit "build: truedat.exe <version>".
