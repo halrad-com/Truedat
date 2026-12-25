@@ -618,7 +618,10 @@ namespace Truedat
                     using (var cat = JsonDocument.Parse(File.ReadAllText(moods)))
                         entries = cat.RootElement.GetProperty("tracks").EnumerateObject().Count();
                 Check(entries >= 1, $"what the scan finished before Ctrl+Break is in the catalog ({entries} entries)");
-                var output = File.ReadAllText(Path.Combine(root, "scan.log"));
+                // The extractor the stop left behind can hold the log open a moment longer than the scan does.
+                string output;
+                using (var reader = new StreamReader(Store.StoreResult.OpenSnapshot(Path.Combine(root, "scan.log"))))
+                    output = reader.ReadToEnd();
                 Check(output.Contains("[Checkpoint saved in ") && !output.Contains("[Saved "),
                     "the checkpoint reports elapsed time without claiming a live track count");
                 // A worker may add one more track after the stop captures the pending count.
