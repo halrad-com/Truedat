@@ -12412,6 +12412,9 @@ namespace Truedat
 
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             var mergedTracks = new JsonObject();
+            // The name each path has in mergedTracks. One Windows path can be written in other capitals or with forward slashes, and
+            // the catalog reader takes those as one path, so they are one entry here too, under the name the first source gave it.
+            var nameOf = new Dictionary<string, string>(PathComparer.Instance);
             int totalLoaded = 0;
             int duplicatesOverwritten = 0;
 
@@ -12493,7 +12496,8 @@ namespace Truedat
                 {
                     TrackEntry? shown = null;
                     if (byValue && writtenFrom != null && writtenFrom.TryGetValue(kvp.Key, out var from) && from.StoreHoldsContent != null) shown = from;
-                    bool there = mergedTracks.TryGetPropertyValue(kvp.Key, out var earlier);
+                    if (!nameOf.TryGetValue(kvp.Key, out var name)) nameOf[kvp.Key] = name = kvp.Key;
+                    bool there = mergedTracks.TryGetPropertyValue(name, out var earlier);
                     if (there) duplicatesOverwritten++;
                     // One recording in two sources: the later one gives the values it carries and leaves the rest. Anything else at
                     // the path is taken as another recording, and the later source has the entry whole.
@@ -12510,7 +12514,7 @@ namespace Truedat
                     }
                     else
                     {
-                        mergedTracks[kvp.Key] = kvp.Value?.DeepClone();
+                        mergedTracks[name] = kvp.Value?.DeepClone();
                         if (shown != null) (_mergeHeld ??= new Dictionary<string, (ulong[] Content, ulong Copy)>(PathComparer.Instance))[kvp.Key] = (shown.StoreHoldsContent!, shown.StoreHoldsCopy ?? 0);
                         else _mergeHeld?.Remove(kvp.Key);
                     }

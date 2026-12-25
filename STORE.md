@@ -346,7 +346,9 @@ A store from another schema is refused with exit 2 and one sentence; a scan upda
   same audio hash) are joined value by value, in the order given, on top of what the store already holds. A later source wins
   only with what it carries: a missing or null field never clears a value, and neither does a field another store holds nothing
   in. A zero or an empty text that a source writes out is a value and replaces what was there. When the audio hashes differ, or
-  one of the two entries has none, the later source's entry replaces the earlier source's whole. From another store come descriptions, file facts and edges, not
+  one of the two entries has none, the later source's entry replaces the earlier source's whole. A path written in other capitals
+  or with forward slashes is the same path. A source that brings chroma or beat loudness values without a `chromaFold` leaves
+  the track with none, never with the one an earlier source gave for its own values. From another store come descriptions, file facts and edges, not
   its conflicts or run history. Edges are matched by audio hash; a row this store already holds stays as it is, and a copied row
   points at no log line. A track with no audio hash keeps its edges in its own store. To join `--chunk` stores into a new library,
   name the new store with `--store`: when it does not exist and the merge's catalog is empty, the merge makes it. A merge keeps

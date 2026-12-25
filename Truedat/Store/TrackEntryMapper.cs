@@ -927,8 +927,17 @@ namespace Truedat.Store
         /// the same recording. A value <paramref name="from"/> leaves out or has as null leaves the earlier one alone; a zero or an
         /// empty text it has replaces it. An entry written out from a store shows a column the store holds nothing in as 0 or empty:
         /// give that store's masks (<c>TrackEntry.StoreHoldsContent</c>, <c>StoreHoldsCopy</c>) and such a column is passed over.
-        /// An SMFM value under its old <c>sensme</c> name takes the place of the earlier entry's value under the current name.</summary>
-        internal static void OverlayCarried(JsonObject into, JsonObject from, ulong[]? holdsContent, ulong? holdsCopy) => Overlay(into, from, "", holdsContent, holdsCopy);
+        /// An SMFM value under its old <c>sensme</c> name takes the place of the earlier entry's value under the current name.
+        /// The chroma marker goes with the values it speaks for (<see cref="KeepsOwnChromaMarker"/>): when <paramref name="from"/>
+        /// carries one of those values and no marker, the earlier entry's marker is taken out.</summary>
+        internal static void OverlayCarried(JsonObject into, JsonObject from, ulong[]? holdsContent, ulong? holdsCopy)
+        {
+            // The marker and the three values are written only where there is one, also from a store, so the entry is the answer.
+            bool Carries(int col) => from[Cols[col].Name] != null;
+            bool ownMarker = !Carries(ChromaFoldCol) && (Carries(Hpcp12Col) || Carries(Thpcp12Col) || Carries(BeatsLoudnessCol));
+            Overlay(into, from, "", holdsContent, holdsCopy);
+            if (ownMarker) into.Remove(Cols[ChromaFoldCol].Name);
+        }
 
         static void Overlay(JsonObject into, JsonObject from, string prefix, ulong[]? holdsContent, ulong? holdsCopy)
         {

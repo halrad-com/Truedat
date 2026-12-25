@@ -93,7 +93,11 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   entry. A later source wins only with what it carries: absent or `null` never clears a value, a supplied zero or empty
   string does, a failed merge supplies nothing. Two sources have one recording only when both carry the same audio hash
   of the same kind (`Program.SameContentIdentity`); otherwise, an entry with no hash included, the later source's entry
-  stands whole. With no store the result is the last source's whole entry. A store's own NULLs count as absent, in a
+  stands whole. A path written in other capitals or with forward slashes is the same path (`PathComparer`), with or
+  without a store, and keeps the spelling its first source gave it. The chroma marker stays with the values it speaks
+  for: a source that carries `hpcp12`, `thpcp12` or `beatsLoudness` and no `chromaFold` leaves the joined entry with no
+  marker (`OverlayCarried`, the rule of `KeepsOwnChromaMarker`).
+  With no store the result is the last source's whole entry. A store's own NULLs count as absent, in a
   source store and in the catalog published from the library's store: the entries show them as 0 or empty, so the
   merge goes by `TrackEntry.StoreHoldsContent` / `StoreHoldsCopy` (`Program._mergeHeld`), and a value nobody supplied
   is stored as NULL. A supplied zero or empty string is written also where the store holds NULL and its entry shows

@@ -48,6 +48,8 @@ namespace Truedat
             public string File = "";
             /// <summary>The audio hash of every track of this source, when it is not the track's usual one.</summary>
             public string? Sha;
+            /// <summary>How this source writes a track's path, when not as <see cref="PathOf"/> gives it.</summary>
+            public Func<string, string>? Spell;
             public Dictionary<int, (Cell Cell, string Text)[]> Tracks = new Dictionary<int, (Cell, string)[]>();
         }
 
@@ -85,7 +87,7 @@ namespace Truedat
             {
                 if (!first) sb.Append(',');
                 first = false;
-                sb.Append(JsonSerializer.Serialize(PathOf(kv.Key))).Append(":{\"audioStreamSha256\":\"").Append(s.Sha ?? ShaOf(kv.Key))
+                sb.Append(JsonSerializer.Serialize(s.Spell?.Invoke(PathOf(kv.Key)) ?? PathOf(kv.Key))).Append(":{\"audioStreamSha256\":\"").Append(s.Sha ?? ShaOf(kv.Key))
                   .Append("\",\"audioStreamSha256Source\":\"flac-frames\",\"lastModified\":\"").Append(Modified).Append('"');
                 for (int f = 0; f < Fields.Length; f++)
                 {
@@ -159,6 +161,10 @@ namespace Truedat
                 catch (Exception ex) { assert(false, $"generated merge, one recording in two sources: threw {ex.GetType().Name}: {ex.Message}"); }
                 try { WrittenOutZero(assert, dir); }
                 catch (Exception ex) { assert(false, $"generated merge, a zero written out: threw {ex.GetType().Name}: {ex.Message}"); }
+                try { OnePathTwoSpellings(assert, dir); }
+                catch (Exception ex) { assert(false, $"generated merge, one path spelled two ways: threw {ex.GetType().Name}: {ex.Message}"); }
+                try { MarkerWithItsValues(assert, dir); }
+                catch (Exception ex) { assert(false, $"generated merge, the chroma marker: threw {ex.GetType().Name}: {ex.Message}"); }
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
@@ -503,6 +509,148 @@ namespace Truedat
                 (held != null ? $" (held {Holds(held, "title")}, title {Value(held, "title")}, {empty.WrittenAgain} written again)" : $" ({empty.Fault})"));
             after = Into("title-empty", empty.Store);
             assert(after == "bpm 120, title \"\"", $"generated merge: that store, merged into a library whose title is Song, gives it the empty title ({after})");
+        }
+
+        /// <summary>One Windows path written two ways, in other capitals or with forward slashes, is one path. Sources that spell it
+        /// differently are merged as sources that spell it the same, and the result has one entry for it.</summary>
+        static void OnePathTwoSpellings(Action<bool, string> assert, string dir)
+        {
+            var spellings = new (string Name, Func<string, string> Spell)[]
+            {
+                ("in other capitals", p => p.ToUpperInvariant()), ("with forward slashes", p => p.Replace('\\', '/')),
+            };
+            for (int n = 0; n < spellings.Length; n++)
+            {
+                var (name, spell) = spellings[n];
+                foreach (bool respelledIsStore in new[] { false, true })
+                {
+                    var faults = new List<string>();
+                    foreach (bool tempoFirst in new[] { true, false })
+                    {
+                        string caseDir = Path.Combine(dir, $"spell-{n}-{(respelledIsStore ? "s" : "c")}-{(tempoFirst ? "ab" : "ba")}");
+                        Directory.CreateDirectory(caseDir);
+                        var tempo = One(false, ("bpm", "120"));
+                        var title = One(respelledIsStore, ("title", "\"Other title\""));
+                        title.Spell = spell;
+                        Write(tempo, caseDir, "tempo");
+                        Write(title, caseDir, "title");
+                        string store = Path.Combine(caseDir, "truedat.db");
+                        string output = MergeInto(caseDir, store, tempoFirst ? new[] { tempo.File, title.File } : new[] { title.File, tempo.File }, out int exit);
+                        string order = tempoFirst ? "the tempo first" : "the title first";
+                        if (exit != 0) { faults.Add($"{order}: exit {exit}: {Last(output)}"); continue; }
+                        Dictionary<string, TrackEntry> got;
+                        using (Store.StoreLog.Quiet()) got = Store.StoreTransfer.ReadEntries(store);
+                        var e = Entry(store);
+                        string have = e == null ? "no track" : $"{got.Count} entry, bpm {Value(e, "bpm")}, title {Value(e, "title")}";
+                        if (have != "1 entry, bpm 120, title \"Other title\"") faults.Add($"{order}: {have}");
+                    }
+                    assert(faults.Count == 0, $"generated merge: {(respelledIsStore ? "a store" : "a catalog")} that writes the path {name} is joined with a catalog that has the same recording, " +
+                        $"whichever comes first{(faults.Count == 0 ? "" : " (" + string.Join(" // ", faults) + ")")}");
+                }
+
+                // The library's own store has the path as usual, and a source writes it the other way.
+                foreach (bool libraryHasTempo in new[] { true, false })
+                {
+                    string caseDir = Path.Combine(dir, $"spell-{n}-library-{(libraryHasTempo ? "tempo" : "title")}");
+                    Directory.CreateDirectory(caseDir);
+                    var tempo = One(false, ("bpm", "120"));
+                    var title = One(false, ("title", "\"Other title\""));
+                    var (own, arriving) = libraryHasTempo ? (tempo, title) : (title, tempo);
+                    arriving.Spell = spell;
+                    Write(own, caseDir, "own");
+                    Write(arriving, caseDir, "arriving");
+                    string store = Path.Combine(caseDir, "truedat.db");
+                    using (Store.StoreLog.Quiet())
+                        Store.ImportCommand.Execute(new Store.ImportOptions { StorePath = store, CatalogPath = own.File, LibraryRoot = Root, MachineAdopt = true });
+                    string none = Path.Combine(caseDir, "none.json");
+                    File.WriteAllText(none, "{\"tracks\":{}}");
+                    string output = MergeInto(caseDir, store, new[] { none, arriving.File }, out int exit);
+                    string have = $"exit {exit}: {Last(output)}";
+                    if (exit == 0)
+                    {
+                        Dictionary<string, TrackEntry> got;
+                        using (Store.StoreLog.Quiet()) got = Store.StoreTransfer.ReadEntries(store);
+                        var e = Entry(store);
+                        have = e == null ? "no track" : $"{got.Count} entry, bpm {Value(e, "bpm")}, title {Value(e, "title")}";
+                    }
+                    assert(have == "1 entry, bpm 120, title \"Other title\"", $"generated merge: a library that holds the {(libraryHasTempo ? "tempo" : "title")} keeps it " +
+                        $"when a source with the same recording writes the path {name} ({have})");
+                }
+
+                // With no store: one entry, and it is the later source's.
+                {
+                    string caseDir = Path.Combine(dir, $"spell-{n}-plain"), outDir = Path.Combine(caseDir, "out");
+                    Directory.CreateDirectory(outDir);
+                    var both = One(false, ("bpm", "120"), ("title", "\"Song\""));
+                    var title = One(false, ("title", "\"Other title\""));
+                    title.Spell = spell;
+                    Write(both, caseDir, "both");
+                    Write(title, caseDir, "title");
+                    string catalog = Path.Combine(outDir, "mbxmoods.json");
+                    string output = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, caseDir, "--no-config --no-store --merge-moods --merge-source " + Q(both.File)
+                        + " --merge-source " + Q(title.File) + " --merge-output " + Q(catalog), out int exit);
+                    string have = $"exit {exit}: {Last(output)}";
+                    if (exit == 0)
+                    {
+                        using var doc = JsonDocument.Parse(File.ReadAllText(catalog), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+                        var entries = doc.RootElement.GetProperty("tracks").EnumerateObject().ToList();
+                        have = $"{entries.Count} entry" + (entries.Count == 0 ? "" : $", title {entries[entries.Count - 1].Value.GetProperty("title").GetRawText()}, " +
+                            (entries[entries.Count - 1].Value.TryGetProperty("bpm", out _) ? "with a tempo" : "no tempo"));
+                    }
+                    assert(have == "1 entry, title \"Other title\", no tempo",
+                        $"generated merge: with no store, a later source that writes the path {name} has the one entry for it, whole ({have})");
+                }
+            }
+        }
+
+        /// <summary>The chroma marker says which rules made the chroma values beside it. A later source that brings chroma values and
+        /// no marker does not get the earlier source's marker for them. One that brings a marker has it. One that brings neither
+        /// leaves both as they were.</summary>
+        static void MarkerWithItsValues(Action<bool, string> assert, string dir)
+        {
+            string Catalog(string members) => "{\"tracks\":{" + JsonSerializer.Serialize(PathOf(0)) + ":{\"audioStreamSha256\":\"" + ShaOf(0)
+                + "\",\"audioStreamSha256Source\":\"flac-frames\",\"lastModified\":\"" + Modified + "\"," + members + "}}}";
+            const string earlier = "\"title\":\"old\",\"hpcp12\":[1,0,0,0,0,0,0,0,0,0,0,0],\"chromaFold\":6";
+            const string values = "\"title\":\"new\",\"hpcp12\":[0,1,0,0,0,0,0,0,0,0,0,0]";
+            var cases = new (string Name, string Later, string Want)[]
+            {
+                ("chroma values and no marker", values, "no marker, the later source's values"),
+                ("chroma values and a null marker", values + ",\"chromaFold\":null", "no marker, the later source's values"),
+                ("chroma values and marker 5", values + ",\"chromaFold\":5", "marker 5, the later source's values"),
+                ("a title and no chroma values", "\"title\":\"new\"", "marker 6, the earlier source's values"),
+            };
+            for (int n = 0; n < cases.Length; n++)
+                foreach (string earlierIs in new[] { "a catalog", "a store", "the library" })
+                foreach (string laterIs in new[] { "a catalog", "a store" })
+                {
+                    string caseDir = Path.Combine(dir, $"marker-{n}-{earlierIs.Replace(' ', '-')}-{laterIs.Replace(' ', '-')}");
+                    Directory.CreateDirectory(caseDir);
+                    string a = Path.Combine(caseDir, "a.json"), b = Path.Combine(caseDir, "b.json"), store = Path.Combine(caseDir, "truedat.db");
+                    File.WriteAllText(a, Catalog(earlier));
+                    File.WriteAllText(b, Catalog(cases[n].Later));
+                    if (earlierIs != "a catalog")
+                    {
+                        string source = earlierIs == "a store" ? Path.Combine(caseDir, "a.db") : store;
+                        using (Store.StoreLog.Quiet())
+                            Store.ImportCommand.Execute(new Store.ImportOptions { StorePath = source, CatalogPath = a, LibraryRoot = Root, MachineAdopt = true });
+                        a = source;
+                    }
+                    if (earlierIs == "the library") File.WriteAllText(a = Path.Combine(caseDir, "none.json"), "{\"tracks\":{}}");
+                    if (laterIs == "a store")
+                    {
+                        string source = Path.Combine(caseDir, "b.db");
+                        using (Store.StoreLog.Quiet())
+                            Store.ImportCommand.Execute(new Store.ImportOptions { StorePath = source, CatalogPath = b, LibraryRoot = Root, MachineAdopt = true });
+                        b = source;
+                    }
+                    string output = MergeInto(caseDir, store, new[] { a, b }, out int exit);
+                    var e = exit == 0 ? Entry(store) : null;
+                    string have = e == null ? $"exit {exit}: {Last(output)}"
+                        : (Holds(e, "chromaFold") ? "marker " + e.Features.ChromaFold : "no marker") + ", "
+                          + (e.Features.Hpcp12 == null ? "no values" : e.Features.Hpcp12[1] == 1 ? "the later source's values" : "the earlier source's values");
+                    assert(have == cases[n].Want, $"generated merge: {earlierIs} with chroma values under marker 6, then {laterIs} with {cases[n].Name}: " +
+                        $"{cases[n].Want} ({have})");
+                }
         }
 
         static void WithoutStore(Action<bool, string> assert, string dir, int seed0, int cases)
