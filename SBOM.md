@@ -122,8 +122,7 @@ Source: [FFmpeg](https://ffmpeg.org/)
 | `ffprobe.exe` | `ff181a5b52664aae7a9f673c3a718440706b33511e8a3e38064ff4f21f1a7bed` |
 
 Verified equal: the copies in `dist/truedat/` hash to the same values, so the shipped files are
-the recorded ones. (The extractor on that branch is **not** current — it is MD5
-`6f47bdfcaadfd4f510c5e1621c07945d`, `output-x64.5`, older than the `output-x64.10` shipped here.)
+the recorded ones. The branch also carries the signed extractor shipped here (`output-x64.10`).
 
 **Licensing:** This FFmpeg build is compiled with `--enable-gpl`, making the resulting binaries GPL-3.0+. See https://ffmpeg.org/legal.html for full details.
 
