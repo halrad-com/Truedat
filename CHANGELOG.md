@@ -6,6 +6,16 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV5] — 2026-12-25
+
+### Added
+
+- `--merge-moods` combines review decisions made on several computers. When two disagree, it reports a conflict, and `--resolve-conflicts` settles it.
+
+### Fixed
+
+- `--retry-errors` tries files that an earlier build had given up on, once.
+
 ## [0.5.5.5-EV4.4] — 2026-12-24
 
 ### Added

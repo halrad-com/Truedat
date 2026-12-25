@@ -33,7 +33,7 @@ Then truedat prints these lines while it loads:
 | `  WARNING: --no-exclusions — ignoring <path> for this run` | Printed instead of the two lines above when `--no-exclusions` is passed. |
 | `Existing moods: <N>` | Entries already in `mbxmoods.json` (or in the store, when one is in force) from a previous run, loaded before this run's work list is built. |
 | `  SHA index:  <N> entries available for tag-edit / cross-machine matching` | Size of the `audioStreamSha256 → entry` cross-index built from the existing catalog; feeds the Cross-SHA cache tier. |
-| `Existing errors: <N>` | Rows loaded from `mbxmoods-errors.csv` (tracks that failed on a prior run and are skipped again unless `--retry-errors`). With `--retry-errors`, `Errors CSV cleared (--retry-errors)` comes first. |
+| `Existing errors: <N>` | Rows loaded from `mbxmoods-errors.csv` (tracks that failed on a prior run and are skipped until the file changes or you run `--retry-errors`). With `--retry-errors`, `Errors CSV cleared (--retry-errors)` comes first. |
 | `  New to catalog: up to <N> track(s) / <size> — full analysis expected (estimate; cache tiers may reduce this at scan time)` | Pre-flight estimate of tracks that will need full Essentia analysis, computed from cache membership alone (no file IO) — an upper bound, since the sha/head-64k cache tiers can still turn some of these into cache hits once the scan actually reads them. |
 | `  Estimated time: <duration>  (<audio-duration> of new audio, <rtf>x realtime, <N> workers)` | Duration-based ETA from the catalog's own measured real-time factor. Reads `not estimable yet (no analyzed history to learn a rate from)` when there is no analyzed history. |
 
@@ -160,10 +160,22 @@ here.
 | Line | Meaning |
 |------|---------|
 | `Analyzed: N` | Tracks that required a full Essentia audio decode this run (cache miss). The slow tracks that dominate wall-clock time. |
-| `Skipped: N (failed in an earlier scan — truedat --list-review)` | Tracks that failed in an earlier scan. They are skipped again unless `--retry-errors`. `truedat --list-review` lists them. Printed only when `N > 0`. |
+| `Skipped: N (failed in an earlier scan — truedat --list-review)` | Tracks that failed in an earlier scan. They are skipped until the file changes or you run `--retry-errors`. `truedat --list-review` lists them. Printed only when `N > 0`. |
 | `Missing: N (file not found — see mbxmoods-skipped.csv)` | Tracks whose file no longer exists. A missing file is a structural skip on every scan mode: it is listed in `mbxmoods-skipped.csv`, it is not a failure, it is not written to `mbxmoods-errors.csv`, and it does not cause a non-zero exit code by itself. The reason names the MAX_PATH cause when the path is 260 characters or longer, since that is usually the real explanation. Printed only when `N > 0`. |
-| `Failed: N (M timed out)` | Tracks that failed analysis this run (Essentia crash, ffmpeg transcode error, unreadable file, timeout, etc.). Logged to `mbxmoods-errors.csv` with a reason. Skipped on the next run unless `--retry-errors`. The `(M timed out)` suffix is only appended when at least one failure was a timeout. |
+| `Failed: N (M timed out)` | Tracks that failed analysis this run (Essentia crash, ffmpeg transcode error, unreadable file, timeout, etc.). Logged to `mbxmoods-errors.csv` with a reason. Skipped on later runs until the file changes or you run `--retry-errors`. The `(M timed out)` suffix is only appended when at least one failure was a timeout. |
 | `Retried: N (failed the first attempt, analyzed on the retry — in the catalog)` | Tracks that failed once and analyzed on the second attempt in the same scan. Printed only when `N > 0`. |
+| `Intentionally removed: N` | Files you confirmed as removed with `--review-removed`, and still absent. They are not counted as missing. Printed only when `N > 0`. |
+
+The scan also prints a line for each file it tries again, and what changed in the review list. Each is printed only when it applies:
+
+| Line | Meaning |
+|------|---------|
+| `Review: changed, reconsidering <path>` | The file is not the one that failed, or not the one you marked, so the scan tries it. `returned` means a file you marked as removed is back. `retried` means you asked for the retry while resolving a conflict. |
+| `Review: N record(s) cleared — file is now in the catalog` | Files that failed before and have now been analyzed. |
+| `Review: N file(s) marked corrupt are gone — taken off the review list` | You marked them corrupt and they have since been deleted. |
+| `Review: N file(s) set to retry are gone — taken off the review list` | You asked for a retry while resolving a conflict, and the files have since been deleted. |
+| `Review: N record(s) retired — no longer in the library` | The library no longer lists these files. |
+| `Review: N file(s) failed and need you (truedat --list-review)` | Failures nobody has decided on, and files with conflicting decisions. |
 
 Three skips go to the log only, not the console. With `--audit` they are in `truedat.log`. Every
 skipped file is also listed in `mbxmoods-skipped.csv`:
@@ -178,7 +190,7 @@ skipped file is also listed in `mbxmoods-skipped.csv`:
 
 | Line | Meaning |
 |------|---------|
-| `Processed: N` | `Cached + Analyzed + Skipped + Missing + Failed` — the rows printed above it. The log adds a second line, `Processed, with the files skipped on purpose:`, which also counts the three log-only skips. Tracks dropped by the pre-scan filters (excluded by rule, remote URL, video, playlist) never reach the per-track loop, so neither number counts them. |
+| `Processed: N` | `Cached + Analyzed + Skipped + Missing + Intentionally removed + Failed` — the rows printed above it. The log adds a second line, `Processed, with the files skipped on purpose:`, which also counts the three log-only skips. Tracks dropped by the pre-scan filters (excluded by rule, remote URL, video, playlist) never reach the per-track loop, so neither number counts them. |
 | `Output: M tracks in moods file` | With no store: the entries in `mbxmoods.json` after this run's save. |
 | `Output: M tracks published to the moods file (generation G)` | With a store: the entries the store published to `mbxmoods.json`, and the store's generation. |
 | `Output: the store only (publication off: config publish false / --no-publish)` | With a store and publication turned off. |
@@ -252,12 +264,13 @@ Alongside `mbxmoods.json`, these may be written:
 
 | File | When | Contents |
 |------|------|----------|
-| `mbxmoods-errors.csv` | Failures occurred | Tracks that failed Essentia analysis: path, codec, size, duration, error reason. Consulted on the next run to skip previously-failed files unless `--retry-errors`. |
+| `mbxmoods-errors.csv` | Failures occurred | Tracks that failed Essentia analysis: path, codec, size, duration, error reason. Later runs skip these files until the file changes or you run `--retry-errors`. |
 | `mbxmoods-skipped.csv` | Any pre-analysis drop occurred | The ledger for **every** track a scan declined to analyze for a reason other than "it failed": remote stream URLs, tracks matching an exclusion rule, video files, playlists/redirectors, DSD files, tracks over `--max-duration`, files under 5 seconds, and missing files — on all scan modes. Columns: `path`, `extension`, `reason`, `timestamp`. The `reason` column values in current use: `remote stream URL (not a file)`, `excluded (rule: <description>)`, `video file extension`, `playlist / redirector extension`, `unsupported codec: DSD`, `over max duration: <dur> > <dur> ceiling (--max-duration to override)`, `short file: <N> s < 5 s min (--enableshortfiles to include)`, `file not found` (or `file not found (path N chars >= 260 MAX_PATH)`). Under `--chunk M/N`, each shard writes only the rows for tracks it owns — the union of every shard's CSV is the library's full picture, not any single shard's file. |
-| `mbxmoods-review.json` | A file failed, or you made a review decision | The review list: the files that failed, and the files you chose to ignore. `truedat --list-review` shows it. |
+| `mbxmoods-review.json` | A file failed, or you made a review decision | The review list: the files that failed, the files you marked corrupt or removed or chose to ignore, and the history of those decisions. `truedat --list-review` shows it. |
 | `store-result.json` | Every scan, with or without a store | The run's outcome (`completed`, `failed`, `interrupted`). A run that failed adds one plain sentence under an id that starts with `failure:`. With no store, `store` and `export` are null. |
 | `mbxmoods-scan-<date>-<n>.txt` | Every library scan | The end-of-scan summary as printed. `<n>` counts that day's scans. Every one is kept. Config `scan-summary false` turns it off; `--no-scan-summary` skips it for one run. |
 | `mbxmoods-verify.csv` | `--verify` or `--verify --backfill` mode | Per-entry status (OK / BACKFILLED / DRIFT / MISSING / REANALYZE_NEEDED / ERROR), plus the list of fields that were backfilled. |
+| `mbxmoods-verify-quick.csv` | `--verify --quick` mode | One row per catalog path: status, path and detail. See the README's *Quick file check* section for each status. |
 | `preview.json` / `mbxmoods-preview.json` / `mbxmoods-preview.html` | `--preview` mode | See below. |
 | `truedat.log` | `--audit` flag used, or truedat stopped on an error | With `--audit`: the full console output, including per-track progress, timings and the log-only lines. When truedat stops on an unexpected error, it adds the error, the stack, the build and the command line here, with or without `--audit`. |
 
