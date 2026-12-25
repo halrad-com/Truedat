@@ -16,7 +16,7 @@ Around that sit the library-scale operations: incremental, cache-aware scanning,
 - `mbxmoods.json` — the catalog: features, identity and authenticity for every track. `mbxmoods.mbxs` is the same data in a compact binary form MBXHub loads first.
 - `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written and later scans skip it until `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
 - `mbxmoods-skipped.csv` — every track dropped before analysis and why: stream URLs, DSD, video, playlist entries, missing files, files over `--max-duration`, files under 5 seconds (`--enableshortfiles` analyzes them), and tracks an `exclude` rule covers (see [Excluding files from analysis](#excluding-files-from-analysis)). Columns `path,extension,reason,timestamp`, appended per run.
-- `mbxmoods-review.json` — the review list: the files that failed, and the files you decided about. `truedat --list-review` shows it; `truedat --review-ignore "<path>"` stops truedat re-attempting and reporting a file, and `--review-unignore "<path>"` puts it back. Paste the path as `--list-review` printed it; a path that is not in the list refuses the whole command.
+- `mbxmoods-review.json` stores failures, active decisions, and their history beside the catalog. Run `truedat --list-review` to see the paths and [record or undo a decision](#review-decisions).
 - `mbxmoods-scan-<date>-<n>.txt` — the end-of-scan summary as printed (config `scan-summary false` turns it off).
 - `truedat.log` — the full console output, with `--audit`.
 - With a store: `truedat.db`, `mbxedges.v1.json` and the `store-*.json` records (see [Store](#store-preview)).
@@ -89,6 +89,25 @@ Without `--moods` a folder scan saves nothing, and says so. `--folder music` (or
 
 The walk leaves out anything hidden or system, such as the `System Volume Information` folder and the recycle bin at a drive root, `desktop.ini`, and the `._` resource files a Mac leaves beside each track. A folder it is not allowed to list is passed over and named, and the scan goes on. If the folder you selected cannot be read, or its drive or share stops answering, the run stops instead.
 
+### Review decisions
+
+Use the exact failed path from `--list-review` or the missing catalog path from `--verify --quick`. Run the following commands against the same library.
+
+```bat
+truedat --moods "C:\Library\mbxmoods.json" --list-review
+truedat --moods "C:\Library\mbxmoods.json" --review-corrupt "D:\Music\Bad track.mp3" --review-removed "D:\Music\Old copy.flac"
+truedat --moods "C:\Library\mbxmoods.json" --review-unignore "D:\Music\Old copy.flac"
+```
+
+- `--review-corrupt` confirms a readable file with a recorded analysis failure. Truedat saves the file size, exact UTC modification time, and SHA-256 of the whole file. When a scan encounters that path again, it checks the metadata and, if needed, reads the bytes. A change to any of the three starts a fresh attempt, even when a replacement kept the old size and timestamp.
+- `--review-removed` confirms an intentional absence. The path must be in the catalog or selected store, the root must respond, and the file must be missing. A scan that encounters the file again retries it automatically. A disconnected drive cannot confirm a removal.
+- `--review-ignore` is a persistent choice for an existing review record. Use it only when the choice should survive file changes.
+- `--review-unignore` undoes an active decision. It restores the previous review state or drops a record created solely to acknowledge a removal. Use `--retry-errors` on the next scan to retry a restored failure. Undo never restores deleted audio.
+
+Repeat the switches to decide several paths in one command. A typo, conflicting decisions, or invalid evidence refuses the whole batch. Repeating the same decision for an unchanged file leaves its original timestamp intact. The command writes only the review ledger. It never deletes music or prunes the catalog.
+
+`--list-review` shows when each decision was made and when it ended. The ledger keeps the original reason and evidence along with the outcome. XML, folder, and file-list scans reconsider the paths they encounter. Include the affected paths in a scan after replacing or restoring files. Use the same decision-aware Truedat version for every writer of the library to preserve this history.
+
 ### Quick file check (`--verify --quick`)
 
 Run `truedat --verify --quick --moods "path/to/mbxmoods.json"` to compare catalog paths with disk without a library XML file. The check reads file size and UTC modification time to the second. It never opens the audio, updates the catalog, or writes a full verification receipt. Use plain `--verify` to check audio content, including changes that preserve both attributes.
@@ -98,17 +117,19 @@ The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path
 | Status | Meaning and next step |
 | --- | --- |
 | MATCHED | Size and time agree. Use `--verify` if you need an audio integrity check. |
-| UPDATED | Size or time changed. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
+| REMOVED | An intentionally removed catalog file is still absent. No action is needed. |
+| CORRUPT | A confirmed corrupt file still has the recorded size and time. A scan checks the bytes. |
+| UPDATED | Size or time changed, or an intentionally removed file returned. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
 | MISSING | The root responded but the file was absent. Check for moves before using `--fixup` to reconcile confirmed deletions. |
 | UNAVAILABLE | Reconnect the drive or share and repeat the check. |
 | ERROR | Check the report detail for a path or permissions problem, correct it and retry. |
 | UNKNOWN | The recorded size or time is incomplete. Check the entry with `--verify` before trusting it. |
 
-Exit 0 means all entries matched. Exit 8 means findings need review, including individual file errors. An unreachable root takes precedence with exit 3, and a catalog on a drive or share that does not answer is exit 3 too. An invalid or incomplete catalog, or one that is not there, is refused with exit 2. Output failures return 4 for a full disk or 5 for other write failures. Exit 1 indicates an unexpected program error.
+Exit 0 means every entry matched or has an acknowledged decision. Exit 8 means findings need review, including individual file errors. An unreachable root takes precedence with exit 3, and a catalog on a drive or share that does not answer is exit 3 too. An invalid or incomplete catalog, or one that is not there, is refused with exit 2. Output failures return 4 for a full disk or 5 for other write failures. Exit 1 indicates an unexpected program error.
 
 ### Reviewing duplicates on a copied catalog
 
-`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify.
+`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify. Confirmed corrupt and intentionally removed paths stay out of all duplicate groups, provisional ranks, and removal playlists until a scan reconsiders them or you undo the decision.
 
 | Matches in a group | Recommendation | Removal playlist |
 | --- | --- | --- |
@@ -120,7 +141,7 @@ On the offline review page, **Accept all recommended** includes every actionable
 
 If a report or playlist cannot be refreshed, Truedat returns exit 5, or 4 for a full disk. Close the file or free space, then run the search again before you use the output. Exit 1 means a bug in Truedat; the details are in `truedat.log` beside the catalog. If the interactive page cannot be refreshed, the new Hub manifest leaves out its link. If the Hub manifest itself cannot be refreshed, the Hub still shows the previous results until a search succeeds.
 
-To compare **all** copies using their recorded metadata, add `--provisional-rank`. This option is off by default and leaves the file check, keeper picks and playlists unchanged.
+To compare every copy that remains in a group using recorded metadata, add `--provisional-rank`. This option is off by default and leaves the file check, keeper picks and playlists unchanged.
 
 ```text
 truedat --duplicates --moods "mbxmoods.json" --provisional-rank
@@ -134,7 +155,7 @@ With the option enabled, `provisionalRank` starts at 1 per group. `provisionalRe
 
 ### Verify & backfill (`--verify`, `--verify --backfill`)
 
-`--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR); it exits 8 on any drift, missing file or error. `--verify --backfill` also fills missing fields in place without running Essentia. Because it rewrites the catalog, it wants the catalog named with `--moods` or found beside the installed exe; with neither, it is refused rather than act on a catalog in the folder you happen to be in. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
+`--verify` walks an existing `mbxmoods.json`, recomputes each entry's `audioStreamSha256` and writes `mbxmoods-verify.csv` (OK / DRIFT / MISSING / REMOVED / NO_HASH / BACKFILLED / REANALYZE_NEEDED / ERROR). It reports confirmed absences separately and exits 8 on drift, unexpected missing files, or errors. Full verification still checks present files, including confirmed corrupt copies. `--verify --backfill` also fills missing fields in place without running Essentia. Because it rewrites the catalog, it wants the catalog named with `--moods` or found beside the installed exe; with neither, it is refused rather than act on a catalog in the folder you happen to be in. An entry whose audio changed is flagged `REANALYZE_NEEDED` and never modified.
 
 `--backfill-level` picks the tier (default `all`; a word that is not a tier is refused, exit 2):
 
@@ -184,7 +205,7 @@ Each puts the files it takes into one zip beside the catalog (`mbxmoods-clear-<t
 | | `--clear` | `--reset` |
 |---|---|---|
 | The catalog and its parts, the sidecar, `mbxedges.v1.json`, the store, `store-*.json`, the error and skip lists, scan summaries, catalog and store backups, the duplicate report files | archived, then removed | archived, then removed |
-| The review list | archived; your `ignore` decisions are carried into a new list | archived, then removed, `ignore` decisions included |
+| The review list | Archived. Active decisions and their history carry into the new list. | Archived and removed, including decisions and history. |
 | Your own files: `mbxmoods-exclude.json` (and its backups and playlist), `apply-result.json`, `mbxmoods-duplicates.verdicts.json` | **kept** | archived, then removed |
 | The config file (`truedat.config.json`, beside the exe) | kept | archived, then removed (not with `--no-config`); the scan after it runs on the default settings |
 | `truedat.log` | kept | archived, then removed |
@@ -381,7 +402,11 @@ Reports (read-only)
   --paths [--json]        Every path a run would use
   --preview [path]        What a scan would do, and which tracks are worth a look (see Previewing a scan)
   --long-track-mins N     Length that flags a track for review in --preview (default 30)
-  --list-review           The review list; --review-ignore <path> / --review-unignore <path> decide a record
+  --list-review           Show failures, active decisions, and dated history
+  --review-corrupt <path> Confirm a failed file until its version changes
+  --review-removed <path> Confirm a missing catalog path until it returns
+  --review-ignore <path>  Keep ignoring a review record across file changes
+  --review-unignore <path> Undo a decision and keep its history
   --list-speech [path]    Entries whose verdict is speechLikely = yes (writes mbxmoods-speech.csv). The
                           speech verdict is untuned: review before excluding.
   --list-smfm [path]      Every entry's SMFM state with the decoded values (writes mbxmoods-smfm.csv):
@@ -391,7 +416,7 @@ Reports (read-only)
                           (writes mbxmoods-formats.csv)
   --duplicates [path]     Duplicate audio: exact groups (same audioStreamSha256) and probable cross-encode
                           candidates. Only matched copies can be keepers. Writes mbxmoods-duplicates.csv + .json.
-  --provisional-rank      With --duplicates, compare all catalog copies without changing keeper picks or playlists.
+  --provisional-rank      With --duplicates, compare group members without changing keeper picks or playlists.
   --losers-m3u [path]     With --duplicates, list matched non-keepers in a playlist to review in MusicBee.
   --html [path]           With --duplicates: a self-contained review page
   --manifest [path]       With --duplicates: the review manifest MBXHub's Review page shows. The path is
@@ -703,7 +728,7 @@ under an id beginning `failure:` — and prints the same sentence.
 | 5 | It could not write: another truedat is working on the same library, a file is held open, or the folder does not allow it. |
 | 6 | The scan finished and some tracks failed analysis. Everything else was saved — `truedat --list-review` lists them. With `--analyze-file`, the one file failed and nothing was saved. `--hash-only`, `--transcode` and `--convert-dir` return this when a file failed. |
 | 7 | The library's store could not be used. The message says how to rebuild it. |
-| 8 | `--verify` finished and found entries that need you: audio that changed, a file that is gone, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. `--verify-coverage` returns 8 when the receipts do not show the whole catalog was checked, and `--store-roundtrip` when the store and the catalog differ. |
+| 8 | `--verify` finished and found entries that need you: audio that changed, an unexpected absence, or a file it could not read. They are listed in `mbxmoods-verify.csv`. A `--backfill` still saved what it filled. `--verify --quick` also returns 8 for metadata findings in `mbxmoods-verify-quick.csv`. `--verify-coverage` returns 8 when the receipts do not show the whole catalog was checked, and `--store-roundtrip` when the store and the catalog differ. |
 | 130 | Ctrl+C. The analyses that had finished are saved. |
 
 A bug in truedat ends the run with the .NET runtime's own exit code, not one of these. The details go into `truedat.log` beside the catalog.

@@ -204,9 +204,11 @@ the hub's maintainers first.
 - **Quick verification.** `--verify --quick` reports file metadata in `mbxmoods-verify-quick.csv` beside the catalog.
   Exit 3 means a library root, or the catalog's own drive, was unavailable. Exit 8 means the pass finished with
   findings, including individual file errors. Neither the report nor its matches are evidence for audio verification
-  or coverage.
+  or coverage. REMOVED and CORRUPT acknowledge active decisions without reading audio or changing the ledger.
+  A returned file or changed metadata reports UPDATED pending a scan. Full verification still checks present audio.
 - **Duplicate review.** Each `kind:dupes` manifest row has `fileState` (matched, updated, missing, unavailable,
   error, unknown). Exactly one matched row is recommended if any match exists. Otherwise no row is a keeper.
+  Filter active corrupt and removed decisions before grouping, including provisional ranks and playlists.
   Older readers can fall back to the first row when none qualifies.
 - **Exit codes:** 0 worked; 1 a bug in truedat; 2 refused (`Failure.RefusedExit`; a named file or folder that is not
   there is 2, or 3 when its drive does not answer: `Program.MissingExit`); 3 source unreachable; 4 out of disk space; 5 could not write
@@ -289,13 +291,17 @@ the hub's maintainers first.
   config file where it is (`ResetCommand.ConfigToTake`). Each needs the typed word or
   `--imeanit`; none of the three may become a config key. Each refuses unless the scan after it can run. `--restore` of
   a reset archive puts the operator files and config back, refusing to overwrite.
-- **The review list (`mbxmoods-review.json`) lives beside the catalog** (`ResolveReviewLedgerPath`). It holds only
-  failures and the operator's `ignore` (`ReviewLedgerRules.Earns`, derived from `StopsAttempt`). A skip never creates a
-  record and never converts a failure record. A record leaves when its file is analyzed, when the library no longer lists
-  it (`RetireNotListed`; an `ignore` record stays, because a person made that decision), when the file is confirmed gone
-  (`RetireGone`, any state, after the roots are probed as `--fixup` does), or when it never earned a place.
-  `--review-ignore` / `--review-unignore` are the only verbs that write a decision; one unknown path refuses the whole
-  call (exit 2).
+- **The review list (`mbxmoods-review.json`) lives beside the catalog** (`ResolveReviewLedgerPath`). It holds
+  failures and operator decisions. Scans never create a record for a policy skip. `--review-removed` can create a
+  marker for a missing catalog or store path on a reachable root. `--review-corrupt` requires a failed record and
+  readable file. `--review-ignore` stays in effect across versions. `--review-unignore` restores the previous state or
+  drops a removal marker. Validate the entire batch under the library writer lock and save it atomically.
+  Keep dated evidence and outcomes in `decisions` even when there are no active records. A stale shard must
+  never restore an ended decision. Preserve history through `--clear`.
+  On XML and list/folder scans, reconsider returned paths and changed corrupt files before cached results or
+  prior failures can block a retry. Compare size and exact UTC timestamp, then whole-file SHA-256 if both match.
+  Hash only confirmed corrupt paths for this check. An unavailable root gives no evidence of a change.
+  `RetireNotListed` preserves ignore records. Explicit `--fixup` may retire confirmed absences after root checks.
 - **`ruleId`** in the review list is 64-bit FNV-1a over `ExclusionRule.Identity()`, 16 lowercase hex characters. Nothing
   reads it today; keep the format anyway.
 

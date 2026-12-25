@@ -13,7 +13,8 @@ namespace Truedat
         internal const string ReportName = "mbxmoods-verify-quick.csv";
         internal const string Matched = "matched", Updated = "updated", Missing = "missing",
             Unavailable = "unavailable", Unknown = "unknown", Error = "error";
-        static readonly string[] Order = { Matched, Updated, Missing, Unavailable, Unknown, Error };
+        static readonly string[] Order = { Matched, Updated, Missing, Unavailable, Unknown, Error,
+            ReviewDecision.Removed, ReviewDecision.Corrupt };
         readonly Dictionary<string, string> roots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, string> details = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -72,7 +73,7 @@ namespace Truedat
                fp.TryGetProperty("fileSize", out var length) && length.ValueKind == JsonValueKind.Number &&
                length.TryGetInt64(out var bytes) ? bytes : 0;
 
-        Dictionary<string, string> ReadCatalog(string catalog)
+        internal Dictionary<string, string> ReadCatalog(string catalog, HashSet<string>? requested = null)
         {
             var files = File.Exists(catalog) ? new List<KeyValuePair<int, string>> {
                 new KeyValuePair<int, string>(1, catalog) } : Program.EnumerateCatalogParts(catalog);
@@ -91,7 +92,7 @@ namespace Truedat
                     if (row.ValueKind != JsonValueKind.Object) throw new InvalidDataException("Invalid track in " + part.Value);
                     string path = PathHelper.NormalizeSeparators(name);
                     Program.TryRecordedTime(row, out var stamp);
-                    current[path] = Check(path, stamp, RecordedSize(row));
+                    current[path] = requested == null || requested.Contains(path) ? Check(path, stamp, RecordedSize(row)) : Unknown;
                 }, fields, onTracksStart: current.Clear)) throw new InvalidDataException("Missing tracks in " + part.Value);
                 if (Count("trackCount") is long n && n != current.Count)
                     throw new InvalidDataException("Wrong track count in " + part.Value);
@@ -121,6 +122,24 @@ namespace Truedat
             }
 
             string dir = Path.GetDirectoryName(catalog)!;
+            var ledger = ReviewLedger.Load(Program.ResolveReviewLedgerPath(dir, forWrite: false), out var error);
+            if (error != null)
+            {
+                Console.Error.WriteLine("Cannot read review decisions: " + error);
+                return Failure.RefusedExit;
+            }
+            foreach (var d in ledger.Decisions)
+            {
+                if (d.Action == ReviewDecision.Ignore || !states.TryGetValue(d.Path, out var status)
+                    || status == Unavailable || status == Error) continue;
+                if (d.Action == ReviewDecision.Removed && status == Missing)
+                    states[d.Path] = ReviewDecision.Removed;
+                else if (status != Missing)
+                    states[d.Path] = d.Action == ReviewDecision.Removed || d.Change(readBytes: false) != null
+                        ? Updated : ReviewDecision.Corrupt;
+                else continue;
+                check.details[d.Path] = $"Review decision {d.Action} {d.DecidedUtc:o}";
+            }
             string report = Path.Combine(dir, ReportName);
             string tmp = report + "." + Guid.NewGuid().ToString("N") + ".tmp";
             var console = Console.Out;
@@ -161,7 +180,8 @@ namespace Truedat
                 Failure.Report(Failure.Kind.SourceUnreachable, "A library root did not respond. Reconnect it and run --verify --quick again.");
                 return Failure.ExitFor(Failure.Kind.SourceUnreachable);
             }
-            return states.Values.Any(s => s != Matched) ? Program.VerifyFoundExit : 0;
+            return states.Values.Any(s => s != Matched && s != ReviewDecision.Removed && s != ReviewDecision.Corrupt)
+                ? Program.VerifyFoundExit : 0;
         }
     }
 }

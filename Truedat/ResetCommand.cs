@@ -360,14 +360,14 @@ namespace Truedat
         {
             if (verb != Verb.Clear) return null;
             var carried = before.IgnoreOnly();
-            return carried.Count > 0 ? carried : null;
+            return carried.Count > 0 || carried.HasHistory ? carried : null;
         }
 
         /// <summary>Review #18: the ignore decisions <c>--clear</c> carries, taken from the review list that was actually ARCHIVED — not
         /// from the copy read before the confirmation prompt. A decision changed in the hub while the prompt waited is then the one
         /// carried, and the new list can never disagree with the archive it came out of. <paramref name="entryName"/> is the
         /// ledger's name inside the archive (<c>review/&lt;name&gt;</c>, or the bare name beside the catalog). Null carried and null error
-        /// when the archive holds no review list or it has no ignore decision; an error when the archived list cannot be read.</summary>
+        /// when the archive holds no review list or it has no decisions or history; an error when the archived list cannot be read.</summary>
         /// <summary>The one decision of review #18: what --clear carries, given the list it read before the prompt and the archive it
         /// wrote. Always the ARCHIVED list's ignore decisions; <paramref name="readBeforePrompt"/> never contributes — a review list
         /// that was not in the archive (gone during the prompt) carries nothing, whatever the earlier read held.</summary>

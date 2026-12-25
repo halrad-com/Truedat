@@ -852,6 +852,7 @@ namespace Truedat
             Console.WriteLine("Maintenance:");
             Console.WriteLine("  --verify --quick    Compare size and modification time without reading audio.");
             Console.WriteLine("                      Writes mbxmoods-verify-quick.csv. Use --verify for audio integrity.");
+            Console.WriteLine("                      REMOVED and CORRUPT mark acknowledged decisions. Scan to reconsider changes.");
             Console.WriteLine("  --verify            Recompute audioStreamSha256 for each entry, report drift / missing.");
             Console.WriteLine("                      Read-only. Use --moods <path> to verify a specific file.");
             Console.WriteLine("                      Exits 8 when it finds drift, a missing file or a file it cannot read.");
@@ -892,7 +893,8 @@ namespace Truedat
             Console.WriteLine("                      copied catalog. Only copies matching size and modification time");
             Console.WriteLine("                      qualify. With no match, a group has no keeper or removal candidates.");
             Console.WriteLine("                      Writes decisions to mbxmoods-duplicates.csv, .json and offline HTML.");
-            Console.WriteLine("  --provisional-rank  With --duplicates, show catalog ranks and reasons for all copies.");
+            Console.WriteLine("  --provisional-rank  With --duplicates, show catalog ranks and reasons for eligible copies.");
+            Console.WriteLine("                      Confirmed removals and corrupt files stay out until rescanned or undone.");
             Console.WriteLine("                      File checks, keeper recommendations and playlists are unchanged.");
             Console.WriteLine("  --losers-m3u [path] With --duplicates: write matched non-keepers to a playlist for");
             Console.WriteLine("                      review/removal inside MusicBee (path must end in .m3u/.m3u8,");
@@ -971,8 +973,10 @@ namespace Truedat
             Console.WriteLine("  --review-ignore <path>  Decide a review record: stop telling you about this file, and");
             Console.WriteLine("                      stop re-attempting it. Repeatable. The path is the one --list-review");
             Console.WriteLine("                      prints, pasted back");
-            Console.WriteLine("  --review-unignore <path>  The other way: put the record back in 'need you', so the next");
-            Console.WriteLine("                      run decides it again. Repeatable");
+            Console.WriteLine("  --review-corrupt <path>  Confirm a failed file is corrupt until it changes");
+            Console.WriteLine("  --review-removed <path>  Confirm an absent catalog file was intentionally removed");
+            Console.WriteLine("  --review-unignore <path> Undo a decision. Repeat paths as needed.");
+            Console.WriteLine("                      --list-review shows decisions, timestamps and outcomes.");
             Console.WriteLine("  --list-speech [path] Read-only: list entries whose verdict is speechLikely=yes ->");
             Console.WriteLine("                      mbxmoods-speech.csv (candidates for an exclusion rule via a decisions");
             Console.WriteLine("                      delta + --apply-exclusions; audio files untouched)");
@@ -1225,7 +1229,7 @@ namespace Truedat
         internal static readonly string[] KnownFlags = new[]
         {
             "?", "h", "help", "fixup", "remap", "verify", "quick", "stats", "stats-detail",
-            "list-review", "review-ignore", "review-unignore",
+            "list-review", "review-ignore", "review-unignore", "review-corrupt", "review-removed",
             "list-speech", "list-missing-smfm", "list-smfm", "list-formats", "strip-smfm", "prune-excluded", "prune-entry", "verify-coverage", "backfill", "backfill-level",
             "retry-errors", "migrate", "analyze", "audit", "audit-verdicts", "check-filenames",
             "duplicates", "provisional-rank", "losers-m3u", "manifest", "html", "p", "parallel",
@@ -3342,10 +3346,9 @@ namespace Truedat
             bool listSpeechMode = false;   // --list-speech: read-only list of speechLikely=="yes" entries (candidates for an exclusion rule; JSON-only, no --preview/XML needed)
             bool stripSmfmMode = false;     // --strip-smfm: remove the Sony 12-TONE fields from every catalog entry (JSON only, no XML; --dry-run reports)
             var pruneEntryPaths = new List<string>();  // --prune-entry <path>: repeatable; remove exactly these catalog entries by path
-            // --review-ignore / --review-unignore <path>: repeatable. The only way to DECIDE anything in the review list.
-            // Until 2026-11-30 nothing in truedat wrote a review state — every SetState call site was a self-test — so the
-            // list recorded and suppressed, and the only surface that could answer it was a hub page that could not reliably
-            // find the file. Recording without a way to decide is why no decision had ever been made in it.
+            // All review decisions share one validation pass and one atomic ledger write.
+            var reviewCorruptPaths = new List<string>();
+            var reviewRemovedPaths = new List<string>();
             var reviewIgnorePaths = new List<string>();
             var reviewUnignorePaths = new List<string>();
             bool pruneExcludedMode = false; // --prune-excluded: retire catalog entries an exclusion rule now covers (JSON + rules only, no XML; --dry-run reports)
@@ -3529,6 +3532,8 @@ namespace Truedat
                 else if (canonical == "list-speech") listSpeechMode = true;
                 else if (canonical == "strip-smfm") stripSmfmMode = true;
                 else if (canonical == "prune-entry" && i + 1 < args.Length) pruneEntryPaths.Add(args[++i]);
+                else if (canonical == "review-corrupt" && i + 1 < args.Length) reviewCorruptPaths.Add(args[++i]);
+                else if (canonical == "review-removed" && i + 1 < args.Length) reviewRemovedPaths.Add(args[++i]);
                 else if (canonical == "review-ignore" && i + 1 < args.Length) reviewIgnorePaths.Add(args[++i]);
                 else if (canonical == "review-unignore" && i + 1 < args.Length) reviewUnignorePaths.Add(args[++i]);
                 else if (canonical == "prune-excluded") pruneExcludedMode = true;
@@ -3803,6 +3808,7 @@ namespace Truedat
                     ("store-vacuum", storeVacuumMode), ("edges-export", edgesExportMode), ("strip-smfm", stripSmfmMode),
                     ("apply-exclusions", applyExclusionsMode), ("review-ignore", reviewIgnorePaths.Count > 0),
                     ("review-unignore", reviewUnignorePaths.Count > 0),
+                    ("review-corrupt", reviewCorruptPaths.Count > 0), ("review-removed", reviewRemovedPaths.Count > 0),
                 });
                 if (pathsWith != null) { RefusePathsWith(pathsWith); return; }
             }
@@ -3823,6 +3829,7 @@ namespace Truedat
                     ("--store-vacuum", storeVacuumMode, false), ("--edges-export", edgesExportMode, false),
                     ("--adopt-store", adoptStoreSource != null, true), ("--edge-arrays-drop", edgeArraysDropMode, true), ("--purge", purgeCapture != null, true),
                     ("--duplicates", duplicatesMode && analyzeFileMoods != null, false), ("--stats", statsMode, false), ("--list-review", listReviewMode, false),
+                    ("--review-corrupt", reviewCorruptPaths.Count > 0, false), ("--review-removed", reviewRemovedPaths.Count > 0, false),
                     ("--review-ignore", reviewIgnorePaths.Count > 0, false), ("--review-unignore", reviewUnignorePaths.Count > 0, false),
                     ("--list-speech", listSpeechMode, false), ("--list-missing-smfm", listSmfmMissingMode, false), ("--list-smfm", listSmfmMode, false),
                     ("--list-formats", listFormatsMode, false), ("--verify-coverage", verifyCoverageMode, false),
@@ -4032,7 +4039,7 @@ namespace Truedat
                 }
                 // A config default on an instance that has not scanned yet: the read verbs have no store to answer from, so they
                 // answer from the catalog exactly as without the key (a scan creates the store; a verb never does).
-                if (_storeFromConfig && !storeVerb && !File.Exists(storePath) && (statsMode || duplicatesMode))
+                if (_storeFromConfig && !storeVerb && !File.Exists(storePath) && (statsMode || duplicatesMode || reviewRemovedPaths.Count > 0))
                 {
                     Console.WriteLine($"  store: config says store = true but none exists yet at {storePath}; answering from the catalog (a scan creates it)");
                     storePath = null;
@@ -4879,7 +4886,7 @@ namespace Truedat
                 return;
             }
 
-            if (reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0)
+            if (reviewIgnorePaths.Count > 0 || reviewUnignorePaths.Count > 0 || reviewCorruptPaths.Count > 0 || reviewRemovedPaths.Count > 0)
             {
                 string? rdPath = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var rdRefusal);
                 if (rdRefusal != null)
@@ -4889,8 +4896,10 @@ namespace Truedat
                     return;
                 }
                 // A scan reads the review list at its start and writes it whole at its end: a decision made in between would be lost.
-                if (!TakeLibrary(reviewIgnorePaths.Count > 0 ? "--review-ignore" : "--review-unignore", rdPath, null)) return;
-                Environment.ExitCode = RunReviewDecision(rdPath!, reviewIgnorePaths, reviewUnignorePaths);
+                var verb = reviewCorruptPaths.Count > 0 ? "--review-corrupt" : reviewRemovedPaths.Count > 0 ? "--review-removed"
+                    : reviewIgnorePaths.Count > 0 ? "--review-ignore" : "--review-unignore";
+                if (!TakeLibrary(verb, rdPath, null)) return;
+                Environment.ExitCode = RunReviewDecision(rdPath!, reviewIgnorePaths, reviewUnignorePaths, reviewCorruptPaths, reviewRemovedPaths);
                 return;
             }
 
@@ -6566,6 +6575,13 @@ namespace Truedat
                         // the counter fl already reports), and DON'T trip exit 1 — a piped path
                         // that no longer exists is not a scan failure. CLAUDE.md:98 requires the
                         // skipped.csv row on all scan modes.
+                        if (ConfirmedRemoval(filePath))
+                        {
+                            AppendSkipped(flSkippedPath, filePath, GetExtensionSafe(filePath), "intentionally removed");
+                            Interlocked.Increment(ref flDsdSkipped);
+                            global::Truedat.Store.StoreResult.List?.Skipped(filePath, "intentionally removed");
+                            return;
+                        }
                         var flMissReason = MissingFileSkipReason(filePath);
                         AppendSkipped(flSkippedPath, filePath, GetExtensionSafe(filePath), flMissReason);
                         Console.Error.WriteLine($"[skipped missing] {filePath} ({flMissReason})");
@@ -6589,7 +6605,7 @@ namespace Truedat
                     }
 
                     // Review record = do not attempt. Same rule, same helper, every mode.
-                    var flReviewSkip = ReviewSkipReason(filePath);
+                    var flReviewSkip = ReviewSkipReason(filePath, out bool reconsiderFile);
                     if (flReviewSkip != null)
                     {
                         Console.Error.WriteLine($"[skipped review] {Path.GetFileName(filePath)} ({flReviewSkip})");
@@ -6675,7 +6691,7 @@ namespace Truedat
                         if (hasMoods)
                         {
                             // Tier 1: path, time and recorded size hit — no body read, staging not opened.
-                            if (flMoodsTracks.TryGetValue(fullPath, out var fEx)
+                            if (!reconsiderFile && flMoodsTracks.TryGetValue(fullPath, out var fEx)
                                 && HasCurrentEntry(fEx))
                             {
                                 if (SameFileMetadata(fEx, currentLastMod, flFileSize))
@@ -7715,7 +7731,7 @@ namespace Truedat
             int dsdSkipped = 0;
             int overLengthSkipped = 0;
             int shortSkipped = 0;
-            int missingSkipped = 0;
+            int missingSkipped = 0, removedByDecision = 0;
             int failed = 0;
             int timedOut = 0;
             int retryRecovered = 0;     // failed the first attempt, succeeded on the in-scan retry
@@ -8149,6 +8165,14 @@ namespace Truedat
                                 trackClass = "source lost";
                                 return;
                             }
+                            if (ConfirmedRemoval(t.Location))
+                            {
+                                AppendSkipped(skippedPath, t.Location, GetExtensionSafe(t.Location), "intentionally removed");
+                                Interlocked.Increment(ref removedByDecision);
+                                EtaDrainNewPool();
+                                trackClass = "skip·removed";
+                                return;
+                            }
                             var reason = t.Location.Length >= 260
                                 ? $"file not found (path {t.Location.Length} chars >= 260 MAX_PATH)"
                                 : "file not found";
@@ -8167,7 +8191,7 @@ namespace Truedat
                         // to run first, so a file that had been deleted but was still listed by the
                         // library printed its old reason on every run and never reached "file not
                         // found". The file is now looked at before its history is.
-                        var reviewRec = ReviewSkipReason(t.Location);
+                        var reviewRec = ReviewSkipReason(t.Location, out bool reconsiderFile);
                         if (reviewRec != null)
                         {
                             LogNote($"[{current}/{total} {pct}%{eta}] {t.Artist} - {t.Name} (skip: {reviewRec})");
@@ -8177,7 +8201,7 @@ namespace Truedat
                             return;
                         }
 
-                        if (existingErrors.TryGetValue(t.Location, out var prevError))
+                        if (!reconsiderFile && existingErrors.TryGetValue(t.Location, out var prevError))
                         {
                             LogNote($"[{current}/{total} {pct}%{eta}] {t.Artist} - {t.Name} (skip: previous error — {prevError})");
                             Interlocked.Increment(ref skipped);
@@ -8189,7 +8213,7 @@ namespace Truedat
                             Console.WriteLine($"  DEBUG long-path: \\\\?\\ fallback engaged ({t.Location.Length} chars): {t.Location}");
 
                         // Check if already in moods and file unchanged
-                        if (allTracks.TryGetValue(t.Location, out var existing))
+                        if (allTracks.TryGetValue(t.Location, out var existing) && !reconsiderFile)
                         {
                             try
                             {
@@ -8893,6 +8917,7 @@ namespace Truedat
                 LogNote($"  Over-length: {overLengthSkipped:N0}  (exceeds --max-duration ceiling — see mbxmoods-skipped.csv)");
             if (shortSkipped > 0)
                 LogNote($"  Short files: {shortSkipped:N0}  (under {ShortFileMaxSecs}s — see mbxmoods-skipped.csv; --enableshortfiles to include)");
+            if (removedByDecision > 0) Console.WriteLine($"  Intentionally removed: {removedByDecision:N0}");
             if (missingSkipped > 0)
                 Console.WriteLine($"  Missing:    {missingSkipped:N0}  (file not found — see mbxmoods-skipped.csv)");
             Console.WriteLine($"  Failed:     {failed:N0}{(timedOut > 0 ? $"  ({timedOut:N0} timed out)" : "")}");
@@ -11375,10 +11400,17 @@ namespace Truedat
 
             int ok = 0, drift = 0, missing = 0, noHash = 0, errored = 0, backfilled = 0, reviewSkipped = 0;
 
-            // The review ledger, loaded ONLY under --backfill, because read-only verify
-            // attempts nothing a record could stop: it recomputes a sha to detect drift, which
-            // is the integrity question itself and must still be answered for a file in review.
-            // Backfill is the half that performs work, so it is the half a record governs.
+            // Full verify still checks the bytes of every present file. A previously
+            // acknowledged absence is reported separately when the root answers.
+            var readLedger = ReviewLedger.Load(ResolveReviewLedgerPath(
+                Path.GetDirectoryName(Path.GetFullPath(moodsPath))!, forWrite: false), out var readError);
+            if (readError != null)
+            {
+                Console.Error.WriteLine("Cannot read review decisions: " + readError);
+                KeepAwakeRelease();
+                return Failure.RefusedExit;
+            }
+            int removed = 0;
             string? verifyLedgerPath = null;
             if (backfill)
             {
@@ -11450,8 +11482,18 @@ namespace Truedat
                         loopState.Stop();
                         return;
                     }
-                    status = "MISSING";
-                    Interlocked.Increment(ref missing);
+                    if (readLedger.Decision(path)?.Action == ReviewDecision.Removed
+                        && new QuickVerify().Check(path, default, 0) == QuickVerify.Missing)
+                    {
+                        status = "REMOVED";
+                        detail = "Intentionally removed by review decision";
+                        Interlocked.Increment(ref removed);
+                    }
+                    else
+                    {
+                        status = "MISSING";
+                        Interlocked.Increment(ref missing);
+                    }
                 }
                 else if (backfill && ReviewSkipReason(path) is string preSkip)
                 {
@@ -11747,7 +11789,7 @@ namespace Truedat
                         },
                         ["results"] = new JsonObject
                         {
-                            ["ok"] = ok, ["drift"] = drift, ["missing"] = missing,
+                            ["ok"] = ok, ["drift"] = drift, ["missing"] = missing, ["removed"] = removed,
                             ["noHash"] = noHash, ["errored"] = errored, ["backfilled"] = backfilled,
                         },
                         ["run"] = new JsonObject
@@ -11778,6 +11820,7 @@ namespace Truedat
                                   + $"   (a record stopped the attempt — see {ReviewLedger.FileName})");
             Console.WriteLine($"  {(backfill ? "Reanalyze needed:" : "Drift:           ")}  {drift}");
             Console.WriteLine($"  Missing:           {missing}");
+            if (removed > 0) Console.WriteLine($"  Removed by decision: {removed}");
             if (!backfill)
                 Console.WriteLine($"  No hash:           {noHash}");
             Console.WriteLine($"  Errored:           {errored}");
@@ -11796,7 +11839,7 @@ namespace Truedat
 
             var attention = details
                 .Select(d => d.Split('\t'))
-                .Where(p => p.Length >= 2 && p[0] != "BACKFILLED")
+                .Where(p => p.Length >= 2 && p[0] != "BACKFILLED" && p[0] != "REMOVED")
                 .Select(p =>
                 {
                     var st = p[0];
@@ -17947,6 +17990,7 @@ namespace Truedat
             ["library-root"] = "a path",          ["long-track-mins"] = "a number",
             ["max-duration"] = "a number",        ["merge-output"] = "a path",
             ["review-ignore"] = "a path",         ["review-unignore"] = "a path",
+            ["review-corrupt"] = "a path",        ["review-removed"] = "a path",
             ["merge-source"] = "a path",          ["moods"] = "a path",
             ["output"] = "a path",                ["p"] = "a number",
             ["page-size"] = "a number",           ["parallel"] = "a number",
@@ -18938,6 +18982,23 @@ namespace Truedat
             Console.WriteLine($"Moods file: {moodsPath}");
             Console.WriteLine();
 
+            // Do not rank a confirmed removal or a known corrupt file, even
+            // provisionally. A scan must reconsider a returned or repaired copy first.
+            var ledger = ReviewLedger.Load(ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moodsPath))!,
+                forWrite: false), out var ledgerError);
+            if (ledgerError != null)
+            {
+                Failure.Report(Failure.Kind.Refused, "Cannot read duplicate review decisions: " + ledgerError);
+                return Failure.RefusedExit;
+            }
+            var held = new HashSet<string>(ledger.Decisions.Where(d => d.Action != ReviewDecision.Ignore)
+                .Select(d => d.Path), PathComparer.Instance);
+            if (held.Count != 0)
+            {
+                int original = tracks.Count;
+                tracks = tracks.Where(kv => !held.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, PathComparer.Instance);
+                Console.WriteLine($"  Left out by review decision: {original - tracks.Count}. See --list-review.");
+            }
             var (groups, noHash, noFeatures) = BuildDuplicateGroups(tracks);
             var check = new QuickVerify();
             int secondNames = CheckDuplicateFiles(groups, tracks, check.Check, provisionalRank);
@@ -19145,7 +19206,7 @@ namespace Truedat
                 Console.Error.WriteLine("not the same as nothing to review, and the difference is your decisions.");
                 return Failure.RefusedExit;
             }
-            if (ledger.Count == 0)
+            if (ledger.Count == 0 && !ledger.HasHistory)
             {
                 Console.WriteLine();
                 Console.WriteLine("Nothing recorded. Every file the catalog was asked about is in it.");
@@ -19176,6 +19237,7 @@ namespace Truedat
 
             Console.WriteLine();
             Console.WriteLine($"  {ledger.Count:N0} recorded, {ledger.NeedsReviewCount:N0} need review");
+            ledger.PrintHistory();
             // What is NOT here, so the absence does not read as a gap: a structural skip and an
             // exclusion match earn no record (ReviewLedgerRules.Earns) — their rule decides them
             // again every run — and they are listed in mbxmoods-skipped.csv.
@@ -19186,26 +19248,26 @@ namespace Truedat
             return 0;
         }
 
-        /// <summary>Where the review ledger lives: BESIDE THE CATALOG, always. It is truedat's own
-        /// state — the record of what failed, which is the only thing that stops a re-attempt
-        /// (<see cref="ReviewLedgerRules.StopsAttempt"/>) — and it describes one catalog, so it belongs
-        /// with that catalog.
-        /// <para>It used to go to the hub's review folder, guessed as
-        /// <c>&lt;catalog's parent&gt;\AppData\MBXHub\review</c>. That guess assumes every catalog sits at
-        /// <c>&lt;instance root&gt;\Library</c>, so a SECOND library in the same tree wrote into the FIRST
-        /// library's hub folder and the two shared one file; and the hub reads its own configured data
-        /// folder, so the two agreed only by luck (operator 2026-11-30: "that for sure is next to the
-        /// catalog", "the hub cant find it is the bigger issue").</para>
-        /// <para>What the hub SERVES by route — the preview and duplicates manifests, whose filename stem
-        /// is the route id — still goes to its folder via <see cref="ResolveManifestDest"/>. This does not:
-        /// nothing renders the ledger, and no verb writes a decision into it.</para></summary>
-        /// <summary><c>--review-ignore</c> / <c>--review-unignore</c>: the operator's decision on a review record, and the
-        /// only thing in truedat that writes one. An <c>ignore</c> stops the attempt whatever the disposition and survives
-        /// retirement on library membership; <c>unignore</c> puts the record back in <c>review</c>, where the next run's
-        /// automatic conclusion decides it again (<c>ReviewLedgerRules</c>). A path that is not in the list is a refusal, not
-        /// a silent no-op — a mistyped path must not read as success. Nothing else changes: the ledger is rewritten whole and
-        /// atomically, the same way a scan writes it.</summary>
-        internal static int RunReviewDecision(string moodsPath, List<string> ignore, List<string> unignore)
+        // Check only the paths named for removal, against the same source as --duplicates.
+        static Dictionary<string, string> RemovalStates(string moodsPath, IEnumerable<string> paths)
+        {
+            var requested = new HashSet<string>(paths.Select(PathHelper.NormalizeSeparators), PathComparer.Instance);
+            var check = new QuickVerify();
+            if (_storePath != null)
+            {
+                try
+                {
+                    var store = global::Truedat.Store.StoreDictionary.Load(_storePath, _storeExportRoot, out _);
+                    return requested.Where(store.ContainsKey).ToDictionary(p => p, p => check.Check(p, default, 0), PathComparer.Instance);
+                }
+                catch (global::Truedat.Store.StoreException ex) when (ReadsCatalogInstead(ex, moodsPath, _storeExportRoot)) { }
+            }
+            return check.ReadCatalog(moodsPath, requested);
+        }
+
+        /// <summary>Validate a batch on a private ledger. Publish only when every path and decision is valid.</summary>
+        internal static int RunReviewDecision(string moodsPath, List<string> ignore, List<string> unignore,
+            List<string>? corrupt = null, List<string>? removed = null)
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
             var ledgerPath = ResolveReviewLedgerPath(dir);
@@ -19217,37 +19279,46 @@ namespace Truedat
             }
             Console.WriteLine($"Ledger: {ledgerPath}");
 
-            // Every path is resolved BEFORE anything is set, so a mistyped one leaves the list exactly as it was
-            // rather than half-decided — the same shape as the destructive verbs' preflight.
-            var wanted = new List<(ReviewRecord Rec, ReviewState State, string Said)>();
-            var missing = new List<string>();
-            foreach (var (paths, state, said) in new[]
-            {
-                (ignore, ReviewState.Ignore, "ignored"),
-                (unignore, ReviewState.Review, "pending again"),
-            })
-                foreach (var p in paths)
-                {
-                    // Matched the way the catalog matches paths, so what --list-review printed can be pasted back.
-                    var rec = ledger.Records.FirstOrDefault(r => PathComparer.Instance.Equals(r.Path, p));
-                    if (rec == null) missing.Add(p); else wanted.Add((rec, state, said));
-                }
-
-            if (missing.Count > 0)
-            {
-                Console.Error.WriteLine($"Error: {missing.Count} path(s) are not in the review list — nothing was changed:");
-                foreach (var p in missing) Console.Error.WriteLine($"  {p}");
-                Console.Error.WriteLine("  truedat --list-review names every path in it, exactly as it is recorded.");
-                return 2;   // a mistyped path is a refusal; the list is left as it was
-            }
-
+            var requests = new Dictionary<string, string>(PathComparer.Instance);
             int changed = 0;
-            foreach (var (rec, state, said) in wanted)
+            try
             {
-                if (rec.State == state) { Console.WriteLine($"  already {said}: {rec.Path}"); continue; }
-                if (!ledger.SetState(rec.Path, state)) continue;
-                Console.WriteLine($"  {said}: {rec.Path}");
-                changed++;
+                void Add(IEnumerable<string>? paths, string action)
+                {
+                    if (paths == null) return;
+                    foreach (string raw in paths)
+                    {
+                        string path = PathHelper.NormalizeSeparators(raw);
+                        if (requests.TryGetValue(path, out var other) && other != action)
+                            throw new InvalidDataException("Conflicting decisions for " + path);
+                        requests[path] = action;
+                    }
+                }
+                Add(ignore, ReviewDecision.Ignore);
+                Add(unignore, "undo");
+                Add(corrupt, ReviewDecision.Corrupt);
+                Add(removed, ReviewDecision.Removed);
+
+                var states = removed != null && removed.Count > 0
+                    ? RemovalStates(moodsPath, removed)
+                    : null;
+                foreach (var request in requests)
+                {
+                    bool applied = request.Value == "undo" ? ledger.Undo(request.Key)
+                        : ledger.Decide(request.Key, request.Value, states);
+                    if (applied) changed++;
+                }
+            }
+            catch (global::Truedat.Store.StoreException ex)
+            {
+                Console.Error.WriteLine("Cannot check removal decisions. Nothing changed. " + ex.Message);
+                return ex.ExitCode;
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
+                || ex is JsonException || ex is ArgumentException || ex is NotSupportedException || ex is FormatException)
+            {
+                Console.Error.WriteLine($"Review decisions refused. Nothing changed. {ex.Message}");
+                return Failure.RefusedExit;
             }
             if (changed == 0)
             {
@@ -19259,10 +19330,12 @@ namespace Truedat
                 Console.Error.WriteLine($"Error: the review list could not be written ({saveError}).");
                 return ExitForCause(saveCause);
             }
-            Console.WriteLine($"  {changed:N0} record(s) decided; {ledger.NeedsReviewCount:N0} still need you.");
+            foreach (var request in requests) Console.WriteLine($"  {request.Value}: {request.Key}");
+            Console.WriteLine($"  {changed:N0} decision(s) saved. {ledger.NeedsReviewCount:N0} still need review.");
             return 0;
         }
 
+        /// <summary>The review ledger belongs beside its catalog. Only older installations used the Hub review folder.</summary>
         /// <param name="forWrite">A run that will WRITE the ledger moves an earlier build's one across first.
         /// A reading verb (<c>--stats</c>, <c>--list-review</c>) passes false and moves nothing — it reads the
         /// file where it still is. Same rule as <see cref="WorkFolder"/>, for the same reason: a read-only verb
@@ -20912,6 +20985,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             TagReadSelfTest.Run(Assert);
             SameFileSelfTest.Run(Assert);
             ScanEndSelfTest.Run(Assert);
+            ReviewDecisionSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
             CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);
@@ -31117,6 +31191,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// count — an ordinary scan does not re-attempt a recorded file at all.</summary>
         static bool _retryErrorsRun;
 
+        static bool ConfirmedRemoval(string path)
+        {
+            lock (_runLedgerLock)
+                if (_runLedger?.Decision(path)?.Action != ReviewDecision.Removed) return false;
+            return new QuickVerify().Check(path, default, 0) == QuickVerify.Missing;
+        }
+
         /// <summary>
         /// The one skip rule, for every mode: a review record stops the attempt, and its
         /// reason is what gets printed. Returns null when the file should be attempted.
@@ -31132,12 +31213,31 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// Caught by the end-to-end rig, not by the unit asserts: they pin the decision, and
         /// this was a hole in which decision got consulted.
         /// </summary>
-        internal static string? ReviewSkipReason(string path)
+        internal static string? ReviewSkipReason(string path) => ReviewSkipReason(path, out _, scan: false);
+
+        static string? ReviewSkipReason(string path, out bool reconsider, bool scan = true)
         {
+            reconsider = false;
             var led = _runLedger;
             if (led == null) return null;
             ReviewRecord? rec;
-            lock (_runLedgerLock) rec = led.Find(path);
+            ReviewDecision? observed;
+            lock (_runLedgerLock)
+            {
+                if (led.Find(path) == null) return null;
+                observed = scan ? led.Decision(path) : null;
+            }
+            // Never hold the shared ledger lock while reading a file on a share.
+            string? change = observed?.Change(readBytes: true);
+            lock (_runLedgerLock)
+            {
+                if (led.Reconsider(path, observed, change))
+                {
+                    reconsider = true;
+                    return null;
+                }
+                rec = led.Find(path);
+            }
             if (rec == null) return null;
             if (!ReviewLedgerRules.StopsAttempt(rec, _retryErrorsRun)) return null;
             if (rec.State == ReviewState.Ignore)
@@ -31176,7 +31276,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             int drained = led.RetireWithoutFunction();
             // Written even when clearing, retiring or draining left it EMPTY — skipping that write
             // is what would keep the stale records on disk.
-            if (led.Count == 0 && cleared == 0 && retired == 0 && drained == 0) return;
+            if (led.Count == 0 && !led.HasHistory && cleared == 0 && retired == 0 && drained == 0) return;
             if (SaveReviewLedger(led, ledgerPath, out var err))
             {
                 if (cleared > 0)

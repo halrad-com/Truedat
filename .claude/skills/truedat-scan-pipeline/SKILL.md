@@ -3,6 +3,12 @@ name: truedat-scan-pipeline
 description: The scan pipeline — RunSourceWorkers fan-out, resample-once, source staging, hash-only mode, the cache tiers and re-extract gate, scan health. Read before touching staging, the cache tiers, the fan-out or ClassifyTrackHealth.
 ---
 
+## Review decisions during a scan
+
+After confirming presence, call `ReviewSkipReason` before the XML and file-list/folder cache gates. A returned removal or changed corrupt file gets a fresh attempt. Bypass the old failure CSV and the path cache for that attempt. Compare the exact UTC timestamp and size, then check the whole-file SHA-256 only for a confirmed corrupt version with matching metadata. Keep file reads outside the shared ledger lock.
+
+An unchanged decision survives `--retry-errors`. Keep plain ignores across changes. Report a confirmed absence separately when the root is reachable. Never infer a removal from an unavailable root. Flush decision history even when no active records remain.
+
 ## Concurrent hashing in mood analysis
 
 The per-track fan-out lives in **`RunSourceWorkers`** — one shared helper called from all three scan paths (MoodsMode, `--file-list`, `--analyze-file`). It launches Essentia + `ComputeFileMd5` (`--file-md5` only; the task returns null otherwise) + `ComputeFingerprintV1` + `ComputeAudioStreamSha256FromFile` + `ComputeBitUsage` (Phase 2.5) + `ComputeHfAnalysis` (Phase 3+5, produces both `hfEnergyRatio` and `hfSpectralStructure` from one ffmpeg pipe) + SMFM concurrently via `Task.Run` + `Task.WaitAll`, returns a `WorkerResults` bundle. Wall-clock is ~`max(analysis, slowest-task)` per track. The `extractTags` parameter controls whether `ExtractFileTags` runs (false for MoodsMode — iTunes XML supplies metadata; true for `--file-list` / `--analyze-file`). `knownDurationSec > 0` short-circuits the bitUsage TagLib re-parse for callers that already have duration. All workers read from `src.Path` (the staged copy if staging happened, the original otherwise). All managed hashes are pure-managed (no subprocess), no path-escape exposure. The `audioStreamSha256` task hashes the TagLib invariant audio region with SHA-256 — content-stable, portable, fast (SHA-NI hardware accel). `ComputeBitUsage` and `ComputeHfAnalysis` are the subprocess-bearing tasks (each is a single ffmpeg pipe) — both silently return null when ffmpeg.exe is absent, so the worker still completes. Phase 5 consolidated the prior two-ffmpeg `hfEnergyRatio` pipeline into a single ffmpeg pipe feeding a managed-FFT loop, netting −1 subprocess per applicable track vs Phase 3.

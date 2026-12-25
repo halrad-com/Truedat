@@ -63,6 +63,8 @@ namespace Truedat
 
     internal sealed class ReviewRecord
     {
+        internal ReviewRecord Copy() => (ReviewRecord)MemberwiseClone();
+
         public string Path = "";
         public ReviewDisposition Disposition;
         public string Reason = "";
@@ -234,7 +236,7 @@ namespace Truedat
     /// that hits a file mid-write loses the manifest from its list entirely. A stale count
     /// is wrong by a little; a vanished manifest is wrong by everything.
     /// </summary>
-    internal sealed class ReviewLedger
+    internal sealed partial class ReviewLedger
     {
         internal const string FileName = "mbxmoods-review.json";
         internal const string Kind = "review";
@@ -342,8 +344,12 @@ namespace Truedat
         internal void MergeFrom(ReviewLedger other)
         {
             if (other == null) return;
-            foreach (var incoming in other._byPath.Values)
+            CopyHistory(other);
+            foreach (var source in other._byPath.Values)
             {
+                // A stale shard cannot resurrect an ignore after its decision ended.
+                if (other.Decision(source.Path) != null && Decision(source.Path) == null) continue;
+                var incoming = source.Copy();
                 if (!_byPath.TryGetValue(incoming.Path, out var mine))
                 {
                     _byPath[incoming.Path] = incoming;
@@ -379,15 +385,21 @@ namespace Truedat
         /// once an analysis succeeds and the entry is written, any record for that path is
         /// stale and must go — otherwise a file that rescanned fine stays in the review list
         /// forever. Returns false when the path had no record.</summary>
-        internal bool Remove(string path) => _byPath.Remove(path ?? "");
+        internal bool Remove(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            CloseDecision(path, "cleared");
+            return _byPath.Remove(path);
+        }
 
         /// <summary>A new ledger holding only the records the operator marked ignore, each the same record — what
         /// <c>--clear</c> carries across ("i dont want to resetup how its working now"). This ledger is not changed.</summary>
         internal ReviewLedger IgnoreOnly()
         {
             var kept = new ReviewLedger();
+            kept.CopyHistory(this);
             foreach (var r in _byPath.Values)
-                if (r.State == ReviewState.Ignore) kept._byPath[r.Path] = r;
+                if (r.State == ReviewState.Ignore) kept._byPath[r.Path] = r.Copy();
             return kept;
         }
 
@@ -421,7 +433,7 @@ namespace Truedat
         {
             if (fileIsGone == null) return 0;
             var drop = _byPath.Values.Where(r => fileIsGone(r.Path)).Select(r => r.Path).ToList();
-            foreach (var p in drop) _byPath.Remove(p);
+            foreach (var p in drop) Remove(p);
             return drop.Count;
         }
 
@@ -457,13 +469,12 @@ namespace Truedat
         {
             error = null;
             var ledger = new ReviewLedger();
-            if (!File.Exists(path)) return ledger;
             try
             {
                 var text = File.ReadAllText(path);
                 var root = JsonNode.Parse(text)?.AsObject();
                 var arr = root? ["records"]?.AsArray();
-                if (arr == null) return ledger;
+                if (arr == null) throw new InvalidDataException("Review list has no records array.");
                 foreach (var node in arr)
                 {
                     var o = node?.AsObject();
@@ -471,7 +482,9 @@ namespace Truedat
                     var rec = FromJson(o);
                     if (rec != null && rec.Path.Length > 0) ledger._byPath[rec.Path] = rec;
                 }
+                ledger.ReadHistory(root?["decisions"]);
             }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException) { }
             catch (Exception ex)
             {
                 error = ex.Message;
@@ -607,6 +620,7 @@ namespace Truedat
                     ["skipped"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Skipped),
                     ["failed"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Failed),
                 },
+                ["decisions"] = JsonSerializer.SerializeToNode(_history, DecisionJson),
                 ["records"] = arr,
             };
         }
