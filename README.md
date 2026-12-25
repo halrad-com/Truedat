@@ -102,6 +102,7 @@ truedat --moods "C:\Library\mbxmoods.json" --review-unignore "D:\Music\Old copy.
 - `--review-corrupt` confirms a readable file with a recorded analysis failure. Truedat saves the file size, exact UTC modification time, and SHA-256 of the whole file. When a scan encounters that path again, it checks the metadata and, if needed, reads the bytes. A change to any of the three starts a fresh attempt, even when a replacement kept the old size and timestamp.
 - `--review-removed` confirms an intentional absence. The path must be in the catalog or selected store, the root must respond, and the file must be missing. A scan that encounters the file again retries it automatically. A disconnected drive cannot confirm a removal.
 - When a file marked corrupt is deleted, the next scan ends the decision and takes the file off the review list. A library scan does this for every marked file. A folder or file-list scan does it for the folders or files it was given. The drive must answer, and the history keeps the decision with the outcome `gone`.
+- A failed file you have not decided on needs no command either. Replace it, and the next scan that reaches it tries it again, because its size or modification time differs from the file that failed. Failures an earlier build recorded do not have these: use `--retry-errors` once.
 - `--review-ignore` is a persistent choice for an existing review record. Use it only when the choice should survive file changes.
 - `--review-unignore` undoes an active decision. It restores the previous review state or drops a record created solely to acknowledge a removal. Use `--retry-errors` on the next scan to retry a restored failure. Undo never restores deleted audio.
 
@@ -385,6 +386,10 @@ Checking and repairing a catalog
   --strip-smfm [path]     Remove the SMFM fields from every entry (the entries stay). --dry-run reports only.
   --prune-excluded [path] Remove entries an exclusion rule now covers. --dry-run lists them.
   --prune-entry <path>    Remove exactly this entry (repeatable). --dry-run reports only.
+  --review-corrupt <path> Confirm a failed file until its version changes
+  --review-removed <path> Confirm a missing catalog path until it returns
+  --review-ignore <path>  Keep ignoring a review record across file changes
+  --review-unignore <path> Undo a decision and keep its history
   --merge-moods           Merge catalogs (--merge-source, repeatable; --merge-output)
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
@@ -406,10 +411,6 @@ Reports (read-only)
   --preview [path]        What a scan would do, and which tracks are worth a look (see Previewing a scan)
   --long-track-mins N     Length that flags a track for review in --preview (default 30)
   --list-review           Show failures, active decisions, and dated history
-  --review-corrupt <path> Confirm a failed file until its version changes
-  --review-removed <path> Confirm a missing catalog path until it returns
-  --review-ignore <path>  Keep ignoring a review record across file changes
-  --review-unignore <path> Undo a decision and keep its history
   --list-speech [path]    Entries whose verdict is speechLikely = yes (writes mbxmoods-speech.csv). The
                           speech verdict is untuned: review before excluding.
   --list-smfm [path]      Every entry's SMFM state with the decoded values (writes mbxmoods-smfm.csv):

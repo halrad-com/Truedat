@@ -91,6 +91,10 @@ namespace Truedat
         /// unreviewable — they cannot undo it without guessing.</summary>
         public string? RuleId;
 
+        /// <summary>The size and exact modified time of the file that failed. Absent in a record an earlier build wrote.</summary>
+        public long? Size;
+        public DateTime? ModifiedUtc;
+
         public double? SizeMb;
         public double? DurationSec;
         public string? LastRunMode;
@@ -98,6 +102,13 @@ namespace Truedat
 
     internal static class ReviewLedgerRules
     {
+        /// <summary>Is this failure about another version of the file than the one given? Never without both facts on
+        /// each side, and never for a record on <see cref="ReviewState.Ignore"/>.</summary>
+        internal static bool AnotherVersion(ReviewRecord r, long? size, DateTime? modifiedUtc)
+            => r.Disposition == ReviewDisposition.Failed && r.State != ReviewState.Ignore
+               && r.Size.HasValue && r.ModifiedUtc.HasValue && size.HasValue && modifiedUtc.HasValue
+               && (r.Size != size || r.ModifiedUtc != modifiedUtc);
+
         /// <summary>A file at or under this size cannot carry analyzable audio.</summary>
         internal const long TinyFileBytes = 5 * 1024;
 
@@ -264,7 +275,10 @@ namespace Truedat
         /// </summary>
         internal ReviewRecord Upsert(ReviewRecord incoming, DateTime nowUtc, bool isRetry)
         {
-            if (!_byPath.TryGetValue(incoming.Path, out var existing))
+            // A failure of a replaced file is a new failure: the old one's count and conclusion were about other bytes.
+            if (!_byPath.TryGetValue(incoming.Path, out var existing)
+                || (incoming.Disposition == ReviewDisposition.Failed
+                    && ReviewLedgerRules.AnotherVersion(existing, incoming.Size, incoming.ModifiedUtc)))
             {
                 incoming.FirstSeenUtc = nowUtc;
                 incoming.LastSeenUtc = nowUtc;
@@ -293,6 +307,11 @@ namespace Truedat
                 existing.Reason = incoming.Reason;
                 existing.Components = incoming.Components;
                 existing.RuleId = incoming.RuleId;
+            }
+            if (incoming.Size.HasValue && incoming.ModifiedUtc.HasValue)
+            {
+                existing.Size = incoming.Size;
+                existing.ModifiedUtc = incoming.ModifiedUtc;
             }
             existing.SizeMb = incoming.SizeMb ?? existing.SizeMb;
             existing.DurationSec = incoming.DurationSec ?? existing.DurationSec;
@@ -523,6 +542,10 @@ namespace Truedat
                 rec.Attempts = a;
             rec.FirstSeenUtc = ParseUtc(S("firstSeen"));
             rec.LastSeenUtc = ParseUtc(S("lastSeen"));
+            if (long.TryParse(o["size"]?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var bytes))
+                rec.Size = bytes;
+            var modified = ParseUtc(S("modifiedUtc"));
+            if (modified != DateTime.MinValue) rec.ModifiedUtc = modified;
             if (double.TryParse(o["sizeMb"]?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var mb))
                 rec.SizeMb = mb;
             if (double.TryParse(o["durationSec"]?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var ds))
@@ -602,6 +625,8 @@ namespace Truedat
                 };
                 if (!string.IsNullOrEmpty(r.StateReason)) o["stateReason"] = r.StateReason;
                 if (!string.IsNullOrEmpty(r.RuleId)) o["ruleId"] = r.RuleId;
+                if (r.Size.HasValue) o["size"] = r.Size.Value;
+                if (r.ModifiedUtc.HasValue) o["modifiedUtc"] = Utc(r.ModifiedUtc.Value);
                 if (r.SizeMb.HasValue) o["sizeMb"] = Math.Round(r.SizeMb.Value, 2);
                 if (r.DurationSec.HasValue) o["durationSec"] = Math.Round(r.DurationSec.Value, 1);
                 if (!string.IsNullOrEmpty(r.LastRunMode)) o["lastRunMode"] = r.LastRunMode;

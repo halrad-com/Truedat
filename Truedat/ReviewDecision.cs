@@ -228,8 +228,14 @@ namespace Truedat
             var prior = Decision(path);
             if (action == ReviewDecision.Removed)
             {
-                if (states == null || !states.TryGetValue(path, out var status) || status != QuickVerify.Missing)
-                    throw new InvalidDataException("Expected a missing catalog path on a reachable drive: " + path);
+                if (states == null || !states.TryGetValue(path, out var status))
+                    throw new InvalidDataException("Not in the catalog: " + path);
+                if (status == QuickVerify.Unavailable)
+                    throw new InvalidDataException("The drive or share does not answer: " + path);
+                if (status == QuickVerify.Error)
+                    throw new InvalidDataException("Could not check " + path);
+                if (status != QuickVerify.Missing)
+                    throw new InvalidDataException("The file is still there: " + path);
             }
             else if (rec == null || (action == ReviewDecision.Corrupt && rec.Disposition != ReviewDisposition.Failed))
                 throw new InvalidDataException("No matching review record for " + path);

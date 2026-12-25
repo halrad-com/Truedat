@@ -304,6 +304,9 @@ the hub's maintainers first.
   On XML and list/folder scans, reconsider returned paths and changed corrupt files before cached results or
   prior failures can block a retry. Compare size and exact UTC timestamp, then whole-file SHA-256 if both match.
   Hash only confirmed corrupt paths for this check. An unavailable root gives no evidence of a change.
+  A failed record nobody decided on holds `size` and `modifiedUtc` of the file that failed. A scan tries the file again
+  when either differs (`ReviewLedgerRules.AnotherVersion`), whatever truedat concluded about the old one. A record
+  without them, from an earlier build, holds until `--retry-errors`. A plain ignore holds always.
   At its end a scan ends each corrupt decision whose file is gone, with outcome `gone`, and drops its record and its row
   in `mbxmoods-errors.csv` (`Program.EndCorruptDecisionsOfGoneFiles`): a library scan for every path, a list or folder
   scan for what it was given. The drive must answer. Confirmed removals and plain ignores stay. `--fixup` uses the same

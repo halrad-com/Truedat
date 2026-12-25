@@ -8925,8 +8925,8 @@ namespace Truedat
             if (retryRecovered > 0)
                 Console.WriteLine($"  Retried:    {retryRecovered:N0}  (failed the first attempt, analyzed on the retry — in the catalog)");
             Console.WriteLine($"  --------    -----");
-            Console.WriteLine($"  Processed:  {ScanProcessedTotal(cachedCount, analyzed, skipped, 0, 0, 0, missingSkipped, failed):N0}");
-            LogNote($"  Processed, with the files skipped on purpose:  {ScanProcessedTotal(cachedCount, analyzed, skipped, shortSkipped, dsdSkipped, overLengthSkipped, missingSkipped, failed):N0}");
+            Console.WriteLine($"  Processed:  {ScanProcessedTotal(cachedCount, analyzed, skipped, 0, 0, 0, missingSkipped + removedByDecision, failed):N0}");
+            LogNote($"  Processed, with the files skipped on purpose:  {ScanProcessedTotal(cachedCount, analyzed, skipped, shortSkipped, dsdSkipped, overLengthSkipped, missingSkipped + removedByDecision, failed):N0}");
             foreach (var line in OutputSummaryLines(allTracks.Count, _publish, moodsPath)) Console.WriteLine(line);
             if (analyzed > 0)
             {
@@ -19292,7 +19292,7 @@ namespace Truedat
             Console.WriteLine($"Ledger: {ledgerPath}");
 
             var requests = new Dictionary<string, string>(PathComparer.Instance);
-            int changed = 0;
+            var applied = new HashSet<string>(PathComparer.Instance);
             try
             {
                 void Add(IEnumerable<string>? paths, string action)
@@ -19314,11 +19314,28 @@ namespace Truedat
                 var states = removed != null && removed.Count > 0
                     ? RemovalStates(moodsPath, removed)
                     : null;
+                var refused = new List<string>();
+                int exit = Failure.RefusedExit;
                 foreach (var request in requests)
                 {
-                    bool applied = request.Value == "undo" ? ledger.Undo(request.Key)
-                        : ledger.Decide(request.Key, request.Value, states);
-                    if (applied) changed++;
+                    try
+                    {
+                        if (request.Value == "undo" ? ledger.Undo(request.Key) : ledger.Decide(request.Key, request.Value, states))
+                            applied.Add(request.Key);
+                        continue;
+                    }
+                    catch (InvalidDataException ex) { refused.Add(ex.Message); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        refused.Add($"Could not read {request.Key} ({ex.Message.TrimEnd('.')}).");
+                    }
+                    if ((request.Value == ReviewDecision.Corrupt || request.Value == ReviewDecision.Removed)
+                        && MissingExit(request.Key) != Failure.RefusedExit) exit = MissingExit(request.Key);
+                }
+                if (refused.Count > 0)
+                {
+                    Console.Error.WriteLine("Review decisions refused. Nothing changed. " + string.Join(Environment.NewLine + "  ", refused));
+                    return exit;
                 }
             }
             catch (global::Truedat.Store.StoreException ex)
@@ -19332,7 +19349,7 @@ namespace Truedat
                 Console.Error.WriteLine($"Review decisions refused. Nothing changed. {ex.Message}");
                 return Failure.RefusedExit;
             }
-            if (changed == 0)
+            if (applied.Count == 0)
             {
                 Console.WriteLine("Nothing to change.");
                 return 0;
@@ -19342,8 +19359,8 @@ namespace Truedat
                 Console.Error.WriteLine($"Error: the review list could not be written ({saveError}).");
                 return ExitForCause(saveCause);
             }
-            foreach (var request in requests) Console.WriteLine($"  {request.Value}: {request.Key}");
-            Console.WriteLine($"  {changed:N0} decision(s) saved. {ledger.NeedsReviewCount:N0} still need review.");
+            foreach (var request in requests) Console.WriteLine($"  {(applied.Contains(request.Key) ? request.Value : "unchanged")}: {request.Key}");
+            Console.WriteLine($"  {applied.Count:N0} decision(s) saved. {ledger.NeedsReviewCount:N0} still need review.");
             if (ledger.WrittenBeforeDecisions && requests.Values.Any(a => a == ReviewDecision.Corrupt || a == ReviewDecision.Removed))
                 Console.WriteLine(EarlierBuildDropsDecisions(ledger.WrittenBy));
             return 0;
@@ -21017,6 +21034,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ReviewDecisionSelfTest.Run(Assert);
             ReviewListSelfTest.Run(Assert);
             ReviewGoneSelfTest.Run(Assert);
+            ReviewChangedSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
             CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);
@@ -31025,9 +31043,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (led == null) { Interlocked.Increment(ref _reviewRecordsDropped); return; }
             try
             {
+                // The listing the scan read before it opened the file: one written over during the attempt then differs.
+                var file = _dirStats.Stat(PathForFileIO(filePath));
                 var rec = new ReviewRecord
                 {
                     Path = filePath,
+                    Size = file.Exists ? file.Length : (long?)null,
+                    ModifiedUtc = file.Exists ? file.LastWriteTimeUtc : (DateTime?)null,
                     Disposition = ReviewDisposition.Failed,
                     Reason = reason ?? "",
                     SizeMb = sizeMb > 0 ? sizeMb : (double?)null,
@@ -31291,8 +31313,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ReviewDecision? observed;
             lock (_runLedgerLock)
             {
-                if (led.Find(path) == null) return null;
+                rec = led.Find(path)?.Copy();
+                if (rec == null) return null;
                 observed = scan ? led.Decision(path) : null;
+            }
+            if (scan && observed == null && rec.Size.HasValue)
+            {
+                var file = _dirStats.Stat(PathForFileIO(path));
+                if (file.Exists && ReviewLedgerRules.AnotherVersion(rec, file.Length, file.LastWriteTimeUtc))
+                {
+                    // The record stays until the attempt ends: an analysis clears it, a new failure replaces it.
+                    Console.WriteLine($"  Review: changed, reconsidering {path}");
+                    reconsider = true;
+                    return null;
+                }
             }
             // Never hold the shared ledger lock while reading a file on a share.
             string? change = observed?.Change(readBytes: true);
