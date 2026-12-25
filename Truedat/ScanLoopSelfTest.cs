@@ -570,17 +570,20 @@ namespace Truedat
                 Directory.CreateDirectory(music); Directory.CreateDirectory(Path.Combine(root, "stage"));
                 var hz = new[] { 220.0, 330.0, 440.0, 550.0 };
                 for (int i = 0; i < hz.Length; i++) Tone(Path.Combine(music, "t" + i + ".wav"), hz[i], 150 - 10 * i);
+                var files = Directory.GetFiles(music, "*.wav");
+                var store = Path.Combine(root, "truedat.db");
                 var moods = Path.Combine(root, "mbxmoods.json");
                 var progress = Path.Combine(root, "progress.json");
                 var input = " --folder " + Q(music) + " --no-store";
                 if (listWithStore)
                 {
                     var list = Path.Combine(root, "list.txt");
-                    File.WriteAllLines(list, Directory.GetFiles(music, "*.wav"));
-                    input = " --file-list " + Q(list) + " --store " + Q(Path.Combine(root, "truedat.db"));
+                    File.WriteAllLines(list, files);
+                    input = " --file-list " + Q(list) + " --store " + Q(store);
                 }
-                var command = new StringBuilder(Q(typeof(Program).Assembly.Location) + " --no-config" + input + " --moods " + Q(moods)
-                    + " --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1 --progress " + Q(progress));
+                var exe = typeof(Program).Assembly.Location;
+                var args = "--no-config" + input + " --moods " + Q(moods) + " --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1";
+                var command = new StringBuilder(Q(exe) + " " + args + " --progress " + Q(progress));
 
                 using (var log = new FileStream(Path.Combine(root, "scan.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Inheritable))
                 using (var nul = new FileStream(Path.Combine(root, "empty.in"), FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Inheritable))
@@ -617,7 +620,7 @@ namespace Truedat
                 if (File.Exists(moods))
                     using (var cat = JsonDocument.Parse(File.ReadAllText(moods)))
                         entries = cat.RootElement.GetProperty("tracks").EnumerateObject().Count();
-                Check(entries >= 1, $"what the scan finished before Ctrl+Break is in the catalog ({entries} entries)");
+                Check(entries >= 1 && entries < files.Length, $"the interrupted catalog holds part of the library ({entries} entries)");
                 // The extractor the stop left behind can hold the log open a moment longer than the scan does.
                 string output;
                 using (var reader = new StreamReader(Store.StoreResult.OpenSnapshot(Path.Combine(root, "scan.log"))))
@@ -627,6 +630,34 @@ namespace Truedat
                 // A worker may add one more track after the stop captures the pending count.
                 Check(Enumerable.Range(1, entries).Any(n => output.Contains($"Ctrl+Break: saved {n} completed analyses")),
                     $"the stop reports a positive count no greater than the {entries} tracks in the fresh catalog");
+                if (end != "stopped" || entries == 0 || entries >= files.Length) return;
+
+                // Progress may include a track that finished after the checkpoint snapshot.
+                // Only the tracks that made it to disk can be cache hits on restart.
+                if (listWithStore)
+                {
+                    using var db = Store.SqliteDb.OpenReadOnly(store);
+                    var present = db.ExecScalar("SELECT count(*) FROM track_location WHERE state = 'present';");
+                    Check(present == entries.ToString(), $"the store and catalog agree before restart ({present} vs {entries})");
+                }
+
+                var restart = Path.Combine(root, "restart.json");
+                var logAfter = ListRecordSelfTest.RunChild(exe, root, args + " --progress " + Q(restart), out int exit);
+                File.WriteAllText(Path.Combine(root, "restart.log"), logAfter);
+                Check(exit == 0, $"restart exits successfully (exit {exit})");
+                if (exit != 0) return;
+                using var report = JsonDocument.Parse(File.ReadAllText(restart));
+                var result = report.RootElement;
+                var cached = result.GetProperty("cached").GetInt32();
+                var analyzed = result.GetProperty("analyzed").GetInt32();
+                Check(result.GetProperty("state").GetString() == "finished" && result.GetProperty("done").GetInt32() == files.Length
+                    && result.GetProperty("failed").GetInt32() == 0, "restart finishes every track without failures");
+                Check(cached == entries && analyzed == files.Length - entries,
+                    $"restart reuses the {entries} saved tracks and analyzes only the rest ({cached} cached, {analyzed} analyzed)");
+                using var catalog = JsonDocument.Parse(File.ReadAllText(moods));
+                var keys = catalog.RootElement.GetProperty("tracks").EnumerateObject().Select(t => t.Name).ToArray();
+                Check(keys.Length == files.Length && files.All(f => keys.Contains(f, StringComparer.OrdinalIgnoreCase)),
+                    "the restarted catalog contains each original file exactly once");
             }
             finally
             {

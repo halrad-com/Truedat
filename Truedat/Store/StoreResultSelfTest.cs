@@ -426,9 +426,33 @@ namespace Truedat.Store
             assert(waits.SequenceEqual(new[] { 25 }) && StoreResult.TryRead(path, out var recovered) && recovered.ExitCode == 5,
                 "a brief sharing violation publishes the prepared receipt on the first retry");
 
+            // Release the real reader on the first failed swap, synchronously through
+            // the existing audit sink. No timer has to land inside the retry window.
+            const string started = "2026-12-24T00:00:30Z";
+            StoreResult.BeginScan(store, started);
+            var sink = StoreLog.Sink;
+            var threshold = StoreLog.Threshold;
+            int conflicts = 0;
+            try
+            {
+                using var reader = File.OpenRead(path);
+                StoreLog.Threshold = StoreLogLevel.Debug;
+                StoreLog.Sink = line =>
+                {
+                    if (!line.Contains(path) || !line.Contains("0x80070020")) return;
+                    conflicts++;
+                    reader.Dispose();
+                };
+                var receipt = StoreResult.FinishScan(0);
+                assert(conflicts == 1 && receipt == path && !File.Exists(tmp)
+                    && StoreResult.TryRead(path, out var finished) && finished.StartedUtc == started
+                    && finished.FinishedUtc != null && finished.ExitCode == 0 && finished.Outcome == "completed",
+                    "after one sharing violation FinishScan publishes this scan's successful exit");
+            }
+            finally { StoreLog.Sink = sink; StoreLog.Threshold = threshold; }
+
             StoreResult.BeginScan(store, "2026-12-24T00:01:00Z");
             var before = File.ReadAllBytes(path);
-            var sink = StoreLog.Sink;
             var log = new List<string>();
             try
             {

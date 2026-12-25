@@ -356,11 +356,12 @@ namespace Truedat
                     var list = Path.Combine(root, "list.txt"); File.WriteAllText(list, wav + "\r\n");
                     var catalog = Path.Combine(lib, "mbxmoods.json"); File.WriteAllText(catalog, "{\"trackCount\":0,\"tracks\":{}}");
                     var progress = Path.Combine(root, "progress.json");
+                    var libraryArgs = " --moods " + Q(catalog) + (store ? " --store " + Q(Path.Combine(lib, "truedat.db")) : " --no-store");
                     var start = new System.Diagnostics.ProcessStartInfo
                     {
                         FileName = exe, WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
                         RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-                        Arguments = "--file-list " + Q(list) + " --moods " + Q(catalog) + (store ? " --store " + Q(Path.Combine(lib, "truedat.db")) : " --no-store")
+                        Arguments = "--file-list " + Q(list) + libraryArgs
                             + " --no-config --no-edges --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1 --progress " + Q(progress),
                     };
                     (int Exit, string Log) RunScan()
@@ -398,6 +399,17 @@ namespace Truedat
                             && m.Text.Contains("--store-info") && m.Text.Contains("disagree"))
                         && log.Contains("--store-info") && log.Contains("disagree"),
                         $"{label}: the receipt and console explain how to check for a conflict before retrying");
+
+                    var infoLog = ListRecordSelfTest.RunChild(exe, root, "--no-config --store-info" + libraryArgs, out int infoExit);
+                    if (infoExit != 0) throw new InvalidOperationException($"--store-info exited {infoExit}: {infoLog}");
+                    var state = Read(Path.Combine(lib, Store.StoreInfoCommand.ResultFileName)).GetProperty("state");
+                    var files = state.GetProperty("files").GetString();
+                    var next = state.GetProperty("nextCommand").GetString() ?? "";
+                    assert(seeded
+                        ? files == "behind" && next.StartsWith("truedat", StringComparison.Ordinal) && next.Contains("scan publishes")
+                        : files == "legacy-disagree" && next.StartsWith("none until reconciled", StringComparison.Ordinal),
+                        $"{label}: --store-info distinguishes a rescan from a conflict ({files}, {next})");
+                    assert(original.SequenceEqual(File.ReadAllBytes(catalog)), $"{label}: --store-info leaves the catalog unchanged");
 
                     var retry = RunScan();
                     if (seeded)
