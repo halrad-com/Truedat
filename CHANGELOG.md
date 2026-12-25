@@ -6,6 +6,20 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV4.4] — 2026-12-24
+
+### Added
+
+- Mark a failed file as corrupt (`--review-corrupt`) or a missing one as removed on purpose (`--review-removed`). Undo either with `--review-unignore`.
+
+### Fixed
+
+- A scan tries a marked file again when it changes or comes back, and clears a corrupt one that was deleted.
+- A scan tries a failed file again once you have replaced it. Failures from an earlier build need `--retry-errors` once.
+- Marked files are left out of duplicate recommendations.
+- `--merge-moods` into a store combines values from sources that have the same recording.
+- A failed write of the scan's files now says how to recover.
+
 ## [0.5.5.5-EV4.3] — 2026-12-24
 
 ### Fixed
