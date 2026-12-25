@@ -219,6 +219,7 @@ namespace Truedat
                         ("--review-ignore", "--review-ignore " + Q(Path.Combine(music, "t0.wav")) + named),
                         ("--review-corrupt", "--review-corrupt " + Q(Path.Combine(music, "t0.wav")) + named),
                         ("--review-removed", "--review-removed " + Q(Path.Combine(music, "gone.wav")) + named),
+                        ("--resolve-conflicts", "--resolve-conflicts --review-unignore " + Q(Path.Combine(music, "t0.wav")) + named),
                         ("--store-import", "--store-import" + named),
                         ("--store-export", "--store-export " + Q(elsewhere) + " --store " + Q(store)),
                         ("--store-vacuum", "--store-vacuum --store " + Q(store)),

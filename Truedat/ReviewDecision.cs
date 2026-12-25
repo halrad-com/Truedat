@@ -13,6 +13,10 @@ namespace Truedat
     // and outcome in the same atomic write as the review records it controls.
     internal sealed class ReviewDecision
     {
+        public string Id { get; set; } = null!;
+        public string[] Parents { get; set; } = Array.Empty<string>();
+        public string? Source { get; set; }
+        internal bool IsEnd { get; set; }
         public string Path { get; set; } = "";
         public string Action { get; set; } = "";
         public DateTime DecidedUtc { get; set; }
@@ -28,7 +32,7 @@ namespace Truedat
         // Members this build has no name for, written back as they were read.
         [JsonExtensionData] public Dictionary<string, JsonElement>? Other { get; set; }
 
-        internal const string Corrupt = "corrupt", Removed = "removed", Ignore = "ignore", Undone = "undo";
+        internal const string Corrupt = "corrupt", Removed = "removed", Ignore = "ignore", Undone = "undo", Retry = "retry";
 
         // The two decisions that speak for one version of a file, or for its absence. Only these are checked
         // against the disk and reported by name.
@@ -36,7 +40,7 @@ namespace Truedat
 
         // False for a word another build wrote. Such a decision is kept as it is: its record stays on ignore,
         // nothing on disk ends it, and only an undo or an analysis of the file closes it.
-        internal bool Known => AboutFile || Action == Ignore || Action == Undone;
+        internal bool Known => AboutFile || Action == Ignore || Action == Undone || Action == Retry;
 
         internal ReviewDecision Copy() => (ReviewDecision)MemberwiseClone();
 
@@ -54,6 +58,7 @@ namespace Truedat
         // a missing volume, access failure, or a transient I/O error.
         internal string? Change(bool readBytes, bool requireReadable = false)
         {
+            if (Action == Retry) return "retried";
             if (!AboutFile) return null;
             try
             {
@@ -79,42 +84,14 @@ namespace Truedat
 
     internal sealed partial class ReviewLedger
     {
-        readonly List<ReviewDecision> _history = new List<ReviewDecision>();
         readonly Dictionary<string, ReviewDecision> _active = new Dictionary<string, ReviewDecision>(PathComparer.Instance);
         static readonly JsonSerializerOptions DecisionJson = new JsonSerializerOptions {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
         };
 
-        internal bool HasHistory => _history.Count != 0;
         internal IEnumerable<ReviewDecision> Decisions => _active.Values;
         internal ReviewDecision? Decision(string path) => _active.TryGetValue(path, out var d) ? d : null;
-
-        void ReadHistory(JsonNode? node)
-        {
-            if (node == null) return;
-            int n = 0;
-            foreach (var item in node.AsArray())
-            {
-                n++;
-                var d = item?.Deserialize<ReviewDecision>(DecisionJson);
-                if (d == null || string.IsNullOrWhiteSpace(d.Path))
-                    throw new InvalidDataException($"decision {n} names no file");
-                string? wrong = Incomplete(d);
-                if (wrong != null) throw new InvalidDataException($"decision {n}, for {d.Path}, {wrong}");
-                if (d.Outcome == null)
-                {
-                    bool held = Find(d.Path)?.State == ReviewState.Ignore;
-                    bool other = _active.TryGetValue(d.Path, out var first);
-                    if (d.Known && !held)
-                        throw new InvalidDataException($"decision {n}, for {d.Path}, is active and its record is not on ignore");
-                    if (d.Known && other && first!.Known)
-                        throw new InvalidDataException($"decision {n} is a second active decision for {d.Path}");
-                    if (held && (!other || d.Known)) _active[d.Path] = d;
-                }
-                _history.Add(d);
-            }
-        }
 
         // What a decision lacks, or null. A word this build does not know is held to nothing but its path.
         static string? Incomplete(ReviewDecision d)
@@ -130,54 +107,27 @@ namespace Truedat
 
         static bool IsFileHash(string? text) => text != null && text.Length == 64 && text.All(Uri.IsHexDigit);
 
-        // A shard may still have an active copy of a decision already undone or
-        // reconsidered elsewhere. The ended copy wins in either merge order.
-        void CopyHistory(ReviewLedger source)
-        {
-            if (!source.HasHistory) return;
-            var byPath = _history.Concat(source._history).ToLookup(d => d.Path, PathComparer.Instance);
-            _history.Clear();
-            _active.Clear();
-            foreach (var path in byPath)
-            {
-                var events = path.GroupBy(d => (d.DecidedUtc, d.Action))
-                    .Select(g => g.OrderByDescending(d => d.EndedUtc).First().Copy())
-                    .OrderBy(d => d.DecidedUtc).ToList();
-                var last = events.Last();
-                foreach (var d in events)
-                {
-                    if (d.Outcome == null && d != last && d.Known)
-                    {
-                        d.Outcome = "superseded";
-                        d.EndedUtc = last.DecidedUtc;
-                    }
-                    _history.Add(d);
-                }
-                if (last.Outcome == null) _active.Add(last.Path, last);
-                else if (Find(last.Path)?.State == ReviewState.Ignore) _byPath.Remove(last.Path);
-            }
-            _history.Sort((a, b) => a.DecidedUtc.CompareTo(b.DecidedUtc));
-        }
-
         internal void PrintHistory()
         {
             if (!HasHistory) return;
-            Console.WriteLine("\n--- Decision history (UTC) ---");
-            foreach (var d in _history)
+            foreach (var path in _conflicts.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
-                string end = d.Outcome != null ? $"{d.Outcome} {d.EndedUtc:o}".TrimEnd() : "active";
-                Console.WriteLine($"  {d.DecidedUtc:o}  {d.Action}  {d.Path}  [{end}]");
+                Console.WriteLine($"  CONFLICT  {path}  (held out of duplicate reports)");
+                foreach (var d in _tips[path])
+                    Console.WriteLine($"    {d.Source ?? "legacy"}  {d.DecidedUtc:o}  {d.Outcome ?? d.Action}  {d.Id}  {d.Sha256}");
+            }
+            if (ConflictCount > 0)
+                Console.WriteLine("  Resolve explicitly with --resolve-conflicts and one review switch per path. Use --review-unignore to retry on the next scan.");
+            Console.WriteLine("\n--- Decision history (UTC) ---");
+            foreach (var d in _events.Values.OrderBy(e => e.DecidedUtc).ThenBy(e => e.Id, StringComparer.Ordinal))
+            {
+                string end = d.Outcome != null ? $"{d.Outcome} {d.EndedUtc:o}".TrimEnd()
+                    : Conflicted(d.Path) ? "conflict" : "active";
+                string parents = d.Parents.Length == 0 ? "" : " after " + string.Join(", ", d.Parents);
+                Console.WriteLine($"  {d.DecidedUtc:o}  {(d.IsEnd ? "ended" : d.Action)}  {d.Path}  [{end}]  {d.Source ?? "legacy"}  {d.Id}{parents}");
                 if (!string.IsNullOrEmpty(d.RecordedReason)) Console.WriteLine($"    Original finding: {d.RecordedReason}");
             }
             if (_active.Count > 0) Console.WriteLine("  Undo an active decision with --review-unignore \"<path>\".");
-        }
-
-        void CloseDecision(string path, string outcome)
-        {
-            if (!_active.TryGetValue(path, out var d)) return;
-            d.Outcome = outcome;
-            d.EndedUtc = DateTime.UtcNow;
-            _active.Remove(path);
         }
 
         // A replacement gets a new attempt, not the old failure's retry count.
@@ -198,6 +148,7 @@ namespace Truedat
 
         internal bool Undo(string path)
         {
+            if (Conflicted(path)) throw new InvalidDataException("Review conflict requires --resolve-conflicts for " + path);
             var rec = Find(path);
             if (rec == null) throw new InvalidDataException("No review record for " + path);
             var d = Decision(path);
@@ -206,7 +157,7 @@ namespace Truedat
                 if (rec.State == ReviewState.Review) return false;
                 // Pre-history ignores and automatic conclusions keep the old undo behavior.
                 var now = DateTime.UtcNow;
-                _history.Add(new ReviewDecision { Path = rec.Path, Action = ReviewDecision.Undone,
+                Append(new ReviewDecision { IsEnd = true, Path = rec.Path, Action = ReviewDecision.Undone,
                     PreviousState = StateName(rec.State), PreviousReason = rec.StateReason, RecordedReason = rec.Reason,
                     DecidedUtc = now, EndedUtc = now, Outcome = "restored to review" });
                 return SetState(path, ReviewState.Review);
@@ -217,13 +168,14 @@ namespace Truedat
                 rec.State = ParseState(d.PreviousState);
                 rec.StateReason = d.PreviousReason;
             }
-            else if (d.Action == ReviewDecision.Removed) _byPath.Remove(path);
+            else if (d.Action == ReviewDecision.Removed || d.Action == ReviewDecision.Retry) _byPath.Remove(path);
             else SetState(path, ReviewState.Review);
             return true;
         }
 
-        internal bool Decide(string path, string action, Dictionary<string, string>? states)
+        internal bool Decide(string path, string action, Dictionary<string, string>? states, bool resolving = false)
         {
+            if (!resolving && Conflicted(path)) throw new InvalidDataException("Review conflict requires --resolve-conflicts for " + path);
             var rec = Find(path);
             var prior = Decision(path);
             if (action == ReviewDecision.Removed)
@@ -246,7 +198,7 @@ namespace Truedat
                     return false;
                 throw new InvalidDataException("Review decision already active. Undo or rescan before deciding " + path);
             }
-            if (rec?.State == ReviewState.Ignore)
+            if (!resolving && rec?.State == ReviewState.Ignore)
             {
                 if (action == ReviewDecision.Ignore) return false;
                 throw new InvalidDataException("Undo the existing ignore before deciding " + path);
@@ -255,6 +207,8 @@ namespace Truedat
             var d = new ReviewDecision { Path = rec?.Path ?? path, Action = action, DecidedUtc = now,
                 PreviousState = rec == null ? null : StateName(rec.State), PreviousReason = rec?.StateReason,
                 RecordedReason = rec?.Reason };
+            if (resolving)
+                d.PreviousState = rec?.Disposition == ReviewDisposition.Failed ? StateName(ReviewState.Review) : null;
             if (action == ReviewDecision.Corrupt) d.Capture();
             if (rec == null)
             {
@@ -263,8 +217,7 @@ namespace Truedat
                 _byPath.Add(path, rec);
             }
             SetState(rec.Path, ReviewState.Ignore);
-            _history.Add(d);
-            _active.Add(d.Path, d);
+            Append(d);
             return true;
         }
     }

@@ -112,6 +112,25 @@ Repeat the switches to decide several paths in one command. A typo, conflicting 
 
 When the review list cannot be read, `--verify` and `--verify --quick` still run, apply no decision, and say so in one line. `--duplicates`, scans and the deciding commands stop and name the file: fix it or move it away, then run the command again.
 
+#### Review decisions from multiple machines
+
+Upgrade every machine that writes the review list before making decisions on separate machines. Older versions can drop the links between choices. Keep the catalog and its review list together when moving a library.
+
+`--merge-moods` follows the choices each machine had seen. For example, an undo on a laptop takes effect even when its clock is a day behind the desktop where you made the decision. Both choices stay in the history. Matching independent choices with the same file evidence share one hold. Repeating a merge with an old copy cannot bring back a choice you already resolved.
+
+When machines make incompatible choices independently, the merge reports a **conflict** for that path and continues with the rest of the library. Run `--list-review` to see the source machines, actions, evidence and event IDs. Scans leave the conflict in place. The path stays out of keeper picks, provisional ranks and removal playlists.
+
+Use `--resolve-conflicts` with a review switch to make a new choice covering every conflicting event for the named path. For example, to have the next scan try the file again, run
+
+```bat
+truedat --moods "<catalog>" --list-review
+truedat --moods "<catalog>" --resolve-conflicts --review-unignore "<path>"
+```
+
+Include the file in your next scan. Until then it stays out of duplicate reports. Alternatively use `--review-corrupt`, `--review-removed`, or `--review-ignore` with `--resolve-conflicts` to confirm a hold. The usual file checks still apply. Every path in that command must have an unresolved conflict. A failed check leaves the entire batch unchanged.
+
+Preexisting decisions without IDs receive repeatable identities on import. An older list keeps its one active choice over the closed entries it already contains. Where separate histories cannot prove which choice superseded another, Truedat asks for review. A missing shard list is normal. An unreadable list, broken event links, or one ID carrying different evidence stops the merge before the output files are replaced. Check the source lists and merge again.
+
 ### Quick file check (`--verify --quick`)
 
 Run `truedat --verify --quick --moods "path/to/mbxmoods.json"` to compare catalog paths with disk without a library XML file. The check reads file size and UTC modification time to the second. It never opens the audio, updates the catalog, or writes a full verification receipt. Use plain `--verify` to check audio content, including changes that preserve both attributes.
@@ -123,7 +142,8 @@ The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path
 | MATCHED | Size and time agree. Use `--verify` if you need an audio integrity check. |
 | REMOVED | An intentionally removed catalog file is still absent. No action is needed. |
 | CORRUPT | A confirmed corrupt file still has the recorded size and time. A scan checks the bytes. |
-| UPDATED | Size or time changed, or an intentionally removed file returned. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
+| CONFLICT | Use `--list-review` and resolve the conflicting choices before acting on this path. |
+| UPDATED | Size or time changed, an intentionally removed file returned, or a retry is pending. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
 | MISSING | The root responded but the file was absent. Check for moves before using `--fixup` to reconcile confirmed deletions. |
 | UNAVAILABLE | Reconnect the drive or share and repeat the check. |
 | ERROR | Check the report detail for a path or permissions problem, correct it and retry. |
@@ -133,7 +153,7 @@ Exit 0 means every entry matched or has an acknowledged decision. Exit 8 means f
 
 ### Reviewing duplicates on a copied catalog
 
-`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify. Confirmed corrupt and intentionally removed paths stay out of all duplicate groups, provisional ranks, and removal playlists until a scan reconsiders them or you undo the decision.
+`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify. Confirmed corrupt and intentionally removed paths stay out of all duplicate groups, provisional ranks, and removal playlists until a scan reconsiders them or you undo the decision. Conflicts require explicit resolution. Requested retries remain on hold until a scan reaches the file.
 
 | Matches in a group | Recommendation | Removal playlist |
 | --- | --- | --- |
@@ -390,6 +410,7 @@ Checking and repairing a catalog
   --review-removed <path> Confirm a missing catalog path until it returns
   --review-ignore <path>  Keep ignoring a review record across file changes
   --review-unignore <path> Undo a decision and keep its history
+  --resolve-conflicts     With a review switch, explicitly resolve every named conflict
   --merge-moods           Merge catalogs (--merge-source, repeatable; --merge-output)
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone

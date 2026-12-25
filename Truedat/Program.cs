@@ -853,6 +853,7 @@ namespace Truedat
             Console.WriteLine("  --verify --quick    Compare size and modification time without reading audio.");
             Console.WriteLine("                      Writes mbxmoods-verify-quick.csv. Use --verify for audio integrity.");
             Console.WriteLine("                      REMOVED and CORRUPT mark acknowledged decisions. Scan to reconsider changes.");
+            Console.WriteLine("                      CONFLICT needs a choice. Use --list-review to see the evidence.");
             Console.WriteLine("  --verify            Recompute audioStreamSha256 for each entry, report drift / missing.");
             Console.WriteLine("                      Read-only. Use --moods <path> to verify a specific file.");
             Console.WriteLine("                      Exits 8 when it finds drift, a missing file or a file it cannot read.");
@@ -977,6 +978,8 @@ namespace Truedat
             Console.WriteLine("  --review-removed <path>  Confirm an absent catalog file was intentionally removed");
             Console.WriteLine("  --review-unignore <path> Undo a decision. Repeat paths as needed.");
             Console.WriteLine("                      --list-review shows decisions, timestamps and outcomes.");
+            Console.WriteLine("  --resolve-conflicts With a review switch, explicitly settle conflicting decisions.");
+            Console.WriteLine("                      Use --review-unignore <path> to retry on the next scan.");
             Console.WriteLine("  --list-speech [path] Read-only: list entries whose verdict is speechLikely=yes ->");
             Console.WriteLine("                      mbxmoods-speech.csv (candidates for an exclusion rule via a decisions");
             Console.WriteLine("                      delta + --apply-exclusions; audio files untouched)");
@@ -1229,7 +1232,7 @@ namespace Truedat
         internal static readonly string[] KnownFlags = new[]
         {
             "?", "h", "help", "fixup", "remap", "verify", "quick", "stats", "stats-detail",
-            "list-review", "review-ignore", "review-unignore", "review-corrupt", "review-removed",
+            "list-review", "review-ignore", "review-unignore", "review-corrupt", "review-removed", "resolve-conflicts",
             "list-speech", "list-missing-smfm", "list-smfm", "list-formats", "strip-smfm", "prune-excluded", "prune-entry", "verify-coverage", "backfill", "backfill-level",
             "retry-errors", "migrate", "analyze", "audit", "audit-verdicts", "check-filenames",
             "duplicates", "provisional-rank", "losers-m3u", "manifest", "html", "p", "parallel",
@@ -3347,6 +3350,7 @@ namespace Truedat
             bool stripSmfmMode = false;     // --strip-smfm: remove the Sony 12-TONE fields from every catalog entry (JSON only, no XML; --dry-run reports)
             var pruneEntryPaths = new List<string>();  // --prune-entry <path>: repeatable; remove exactly these catalog entries by path
             // All review decisions share one validation pass and one atomic ledger write.
+            bool resolveConflicts = false;
             var reviewCorruptPaths = new List<string>();
             var reviewRemovedPaths = new List<string>();
             var reviewIgnorePaths = new List<string>();
@@ -3529,6 +3533,7 @@ namespace Truedat
                 else if (canonical == "json") jsonOutput = true;
                 else if (canonical == "stats-detail" && i + 1 < args.Length && int.TryParse(args[i + 1], out var sdt) && sdt >= 0) { statsDetailThreshold = sdt; i++; }
                 else if (canonical == "list-review") listReviewMode = true;
+                else if (canonical == "resolve-conflicts") resolveConflicts = true;
                 else if (canonical == "list-speech") listSpeechMode = true;
                 else if (canonical == "strip-smfm") stripSmfmMode = true;
                 else if (canonical == "prune-entry" && i + 1 < args.Length) pruneEntryPaths.Add(args[++i]);
@@ -3850,6 +3855,12 @@ namespace Truedat
                 return;
             }
 
+            if (resolveConflicts && reviewIgnorePaths.Count == 0 && reviewUnignorePaths.Count == 0
+                && reviewCorruptPaths.Count == 0 && reviewRemovedPaths.Count == 0)
+            {
+                Failure.Report(Failure.Kind.Refused, "Use --resolve-conflicts with a review decision. See --list-review.");
+                return;
+            }
             if (provisionalRank && !duplicatesMode)
             {
                 Failure.Report(Failure.Kind.Refused, "Use --provisional-rank with --duplicates.");
@@ -4899,7 +4910,7 @@ namespace Truedat
                 var verb = reviewCorruptPaths.Count > 0 ? "--review-corrupt" : reviewRemovedPaths.Count > 0 ? "--review-removed"
                     : reviewIgnorePaths.Count > 0 ? "--review-ignore" : "--review-unignore";
                 if (!TakeLibrary(verb, rdPath, null)) return;
-                Environment.ExitCode = RunReviewDecision(rdPath!, reviewIgnorePaths, reviewUnignorePaths, reviewCorruptPaths, reviewRemovedPaths);
+                Environment.ExitCode = RunReviewDecision(rdPath!, reviewIgnorePaths, reviewUnignorePaths, reviewCorruptPaths, reviewRemovedPaths, resolveConflicts);
                 return;
             }
 
@@ -12587,6 +12598,21 @@ namespace Truedat
             timing.Note("merged entries", $"{mergedTracks.Count:N0}");
             timing.Note("duplicates", $"{duplicatesOverwritten:N0} ({duplicateRule})");
 
+            // Review history controls which paths are safe to recommend. Reject a
+            // damaged graph before replacing either output. Ordinary conflicts merge.
+            ReviewLedger? mergedReview;
+            string reviewPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ReviewLedger.FileName);
+            int shardCount;
+            try
+            {
+                mergedReview = PrepareShardLedgers(sources, reviewPath, mergedTracks, out shardCount);
+            }
+            catch (InvalidDataException ex)
+            {
+                Failure.Report(Failure.Kind.Refused, $"Cannot merge review history. {ex.Message} No output was replaced.");
+                return Failure.RefusedExit;
+            }
+
             // Backup if output already exists
             if (File.Exists(outputPath))
             {
@@ -12612,7 +12638,20 @@ namespace Truedat
             timing.NoteFileSize("catalog out", outputPath);
             timing.NoteFileSize("sidecar", Path.ChangeExtension(outputPath, ".mbxs"));
 
-            MergeShardLedgers(sources, outputPath, mergedTracks, timing, phase);
+            if (mergedReview != null)
+            {
+                phase.Restart();
+                if (!SaveReviewLedger(mergedReview, reviewPath, out var saveErr, out var cause))
+                {
+                    Console.Error.WriteLine($"Catalog written but review history could not be saved to {reviewPath}: {saveErr}. Resolve the write error and merge again before using duplicates.");
+                    return ExitForCause(cause);
+                }
+                timing.Mark("write merged review ledger", phase);
+                if (mergedReview.ConflictCount > 0)
+                    Console.WriteLine($"Review conflicts: {mergedReview.ConflictCount:N0} paths held. Use --list-review to see the choices.");
+                Console.WriteLine($"Review:     {mergedReview.Count:N0} records after merging {shardCount} shard ledger(s)"
+                    + (mergedReview.NeedsReviewCount > 0 ? $", {mergedReview.NeedsReviewCount:N0} need review" : ""));
+            }
 
             timing.Report();
             Console.WriteLine();
@@ -12649,64 +12688,31 @@ namespace Truedat
         /// for one file and N partial ones is the fragmentation the ledger replaced. So the
         /// verb that already reconciles shard catalogs reconciles their ledgers too.
         ///
-        /// Deliberately best-effort: a merge that produced a catalog must not fail because a
-        /// diagnostic could not be combined, and a shard with no ledger (nothing to report) is
-        /// normal rather than missing. An UNREADABLE one is different and is named — silently
-        /// dropping a shard's records would leave a merged ledger that looks complete and is
-        /// not, which is exactly the failure mode this whole artefact exists to remove.
+        /// A shard without a review list is normal. An unreadable list could contain
+        /// holds, so leaving it out would make the merged list unsafe for duplicates.
         /// </summary>
-        static void MergeShardLedgers(List<string> sources, string outputPath, JsonObject mergedTracks,
-            PhaseReport timing, Stopwatch phase)
+        static ReviewLedger? PrepareShardLedgers(List<string> sources, string mergedPath, JsonObject mergedTracks,
+            out int shardCount)
         {
-            try
+            var shards = new List<ReviewLedger>();
+            ReviewLedger Read(string path)
             {
-                var shards = new List<ReviewLedger>();
-                var unreadable = new List<string>();
-                foreach (var source in sources)
-                {
-                    var dir = Path.GetDirectoryName(Path.GetFullPath(source)) ?? ".";
-                    // A shard's ledger sits beside its catalog carrying the same suffix, so it
-                    // is derived from the source's own name rather than guessed: mbxmoods.PC1.json
-                    // and a shard store truedat.PC1.db both lead to mbxmoods-review.PC1.json.
-                    var suffix = ShardSuffixOf(source);
-                    var candidate = Path.Combine(dir, "mbxmoods-review" + suffix + ".json");
-                    if (!File.Exists(candidate)) continue;
-                    var shard = ReviewLedger.Load(candidate, out var shardErr);
-                    if (shardErr != null) { unreadable.Add($"{Path.GetFileName(candidate)}: {shardErr}"); continue; }
-                    shards.Add(shard);
-                }
-
-                foreach (var u in unreadable)
-                    Console.Error.WriteLine($"WARNING: shard ledger unreadable, its records are NOT in the merge — {u}");
-
-                if (shards.Count == 0) return;
-
-                phase.Restart();
-                var outDir = Path.GetDirectoryName(Path.GetFullPath(outputPath)) ?? ".";
-                var mergedPath = Path.Combine(outDir, ReviewLedger.FileName);
-                var there = ReviewLedger.Load(mergedPath, out var thereErr);
-                if (thereErr != null)
-                {
-                    Console.Error.WriteLine($"WARNING: {mergedPath} could not be read, so it was left as it is and the shards' records are not in it: {thereErr}");
-                    return;
-                }
-                var listed = new HashSet<string>(mergedTracks.Select(t => t.Key), PathComparer.Instance);
-                var merged = FoldReviewLists(there, shards, listed.Contains);
-                if (SaveReviewLedger(merged, mergedPath, out var saveErr))
-                {
-                    timing.Mark("merge review ledgers", phase);
-                    Console.WriteLine($"Review:     {merged.Count:N0} records after merging {shards.Count} shard ledger(s)"
-                                      + (merged.NeedsReviewCount > 0 ? $", {merged.NeedsReviewCount:N0} need review" : ""));
-                }
-                else
-                {
-                    Console.Error.WriteLine($"WARNING: could not write the merged review ledger: {saveErr}");
-                }
+                var ledger = ReviewLedger.Load(path, out var error);
+                if (error != null) throw new InvalidDataException(ReviewListNotRead(path, error));
+                return ledger;
             }
-            catch (Exception ex)
+            foreach (var source in sources)
             {
-                Console.Error.WriteLine($"WARNING: review ledgers were not merged: {ex.Message}");
+                // Both a suffixed catalog and its store name the same ledger.
+                var dir = Path.GetDirectoryName(Path.GetFullPath(source)) ?? ".";
+                var candidate = Path.Combine(dir, "mbxmoods-review" + ShardSuffixOf(source) + ".json");
+                var shard = Read(candidate);
+                if (File.Exists(candidate)) shards.Add(shard);
             }
+            shardCount = shards.Count;
+            if (shardCount == 0) return null;
+            var listed = new HashSet<string>(mergedTracks.Select(t => t.Key), PathComparer.Instance);
+            return FoldReviewLists(Read(mergedPath), shards, listed.Contains);
         }
 
         /// <summary>Renames a JSON object key in place, preserving the value (clone-detach to avoid
@@ -19002,8 +19008,7 @@ namespace Truedat
                     + " Fix the file or move it away, then run --duplicates again. Nothing was written.");
                 return Failure.RefusedExit;
             }
-            var held = new HashSet<string>(ledger.Decisions.Where(d => d.AboutFile)
-                .Select(d => d.Path), PathComparer.Instance);
+            var held = new HashSet<string>(ledger.ExcludedFromDuplicates, PathComparer.Instance);
             if (held.Count != 0)
             {
                 int original = tracks.Count;
@@ -19278,7 +19283,7 @@ namespace Truedat
 
         /// <summary>Validate a batch on a private ledger. Publish only when every path and decision is valid.</summary>
         internal static int RunReviewDecision(string moodsPath, List<string> ignore, List<string> unignore,
-            List<string>? corrupt = null, List<string>? removed = null)
+            List<string>? corrupt = null, List<string>? removed = null, bool resolveConflicts = false)
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
             var ledgerPath = ResolveReviewLedgerPath(dir);
@@ -19320,7 +19325,8 @@ namespace Truedat
                 {
                     try
                     {
-                        if (request.Value == "undo" ? ledger.Undo(request.Key) : ledger.Decide(request.Key, request.Value, states))
+                        if (resolveConflicts ? ledger.Resolve(request.Key, request.Value, states)
+                            : request.Value == "undo" ? ledger.Undo(request.Key) : ledger.Decide(request.Key, request.Value, states))
                             applied.Add(request.Key);
                         continue;
                     }
@@ -21032,6 +21038,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             SameFileSelfTest.Run(Assert);
             ScanEndSelfTest.Run(Assert);
             ReviewDecisionSelfTest.Run(Assert);
+            ReviewMergeSelfTest.Run(Assert);
             ReviewListSelfTest.Run(Assert);
             ReviewGoneSelfTest.Run(Assert);
             ReviewChangedSelfTest.Run(Assert);
@@ -31313,6 +31320,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ReviewDecision? observed;
             lock (_runLedgerLock)
             {
+                if (led.Conflicted(path)) return "conflicting review decisions. See --list-review";
                 rec = led.Find(path)?.Copy();
                 if (rec == null) return null;
                 observed = scan ? led.Decision(path) : null;

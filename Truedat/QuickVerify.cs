@@ -12,9 +12,9 @@ namespace Truedat
     {
         internal const string ReportName = "mbxmoods-verify-quick.csv";
         internal const string Matched = "matched", Updated = "updated", Missing = "missing",
-            Unavailable = "unavailable", Unknown = "unknown", Error = "error";
+            Unavailable = "unavailable", Unknown = "unknown", Error = "error", Conflict = "conflict";
         static readonly string[] Order = { Matched, Updated, Missing, Unavailable, Unknown, Error,
-            ReviewDecision.Removed, ReviewDecision.Corrupt };
+            ReviewDecision.Removed, ReviewDecision.Corrupt, Conflict };
         readonly Dictionary<string, string> roots = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, string> details = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -125,14 +125,20 @@ namespace Truedat
             // A list that cannot be read changes no row: the check reports the files as it finds them and says so.
             string listPath = Program.ResolveReviewLedgerPath(dir, forWrite: false);
             var ledger = ReviewLedger.Load(listPath, out var error);
+            foreach (var path in ledger.Conflicts)
+            {
+                if (!states.TryGetValue(path, out var status) || status == Unavailable || status == Error) continue;
+                states[path] = Conflict;
+                check.details[path] = $"Conflicting review decisions ({status}). See --list-review.";
+            }
             foreach (var d in ledger.Decisions)
             {
-                if (!d.AboutFile || !states.TryGetValue(d.Path, out var status)
+                if ((!d.AboutFile && d.Action != ReviewDecision.Retry) || !states.TryGetValue(d.Path, out var status)
                     || status == Unavailable || status == Error) continue;
                 if (d.Action == ReviewDecision.Removed && status == Missing)
                     states[d.Path] = ReviewDecision.Removed;
                 else if (status != Missing)
-                    states[d.Path] = d.Action == ReviewDecision.Removed || d.Change(readBytes: false) != null
+                    states[d.Path] = d.Action != ReviewDecision.Corrupt || d.Change(readBytes: false) != null
                         ? Updated : ReviewDecision.Corrupt;
                 else continue;
                 check.details[d.Path] = $"Review decision {d.Action} {d.DecidedUtc:o}";

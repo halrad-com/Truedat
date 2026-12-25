@@ -165,7 +165,7 @@ namespace Truedat
                     string order = unknownFirst ? "made first" : "made last";
                     assert(theirs["outcome"] == null && joined.Find(held)?.State == ReviewState.Ignore,
                         $"review list: joining two lists does not end a decision whose word is unknown ({order})");
-                    assert(backError == null && again.Decision(held)?.Action == (unknownFirst ? "ignore" : "quarantine")
+                    assert(backError == null && again.Conflicted(held) && again.Decision(held) == null
                         && again.Find(held)?.State == ReviewState.Ignore,
                         $"review list: the joined list reads back with its record on ignore ({order})" + (backError == null ? "" : " (" + backError + ")"));
                 }

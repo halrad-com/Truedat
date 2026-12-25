@@ -358,7 +358,9 @@ namespace Truedat
         ///                truedat's: Ignore > Auto > Review. Anything else lets a shard that
         ///                merely has not looked at a file overwrite a shard where the
         ///                operator already ruled on it.
-        ///   the rest   — from whichever record was observed most recently.
+        ///   observations — a held failure retains its evidence over a removal marker.
+        ///                  Otherwise the more recent observation supplies the details.
+        ///                  Observation time never selects the operator's decision.
         /// </summary>
         internal void MergeFrom(ReviewLedger other)
         {
@@ -367,7 +369,7 @@ namespace Truedat
             foreach (var source in other._byPath.Values)
             {
                 // A stale shard cannot resurrect an ignore after its decision ended.
-                if (other.Decision(source.Path) != null && Decision(source.Path) == null) continue;
+                if (other.Held(source.Path) && !Held(source.Path)) continue;
                 var incoming = source.Copy();
                 if (!_byPath.TryGetValue(incoming.Path, out var mine))
                 {
@@ -375,10 +377,8 @@ namespace Truedat
                     continue;
                 }
 
-                var newer = incoming.LastSeenUtc > mine.LastSeenUtc ? incoming : mine;
-                var older = ReferenceEquals(newer, incoming) ? mine : incoming;
-
-                var merged = newer;
+                var merged = PreferObservation(incoming, mine, Held(source.Path)) ? incoming : mine;
+                var older = ReferenceEquals(merged, incoming) ? mine : incoming;
                 merged.FirstSeenUtc = (older.FirstSeenUtc != DateTime.MinValue
                                        && (merged.FirstSeenUtc == DateTime.MinValue
                                            || older.FirstSeenUtc < merged.FirstSeenUtc))
@@ -389,6 +389,21 @@ namespace Truedat
                     merged.StateReason = mine.StateReason ?? incoming.StateReason;
                 _byPath[incoming.Path] = merged;
             }
+        }
+
+        // Keep a failure available for --review-corrupt even if another machine
+        // only saw a missing file. Break equal observation times by stable data,
+        // excluding counters and states that the merge itself aggregates.
+        static bool PreferObservation(ReviewRecord a, ReviewRecord b, bool held)
+        {
+            if (held && (a.Disposition == ReviewDisposition.Failed) != (b.Disposition == ReviewDisposition.Failed))
+                return a.Disposition == ReviewDisposition.Failed;
+            if (a.LastSeenUtc != b.LastSeenUtc) return a.LastSeenUtc > b.LastSeenUtc;
+            string Key(ReviewRecord r) => JsonSerializer.Serialize(new {
+                r.Path, r.Reason, r.Disposition, r.RuleId, r.Size, r.ModifiedUtc, r.SizeMb, r.DurationSec, r.LastRunMode,
+                components = r.Components.Select(c => new { c.Name, c.Message, c.ExitCode, c.DurationMs })
+            });
+            return string.CompareOrdinal(Key(a), Key(b)) < 0;
         }
 
         /// <summary>Ignore &gt; Auto &gt; Review. An operator decision outranks truedat's, and
@@ -406,7 +421,7 @@ namespace Truedat
         /// forever. Returns false when the path had no record.</summary>
         internal bool Remove(string path, string outcome = "cleared")
         {
-            if (string.IsNullOrEmpty(path)) return false;
+            if (string.IsNullOrEmpty(path) || Conflicted(path)) return false;
             CloseDecision(path, outcome);
             return _byPath.Remove(path);
         }
@@ -454,7 +469,7 @@ namespace Truedat
         internal int RetireGone(Func<string, bool> fileIsGone)
         {
             if (fileIsGone == null) return 0;
-            var drop = _byPath.Values.Where(r => fileIsGone(r.Path)).Select(r => r.Path).ToList();
+            var drop = _byPath.Values.Where(r => !Conflicted(r.Path) && fileIsGone(r.Path)).Select(r => r.Path).ToList();
             foreach (var p in drop) Remove(p, FileGone);
             return drop.Count;
         }
@@ -479,7 +494,7 @@ namespace Truedat
             return true;
         }
 
-        internal int NeedsReviewCount => _byPath.Values.Count(ReviewLedgerRules.NeedsReview);
+        internal int NeedsReviewCount => _byPath.Values.Count(ReviewLedgerRules.NeedsReview) + ConflictCount;
 
         // -- persistence ---------------------------------------------------
 
@@ -512,7 +527,7 @@ namespace Truedat
                         var rec = FromJson(o);
                         if (rec != null && rec.Path.Length > 0) ledger._byPath[rec.Path] = rec;
                     }
-                ledger.ReadHistory(root?["decisions"]);
+                ledger.ReadHistory(root?["decisions"], root?["decisionEnds"]);
                 ledger.WrittenBeforeDecisions = root != null && !root.ContainsKey("decisions");
                 ledger.WrittenBy = root?["generatedBy"] is JsonValue by && by.TryGetValue<string>(out var name) ? name : null;
             }
@@ -623,6 +638,9 @@ namespace Truedat
                     ["lastSeen"] = Utc(r.LastSeenUtc),
                     ["attempts"] = r.Attempts,
                 };
+                // A reader can display both choices without reimplementing the merge.
+                if (Conflicted(r.Path))
+                    o["conflictingEventIds"] = JsonSerializer.SerializeToNode(_tips[r.Path].Select(t => t.Id));
                 if (!string.IsNullOrEmpty(r.StateReason)) o["stateReason"] = r.StateReason;
                 if (!string.IsNullOrEmpty(r.RuleId)) o["ruleId"] = r.RuleId;
                 if (r.Size.HasValue) o["size"] = r.Size.Value;
@@ -655,11 +673,13 @@ namespace Truedat
                 {
                     ["total"] = _byPath.Count,
                     ["needsReview"] = NeedsReviewCount,
+                    ["conflicts"] = ConflictCount,
                     ["excluded"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Excluded),
                     ["skipped"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Skipped),
                     ["failed"] = _byPath.Values.Count(r => r.Disposition == ReviewDisposition.Failed),
                 },
-                ["decisions"] = JsonSerializer.SerializeToNode(_history, DecisionJson),
+                ["decisions"] = JsonSerializer.SerializeToNode(Events(false), DecisionJson),
+                ["decisionEnds"] = JsonSerializer.SerializeToNode(Events(true), DecisionJson),
                 ["records"] = arr,
             };
         }

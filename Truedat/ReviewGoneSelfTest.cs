@@ -60,6 +60,7 @@ namespace Truedat
                     var root = Json();
                     var copy = root["decisions"]!.AsArray().Single(d => (string?)d!["path"] == here)!.DeepClone();
                     copy["path"] = away;
+                    copy["id"] = Guid.NewGuid().ToString("N");   // a distinct choice on another path
                     root["decisions"]!.AsArray().Add(copy);
                     var record = Record(away); record["state"] = "ignore";
                     root["records"]!.AsArray().Add(record);

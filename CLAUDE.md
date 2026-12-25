@@ -301,6 +301,12 @@ the hub's maintainers first.
   drops a removal marker. Validate the entire batch under the library writer lock and save it atomically.
   Keep dated evidence and outcomes in `decisions` even when there are no active records. A stale shard must
   never restore an ended decision. Preserve history through `--clear`.
+  `ReviewMerge.cs` combines event IDs and parent links per path. Each decision or ending records its source.
+  Use UTC only for audit and display of decisions. Concurrent incompatible choices are counted in `counts.conflicts`
+  and `needsReview`. Keep their ignore records and expose `conflictingEventIds`. Only an explicit
+  `--resolve-conflicts` command can close them. A retry requested this way must bypass old cache hits and errors.
+  Filter conflicts and pending retries before duplicate grouping. Quick verification reports CONFLICT or UPDATED
+  for these paths and keeps access errors and unavailable drives visible.
   On XML and list/folder scans, reconsider returned paths and changed corrupt files before cached results or
   prior failures can block a retry. Compare size and exact UTC timestamp, then whole-file SHA-256 if both match.
   Hash only confirmed corrupt paths for this check. An unavailable root gives no evidence of a change.
