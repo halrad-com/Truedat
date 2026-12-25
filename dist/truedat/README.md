@@ -14,7 +14,7 @@ Around that sit the library-scale operations: incremental, cache-aware scanning,
 **What a scan writes**, all beside the library's catalog:
 
 - `mbxmoods.json` — the catalog: features, identity and authenticity for every track. `mbxmoods.mbxs` is the same data in a compact binary form MBXHub loads first.
-- `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written and later scans skip it until `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
+- `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written, and later scans skip it until the file changes or you run `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
 - `mbxmoods-skipped.csv` — every track dropped before analysis and why: stream URLs, DSD, video, playlist entries, missing files, files over `--max-duration`, files under 5 seconds (`--enableshortfiles` analyzes them), and tracks an `exclude` rule covers (see [Excluding files from analysis](#excluding-files-from-analysis)). Columns `path,extension,reason,timestamp`, appended per run.
 - `mbxmoods-review.json` stores failures, active decisions, and their history beside the catalog. Run `truedat --list-review` to see the paths and [record or undo a decision](#review-decisions).
 - `mbxmoods-scan-<date>-<n>.txt` — the end-of-scan summary as printed (config `scan-summary false` turns it off).
@@ -101,8 +101,8 @@ truedat --moods "C:\Library\mbxmoods.json" --review-unignore "D:\Music\Old copy.
 
 - `--review-corrupt` confirms a readable file with a recorded analysis failure. Truedat saves the file size, exact UTC modification time, and SHA-256 of the whole file. When a scan encounters that path again, it checks the metadata and, if needed, reads the bytes. A change to any of the three starts a fresh attempt, even when a replacement kept the old size and timestamp.
 - `--review-removed` confirms an intentional absence. The path must be in the catalog or selected store, the root must respond, and the file must be missing. A scan that encounters the file again retries it automatically. A disconnected drive cannot confirm a removal.
-- When a file marked corrupt is deleted, the next scan ends the decision and takes the file off the review list. A library scan does this for every marked file. A folder or file-list scan does it for the folders or files it was given. The drive must answer, and the history keeps the decision with the outcome `gone`.
-- A failed file you have not decided on needs no command either. Replace it, and the next scan that reaches it tries it again, because its size or modification time differs from the file that failed. Failures an earlier build recorded do not have these: use `--retry-errors` once.
+- When a file marked corrupt is deleted, the next scan ends the decision and takes the file off the review list. A library scan does this for every marked file. A folder or file-list scan does it for the folders or files it was given. The drive must answer, and the history keeps the decision with the outcome `gone`. A retry you asked for ends the same way when its file is deleted.
+- A failed file you have not decided on needs no command either. Replace it, and the next scan that reaches it tries it again, because its size or modification time differs from the file that failed. Failures an earlier build recorded do not have these: use `--retry-errors` once. It tries all of them, including the files truedat had given up on. A file truedat gives up on now (silent, 5 KB or smaller, or failed more than twice) is tried again only when it changes.
 - `--review-ignore` is a persistent choice for an existing review record. Use it only when the choice should survive file changes.
 - `--review-unignore` undoes an active decision. It restores the previous review state or drops a record created solely to acknowledge a removal. Use `--retry-errors` on the next scan to retry a restored failure. Undo never restores deleted audio.
 
@@ -111,6 +111,25 @@ Repeat the switches to decide several paths in one command. A typo, conflicting 
 `--list-review` shows when each decision was made and when it ended. The ledger keeps the original reason and evidence along with the outcome. XML, folder, and file-list scans reconsider the paths they encounter. Include the affected paths in a scan after replacing or restoring files. Use the same decision-aware Truedat version for every writer of the library to preserve this history. A build from before review decisions writes the list back without them: the history is gone and the file stays on ignore for good. Truedat says so when you save a corrupt or removed decision into a list such a build wrote last.
 
 When the review list cannot be read, `--verify` and `--verify --quick` still run, apply no decision, and say so in one line. `--duplicates`, scans and the deciding commands stop and name the file: fix it or move it away, then run the command again.
+
+#### Review decisions from multiple machines
+
+Upgrade every machine that writes the review list before making decisions on separate machines. A 0.5.5.5-EV4.4 truedat can still write the list, and no decision or history is lost. It refuses a list with two competing choices for one file until you resolve them. Builds before that drop the decisions. Keep the catalog and its review list together when moving a library.
+
+`--merge-moods` follows the choices each machine had seen. For example, an undo on a laptop takes effect even when its clock is a day behind the desktop where you made the decision. Both choices stay in the history. Matching independent choices with the same file evidence share one hold. Repeating a merge with an old copy cannot bring back a choice you already resolved.
+
+When machines make incompatible choices independently, the merge reports a **conflict** for that path and continues with the rest of the library. Run `--list-review` to see the source machines, actions, evidence and event IDs. Scans leave the conflict in place. The path stays out of keeper picks, provisional ranks and removal playlists.
+
+Use `--resolve-conflicts` with a review switch to make a new choice covering every conflicting event for the named path. For example, to have the next scan try the file again, run
+
+```bat
+truedat --moods "<catalog>" --list-review
+truedat --moods "<catalog>" --resolve-conflicts --review-unignore "<path>"
+```
+
+Include the file in your next scan. Until then it stays out of duplicate reports. Alternatively use `--review-corrupt`, `--review-removed`, or `--review-ignore` with `--resolve-conflicts` to confirm a hold. The usual file checks still apply. Every path in that command must have an unresolved conflict. A failed check leaves the entire batch unchanged.
+
+Preexisting decisions without IDs receive repeatable identities on import. An older list keeps its one active choice over the closed entries it already contains. Where separate histories cannot prove which choice superseded another, Truedat asks for review. A missing shard list is normal. An unreadable list, broken event links, or one ID carrying different evidence stops the merge before the output files are replaced. Check the source lists and merge again.
 
 ### Quick file check (`--verify --quick`)
 
@@ -123,7 +142,8 @@ The separate `mbxmoods-verify-quick.csv` beside the catalog records status, path
 | MATCHED | Size and time agree. Use `--verify` if you need an audio integrity check. |
 | REMOVED | An intentionally removed catalog file is still absent. No action is needed. |
 | CORRUPT | A confirmed corrupt file still has the recorded size and time. A scan checks the bytes. |
-| UPDATED | Size or time changed, or an intentionally removed file returned. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
+| CONFLICT | Use `--list-review` and resolve the conflicting choices before acting on this path. |
+| UPDATED | Size or time changed, an intentionally removed file returned, or a retry is pending. Run a scan or `truedat --analyze-file "<file>" --moods "<catalog>"`. A size change triggers content checks even if the tag editor preserved the timestamp. |
 | MISSING | The root responded but the file was absent. Check for moves before using `--fixup` to reconcile confirmed deletions. |
 | UNAVAILABLE | Reconnect the drive or share and repeat the check. |
 | ERROR | Check the report detail for a path or permissions problem, correct it and retry. |
@@ -133,7 +153,7 @@ Exit 0 means every entry matched or has an acknowledged decision. Exit 8 means f
 
 ### Reviewing duplicates on a copied catalog
 
-`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify. Confirmed corrupt and intentionally removed paths stay out of all duplicate groups, provisional ranks, and removal playlists until a scan reconsiders them or you undo the decision.
+`--duplicates` can group entries from a catalog even when the computer running Truedat cannot reach the music. It checks size and modification time at the recorded paths before recommending a keeper. Only `matched` copies qualify. Confirmed corrupt and intentionally removed paths stay out of all duplicate groups, provisional ranks, and removal playlists until a scan reconsiders them or you undo the decision. Conflicts require explicit resolution. Requested retries remain on hold until a scan reaches the file.
 
 | Matches in a group | Recommendation | Removal playlist |
 | --- | --- | --- |
@@ -338,7 +358,8 @@ Scanning
   --file-list <path>      Analyze the files listed in a text file (one per line, UTF-8, # comments;
                           - reads the list from standard input)
   --moods <path>          The catalog for the per-file modes, --verify and --stats
-  --retry-errors          Re-attempt every file that failed before
+  --retry-errors          Try failed files again, except ones you ignore or marked, and
+                          ones truedat gave up on (those wait until the file changes)
   --refresh               Re-analyze entries missing the newest fields; with a store, tracks without edges
   --refresh-chroma        Re-analyze every track analyzed under older rules for saving values (its chromaFold
                           marker is behind): the chroma grouping, the energy fields kept in full, tempo /
@@ -390,6 +411,7 @@ Checking and repairing a catalog
   --review-removed <path> Confirm a missing catalog path until it returns
   --review-ignore <path>  Keep ignoring a review record across file changes
   --review-unignore <path> Undo a decision and keep its history
+  --resolve-conflicts     With a review switch, explicitly resolve every named conflict
   --merge-moods           Merge catalogs (--merge-source, repeatable; --merge-output)
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
@@ -468,7 +490,7 @@ A first scan of a large library takes a long time. The scan is built for that:
 - **Resumable** — progress is saved every 5 minutes. Ctrl+C twice, closing the console, logging off or shutting down saves what has completed before the process ends, and `store-result.json` records that the run was stopped. Only a hard kill falls back to the last save.
 - **Long tracks first, within memory** — tracks are ordered and the decode buffer is shared so a few very long files do not exhaust RAM or leave one worker running alone at the end.
 - **Progress** — each per-track line shows the count, percent, audio done, estimated time left, cost per track, rate and busy workers. A long track carries its length on its line. The end-of-scan summary gives the throughput and a breakdown by outcome, and is saved beside the catalog.
-- **Failures** — a failed track is tried once more in the same scan, then recorded in `mbxmoods-errors.csv` and skipped until `--retry-errors`.
+- **Failures** — a failed track is tried once more in the same scan, then recorded in `mbxmoods-errors.csv` and skipped until the file changes or you run `--retry-errors`.
 - **Several machines** — split one large library across two or more machines. `--chunk M/N` means "this is machine M of N". With three machines:
   - Run `truedat --chunk 1/3` on the first, `truedat --chunk 2/3` on the second and `truedat --chunk 3/3` on the third.
   - Each machine analyzes its share and writes it to `mbxmoods.<machine name>.json`. With a store it also writes `truedat.<machine name>.db`.
