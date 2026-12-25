@@ -677,7 +677,7 @@ namespace Truedat
             return new SnapshotInfo(trackCount, sha, catalogBytes);
         }
 
-        private static string Hex(byte[] b)
+        internal static string Hex(byte[] b)
         {
             var sb = new StringBuilder(b.Length * 2);
             foreach (var x in b) sb.Append(x.ToString("x2"));

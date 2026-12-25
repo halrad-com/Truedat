@@ -101,6 +101,7 @@ truedat --moods "C:\Library\mbxmoods.json" --review-unignore "D:\Music\Old copy.
 
 - `--review-corrupt` confirms a readable file with a recorded analysis failure. Truedat saves the file size, exact UTC modification time, and SHA-256 of the whole file. When a scan encounters that path again, it checks the metadata and, if needed, reads the bytes. A change to any of the three starts a fresh attempt, even when a replacement kept the old size and timestamp.
 - `--review-removed` confirms an intentional absence. The path must be in the catalog or selected store, the root must respond, and the file must be missing. A scan that encounters the file again retries it automatically. A disconnected drive cannot confirm a removal.
+- When a file marked corrupt is deleted, the next scan ends the decision and takes the file off the review list. A library scan does this for every marked file. A folder or file-list scan does it for the folders or files it was given. The drive must answer, and the history keeps the decision with the outcome `gone`.
 - `--review-ignore` is a persistent choice for an existing review record. Use it only when the choice should survive file changes.
 - `--review-unignore` undoes an active decision. It restores the previous review state or drops a record created solely to acknowledge a removal. Use `--retry-errors` on the next scan to retry a restored failure. Undo never restores deleted audio.
 

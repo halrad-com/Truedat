@@ -47,7 +47,7 @@ namespace Truedat
             Size = stream.Length;
             ModifiedUtc = file.LastWriteTimeUtc;
             using var sha = SHA256.Create();
-            Sha256 = Convert.ToBase64String(sha.ComputeHash(stream));
+            Sha256 = CatalogArchive.Hex(sha.ComputeHash(stream));
         }
 
         // Null means no positive evidence of a change. Never infer a return from
@@ -65,7 +65,7 @@ namespace Truedat
                 {
                     using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
                     using var sha = SHA256.Create();
-                    if (Convert.ToBase64String(sha.ComputeHash(stream)) != Sha256) return "changed";
+                    if (!string.Equals(CatalogArchive.Hex(sha.ComputeHash(stream)), Sha256, StringComparison.OrdinalIgnoreCase)) return "changed";
                 }
             }
             catch (Exception ex) when (!requireReadable && (ex is IOException || ex is UnauthorizedAccessException))
@@ -128,12 +128,7 @@ namespace Truedat
             return null;
         }
 
-        static bool IsFileHash(string? text)
-        {
-            if (text == null) return false;
-            try { return Convert.FromBase64String(text).Length == 32; }
-            catch (FormatException) { return false; }
-        }
+        static bool IsFileHash(string? text) => text != null && text.Length == 64 && text.All(Uri.IsHexDigit);
 
         // A shard may still have an active copy of a decision already undone or
         // reconsidered elsewhere. The ended copy wins in either merge order.

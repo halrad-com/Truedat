@@ -304,6 +304,10 @@ the hub's maintainers first.
   On XML and list/folder scans, reconsider returned paths and changed corrupt files before cached results or
   prior failures can block a retry. Compare size and exact UTC timestamp, then whole-file SHA-256 if both match.
   Hash only confirmed corrupt paths for this check. An unavailable root gives no evidence of a change.
+  At its end a scan ends each corrupt decision whose file is gone, with outcome `gone`, and drops its record and its row
+  in `mbxmoods-errors.csv` (`Program.EndCorruptDecisionsOfGoneFiles`): a library scan for every path, a list or folder
+  scan for what it was given. The drive must answer. Confirmed removals and plain ignores stay. `--fixup` uses the same
+  outcome. A decision's `sha256` is lowercase hex.
   `RetireNotListed` preserves ignore records. Explicit `--fixup` may retire confirmed absences after root checks.
   A list with no `records` array is an empty list. A decision whose `action` this build does not know is kept as
   written, with every member this build has no name for (`ReviewDecision.Other`): its record stays on ignore, nothing

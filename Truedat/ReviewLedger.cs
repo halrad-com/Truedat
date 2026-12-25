@@ -385,10 +385,10 @@ namespace Truedat
         /// once an analysis succeeds and the entry is written, any record for that path is
         /// stale and must go — otherwise a file that rescanned fine stays in the review list
         /// forever. Returns false when the path had no record.</summary>
-        internal bool Remove(string path)
+        internal bool Remove(string path, string outcome = "cleared")
         {
             if (string.IsNullOrEmpty(path)) return false;
-            CloseDecision(path, "cleared");
+            CloseDecision(path, outcome);
             return _byPath.Remove(path);
         }
 
@@ -425,6 +425,9 @@ namespace Truedat
             return drop.Count;
         }
 
+        /// <summary>The outcome of a decision whose file is no longer there.</summary>
+        internal const string FileGone = "gone";
+
         /// <summary>Retire every record whose file no longer exists, in any state: there is
         /// nothing left to review or to ignore. The caller owns the meaning of "gone" — it must
         /// have ruled out an unreachable volume first, exactly as <c>--fixup</c> does for catalog
@@ -433,7 +436,7 @@ namespace Truedat
         {
             if (fileIsGone == null) return 0;
             var drop = _byPath.Values.Where(r => fileIsGone(r.Path)).Select(r => r.Path).ToList();
-            foreach (var p in drop) Remove(p);
+            foreach (var p in drop) Remove(p, FileGone);
             return drop.Count;
         }
 

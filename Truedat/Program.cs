@@ -7110,6 +7110,7 @@ namespace Truedat
                 Console.Error.WriteLine($"Done: {flProcessed} processed ({flCachedTotal} cached, {flAnalyzed} analyzed), {flFailed} failed{(flRetryRecovered > 0 ? $" ({flRetryRecovered} more recovered on retry)" : "")}, {flDsdSkipped + walkSkipped} skipped{(flSmfmAdded > 0 ? $", {flSmfmAdded} SMFM-added" : "")} in {flSw.Elapsed.TotalSeconds:F1}s");
                 EmitStagingSummary();
                 EmitDirStatSummary();
+                EndCorruptDecisionsOfGoneFiles(folderMode ? UnderFolders(folderPaths) : new HashSet<string>(filePaths, PathComparer.Instance).Contains);
                 FlushRunLedger(flLedgerPath);
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
                     PruneErrorsCsv(WorkFolder.Read(flLedgerDir, "mbxmoods-errors.csv"));
@@ -9042,6 +9043,7 @@ namespace Truedat
                 Console.WriteLine($"  Contention: {_fpReadsGaveUp:N0} file(s) fingerprint still locked after retries"
                                   + "   (no catalog entry written — listed in mbxmoods-errors.csv)");
             RetireUnlistedReviewRecords(libraryKeys);
+            EndCorruptDecisionsOfGoneFiles(_ => true);
             FlushRunLedger(runLedgerPath);
             PruneErrorsCsv(errorsPath);
             ReportPhantomKeys(_analyzeCount, _audit);   // surface any wrong/absent extractor key this scan
@@ -21014,6 +21016,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ScanEndSelfTest.Run(Assert);
             ReviewDecisionSelfTest.Run(Assert);
             ReviewListSelfTest.Run(Assert);
+            ReviewGoneSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
             CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);
@@ -31070,6 +31073,36 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (n > 0) Interlocked.Add(ref _reviewRecordsRetired, n);
         }
 
+        /// <summary>Files marked corrupt whose decision this run ended because the file is gone.</summary>
+        static readonly HashSet<string> _corruptFilesGone = new HashSet<string>(PathComparer.Instance);
+
+        /// <summary>End of a scan: end each corrupt decision whose file is gone, and drop its record. It speaks for one version
+        /// of a file, and that version is no longer there. Only a drive that answers can say so. A library scan covers every
+        /// path, listed or not; a list or folder scan covers what it was given. A confirmed removal and a plain ignore stay.
+        /// One look at the disk per decision.</summary>
+        static void EndCorruptDecisionsOfGoneFiles(Func<string, bool> covers)
+        {
+            var led = _runLedger;
+            if (led == null) return;
+            List<string> marked;
+            lock (_runLedgerLock)
+                marked = led.Decisions.Where(d => d.Action == ReviewDecision.Corrupt && covers(d.Path)).Select(d => d.Path).ToList();
+            var check = new QuickVerify();
+            foreach (var path in marked)
+            {
+                if (check.Check(path, default, 0) != QuickVerify.Missing) continue;
+                lock (_runLedgerLock) led.Remove(path, ReviewLedger.FileGone);
+                _corruptFilesGone.Add(path);
+                LogNote($"  Review: marked corrupt and now gone: {path}");
+            }
+        }
+
+        static Func<string, bool> UnderFolders(IEnumerable<string> folders)
+        {
+            var starts = folders.Select(f => PathHelper.NormalizeSeparators(Path.GetFullPath(f)).TrimEnd('\\') + "\\").ToList();
+            return path => starts.Any(s => PathHelper.NormalizeSeparators(path).StartsWith(s, StringComparison.OrdinalIgnoreCase));
+        }
+
         /// <summary>
         /// Is the file behind a review record gone? True only on filesystem ground truth: a rooted
         /// path, on a volume that answers, that does not exist. A stream URL or any other
@@ -31189,27 +31222,29 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// parse, and swaps atomically so a failure leaves the old file intact.</summary>
         static void PruneErrorsCsv(string errorsPath)
         {
-            if (_analyzedOkPaths.IsEmpty || !File.Exists(errorsPath)) return;
+            if ((_analyzedOkPaths.IsEmpty && _corruptFilesGone.Count == 0) || !File.Exists(errorsPath)) return;
             var ok = new HashSet<string>(_analyzedOkPaths, PathComparer.Instance);
             var tmp = errorsPath + ".tmp";
             try
             {
                 var lines = File.ReadAllLines(errorsPath);
                 var kept = new List<string>(lines.Length);
-                int removed = 0;
+                int removed = 0, goneRows = 0;
                 for (int i = 0; i < lines.Length; i++)
                 {
                     if (i > 0 && !string.IsNullOrWhiteSpace(lines[i]))
                     {
                         var parts = ParseCsvLine(lines[i]);
                         if (parts.Length >= 4 && ok.Contains(parts[3])) { removed++; continue; }
+                        // A row left behind would skip whatever file is put at that path later.
+                        if (parts.Length >= 4 && _corruptFilesGone.Contains(parts[3])) { goneRows++; continue; }
                     }
                     kept.Add(lines[i]);
                 }
-                if (removed == 0) return;
+                if (removed + goneRows == 0) return;
                 File.WriteAllLines(tmp, kept, new UTF8Encoding(false));
                 AtomicReplace(tmp, errorsPath);
-                Console.WriteLine($"  Errors:     {removed:N0} row(s) cleared from {Path.GetFileName(errorsPath)} — file is now in the catalog");
+                if (removed > 0) Console.WriteLine($"  Errors:     {removed:N0} row(s) cleared from {Path.GetFileName(errorsPath)} — file is now in the catalog");
             }
             catch (Exception ex)
             {
@@ -31313,6 +31348,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 if (cleared > 0)
                     Console.WriteLine($"  Review:     {cleared:N0} record(s) cleared — file is now in the catalog");
+                if (_corruptFilesGone.Count > 0)
+                    Console.WriteLine($"  Review:     {_corruptFilesGone.Count:N0} file(s) marked corrupt are gone — taken off the review list");
                 if (retired > 0)
                     Console.WriteLine($"  Review:     {retired:N0} record(s) retired — no longer in the library");
                 if (drained > 0)
