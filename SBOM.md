@@ -10,7 +10,7 @@
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET Framework 4.8                                                                                                                                                                                            |
 | Output       | `truedat.exe` (single file, ILRepack merged)                                                                                                                                                                  |
-| Code signing | `truedat.exe` is Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd`. The third-party binaries shipped beside it (Essentia, FFmpeg) are not signed by Halrad. |
+| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd`. The other binaries shipped beside them (`ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`) are not signed by Halrad. |
 
 ## Components
 
@@ -37,7 +37,7 @@
 | Tool     | Version                                  | Purpose                                                       |
 | -------- | ---------------------------------------- | ------------------------------------------------------------- |
 | ILRepack | 2.0.34.2                                 | Merge assemblies into single exe                              |
-| signtool | Windows SDK (via VS 2022 `VsDevCmd.bat`) | Authenticode-sign `truedat.exe` after build (`dist/sign.cmd`) |
+| signtool | Windows SDK (via VS 2022 `VsDevCmd.bat`) | Authenticode-sign `truedat.exe` and the extractor after build (`dist/sign.cmd`) |
 
 ### essentia_streaming_extractor_music.exe (Built from Source)
 
@@ -82,13 +82,17 @@ Source: [Essentia](https://essentia.upf.edu/) by Music Technology Group, Univers
 | ---------------------------------------- | ------------ | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `essentia_streaming_extractor_music.exe` | x64          | `output-x64.10` | Built from `essentia-build/` — mood analysis. `.5` added the binary frame-level output (`--frames-bin`, `framesInclude`) that `--edges` folds, and a build id in the output. `.6` fixed the decoder (large-block FLAC crashed, and APE, WMA Lossless and WMA Pro were cut short) and added the scan profile, which computes only the statistics truedat reads. `.7` decodes each track once into RAM and replays it to the later passes (capped per track; truedat sets the cap from the RAM available and the worker count), computes the chords and tuning HPCP in one pass, and no longer holds the whole track for danceability and dynamic complexity; its output is identical to `.6` apart from the build id. `.8` is the `.7` source and compiler flags built profile-guided with link-time optimization: the same output, about 2% less extractor time. `.9` adds TempoCNN's tempo (`rhythm.bpm_tempocnn`, `rhythm.bpm_tempocnn_agreement`) beside `rhythm.bpm`, computed without TensorFlow from the audio the extractor already decoded; every other output is `.8`'s, and it costs about 3% more extractor CPU. The last `.9` binary also writes the tempo's half and double, each with a strength (`rhythm.bpm_tempocnn_half`, `_half_strength`, `_double`, `_double_strength`); the tempo, its agreement and `rhythm.bpm` are the same as the earlier `.9` binaries'. The 2/3-argument invocations are unchanged. `.10` averages the spectral values over the sound only, counts low bass in full in the loudness, and takes the tempo from TempoCNN's summed output. |
 
-The running build is identified by MD5 and named in `truedat --version` / the scan's tool check
+The running build is identified by the MD5 it had before signing and named in `truedat --version` / the scan's tool check
 (`KnownExtractors` in `Truedat/Program.cs`); `--edges` refuses an older one rather than silently
 skipping the fold.
 
-| File                                                       | MD5                                | SHA-256                                                            |
+| File, before signing                                       | MD5                                | SHA-256                                                            |
 | ---------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
 | `essentia_streaming_extractor_music.exe` (`output-x64.10`) | `d74641d3e7ebe23821603c1e44e2959f` | `35b833c8958e4cfe6dcc1c71ed42ed5dcbdfe90e5b04826ff69a4cbdaa71b10d` |
+
+The copy in `dist/truedat/` is signed, so its own hash differs from these and changes each time it is signed. To check
+that copy, look at its digital signature (Halrad LLC, valid) and run `truedat --version`: it works out the hash from
+before signing and shows `output-x64.10 (current)`.
 
 Place it in the same folder as `truedat.exe`.
 
