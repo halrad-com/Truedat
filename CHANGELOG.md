@@ -15,6 +15,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Fixed
 
 - truedat recognizes a signed extractor as the same build.
+- Tracks analyzed by an Essentia build truedat does not recognize are no longer marked as current, so `--refresh-chroma` finds them.
 
 ## [0.5.5.5-EV5] — 2026-12-25
 
