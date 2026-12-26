@@ -36,10 +36,10 @@ namespace Truedat.Store
         public CatalogPinException(string message, Exception inner) : base(message, inner) { }
     }
 
-    /// <summary>Names shared by the DDL (Schema/v1.sql), the drift test and the C4 mapper.</summary>
+    /// <summary>Names shared by the DDL (Schema/v1.sql), the drift test and the mapper.</summary>
     internal static class StoreSchema
     {
-        internal const int CurrentVersion = 8;   // v8: the tag capture keeps each repeating string once (tag_str), same rows, v7 names kept as views; v7: a file's lengths with their sources (track_duration, the duration view); v6: ten fields hold more decimal places (FieldPrecision.StoreDpBeforeV6), existing values rescaled exactly; v5: track_content.chromaFold (how hpcp12 / thpcp12 were grouped); v4 (T05 + T19): the typed edge table + value.dtype, the per-location verdict projection; v3 (T04): typed columns
+        internal const int CurrentVersion = 8;   // v8: the tag capture keeps each repeating string once (tag_str), same rows, v7 names kept as views; v7: a file's lengths with their sources (track_duration, the duration view); v6: ten fields hold more decimal places (FieldPrecision.StoreDpBeforeV6), existing values rescaled exactly; v5: track_content.chromaFold (how hpcp12 / thpcp12 were grouped); v4: the typed edge table + value.dtype, the per-location verdict projection; v3: typed columns
 
         /// <summary>Columns of track_content / track_copy that are not catalog JSON keys (v2 split).</summary>
         internal static readonly string[] TrackContentMetaColumns = { "entity_id", "content_key", "content_key_kind", "run_id", "updated_utc" };
@@ -53,7 +53,7 @@ namespace Truedat.Store
     }
 
     /// <summary>Forward-only schema migrations from embedded <c>Schema/v{n}.sql</c> scripts. A store
-    /// newer than this exe is refused, never guessed at (spec §3, settled core).</summary>
+    /// newer than this exe is refused, never guessed at.</summary>
     internal static class SchemaMigrator
     {
         /// <summary>0 when the store has no schema_version table yet (a freshly created file).</summary>
@@ -81,14 +81,14 @@ namespace Truedat.Store
                 return;
             }
 
-            // T04b: an EXISTING store is backed up before anything is changed — a consistent snapshot via VACUUM INTO (SQLite ≥ 3.27),
+            // An EXISTING store is backed up before anything is changed — a consistent snapshot via VACUUM INTO (SQLite ≥ 3.27),
             // beside the store, named with the schema it holds — and the message names that path. A fresh file (current == 0)
-            // has nothing to back up. The backup is the operator's "archive what I have" without a manual step.
+            // has nothing to back up. No manual step is needed to keep the store as it was.
             string? backup = null;
             if (current > 0)
             {
-                // The backup is a second copy of the whole store (a real store is hundreds of MB to a few GB); refuse up front, with the
-                // numbers, rather than fail half way through VACUUM INTO on a full disk (review finding 7).
+                // The backup is a second copy of the whole store; refuse up front, with the
+                // numbers, rather than fail half way through VACUUM INTO on a full disk.
                 try
                 {
                     long need = new FileInfo(db.Path).Length;
@@ -140,7 +140,7 @@ namespace Truedat.Store
 
         /// <summary>A consistent snapshot of the store beside it — VACUUM INTO (SQLite ≥ 3.27) — named for what is about to change it
         /// (<c>.bak.v2.&lt;stamp&gt;</c> for a migration, <c>.bak.roots.&lt;stamp&gt;</c> for the fold on open). Shared by the schema migration
-        /// and every repair on open that deletes rows: nothing deletes without a copy first (default safe, review 2026-10-24 #5).
+        /// and every repair on open that deletes rows: nothing deletes without a copy first (default safe).
         /// Must run outside a transaction.</summary>
         internal static string BackupBeside(SqliteDb db, string label)
         {
@@ -151,7 +151,7 @@ namespace Truedat.Store
             string backup = global::Truedat.WorkFolder.BackupPath(db.Path, $"{name}.bak.{label}.{stamp}");
             for (int n = 2; File.Exists(backup); n++) backup = global::Truedat.WorkFolder.BackupPath(db.Path, $"{name}.bak.{label}.{stamp}-{n}");   // two in one second (self-tests) never collide
             db.Exec($"VACUUM INTO '{backup.Replace("'", "''")}';");
-            // A copy is made to undo one change, and nothing removed one afterwards: the newest keep-backups are kept, this one included.
+            // A copy is made to undo one change, and nothing else removes one: the newest keep-backups are kept, this one included.
             StoreTransfer.RotateBackupsAndSay(db.Path, global::Truedat.Program._keepBackups, protect: backup);
             return backup;
         }
@@ -164,7 +164,7 @@ namespace Truedat.Store
         /// ALTER TABLE ... ADD COLUMN line ("table.column", for a table that exists) and each table, index and view it creates.
         /// Empty for a store the migrator brought to the current schema; not empty for one an earlier build of the same schema
         /// made, before lines were added to its script in place. Read from the script itself, so it covers every column the
-        /// script adds - the per-copy ones no row mapper lists included (review 2026-12-09).</summary>
+        /// script adds - the per-copy ones no row mapper lists included.</summary>
         /// <summary>The first schema whose script is run again on open. v7 was edited in place while unreleased, so stores from its
         /// earlier builds exist; from v8 on its script is frozen, but those stores still need what it adds. Every script from here
         /// to the current one holds only ADD COLUMN lines and CREATE ... IF NOT EXISTS statements (pinned by a self-test).</summary>
@@ -221,9 +221,8 @@ namespace Truedat.Store
 
         /// <summary>Completes a store an earlier build of the CURRENT schema made: runs the current script again with the ADD COLUMN
         /// lines of columns the store already has taken out. Everything else in the script is CREATE ... IF NOT EXISTS, so what is
-        /// there is left alone and what is missing is made (a test holds the script to those two kinds of statement). Operator
-        /// 2026-12-09: "it should treat it as optional like no edges, no worse than before but once rescanned or migrated then its
-        /// better". An added column is empty in every row (SQLite rewrites no row for it), so nothing the store held changes and
+        /// there is left alone and what is missing is made (a test holds the script to those two kinds of statement).
+        /// An added column is empty in every row (SQLite rewrites no row for it), so nothing the store held changes and
         /// no copy is made first; one transaction, so a failure leaves the store as it was.</summary>
         internal static void CompleteFromCurrentScript(SqliteDb db)
         {
@@ -259,8 +258,8 @@ namespace Truedat.Store
         }
 
         /// <summary>The views this store has whose text is not the current script's. CREATE VIEW IF NOT EXISTS leaves an existing
-        /// view as it is, so a view edited in the script after a store was made stayed the older one in that store for good
-        /// (reader review 2026-12-08). A view the store lacks is not listed: <see cref="CompleteFromCurrentScript"/> makes it.</summary>
+        /// view as it is, so without this a view edited in the script after a store was made would stay the older one in that store
+        /// for good. A view the store lacks is not listed: <see cref="CompleteFromCurrentScript"/> makes it.</summary>
         internal static List<string> ViewsBehindCurrentScript(SqliteDb db)
         {
             var behind = new List<string>();
@@ -307,12 +306,11 @@ namespace Truedat.Store
         }
 
         /// <summary>Disk the migration needs beyond the store itself: the VACUUM INTO backup (about the store's size) AND the transaction's
-        /// write-ahead log, which a table rebuild grows to about the store's size too (keeper's real MB3 v3 -> v4: WAL 101.5 MB on a 139.9 MB
-        /// store), plus 10 % margin (TDA F10).</summary>
+        /// write-ahead log, which a table rebuild grows to about the store's size too, plus 10 % margin.</summary>
         internal static long SpaceNeededForMigration(long storeBytes) => storeBytes * 2 + storeBytes / 10;
         /// <summary>Self-tests only: undo what the v7 script added, read from the script itself so it cannot drift from it (views,
         /// indexes, tables, then columns), and remove the v7 version row. What is left is a real v6 store, for the tests that
-        /// migrate one. Unreleased schemas are never upgraded in place by the product (CLAUDE.md), so nothing else calls this.</summary>
+        /// migrate one. Unreleased schemas are never upgraded in place by the product, so nothing else calls this.</summary>
         internal static void DowngradeToV6ForTest(SqliteDb db)
         {
             for (int v = StoreSchema.CurrentVersion; v >= 7; v--) UndoScriptForTest(db, v);

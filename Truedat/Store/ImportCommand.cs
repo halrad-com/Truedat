@@ -18,7 +18,7 @@ namespace Truedat.Store
         public string RootRole = "primary";
         public bool MachineAdopt;
         public bool Audit;
-        /// <summary>Entries per transaction. A kill leaves whole batches (review-focus 4).</summary>
+        /// <summary>Entries per transaction. A kill leaves whole batches.</summary>
         public int BatchSize = 5000;
         /// <summary>Test seam: throw after this many entries to prove batch atomicity. 0 = never.</summary>
         public int FailAfterEntries;
@@ -29,7 +29,7 @@ namespace Truedat.Store
         public string Catalog = ""; public string CatalogSha256 = ""; public long CatalogBytes;
         public List<string> Roots = new List<string>();
         public int Entries, Unrooted, EntitiesCreated, MatchedHash, MatchedPath, CreatedNoSha, Locations, LocationsNew, LegacySha, LegacyShaUnrecoverable, Conflicts;
-        /// <summary>T18: store locations this write retired (a scan's moved files' old paths).</summary>
+        /// <summary>Store locations this write retired (a scan's moved files' old paths).</summary>
         public int Retired;
         public int ErrorsRows, SkippedRows, ReviewRows, VerifyRows, ReceiptRows;
         /// <summary>Ledger rows whose path is under no root (stream URLs, videos outside the library) — counted, not imported.</summary>
@@ -37,33 +37,33 @@ namespace Truedat.Store
         /// <summary>Entries whose lastModified is older than the store's for the same content key — skipped, never regress a row.</summary>
         public int Stale;
         /// <summary>Entries that arrived with a content value differing beyond noise from the stored description under the SAME
-        /// producer — recorded as value-drift conflicts, the stored description untouched (S2 C2).</summary>
+        /// producer — recorded as value-drift conflicts, the stored description untouched.</summary>
         public int Drift;
-        /// <summary>store-v3 T07 (keeper 099): entries whose write changed something an export or a store reader can see — a new or
+        /// <summary>Entries whose write changed something an export or a store reader can see — a new or
         /// changed location (entity, display path, mtime, state), a description or copy fact written, a drift conflict, edge rows,
         /// an artifact row. Run rows, last-seen stamps and failure rows are bookkeeping and do not count. The batch loop advances
         /// the generation once inside each committed transaction this grew in.</summary>
         public int VisibleChanges;
-        /// <summary>Entries that wrote nothing: description and copy facts already equal (within noise) — no row churn (S2 C2).</summary>
+        /// <summary>Entries that wrote nothing: description and copy facts already equal (within noise) — no row churn.</summary>
         public int Unchanged;
         /// <summary>Entries whose description was replaced because it arrived from a DIFFERENT producer/version (the old run stays as history).</summary>
         public int ContentReplaced;
         /// <summary>Entries whose media gained a new content hash (a key move): the description is re-keyed and rewritten from the arrival.</summary>
         public int ContentRekeyed;
-        /// <summary>S2 C4: edge rows written (an 'edges' run row + the packed rows) / folds that failed (a failed run row, no rows).</summary>
+        /// <summary>Edge rows written (an 'edges' run row + the packed rows) / folds that failed (a failed run row, no rows).</summary>
         public int Edges, EdgesFailed;
-        /// <summary>Keeper 099: edge rows written WITH arrays only because the track already held them while the scan's array flag was
+        /// <summary>Edge rows written WITH arrays only because the track already held them while the scan's array flag was
         /// off ("sticky per track") — the store-result's capture.stickyRowsRefreshed.</summary>
         public int StickyRowsRefreshed;
-        /// <summary>Operator 2026-10-22: edge/segment/value rows at a SUPERSEDED producer version removed because the current version now
+        /// <summary>Edge/segment/value rows at a SUPERSEDED producer version removed because the current version now
         /// holds the track (EdgeStore.PruneSupersededVersions) — the store-result's detail.supersededPruned.</summary>
         public int SupersededPruned;
         /// <summary>Edge spills that could not be read back at write time — counted in EdgesFailed too, and separately because they are a
         /// store-side loss, not an audio condition.</summary>
         public int SpillsLost;
-        /// <summary>Entries where a stored NULL content column gained a value under the same producer — written as a fill, never a conflict (review #4).</summary>
+        /// <summary>Entries where a stored NULL content column gained a value under the same producer — written as a fill, never a conflict.</summary>
         public int Filled;
-        /// <summary>Operator 2026-10-22 (accounting): the remaining buckets, so that every entry lands in exactly one. Described = the media's
+        /// <summary>The remaining buckets, so that every entry lands in exactly one. Described = the media's
         /// FIRST description; Edited = a verb's exact edit (<see cref="ExactArrival"/>) that changed the row; Confirmed = a fresh measurement from
         /// a DIFFERENT producer that agrees within noise (the row is re-stamped to the measuring run with the fresh values — the description
         /// is the scan's now, not the import's); CopyOnly = only copy facts (mtime, size, tags) were written; Unstorable = rejected before any
@@ -84,15 +84,15 @@ namespace Truedat.Store
             P(replaced, "replaced"); P(filled, "filled"); P(copyOnly, "copy facts only"); P(unchanged, "unchanged"); P(stale, "stale, skipped"); P(unrooted, "under no root, skipped"); P(unstorable, "unstorable, failed");
             return parts.Count == 0 ? "none" : string.Join(", ", parts);
         }
-        /// <summary>Entries whose description was replaced by a fresh measurement from the SAME producer/version (T01, F2): the
+        /// <summary>Entries whose description was replaced by a fresh measurement from the SAME producer/version: the
         /// store holds the newest observation and its measuring run; a beyond-noise old/new pair is kept as a resolved value-drift record.</summary>
         public int Remeasured;
-        /// <summary>Aggregate artifacts filed this call (new content-addressed files), ones already present for their content, and the bytes of the new ones (S2 C-A).</summary>
+        /// <summary>Aggregate artifacts filed this call (new content-addressed files), ones already present for their content, and the bytes of the new ones.</summary>
         public int Artifacts, ArtifactsShared;
         public long ArtifactBytes;
         public long StoreBytesBefore, StoreBytesAfter, ElapsedMs;
         public string ResultPath = "";
-        /// <summary>For the common store-result.json (T11): the store this import opened, its schema and the committed generation
+        /// <summary>For the common store-result.json: the store this import opened, its schema and the committed generation
         /// when it finished — filled in place as Execute proceeds, so a failure keeps what was established before it.</summary>
         public string StorePath = ""; public int StoreSchema; public long Generation;
     }
@@ -105,16 +105,15 @@ namespace Truedat.Store
     {
         internal const string ResultFileName = "store-import-result.json";
         /// <summary>Is a description being replaced the expected course of things. A description seeded from a catalog and
-        /// then measured by a scan is: the seed stood in until the scan read the audio, and the summary counts it. It was
-        /// logged as a warning, one line per track, on the first scan of every seeded library - a wall of warnings about
-        /// nothing wrong. Any other replacement (a catalog's values over a measurement, one build's over another's) stays a
-        /// warning.</summary>
+        /// then measured by a scan is: the seed stood in until the scan read the audio, and the summary counts it. As a
+        /// warning it would be one line per track on the first scan of every seeded library, about nothing wrong. Any
+        /// other replacement (a catalog's values over a measurement, one build's over another's) is a warning.</summary>
         internal static bool ReplacementIsExpected(string? existingProducerKey, string? arrivingProducerKey)
             => string.Equals(existingProducerKey, "import", StringComparison.Ordinal) && !string.Equals(arrivingProducerKey, "import", StringComparison.Ordinal);
 
         internal static int Run(ImportOptions o)
         {
-            // store-v3 T11: the common store-result.json on EVERY exit path (the hub reads it, never stdout) — the same record
+            // The common store-result.json on EVERY exit path (the hub reads it, never stdout) — the same record
             // every store verb writes; store-import-result.json beside it stays the verb's own detailed counts. The report is
             // filled IN PLACE as Execute proceeds, so a failure still records the store facts established before it.
             var result = StoreResult.Begin("store-import");
@@ -125,8 +124,8 @@ namespace Truedat.Store
                 Console.WriteLine($"Imported {r.Entries} entries from {r.Catalog} into {o.StorePath}");
                 Console.WriteLine($"  roots: {string.Join(", ", r.Roots)}");
                 Console.WriteLine($"  entities: {r.EntitiesCreated} created, {r.MatchedHash} matched by sha, {r.MatchedPath} matched by path, {r.CreatedNoSha} created without a sha");
-                // Wording (operator's MB3 import, 2026-10-12): "3138 unrecoverable" read as damage. It counts FLAC entries that carry only
-                // the current frame-anchored hash — i.e. a mirror catalog scanned before 2026-07-21 could not be matched to them. Normal.
+                // The current-only count must not read as damage: it is FLAC entries that carry only the current
+                // frame-anchored hash, which a mirror catalog from an older build cannot be matched to. Normal.
                 Console.WriteLine($"  locations: {r.Locations} ({r.LocationsNew} new); sha collisions (same hash, different audio): {r.Conflicts}; FLAC hashes: {r.LegacySha} pre-2026-07 (kept as a facet), {r.LegacyShaUnrecoverable} current-only (a pre-2026-07 mirror would not match them; normal for a library scanned since)");
                 Console.WriteLine($"  entries: {r.BucketsCompact}" + (r.Accounted == r.Entries ? "" : $" — WARNING: {r.Accounted} of {r.Entries} accounted for"));
                 Console.WriteLine($"  ledgers: {r.ErrorsRows} errors, {r.SkippedRows} skipped, {r.ReviewRows} review, {r.VerifyRows} verify rows, {r.ReceiptRows} receipts" +
@@ -165,13 +164,13 @@ namespace Truedat.Store
         {
             string? storePath = r.StorePath.Length > 0 ? r.StorePath : null;
             try { if (storePath == null && !string.IsNullOrWhiteSpace(o.StorePath)) storePath = Path.GetFullPath(o.StorePath!); } catch { }
-            bool opened = r.StorePath.Length > 0;   // schema/generation are facts only once the store answered; null otherwise (TDA review P3b)
+            bool opened = r.StorePath.Length > 0;   // schema/generation are facts only once the store answered; null otherwise
             result.Store = new StoreResultStore { Path = storePath ?? "", SchemaVersion = opened ? r.StoreSchema : (int?)null, Generation = opened ? r.Generation : (long?)null, TruedatVersion = VersionInfo.Display };
             result.Export = new StoreResultExport { Performed = false };
             StoreResult.Write(storePath, result, exitCode, StoreResult.OutcomeFailed, reason);
         }
 
-        /// <summary>S2 C3 — the in-memory entry: the same resolution, upsert, drift and run rules as a catalog import, over
+        /// <summary>The in-memory entry: the same resolution, upsert, drift and run rules as a catalog import, over
         /// entries the caller already holds (the scan's analysed set), so a scan never re-reads the catalog it just wrote.
         /// <paramref name="producerKey"/>/<paramref name="producerVersion"/> name the observer (essentia@&lt;build&gt; for a scan,
         /// import@1 for a catalog); a non-import producer gets one run row per entry carrying its analysisDuration.</summary>
@@ -211,7 +210,7 @@ namespace Truedat.Store
                 else
                 {
                     // The roots of this write's ROLE, never every root: a primary write over every root could land under an older
-                    // mirror root of the same path (codex rescan 2026-10-23 R1, StoreDal.RootsForWrites).
+                    // mirror root of the same path (StoreDal.RootsForWrites).
                     foreach (var ex in dal.RootsForWrites(writerMachine, role)) rootIds.Add((ex.Path, ex.Id));
                     var uncovered = allPaths.Where(p => RootFor(rootIds, p) == null).ToList();
                     if (uncovered.Count > 0)
@@ -241,7 +240,7 @@ namespace Truedat.Store
                     sharedRun = dal.InsertRun(producerKey, producerVersion, null, null, null, null, now, null, Environment.MachineName, VersionInfo.Display, "failed", null, null, "in progress", source);
                     tx.Complete();
                 }
-            // T18: a scan's CACHE-HIT refreshes (copy facts, a re-key) are written under the import producer's shared run — a cache hit
+            // A scan's CACHE-HIT refreshes (copy facts, a re-key) are written under the import producer's shared run — a cache hit
             // measured nothing, so it must never appear as an Essentia observation.
             long copyOnlyRun = 0;
             bool anyCopyOnly = runPerEntry && copyOnlyKeys != null && copyOnlyKeys.Count > 0;
@@ -253,9 +252,9 @@ namespace Truedat.Store
                 }
             try
             {
-                // TDA N2 on 3244dbe: the scan's failure rows commit in the SAME transaction as the entries. Written afterwards in a second
-                // transaction, a failure there re-queued a flush whose entries had already committed (spills gone, artifacts moved) and the
-                // retry recorded spurious lost folds.
+                // The scan's failure rows commit in the SAME transaction as the entries. Written afterwards in a second
+                // transaction, a failure there would re-queue a flush whose entries had already committed (spills gone, artifacts moved) and
+                // the retry would record spurious lost folds.
                 Action<StoreDal>? writeFailures = failures == null || failures.Count == 0 ? null : d =>
                 {
                     foreach (var f in failures)
@@ -268,7 +267,7 @@ namespace Truedat.Store
                     }
                     if (FailBeforeCommitForTest) throw new InvalidOperationException("fail-before-commit seam fired after the failure rows");
                 };
-                // T18: a moved file's old path is retired in the SAME transaction as the entries (never a store that holds the new path
+                // A moved file's old path is retired in the SAME transaction as the entries (never a store that holds the new path
                 // committed and the old one still present, or the reverse).
                 Action<StoreDal>? beforeCommit = writeFailures;
                 if (retirePaths != null && retirePaths.Count > 0)
@@ -287,9 +286,9 @@ namespace Truedat.Store
                             if (loc != null && d.RetireLocation(loc.Value, now)) { r.Retired++; r.VisibleChanges++; }
                         }
                     };
-                // codex 2026-10-23 F5: the shared run's and the cache-only run's outcomes are written in the LAST batch's transaction, with
-                // the entries. Written in their own transactions after it, a failure there reached ScanSink.Flush as a failed flush, which
-                // re-queued a batch that had committed and deleted its edge spills — false spill-loss failures and duplicate observation
+                // The shared run's and the cache-only run's outcomes are written in the LAST batch's transaction, with
+                // the entries. Written in their own transactions after it, a failure there would reach ScanSink.Flush as a failed flush and
+                // re-queue a batch that had committed and deleted its edge spills — false spill-loss failures and duplicate observation
                 // runs on the retry. Inside the transaction, a failure rolls the whole batch back and the retry is a true retry.
                 var finalize = beforeCommit;
                 beforeCommit = d =>
@@ -338,7 +337,7 @@ namespace Truedat.Store
             int processed = 0;
             if (keys.Count == 0 && beforeCommit != null)
             {
-                // Failure rows and/or T18 retirements only: one transaction; a retirement is a consumer-visible change, so it advances (T07).
+                // Failure rows and/or retirements only: one transaction; a retirement is a consumer-visible change, so it advances.
                 using var tx0 = db.BeginTransaction(); int v0 = r.VisibleChanges; beforeCommit(dal);
                 if (r.VisibleChanges > v0) dal.AdvanceGeneration();
                 tx0.Complete(); r.Generation = dal.Generation(); return;
@@ -346,7 +345,7 @@ namespace Truedat.Store
             for (int b = 0; b < keys.Count; b += Math.Max(1, batchSize))
             {
                 int end = (int)Math.Min(keys.Count, (long)b + Math.Max(1, batchSize));
-                // Keeper 006 / TDA rule: NO file is moved or deleted until the transaction that references it has committed. The artifact
+                // NO file is moved or deleted until the transaction that references it has committed. The artifact
                 // moves this batch wants are planned here and performed after tx.Complete(); the edge spills are deleted then too. A rollback
                 // leaves every pending file where the sink put it, so a re-queued retry finds its whole payload.
                 var deferred = new List<(string Pending, string Full)>();
@@ -356,7 +355,7 @@ namespace Truedat.Store
                 {
                     string? pendingArtifact = null;
                     if (pendingArtifacts != null) pendingArtifacts.TryGetValue(keys[i], out pendingArtifact);
-                    // The fold was spilled to disk by the sink (review I3): read it here, one entry at a time; the file stays until the commit.
+                    // The fold was spilled to disk by the sink: read it here, one entry at a time; the file stays until the commit.
                     global::Truedat.Edges.EdgeFoldResult? edges = null;
                     bool spillLost = false;
                     if (pendingEdges != null && pendingEdges.TryGetValue(keys[i], out var edgesFile))
@@ -373,10 +372,10 @@ namespace Truedat.Store
                     }
                     catch (UnstorableEntryException ex)
                     {
-                        // T04 review finding 3 + keeper atomicity notes: ONLY the pre-mutation rejection continues the batch — it is thrown
+                        // ONLY the pre-mutation rejection continues the batch — it is thrown
                         // before the entry has touched anything, so recording one failed run and going on leaves the store exactly as it
                         // was for that entry (never a poison pill that aborts every re-run). Any OTHER StoreException after a write — an
-                        // artifact refusal, a DAL error — propagates as before and the whole batch transaction rolls back: a half-written
+                        // artifact refusal, a DAL error — propagates and the whole batch transaction rolls back: a half-written
                         // entry (new content beside an old copy, an ok run) must never survive.
                         dal.InsertRun(producerKey, producerVersion, null, null, null, null, now, null, Environment.MachineName, VersionInfo.Display, "failed", "store", "unrepresentable", $"{keys[i]}: {ex.Message}", source);
                         r.ErrorsRows++; r.Unstorable++;
@@ -386,21 +385,20 @@ namespace Truedat.Store
                     if (failAfterEntries > 0 && processed == failAfterEntries)
                         throw new InvalidOperationException($"fail-after seam fired at entry {processed}");
                 }
-                if (beforeCommit != null && end == keys.Count) beforeCommit(dal);   // the scan's failure rows, in this same transaction (TDA N2)
-                // T07 (keeper 099): one advance per committed transaction that changed something a consumer can see, written in THAT
+                if (beforeCommit != null && end == keys.Count) beforeCommit(dal);   // the scan's failure rows, in this same transaction
+                // One advance per committed transaction that changed something a consumer can see, written in THAT
                 // transaction — a rollback takes the advance with it, and a batch of unchanged entries or failure rows is no mutation.
                 if (r.VisibleChanges > visibleBefore) dal.AdvanceGeneration();
                 tx.Complete();
-                // Keeper 104 / TDA 083: the report carries the COMMITTED generation after every batch, so a verb that fails in a later
+                // The report carries the COMMITTED generation after every batch, so a verb that fails in a later
                 // batch records the generation its earlier batches left the store at — not the one read at open.
                 r.Generation = dal.Generation();
                 // Committed: now the files. Nothing here can undo the commit. A crash between the commit and these moves leaves a row whose
-                // file is still a pending file — there is NO reconciliation for that today (TDA N3; artifacts have had no production producer
-                // since b9b27ec): re-enabling artifact capture needs row/file reconciliation at open, or a temp-in-destination-then-rename
-                // order, before it ships — ISSUES I15.
+                // file is still a pending file, with NO reconciliation for that: a producer that captures artifacts needs row/file
+                // reconciliation at open, or a temp-in-destination-then-rename order, first.
                 ArtifactStore.Finish(deferred);
                 // A spill whose entry was preflight-rejected (UnstorableEntryException above) is deleted here too, with no edges run for it — the
-                // rejection run already names the entry's failure (TDA N4).
+                // rejection run already names the entry's failure.
                 if (pendingEdges != null) for (int i = b; i < end; i++) if (pendingEdges.TryGetValue(keys[i], out var spill)) ScanSink.DeleteSpill(spill);
                 StoreLog.Debug($"batch committed: {processed}/{keys.Count}");
             }
@@ -408,7 +406,7 @@ namespace Truedat.Store
 
         internal static ImportReport Execute(ImportOptions o) { var r = new ImportReport(); Execute(o, r); return r; }
 
-        /// <summary>T06: set by a catalog-changing verb around its store write — the arriving entries are the verb's EXACT result (content
+        /// <summary>Set by a catalog-changing verb around its store write — the arriving entries are the verb's EXACT result (content
         /// and copy facts, nulls included: a strip or a migrate clears). Never set by a scan or an import. Single-threaded verbs only.</summary>
         [ThreadStatic] internal static bool ExactArrival;
         /// <summary>Source prefix of a scan's cache-hit flush (ScanSink.RecordCacheHit): written under the import producer so it is never a
@@ -419,7 +417,7 @@ namespace Truedat.Store
 
         internal const string ScanCachePrefix = "scan-cache:";
 
-        /// <summary>Test seam (codex 2026-10-23 F5): fail inside the last batch's transaction, where the run outcomes are written.</summary>
+        /// <summary>Test seam: fail inside the last batch's transaction, where the run outcomes are written.</summary>
         internal static bool FailRunOutcomeForTest;
 
         /// <summary>Self-test seam: runs right after the store opened (schema and generation known) and before any entry is written,
@@ -430,7 +428,7 @@ namespace Truedat.Store
         /// prove a rollback leaves every pending file recoverable and no row-less artifact file behind. 0 in production.</summary>
         internal static int FailAfterEntriesForTest;
 
-        /// <summary>Self-test seam: throw inside the entries' transaction right after the scan's failure rows were written (TDA N2). False in production.</summary>
+        /// <summary>Self-test seam: throw inside the entries' transaction right after the scan's failure rows were written. False in production.</summary>
         internal static bool FailBeforeCommitForTest;
 
         /// <summary>Fills <paramref name="r"/> as it goes (see <see cref="Run"/>); throws on failure with the facts so far in place.</summary>
@@ -466,7 +464,7 @@ namespace Truedat.Store
             r.StorePath = os.Path; r.StoreSchema = SchemaMigrator.ReadVersion(db); r.Generation = dal.Generation();
             AfterStoreOpened?.Invoke();
             // The machine this import writes AS: the store's own on its minting host; on another host a
-            // refusal unless --machine-adopt, which finds-or-mints a machine row for THIS host (review #2).
+            // refusal unless --machine-adopt, which finds-or-mints a machine row for THIS host.
             string writerMachine;
             using (var tx = db.BeginTransaction()) { writerMachine = os.Machine.ForWrites(dal, o.MachineAdopt, now); tx.Complete(); }
             r.StoreBytesBefore = new FileInfo(os.Path).Length;
@@ -474,8 +472,8 @@ namespace Truedat.Store
             // 2. Roots: given, else inferred and reported so a wrong inference is visible.
             var roots = o.LibraryRoot != null ? new List<string> { o.LibraryRoot } : CanonicalPath.InferRoots(tracks.Keys);
             if (roots.Count == 0) throw StoreException.Refused("No library root could be inferred from the catalog keys; pass --library-root.");
-            // The whole catalog's root may contain a root the store already had (a scan's first checkpoint minted a sub-folder): without
-            // the fold, every entry under the old root was written a SECOND time under the new one and both roots stayed.
+            // The whole catalog's root may contain a root the store already had (a scan's first checkpoint can mint a sub-folder): without
+            // the fold, every entry under the old root would be written a SECOND time under the new one and both roots would stay.
             var rootIds = RegisterRoots(db, dal, now, () => roots.Select(root => (root, dal.EnsureRoot(writerMachine, root, role, now))).ToList());
             r.Roots.AddRange(roots);
             StoreLog.Info($"roots ({role}): {string.Join(", ", roots)}" + (o.LibraryRoot == null ? " [inferred]" : ""));
@@ -503,9 +501,9 @@ namespace Truedat.Store
                     tx.Complete();
                 }
 
-                // 6. Rescan-3 R5: a catalog carrying another store state's origin at or past this store's generation has now been
-                // absorbed, so the store supersedes it — set PAST the catalog's generation, never merely advanced (an import that changed
-                // nothing visible advanced nothing, and the next scan refused the same catalog as catalog-ahead). The files are then
+                // 6. A catalog carrying another store state's origin at or past this store's generation has now been
+                // absorbed, so the store supersedes it — set PAST the catalog's generation, never merely advanced (an import that changes
+                // nothing visible advances nothing, and the next scan would refuse the same catalog as catalog-ahead). The files are then
                 // behind the store, which the scan's precondition accepts and republishes.
                 if (CatalogOrigin.TryRead(catalog, out var origin) && origin.Generation >= dal.Generation())
                     using (var tx = db.BeginTransaction())
@@ -531,12 +529,12 @@ namespace Truedat.Store
             }
 
             r.ElapsedMs = sw.ElapsedMilliseconds;
-            long generation = dal.Generation();   // the committed generation after this import (each visible batch advanced it, T07)
+            long generation = dal.Generation();   // the committed generation after this import (each visible batch advanced it)
             // Close, then measure: the close is the one checkpoint, folding the WAL so the size reported is the size on disk and the
             // operator is left with one file. It finalizes every cached statement first (a statement left on a row holds a WAL read
-            // mark — the first real import failed here). A checkpoint that cannot complete is a warning from the close, never a
-            // failed import: the rows are committed either way. A second checkpoint here waited out the busy timeout twice when a
-            // reader held the store.
+            // mark, which stops the checkpoint). A checkpoint that cannot complete is a warning from the close, never a
+            // failed import: the rows are committed either way. No second checkpoint here: when a reader holds the store it would
+            // wait out the busy timeout twice.
             os.Dispose();
             r.StoreBytesAfter = StoreBytesOnDisk(os.Path);
             r.ResultPath = Path.Combine(Path.GetDirectoryName(os.Path) ?? ".", ResultFileName);
@@ -564,7 +562,7 @@ namespace Truedat.Store
             // spectralFlatness is Essentia's Bark-band flatness: an entry from a catalog an older build wrote (the three-band average)
             // is stored with Essentia's value, so the store holds one definition whatever wrote the arriving entry.
             if (entry.Features != null) entry.Features.SpectralFlatness = Program.HealSpectralFlatness(entry.Features);
-            // Keeper partial-entry defect (T04): every representation of this entry is validated BEFORE any mutation — entity, location,
+            // Every representation of this entry is validated BEFORE any mutation — entity, location,
             // content, copy — so a value the typed store cannot hold rejects the entry whole (one failed run, nothing changed), never a
             // changed content row beside an untouched copy row and an ok run. The throw is caught per entry by ImportEntriesCore.
             // Mapped once: the row validated here is the row WriteDescriptionAndCopy stores (nothing changes the entry in between).
@@ -606,24 +604,24 @@ namespace Truedat.Store
             var contentKey = sha ?? ("entity:" + res.EntityId);
             var contentKeyKind = sha != null ? kind : "entity";
             // An arrival WITHOUT a hash for an entity that is already described under one: the hash is not present, which is not a new
-            // identity. Treating it as "entity:<id>" re-keyed the description (a key move) and rewrote it from the partial entry — the sha
-            // and the measurements it did not carry went to NULL (codex 2026-10-25, MergeSafety ordinary import absent hash). The key read is
+            // identity. Treating it as "entity:<id>" would re-key the description (a key move) and rewrite it from the partial entry — the
+            // sha and the measurements it does not carry would go to NULL. The key read is
             // the ENTITY's, not the location's: a first mirror copy matched to the primary by path has no key of its own yet, and the
-            // description it would have re-keyed is the one the primary shares (eb45004, first mirror import absent hash).
+            // description it would re-key is the one the primary shares.
             if (sha == null && dal.ReadContent(res.EntityId) is { } described && described.ContentKeyKind != "entity")
             {
                 contentKey = described.ContentKey; contentKeyKind = described.ContentKeyKind;
             }
 
-            // Recency (review #4b): an OLDER CATALOG imported over a newer store must not regress a row. Same
+            // Recency: an OLDER CATALOG imported over a newer store must not regress a row. Same
             // content key and an older lastModified than the store holds -> skip, count stale, touch nothing. An exact verb already
             // chose its result (a merge uses source order), so file mtime cannot override that explicit choice.
             //
-            // The catalog-import path ONLY (2026-11-30). It used to run on every arrival, so a SCAN's fresh measurement was
-            // judged by a rule about catalogs: a location whose stored mtime had run ahead of its file was permanently
-            // unanalyzable — the extractor ran every scan and the store dropped the result, so the chromaFold marker never
-            // landed and --refresh-chroma selected the track again, forever. A measurement is not an older catalog. The
-            // audio was just read, and the file's mtime says nothing about whether what we measured from it is current.
+            // The catalog-import path ONLY, never a scan's arrival: a measurement is not an older catalog. The audio was just
+            // read, and the file's mtime says nothing about whether what was measured from it is current. Judged by this rule, a
+            // location whose stored mtime is ahead of its file could never be analyzed: the extractor would run on every scan and
+            // the store would drop the result, so the chromaFold marker would never land and --refresh-chroma would select the
+            // track again, forever.
             bool plainCatalogImport = string.Equals(producerKey, "import", StringComparison.Ordinal)
                 && !ExactArrival && !source.StartsWith(ScanCachePrefix, StringComparison.Ordinal);
             if (plainCatalogImport && existingLoc != null)
@@ -639,7 +637,7 @@ namespace Truedat.Store
                 }
             }
 
-            // Review-focus 1: same sha, different audio props -> one entity, both locations, a conflict row.
+            // Same sha, different audio props -> one entity, both locations, a conflict row.
             if (isNewLocation && res.How == ResolveHow.MatchedHash && entry.FingerprintV1 != null)
             {
                 var other = dal.FeatureProps(res.EntityId, rf.Value.Id, canon);
@@ -657,7 +655,7 @@ namespace Truedat.Store
             long loc = dal.UpsertLocation(res.EntityId, rf.Value.Id, rel, canon, key, entry.LastModified.ToString("o"), now);
             r.Locations++; if (isNewLocation) r.LocationsNew++;
             bool locationChanged = isNewLocation || !Nullable.Equals(dal.LocationVisible(loc), locBefore);
-            if (locationChanged) r.VisibleChanges++;   // T07: the location is part of what an export shows
+            if (locationChanged) r.VisibleChanges++;   // The location is part of what an export shows
             // A scan records one run per analysed entry (the observation: who measured, how long, on which copy);
             // an import shares one run for the whole catalog.
             long runId = runPerEntry
@@ -676,15 +674,15 @@ namespace Truedat.Store
             else if (locBefore != null && (replaceCopy || !SameInstant(locBefore.Value.Modified, entry.LastModified)) && CopyChange.TagsOutdated(dal, loc)) copyChanged = true;
             if (copyChanged) CopyChange.Changed(dal, loc, wrote.Content ? res.EntityId : null);   // v7: the copy's change number
             if (entry.Chromaprint != null) ChromaprintStore.Write(dal, contentKey, contentKeyKind, runId, entry.Chromaprint);   // the fingerprint fpcalc gave this run
-            // T19: the verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).
+            // The verdict projection, from the rows AS STORED, for every copy of this media (a content change re-derives them all).
             // Only when an input moved: the verdict reads the stored content, the copy and its path, and nothing else. A change of the
-            // verdict rules themselves re-derives the whole table at open (VerdictStore.EnsureCurrent). Unchanged entries were most of an
-            // import's time: each re-read its whole stored row and recomputed an identical verdict.
+            // verdict rules themselves re-derives the whole table at open (VerdictStore.EnsureCurrent). For an unchanged entry it
+            // would re-read the whole stored row to compute an identical verdict, which would be most of an import's time.
             // A changed description moves every copy's verdict; a change to this copy alone moves only its own.
             if (wrote.Content) VerdictStore.DeriveForEntity(dal, res.EntityId, now);
             else if (copyChanged || locationChanged || replaceCopy) VerdictStore.DeriveForLocation(dal, loc, now);
 
-            // S2 C-A: the extractor's aggregate output, kept once per content key as a compressed file beside the store.
+            // The extractor's aggregate output, kept once per content key as a compressed file beside the store.
             if (pendingArtifact != null && storeDir != null)
             {
                 // The row is written in this transaction; the pending file is MOVED only after the commit (ArtifactStore.Finish, by the batch loop).
@@ -696,17 +694,17 @@ namespace Truedat.Store
                 else ArtifactStore.Finish(new List<(string, string)> { (pendingArtifact, Path.Combine(storeDir, a.RelPath)) });
             }
 
-            // S2 C4: the edges producer's result for this entry — its own run row (who folded, how long: fold + PCM), and the
+            // The edges producer's result for this entry — its own run row (who folded, how long: fold + PCM), and the
             // packed rows under the entry's content key when it folded. A failed fold is a failed run naming the reason and
-            // nothing else (constraint 2: no partial row); the catalog entry above is unaffected either way.
+            // nothing else (no partial row); the catalog entry above is unaffected either way.
             if (edges != null)
             {
-                // A lost spill is a store-side loss: its failed run is marked 'spill-lost' so the refresh gate still lists the track (TDA N1).
-                if (WriteEdges(dal, res.EntityId, contentKey, sha != null ? kind : "entity", sha, loc, edges, source, now, key, spillLost ? ScanSink.SpillLostComponent : "edges", r)) { r.Edges++; r.VisibleChanges++; } else { r.EdgesFailed++; Program.ForgetFreshEdges(sha); }   // not done after all (review #20)
+                // A lost spill is a store-side loss: its failed run is marked 'spill-lost' so the refresh gate still lists the track.
+                if (WriteEdges(dal, res.EntityId, contentKey, sha != null ? kind : "entity", sha, loc, edges, source, now, key, spillLost ? ScanSink.SpillLostComponent : "edges", r)) { r.Edges++; r.VisibleChanges++; } else { r.EdgesFailed++; Program.ForgetFreshEdges(sha); }   // not done after all
             }
         }
 
-        /// <summary>S2 C4/C5 — one edges result for one entity: the 'edges' run row (outcome, fold + PCM ms, the reason on failure)
+        /// <summary>One edges result for one entity: the 'edges' run row (outcome, fold + PCM ms, the reason on failure)
         /// and, when it folded, the packed rows under the content key. Shared by the scan sink and the --work drain so the two
         /// cannot record the same event differently. Returns true when rows were written.</summary>
         internal static bool WriteEdges(StoreDal dal, string entityId, string contentKey, string contentKeyKind, string? sha, long? locationId,
@@ -717,19 +715,19 @@ namespace Truedat.Store
             long edgesRun = dal.InsertRun(global::Truedat.Edges.EdgeStore.ProducerKey, edges.ProducerVersion, entityId, sha, sha != null ? contentKeyKind : null, locationId, now,
                 edges.FoldMs + edges.PcmMs, Environment.MachineName, VersionInfo.Display, failed ? "failed" : "ok", failed ? failedComponent : null, null, failed ? edges.Head.Error : null, source);
             if (failed) { StoreLog.Warn($"edges: fold failed for {displayPath}: {edges.Head.Error}"); return false; }
-            // Sticky per MEDIA (TDA F8): a media that holds arrays under any of its content hashes keeps capturing at the current one, so a key
+            // Sticky per MEDIA: a media that holds arrays under any of its content hashes keeps capturing at the current one, so a key
             // move does not drop to the default row. Otherwise the scan's flag decides (Write's own per-content sticky still applies).
             bool media = global::Truedat.Edges.EdgeStore.MediaHoldsArrays(dal, entityId);
             global::Truedat.Edges.EdgeStore.Write(dal, contentKey, contentKeyKind, edgesRun, edges, media ? true : (bool?)null, out int arrayRows, out int pruned);
             if (r != null) r.SupersededPruned += pruned;
-            // Keeper 099/109: with the flag OFF, edge rows THIS write stored with arrays can only be the sticky rule's (the track already
+            // With the flag OFF, edge rows THIS write stored with arrays can only be the sticky rule's (the track already
             // held them) — the record's capture.stickyRowsRefreshed. Counted from what Write wrote, never from what the table holds: an
             // 'unavailable' fold writes no edge row and must count 0.
             if (r != null && !global::Truedat.Edges.EdgeStore.CaptureArraysDefault) r.StickyRowsRefreshed += arrayRows;
             return true;
         }
 
-        /// <summary>S2 C2 — observation integrity. The media's description is written once; afterwards an arriving value that
+        /// <summary>Observation integrity. The media's description is written once; afterwards an arriving value that
         /// differs BEYOND run-to-run noise under the SAME producer/version is a <c>value-drift</c> conflict (field, both values,
         /// both runs) and the stored description is left alone — that disagreement is the only part of an observation history
         /// that ever carried information. A different producer/version replaces the description (the old run stays as history).
@@ -755,11 +753,11 @@ namespace Truedat.Store
             if (legacyAlias)
             {
                 // A superseded alias, not a key move: the store already describes this FLAC under its frame hash and the arrival carries
-                // the pre-2026-07-21 TagLib-region hash — a KNOWN-OLDER observation of the same media (the frame hash replaced the region
-                // hash on 2026-07-21, so whatever carries the old one predates whatever carries the new). The description and its run
-                // stand untouched; only the copy facts below are merged. Letting the arrival into the producer rules was not enough:
-                // against a scan's description the producers differ, nothing can order them, and the old values REPLACED the scan's
-                // (EV3 pre-tag review, H2). Its identity columns are the stored ones, so the alias itself never reads as a changed value.
+                // the TagLib-region hash of an older build — a KNOWN-OLDER observation of the same media (the frame hash replaced the
+                // region hash, so whatever carries the old one predates whatever carries the new). The description and its run
+                // stand untouched; only the copy facts below are merged. The producer rules cannot decide this:
+                // against a scan's description the producers differ, nothing can order them, and the old values would REPLACE the
+                // scan's. Its identity columns are the stored ones, so the alias itself never reads as a changed value.
                 contentKey = existing!.ContentKey; contentKeyKind = existing.ContentKeyKind;
                 for (int k = 0; k < TrackEntryMapper.ContentColumnCount; k++)
                 {
@@ -788,9 +786,9 @@ namespace Truedat.Store
             }
             else if (ExactArrival)
             {
-                // T06: a catalog-changing VERB's edit (strip, migrate, backfill, ...) is the new value of the description, exactly —
+                // A catalog-changing VERB's edit (strip, migrate, backfill, ...) is the new value of the description, exactly —
                 // a NULL arriving is a clear, not "not observed", and no noise rule applies. Equal rows write nothing.
-                // Except the list of fields not measured, which no catalog carries: it stays while the eleven values it describes do (S7-1).
+                // Except the list of fields not measured, which no catalog carries: it stays while the eleven values it describes do.
                 row = TrackEntryMapper.WithNotMeasuredFromStored(row, existing.Values);
                 bool anyDiffers = false;
                 for (int k = 0; k < TrackEntryMapper.ContentColumnCount && !anyDiffers; k++)
@@ -799,13 +797,13 @@ namespace Truedat.Store
             }
             else
             {
-                // Three classes per content column (review #4): a stored NULL gaining a value is a FILL (the signal was not
+                // Three classes per content column: a stored NULL gaining a value is a FILL (the signal was not
                 // measured before — ffmpeg absent, --no-bitusage — and is now); a value arriving as NULL is NOT OBSERVED and
                 // changes nothing; two values differing beyond noise are DRIFT.
-                // T01 (F2, I01): the noise tolerance is IMPORT-ONLY. A fresh measurement from the SAME producer/version is the
+                // The noise tolerance is IMPORT-ONLY. A fresh measurement from the SAME producer/version is the
                 // newest observation of the media: it REPLACES the description — exact values, its own run — and a beyond-noise
                 // old/new pair is kept as a RESOLVED value-drift record, so the history survives without the store ever holding
-                // the older value under the newer run (MB3: 3,143 rows did, stamped with the 2026-10-12 refresh). An import (a
+                // the older value under the newer run. An import (a
                 // catalog re-read, not a measurement) keeps the rules below: within noise writes nothing, beyond noise under the
                 // same producer is an OPEN drift with the stored description kept.
                 bool isImport = string.Equals(producerKey, "import", StringComparison.Ordinal);
@@ -825,22 +823,22 @@ namespace Truedat.Store
                 }
                 if (!isImport && sameProducer && (changed.Count > 0 || fills.Count > 0))
                 {
-                    // The row written is the arrival where it observed a value and the stored value where it did not (review
-                    // finding 1: a scan without ffmpeg must not erase bitUsage/HF measured earlier). Those retained columns ride
-                    // under the new run_id — provenance per column is not modelled; the resolved drift rows and the run table
-                    // keep the history (finding 6, documented, not hidden).
+                    // The row written is the arrival where it observed a value and the stored value where it did not
+                    // (a scan without ffmpeg must not erase bitUsage/HF measured earlier). Those retained columns ride
+                    // under the new run_id — provenance per column is not modeled; the resolved drift rows and the run table
+                    // keep the history.
                     dal.UpsertContent(entityId, contentKey, contentKeyKind, runId, TrackEntryMapper.WithStoredContentWhereUnobserved(row, existing.Values), now);
                     // History rows are for two measurements under the SAME rules that disagree. When the marker differs, the values
                     // differ because the rules did (a corrected grouping, more decimal places): that is not drift, the old value is
-                    // what the old rule produced, and a row per changed value per track — the marker's own change among them — was
-                    // about half a kilobyte a track on a full refresh. The run row records that the track was analyzed again.
+                    // what the old rule produced, and a row per changed value per track — the marker's own change among them — would
+                    // add about half a kilobyte a track on a full refresh. The run row records that the track was analyzed again.
                     bool rulesChanged = TrackEntryMapper.MarkerChanged(existing.Values, row);
                     if (!rulesChanged)
                         foreach (var k in drift)
                             dal.InsertDriftConflict(entityId, TrackEntryMapper.ContentColumnName(k),
                                 TrackEntryMapper.FormatContent(k, existing.Values[k]), TrackEntryMapper.FormatContent(k, TrackEntryMapper.ContentValue(row, k)),
                                 existing.RunId, runId, displayPath, now, state: "resolved");
-                    foreach (var k in changed) dal.CloseOpenDrift(entityId, TrackEntryMapper.ContentColumnName(k));   // finding 5: the question is answered
+                    foreach (var k in changed) dal.CloseOpenDrift(entityId, TrackEntryMapper.ContentColumnName(k));   // the question is answered
                     contentWritten = true; r.Remeasured++;
                     StoreLog.Info($"description remeasured on {displayPath} by {producerKey}@{producerVersion}: fresh values and run stored"
                         + (rulesChanged ? "; analyzed under newer rules, no history rows"
@@ -848,14 +846,13 @@ namespace Truedat.Store
                 }
                 else if (drift.Count > 0)
                 {
-                    // Review #5: a replacement has a direction. An arrival from an OLDER build of the same producer is drift
+                    // A replacement has a direction. An arrival from an OLDER build of the same producer is drift
                     // (the newer description stays); a newer or unorderable one replaces, and leaves a resolved trace.
                     bool olderArrival = !sameProducer && ArrivalIsOlder(existing.ProducerKey, existing.ProducerVersion, producerKey, producerVersion);
-                    // NOT gated on !isImport, deliberately (proven 2026-10-31): an import that SUPPLIES a value carries it, and
-                    // "supplied" includes an explicit zero or empty string (the operator's null rule, 2026-10-25 — only absent
-                    // and null never clear). Gating this branch on !isImport was tried and reverted: it made an import's
-                    // explicit 0/"" lose to a stored measurement, which MergeSafetySelfTest.OrdinaryImportAbsentScalars pins
-                    // ("Presence, not those defaults, decides what an ordinary import supplies"). The remeasure and confirm
+                    // NOT gated on !isImport, deliberately: an import that SUPPLIES a value carries it, and
+                    // "supplied" includes an explicit zero or empty string (only absent and null never clear).
+                    // Gated on !isImport, this branch would make an import's explicit 0/"" lose to a stored measurement;
+                    // MergeSafetySelfTest.OrdinaryImportAbsentScalars pins that it does not. The remeasure and confirm
                     // branches ARE gated on !isImport because they adopt values the arrival agreed with rather than supplied.
                     if (sameProducer || olderArrival)
                     {
@@ -868,13 +865,13 @@ namespace Truedat.Store
                     }
                     else
                     {
-                        // codex 2026-10-23 F4: the replacement wrote the raw row, so a column the arrival did not observe (bitUsage / HF from a
-                        // scan without ffmpeg) was wiped — while the same arrival agreeing within noise would have kept it. The unobserved
+                        // Never the raw row: that would wipe a column the arrival did not observe (bitUsage / HF from a
+                        // scan without ffmpeg), while the same arrival agreeing within noise would keep it. The unobserved
                         // rule is the remeasure's and the confirmation's; a replacement is no different.
                         dal.UpsertContent(entityId, contentKey, contentKeyKind, runId, TrackEntryMapper.WithStoredContentWhereUnobserved(row, existing.Values), now);
                         // The remeasure's rule above, for an analysis by a different extractor build: across a marker change the
-                        // values differ because the rules did, so there is no pair worth keeping — a refresh of a library first
-                        // analyzed with the earlier extractor wrote one row, and printed one warning, per track. The run row still
+                        // values differ because the rules did, so there is no pair worth keeping — on a refresh of a library first
+                        // analyzed with an earlier extractor it would be one row, and one warning, per track. The run row still
                         // records the analysis. An import is not an analysis and keeps its trace.
                         bool newerRules = !isImport && TrackEntryMapper.MarkerChanged(existing.Values, row);
                         if (!newerRules)
@@ -887,10 +884,10 @@ namespace Truedat.Store
                 }
                 else if (!isImport && !sameProducer && !ArrivalIsOlder(existing.ProducerKey, existing.ProducerVersion, producerKey, producerVersion))
                 {
-                    // Operator 2026-10-22 (provenance): a fresh measurement from a DIFFERENT producer that AGREES within noise CONFIRMS the
+                    // A fresh measurement from a DIFFERENT producer that AGREES within noise CONFIRMS the
                     // description — the fresh values and the measuring run take the row, exactly as a remeasure does, so a description a
-                    // catalog import seeded becomes the scan's once the scan has measured it (MB3: 6,147 of 7,538 still read import@1 after
-                    // the EV3 pass had measured every one). Agreement is not information: no conflict row. Columns the arrival did not
+                    // catalog import seeded becomes the scan's once the scan has measured it.
+                    // Agreement is not information: no conflict row. Columns the arrival did not
                     // observe keep their stored values (the remeasure rule).
                     dal.UpsertContent(entityId, contentKey, contentKeyKind, runId, TrackEntryMapper.WithStoredContentWhereUnobserved(row, existing.Values), now);
                     foreach (var k in changed) dal.CloseOpenDrift(entityId, TrackEntryMapper.ContentColumnName(k));
@@ -899,33 +896,32 @@ namespace Truedat.Store
                 }
                 if (!contentWritten && fills.Count > 0)
                 {
-                    // T01: a fill never re-stamps the row — the retained columns keep the run that measured them (existing.RunId);
+                    // A fill never re-stamps the row — the retained columns keep the run that measured them (existing.RunId);
                     // the filling run exists as its own run row, so nothing is lost by not moving the stamp.
                     dal.UpsertContent(entityId, contentKey, contentKeyKind, existing.RunId, TrackEntryMapper.WithStoredContentExcept(row, existing.Values, fills), now);
                     contentWritten = true;
-                    if (!drifted) r.Filled++;   // a drifting arrival that also fills is one entry, already counted as drift (review 2026-10-22 F1)
+                    if (!drifted) r.Filled++;   // a drifting arrival that also fills is one entry, already counted as drift
                     StoreLog.Info($"description filled on {displayPath}: {fills.Count} column(s) that were null now have values ({TrackEntryMapper.ContentColumnName(fills[0])}{(fills.Count > 1 ? ", …" : "")})");
                 }
             }
 
-            // Keeper 067: a merge, not a whole-row replace. A copy fact the arriving catalog did not carry keeps the stored value (a
-            // catalog without trackId — the export cut — wrote 0 over every stored id), and a value equal to the stored one at the
-            // writer's precision is the same observation (a 1-dp catalog duration downgraded the store's 6-dp one on any rewrite).
+            // A merge, not a whole-row replace. A copy fact the arriving catalog did not carry keeps the stored value (a
+            // catalog without trackId — the export cut — must not write 0 over every stored id), and a value equal to the stored one at the
+            // writer's precision is the same observation (a 1-dp catalog duration must not downgrade the store's 6-dp one).
             var existingCopy = replaceCopy ? null : dal.ReadCopyValues(locationId);
             if (replaceCopy) StoreLog.Debug($"copy content changed on {displayPath}: previous content supplies no copy facts");
-            bool catalogImport = string.Equals(producerKey, "import", StringComparison.Ordinal);   // a scan's arrival is a fresh measurement (keeper 070)
-            // D4 (execution review 2026-10-21): a legacy-hash alias is a KNOWN-OLDER observation — "newer wins" cannot apply to its copy
-            // facts either. It may fill a copy fact the store has no value for; it never replaces one (the older catalog's title and a
-            // fabricated head hash were going over the scan's).
+            bool catalogImport = string.Equals(producerKey, "import", StringComparison.Ordinal);   // a scan's arrival is a fresh measurement
+            // A legacy-hash alias is a KNOWN-OLDER observation — "newer wins" cannot apply to its copy
+            // facts either. It may fill a copy fact the store has no value for; it never replaces one (an older catalog's title or
+            // fabricated head hash must not go over the scan's).
             ulong? observedCopy = entry.CopyObserved;
             if (legacyAlias) observedCopy = (entry.CopyObserved ?? TrackEntryMapper.AllCopyObserved) & TrackEntryMapper.CopyMaskWhereNull(existingCopy);
-            // NULL is not present (operator 2026-10-25): no arrival's NULL clears a stored copy fact — not a scan's either. A scan without
+            // NULL is not present: no arrival's NULL clears a stored copy fact — not a scan's either. A scan without
             // --file-md5 never looked at the MD5, a scan with the SMFM reader off never looked at SMFM, and an XML without a genre says
             // nothing about the stored one. What DOES clear: a verb's exact edit (ExactArrival), a catalog import whose reader marked a
             // supplied empty string (parsing maps it to NULL, so the mask carries the fact that it was supplied), and the scan's explicit
-            // removals (CopyCleared — the whole-file MD5 a tag-only edit made stale, which must not come back on republish; 5b9b8f3 got
-            // that case by making every scan NULL clear, and every reviewer since found the NULLs it should not have cleared). A known-older
-            // legacy alias fills only, so it clears nothing.
+            // removals (CopyCleared — the whole-file MD5 a tag-only edit made stale, which must not come back on republish).
+            // A known-older legacy alias fills only, so it clears nothing.
             bool clearNull = ExactArrival || (catalogImport && !scanCacheHit && entry.CopyObserved.HasValue);
             ulong cleared = legacyAlias ? 0UL : entry.CopyCleared ?? 0UL;
             var copyRow = TrackEntryMapper.MergeCopy(existingCopy, row, observedCopy, catalogImport, out var copyDiff, clearNull: clearNull, cleared: cleared);
@@ -939,7 +935,7 @@ namespace Truedat.Store
             if (!contentWritten && !copyWritten && !drifted) r.Unchanged++;
             else
             {
-                r.VisibleChanges++;   // T07: a description, copy fact or drift record a reader can see
+                r.VisibleChanges++;   // A description, copy fact or drift record a reader can see
                 if (!contentWritten && !drifted) r.CopyOnly++;   // only copy facts moved (mtime, size, tags): its own bucket, never unnamed
             }
             return (contentWritten, contentWritten || copyWritten || drifted);
@@ -975,7 +971,7 @@ namespace Truedat.Store
                 var e = EntityForPath(dal, roots, mirror, row.Path, errorsCsv, now, r);
                 if (e == null) continue;
                 var started = Mtime(errorsCsv);
-                // Keyed on content, not the CSV's mtime: every scan rewrites the file (review #5).
+                // Keyed on content, not the CSV's mtime: every scan rewrites the file.
                 if (dal.RunExistsContent("essentia", e, "failed", errorsCsv, row.Error, row.FailedComponents)) continue;
                 if (errorsElsewhere != null && dal.RunExistsContent("essentia", e, "failed", errorsElsewhere, row.Error, row.FailedComponents)) continue;
                 dal.InsertRun("essentia", "unknown", e, null, null, null, started, null, null, null, "failed", row.FailedComponents, null, row.Error, errorsCsv);
@@ -1033,7 +1029,7 @@ namespace Truedat.Store
             foreach (var receipt in global::Truedat.WorkFolder.Files(dir, "*-verify*.receipt.json"))
             {
                 var started = Mtime(receipt);
-                var contentSha = FileSha256(receipt);   // the receipt's identity is its content, carried in tool_version (review #5)
+                var contentSha = FileSha256(receipt);   // the receipt's identity is its content, carried in tool_version
                 if (dal.RunExistsBySourceVersion("verify", receipt, contentSha)) continue;
                 var receiptElsewhere = Moved(receipt);
                 if (receiptElsewhere != null && dal.RunExistsBySourceVersion("verify", receiptElsewhere, contentSha)) continue;
@@ -1048,12 +1044,12 @@ namespace Truedat.Store
         {
             var rf = RootFor(roots, path);
             // Stream URLs and files outside the library land in the skip ledger by design; they are
-            // counted here (and in the result JSON), not warned one by one — 1,980 of them on X:\Library.
+            // counted here (and in the result JSON), not warned one by one: a library can have thousands.
             if (rf == null) { r.LedgerUnrooted++; StoreLog.Debug($"ledger path under no root, not imported: {path}"); return null; }
             if (!CanonicalPath.IsStorable(path)) { StoreLog.Warn($"its name is not text, not recorded: {path}"); return null; }
             CanonicalPath.Split(rf.Value.Path, path, out var rel, out var canon);
-            // A path the catalog already holds keeps its location untouched (review #1: the ledger upsert
-            // nulled a cataloged entry's lastModified and broke the round-trip gate).
+            // A path the catalog already holds keeps its location untouched (a ledger row carries no
+            // lastModified, and an upsert from it would null the cataloged entry's).
             if (dal.FindLocation(rf.Value.Id, canon, out var existingEntity) != null) return existingEntity;
             var res = EntityResolver.Resolve(dal, null, FacetKinds.ShaFrames, rf.Value.Id, canon, source, now, matchPathAcrossRoots: mirror);
             dal.UpsertLocation(res.EntityId, rf.Value.Id, rel, canon, path, null, now);
@@ -1069,11 +1065,11 @@ namespace Truedat.Store
 
         /// <summary>The prevention half of <see cref="StoreDal.FoldNestedRoots"/>, in the caller's transaction, right after a root is
         /// minted: a new root may contain one the store already had, or sit inside one. Folding there means no commit ever leaves
-        /// nested primaries (they made every later publication refuse), and this import is routed through the surviving roots.</summary>
+        /// nested primaries (a later publication would refuse them), and this import is routed through the surviving roots.</summary>
         /// <summary>Root registration for a write, in its own transaction. When the roots it registers leave none to fold, it commits.
         /// A fold DELETES the losing duplicate location's copy and verdict, so it never runs without a backup: the registration rolls
         /// back, the store is copied beside itself (VACUUM INTO, outside any transaction, as the open-time repair does), and the
-        /// registration runs again with the fold (review 2026-10-25 R1: registering a root must never cost data unrecoverably).</summary>
+        /// registration runs again with the fold (registering a root must never cost data unrecoverably).</summary>
         static List<(string Path, long Id)> RegisterRoots(SqliteDb db, StoreDal dal, string now, Func<List<(string Path, long Id)>> register)
         {
             using (var tx = db.BeginTransaction())
@@ -1118,7 +1114,7 @@ namespace Truedat.Store
 
         /// <summary>The import's fail-safe as one call: hash the catalog (single file or every part) and pin it beside itself. The
         /// seeding scan calls this BEFORE it imports, so a pin that cannot be written refuses the scan while the catalog is still
-        /// untouched (codex 2026-10-25 N2: a failed pin used to fall through to a scan without a store, which then rewrote the
+        /// untouched (going on without a store would rewrite the
         /// unprotected file). Null when there is no catalog file on disk; throws <see cref="CatalogPinException"/> on any failure.</summary>
         internal static string? PinCatalog(string catalog)
         {

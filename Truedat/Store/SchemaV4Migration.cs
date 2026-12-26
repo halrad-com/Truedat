@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Truedat.Store
 {
-    /// <summary>Data step of the v3 → v4 migration (store v3 sprint, T05 + T19), run by <see cref="SchemaMigrator"/> right after v4.sql inside
+    /// <summary>Data step of the v3 → v4 migration, run by <see cref="SchemaMigrator"/> right after v4.sql inside
     /// the same transaction (the v3 file was backed up with VACUUM INTO first). Every packed <c>edge.row</c> value row is unpacked and written
     /// into the typed <c>edge</c> table WITH its blob as the row's arrays — a v3 store captured the arrays, and capture is sticky per track, so
     /// nothing a store held is dropped by the upgrade. Then the packed rows are deleted and the head-tail vector rows gain their dtype. A blob

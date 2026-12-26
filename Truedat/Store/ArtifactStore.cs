@@ -7,13 +7,12 @@ using System.Text;
 
 namespace Truedat.Store
 {
-    /// <summary>S2 C-A — the aggregate artifact. The extractor's main output (every descriptor's mean, var, median,
-    /// min, max, dmean, dvar, the covariances, the full HPCP, the histograms — ~93 KB of JSON per track) was deleted at
-    /// parse; every feature wave since July was a multi-day rescan to read numbers that file already held. It is now
-    /// kept, DEFLATE-compressed, as a content-addressed FILE beside the store (never a blob): one per content key
-    /// however many copies hold it, so any later field that is a selection or fold of the aggregate is a re-fold,
-    /// never a rescan. Layout: &lt;store dir&gt;\artifacts\&lt;2&gt;\&lt;key&gt;.main.json.z; pending stash under
-    /// artifacts\pending\ until the scan's flush knows the content key.</summary>
+    /// <summary>The aggregate artifact: the extractor's main output (every descriptor's mean, var, median, min, max,
+    /// dmean, dvar, the covariances, the full HPCP, the histograms), kept DEFLATE-compressed as a content-addressed
+    /// FILE beside the store (never a blob): one per content key however many copies hold it, so any later field that
+    /// is a selection or fold of the aggregate is a re-fold, never a rescan. Layout:
+    /// &lt;store dir&gt;\artifacts\&lt;2&gt;\&lt;key&gt;.main.json.z; pending stash under artifacts\pending\ until the
+    /// scan's flush knows the content key.</summary>
     internal static class ArtifactStore
     {
         internal const string MainKind = "main";
@@ -23,10 +22,9 @@ namespace Truedat.Store
 
         /// <summary>Where the TRANSIENT spill lives: written during a scan, consumed by the flush that commits its rows,
         /// deleted after. It is truedat's own working data, so it does not belong in the store's folder beside the
-        /// library (operator, 2026-10-18: "lets not put artifacts in the store folder… it should be in the stage folder
-        /// really, thats all just transient data"). The scan sets this to the stage directory — already probed writable
+        /// library. The scan sets this to the stage directory — already probed writable
         /// at startup, already swept for orphans, and already relocatable with <c>--stage-dir</c>. Null (the self-tests,
-        /// and any path that resolves no stage dir) keeps the old place beside the store.</summary>
+        /// and any path that resolves no stage dir) means the place beside the store.</summary>
         internal static string? WorkRoot;
 
         internal static string PendingDir(string storeDir)
@@ -52,7 +50,7 @@ namespace Truedat.Store
 
         /// <summary>Relative path (under the store dir) of the committed artifact for a content key under an extractor build:
         /// <c>artifacts\&lt;build&gt;\&lt;2&gt;\&lt;key&gt;.main.json.z</c>. The build is in the path because the artifact IS the
-        /// build's output (review #1: one file per content key would have labelled .4 bytes as .5). Both components are
+        /// build's output (with one file per content key, one build's bytes would be labeled as another's). Both components are
         /// validated to the shapes the store itself mints, so no key can escape <c>artifacts\</c>.</summary>
         internal static string RelativePathFor(string contentKey, string build)
         {
@@ -64,7 +62,7 @@ namespace Truedat.Store
         }
 
         /// <summary>The artifact row's facts for a pending file — relative path, bytes, sha256 and whether the destination is new —
-        /// WITHOUT touching the file (keeper 006 / TDA rule: nothing moves before the transaction that references it commits). The
+        /// WITHOUT touching the file (nothing moves before the transaction that references it commits). The
         /// bytes and hash are the committed file's when one already exists for the key (same audio, same build: stored once), else
         /// the pending file's, which <see cref="Finish"/> will move into place after the commit.</summary>
         internal static (string RelPath, long Bytes, string Sha256, bool Created) Plan(string storeDir, string pendingPath, string contentKey, string build)
@@ -83,8 +81,8 @@ namespace Truedat.Store
 
         /// <summary>After the commit: move each planned pending file to its content-addressed place, or discard the pending copy when the
         /// destination already exists. A failed move is logged, not thrown (the commit cannot be undone here); a crash between the commit and
-        /// this call leaves a row whose file is still pending, and nothing reconciles that today — see ISSUES I15 before re-enabling artifact
-        /// capture (no production producer since b9b27ec).</summary>
+        /// this call leaves a row whose file is still pending, and nothing reconciles that: a producer that captures artifacts needs
+        /// that reconciliation first.</summary>
         internal static void Finish(List<(string Pending, string Full)> planned)
         {
             foreach (var (pending, full) in planned)
@@ -129,8 +127,7 @@ namespace Truedat.Store
             if (!string.Equals(legacy, PendingDir(storeDir), StringComparison.OrdinalIgnoreCase))
             {
                 n += SweepOne(legacy, olderThan);
-                // Operator 2026-10-22: once the legacy place is empty it goes — the empty directory from 2026-10-18 sat in every upgraded
-                // instance. The artifacts parent goes with it when nothing else is in it (no producer writes there since b9b27ec).
+                // Once the legacy place is empty it goes. The artifacts parent goes with it when nothing else is in it.
                 TryRemoveEmptyDir(legacy);
                 TryRemoveEmptyDir(ArtifactsDir(storeDir));
             }

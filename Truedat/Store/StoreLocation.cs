@@ -3,11 +3,11 @@ using System.IO;
 
 namespace Truedat.Store
 {
-    /// <summary>Where a store lives when nobody names one (S2 C0, operator rulings 2026-10-11): the store
+    /// <summary>Where a store lives when nobody names one: the store
     /// file is LOCAL. Default = <c>truedat.db</c> beside the catalog when that folder is on a local volume;
     /// when the catalog folder is a network location, a local per-library path instead
     /// (<c>%LOCALAPPDATA%\truedat\&lt;library-id&gt;\truedat.db</c>); <c>--store-dir</c> (settable, a
-    /// directory — a knob, not a target) relocates that per-library layout to another local directory.
+    /// directory) relocates that per-library layout to another local directory.
     /// An explicit <c>--store</c> always wins, network or not; a network store is allowed, warned about
     /// at open, and opened with exclusive locking (see <see cref="OpenStore"/>).</summary>
     internal static class StoreLocation

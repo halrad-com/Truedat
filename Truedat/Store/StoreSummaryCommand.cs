@@ -64,7 +64,7 @@ namespace Truedat.Store
         /// A refit on the hub side moves these numbers; <see cref="ModelTag"/> is what makes that visible rather than
         /// silent, and an override file beside the hub's data wins when one exists.
         ///
-        /// <para>Generated from the model, never typed: see docs/plans/2026-11-10-store-summary-script-plan.md.</para></summary>
+        /// <para>Generated from the model, never typed.</para></summary>
         internal const string ModelTag = "the hub's default mood model, v3, trained 2026-10-21";
 
         internal static readonly Feat[] ModelScale =
@@ -137,7 +137,7 @@ namespace Truedat.Store
                 catch (SqliteException ex)
                 {
                     // One sentence, and the remedy that matches the actual failure: a locked store and a store this
-                    // report cannot read are different problems and used to print the same (wrong) hint.
+                    // report cannot read are different problems, and one hint for both would be wrong for one of them.
                     Console.Error.WriteLine("Error: the store could not be read.");
                     Console.Error.WriteLine("  " + FirstLine(ex.Message));
                     if (ex.ResultCode == 5 || ex.ResultCode == 6)
@@ -347,13 +347,13 @@ namespace Truedat.Store
         // ---------------------------------------------------------------- whole-track sound
 
         /// <summary>Whole-track chroma between tracks, from every track that carries a key and a chroma vector — edge
-        /// windows or not. It used to be read off the join section's pairs, which only exist for tracks a scan has
-        /// folded AND whose two window keys EDMA decided; on a library still filling its edges that was a small and
-        /// unrepresentative part, for a measurement that never needed an edge.
+        /// windows or not. Not from the join section's pairs, which only exist for tracks a scan has
+        /// folded AND whose two window keys EDMA decided: on a library still filling its edges that is a small and
+        /// unrepresentative part, for a measurement that needs no edge.
         ///
-        /// <para>The self-check is a RELATIONSHIP, not a figure. An earlier wording quoted the two means measured on
-        /// two libraries as what a healthy store reads; a healthy library need not sit on them, and the chroma
-        /// grouping fix moves them again. What must hold everywhere is that pairs sharing a key sit clearly closer
+        /// <para>The self-check is a RELATIONSHIP, not a figure. No mean is quoted as what a healthy store reads:
+        /// a healthy library need not sit on it, and a change of the chroma
+        /// grouping moves it. What must hold everywhere is that pairs sharing a key sit clearly closer
         /// than pairs that do not.</para>
         ///
         /// <para>The last row is the hub's own rank (<see cref="StoreSummary.CloserThanPercent"/>) applied to the
@@ -468,8 +468,7 @@ namespace Truedat.Store
                     "zero, which is the only case the hub acts on at all.");
 
             // Two RULES compared on one yardstick: pick the next track by key, or by the whole-track chroma vector.
-            // It says nothing about what edge capture is worth, and the earlier framing of it as the number the
-            // edges decision turns on was wrong (operator, 2026-11-10, relayed by restfulbee:architect): a join also
+            // It says nothing about what edge capture is worth: a join also
             // carries tempo, brightness, tension and loudness, and none of those is in this row. The question it
             // does answer is how joining by sound compares with joining by key — better, different, or worse.
             GapClosed(usable, rnd, o);
@@ -490,8 +489,8 @@ namespace Truedat.Store
         /// <para>A reason: how well whole-track chroma distance tracks the distance actually at the join. It is the
         /// answer to "why does a whole-track vector beat a window key".</para>
         ///
-        /// <para>The whole-track self-check lived here once. It needs no edge window, so it moved to
-        /// <see cref="WholeTrackSound"/>, where it reads every track and not only the folded ones.</para>
+        /// <para>The whole-track self-check is not here: it needs no edge window, so
+        /// <see cref="WholeTrackSound"/> makes it, over every track and not only the folded ones.</para>
         ///
         /// <para>Deliberately NOT here: head-against-head or tail-against-tail (no join is ever made of those, so the
         /// number informs nothing), window-against-whole-track for the same track (an edge-quality question, not one
@@ -838,7 +837,7 @@ namespace Truedat.Store
         static string Pct(int k, int n) => n == 0 ? "n/a" : $"{100.0 * k / n:0.0}%";
         static string F(double v, int dp) => double.IsNaN(v) ? "n/a" : v.ToString("F" + dp.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
         /// <summary>A sigma to one place with its sign, and zero with none. The sign is taken AFTER rounding: a value
-        /// just under zero used to print "0.0" beside an exact zero's "+0.0" in the same column.</summary>
+        /// just under zero would otherwise print "0.0" beside an exact zero's "+0.0" in the same column.</summary>
         internal static string Sig(double v)
         {
             if (double.IsNaN(v) || double.IsInfinity(v)) return "n/a";

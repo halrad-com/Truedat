@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Truedat.Store
 {
-    /// <summary>store-v3 T19 — the catalog's <c>truedat</c> block, projected into the store (schema v4 <c>verdict</c> table) so a reader of
+    /// <summary>The catalog's <c>truedat</c> block, projected into the store (schema v4 <c>verdict</c> table) so a reader of
     /// the store sees exactly what the exported catalog says. The verdict is computed at catalog WRITE time and never persisted by the
     /// catalog (threshold changes ship without a rescan); here it is a DERIVED table, written by truedat's own
     /// <see cref="Program.ComputeTruedatVerdict"/> from the rows AS STORED (rebuilt through the mapper after the merge, never from an
@@ -37,7 +37,7 @@ namespace Truedat.Store
 
         /// <summary>Re-derive one copy: what a change to that copy alone needs. A copy's verdict reads its media's description and its
         /// own facts, never another copy's, so a copy-only change touches no other row. Re-deriving every copy of the media on each
-        /// copy's import made importing k copies of one audio cost k*k/2 derives (a library of identical files: minutes per thousand).</summary>
+        /// copy's import would make importing k copies of one audio cost k*k/2 derives.</summary>
         internal static void DeriveForLocation(StoreDal dal, long locationId, string nowUtc)
         {
             var rows = dal.ReadEntriesForLocation(locationId);
@@ -68,7 +68,7 @@ namespace Truedat.Store
             {
                 long before = dal.ScalarLong("SELECT count(*) FROM verdict;");
                 rows = DeriveAll(dal, nowUtc);
-                // T07: re-deriving under a changed tag rewrites every row a reader sees (the method column at least); over an empty
+                // Re-deriving under a changed tag rewrites every row a reader sees (the method column at least); over an empty
                 // table with nothing derived it changed nothing a consumer can see, so it is no mutation.
                 if (before > 0 || rows > 0) dal.AdvanceGeneration();
                 tx.Complete();
@@ -87,7 +87,7 @@ namespace Truedat.Store
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET hires_genuine = excluded.hires_genuine, hires_confidence = excluded.hires_confidence, " +
                 "lossy_transcode_likely = excluded.lossy_transcode_likely, lossy_confidence = excluded.lossy_confidence, speech_likely = excluded.speech_likely, speech_confidence = excluded.speech_confidence, " +
                 "method = excluded.method, speech_method = excluded.speech_method, prov = excluded.prov, content = excluded.content, updated_utc = excluded.updated_utc " +
-                // TDA F3: an equal re-derive writes nothing — updated_utc means "last change", and a no-op import is no mutation (T06).
+                // An equal re-derive writes nothing — updated_utc means "last change", and a no-op import is no mutation.
                 "WHERE hires_genuine IS NOT excluded.hires_genuine OR hires_confidence IS NOT excluded.hires_confidence OR lossy_transcode_likely IS NOT excluded.lossy_transcode_likely " +
                 "OR lossy_confidence IS NOT excluded.lossy_confidence OR speech_likely IS NOT excluded.speech_likely OR speech_confidence IS NOT excluded.speech_confidence " +
                 "OR method IS NOT excluded.method OR speech_method IS NOT excluded.speech_method OR prov IS NOT excluded.prov OR content IS NOT excluded.content;",

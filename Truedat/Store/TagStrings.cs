@@ -41,7 +41,7 @@ namespace Truedat.Store
 
         /// <summary>store_meta key: set when tag rows were removed or replaced (the writers' Forget), in the same transaction, so a string
         /// may now be unused; cleared by a reclaim that succeeds. It lives in the store, not in the process: an autoscan's per-file run
-        /// replaces tags and leaves the reclaim to the next library scan, and that scan may change no tags itself (review 2026-12-10 F2).</summary>
+        /// replaces tags and leaves the reclaim to the next library scan, and that scan may change no tags itself.</summary>
         internal const string ReclaimPendingKey = "tag_str.reclaim_pending";
 
         internal static void MarkReclaimPending(StoreDal dal) => dal.ExecBound("INSERT OR REPLACE INTO store_meta(key, value) VALUES (?, '1');", ReclaimPendingKey);
@@ -62,8 +62,8 @@ namespace Truedat.Store
             return r;
         }
 
-        /// <summary>Removes the strings no row names any more (review 2026-12-11, finding 2: a replaced or removed capture left its
-        /// strings for good, a lyrics file's name among them). Maintenance, outside the per-copy writes: run at the end of a library
+        /// <summary>Removes the strings no row names any more (a replaced or removed capture leaves its
+        /// strings behind, a lyrics file's name among them). Maintenance, outside the per-copy writes: run at the end of a library
         /// or --folder scan, before the compaction. One transaction, foreign keys off for the delete (tag_str's referrers have no
         /// index on most of their string columns, so each removed string would read every tag row) and checked by hand before it
         /// commits: a row naming a string that is gone rolls everything back. Returns how many were removed.</summary>

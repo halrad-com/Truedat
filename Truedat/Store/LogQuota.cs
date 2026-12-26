@@ -18,8 +18,7 @@ namespace Truedat.Store
     }
 
     /// <summary>
-    /// A size cap on the store's log (operator 2026-12-13: "im less concerned with count as i am with size"; "200MB was my
-    /// default gut"). The log grows only when files are analysed again - one line per file per tool per pass - so a library
+    /// A size cap on the store's log. The log grows only when files are analyzed again - one line per file per tool per pass - so a library
     /// rescanned six times carries six lines a file where one is current.
     ///
     /// Eviction is oldest first, and two kinds of line are never evicted: the NEWEST line per file per tool, which is the
@@ -28,8 +27,7 @@ namespace Truedat.Store
     /// wrote this value".
     ///
     /// An evicted line's pointers are set to NULL - the row records no run - rather than re-pointed at a surviving line,
-    /// which would make the store claim a run wrote values it never touched. Every pointer column is nullable already, so
-    /// there is no schema change in any of this.
+    /// which would make the store claim a run wrote values it never touched. Every pointer column is nullable.
     /// </summary>
     internal static class LogQuota
     {

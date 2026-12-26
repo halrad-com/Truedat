@@ -2,11 +2,11 @@ using System;
 
 namespace Truedat.Store
 {
-    /// <summary>The store's own machine id (spec §3, G8): minted on first open and kept IN the store,
+    /// <summary>The store's own machine id: minted on first open and kept IN the store,
     /// with the hostname beside it. Opened on another host it says so instead of silently becoming
     /// that machine — a copied store must not impersonate its source. The first write that adopts it
     /// (<see cref="ForWrites"/>: <c>--machine-adopt</c>, or a scan) makes the store THIS computer's for
-    /// good, so a library carried to another computer is asked about at most once (2026-11-29).</summary>
+    /// good, so a library carried to another computer is asked about at most once.</summary>
     internal sealed class MachineIdentity
     {
         /// <summary>The machine the store calls home: the one that created it, or the one that last adopted it.</summary>
@@ -46,12 +46,12 @@ namespace Truedat.Store
         /// <summary>The machine id writes must be recorded under. On the store's home host that is the store's
         /// own id. On another host it is a refusal unless <paramref name="adopt"/> (<c>--machine-adopt</c>; a scan
         /// passes it itself), and adopting means finding or MINTING a machine row for the current host — never
-        /// writing the current host's roots under the creating machine's id (review #2: that collapsed two
+        /// writing the current host's roots under the creating machine's id (that would collapse two
         /// machines' folders of the same name into one root) — and then making the store this host's HOME: the
         /// store's recorded id and host become this computer's, and the library's own (primary) folders are
-        /// recorded under it. Before 2026-11-29 the adoption was not remembered: the store went on naming the first
-        /// computer, and every later --fixup --remap or --store-import refused again without the flag, although a
-        /// plain scan wrote to it regardless. A mirror or endpoint folder is one computer's view and stays with the
+        /// recorded under it. The adoption is remembered, so a later --fixup --remap or --store-import needs no flag:
+        /// a store that goes on naming the first computer would refuse them, although a
+        /// plain scan writes to it regardless. A mirror or endpoint folder is one computer's view and stays with the
         /// computer that registered it. Where the store was first made is kept (<c>first_created_by_host</c>).</summary>
         /// <summary>The refusal of <see cref="ForWrites"/> without its writes: throws when this is not the store's home and
         /// <paramref name="adopt"/> is false, and changes nothing either way. For a command that copies the store before it

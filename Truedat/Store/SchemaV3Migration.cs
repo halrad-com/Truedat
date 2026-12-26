@@ -2,15 +2,15 @@ using System;
 
 namespace Truedat.Store
 {
-    /// <summary>Data step of the v2 → v3 migration (store v3 sprint, T04b), run by <see cref="SchemaMigrator"/> right after
+    /// <summary>Data step of the v2 → v3 migration, run by <see cref="SchemaMigrator"/> right after
     /// v3.sql inside the same transaction: every track_content / track_copy row is read in the v2 representation (REAL,
     /// float64 blobs) and written in the v3 one (scaled INTEGER, int32 blobs, the sparse histogram) through the mapper, so
     /// the conversion is the one the scan itself uses; then the v2 tables are dropped and the typed tables renamed into
-    /// place. Values are preserved exactly (V15): a v2 REAL that had already been rounded to the field's decimal places is
-    /// the same decimal the scaled integer holds; a v2 value that still carried six-figure or float noise is canonicalised to
-    /// the declared precision — NO: such a value makes the migration REFUSE and roll back, naming the columns (LastCanonicalisationNote); the
-    /// governing text promises that no retained value is lost, so the store stays v2 until the operator decides (keeper, T04 gate). Stale measurements and
-    /// Sig6-rounded values are NOT reconstructed here; only a fresh scan (T01) replaces them.
+    /// place. Values are preserved exactly: a v2 REAL already rounded to the field's decimal places is
+    /// the same decimal the scaled integer holds; a v2 value that still carries more digits than
+    /// the declared precision makes the migration REFUSE and roll back, naming the columns (LastCanonicalisationNote): no
+    /// retained value may be lost, so the store stays v2 until the operator decides. Stale measurements and
+    /// Sig6-rounded values are NOT reconstructed here; only a fresh scan replaces them.
     ///
     /// Row counts are checked before the drop; a mismatch throws and the transaction rolls back whole, leaving the v2 store
     /// (and its backup, written before the transaction) untouched.</summary>
@@ -21,7 +21,7 @@ namespace Truedat.Store
 
         /// <summary>Why the last migration REFUSED, when it did: v2 values that carry more digits than the store's precision for
         /// their field, per column with counts. The typed column cannot hold them exactly, and no retained value may be lost, so
-        /// the migration throws before dropping anything and the store stays v2 (keeper, T04 preservation gate). Null after a
+        /// the migration throws before dropping anything and the store stays v2. Null after a
         /// migration that preserved everything. Real v2 stores never trip it (see RunDataStep).</summary>
         internal static string? LastCanonicalisationNote;
         internal static long LastRefusedValues;
@@ -80,7 +80,7 @@ namespace Truedat.Store
                 }
                 if (movedContent != contentRows || movedCopy != copyRows)
                     throw new StoreException($"v3 migration: {contentRows} descriptions / {copyRows} copies in v2 but {movedContent} / {movedCopy} moved; nothing was committed.");
-                // PRESERVATION GATE (keeper, T04; operator: no retained value is lost). A v2 value the typed column cannot hold exactly
+                // PRESERVATION GATE: no retained value is lost. A v2 value the typed column cannot hold exactly
                 // means this migration would be lossy — it REFUSES, rolls back whole (the backup written before the transaction stays),
                 // and names the columns and counts. Real v2 stores never trip it: every parser field was rounded at its precision on
                 // parse and six-figure rounding only removes digits; the two unrounded writer-side fields hold six places in v3.

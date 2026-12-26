@@ -69,7 +69,7 @@ namespace Truedat.Store
                     if (command == "exit" || command == "quit" || command == "q") break;
                     // One read snapshot per command: a command resolves a name to its string id and then reads rows by that id in
                     // later statements, and a writer reclaiming that string and reusing its id in between would make the answer about
-                    // another tag (review 2026-12-10 F1). The snapshot ends before the next line is read, so a writer is never held up.
+                    // another tag. The snapshot ends before the next line is read, so a writer is never held up.
                     try { using (db.BeginRead()) b.Do(command, rest); }
                     catch (Exception ex) { output.WriteLine($"That could not be read from the store: {ex.Message}"); }
                     if (prompt) output.WriteLine();
@@ -236,11 +236,11 @@ namespace Truedat.Store
                     $"No file's path contains \"{text}\".");
         }
 
-        /// <summary>How to match a typed fact name: every stored spelling of it, without regard to case, as it always was — a declared
+        /// <summary>How to match a typed fact name: every stored spelling of it, without regard to case — a declared
         /// name and an item kept under its own on-disk name that differs only by case (an unmapped MUSICBRAINZ_RECORDINGID beside the
         /// declared musicbrainz_recordingid) are both found. The spellings come from one read of tag_fact's (name, value) index, and
         /// the query then compares them exactly, so it uses that index; a case-blind compare in the query itself reads every fact.
-        /// Choosing only the declared spelling hid the other (GO review F3, 2026-12-06).</summary>
+        /// Choosing only the declared spelling would hide the other.</summary>
         /// <summary>Self-test only: runs between a name's lookup and the read that uses its ids.</summary>
         internal static Action? AfterNameResolvedForTest;
 

@@ -6,10 +6,10 @@ namespace Truedat.Store
     /// <summary>Where a computed Chromaprint fingerprint is kept: the store's open <c>value</c> table, under the audio's content key,
     /// producer <c>fpcalc</c>. No schema of its own. One fingerprint per audio: a write at one tool version removes the rows of any
     /// other. Not in the catalog.
-    /// <para>One row (2026-12-13): <c>vec</c> is the data fpcalc's text encodes (base64url, a third larger than what it says),
+    /// <para>One row: <c>vec</c> is the data fpcalc's text encodes (base64url, a third larger than what it says),
     /// <c>num</c> the file's length in seconds, <c>dtype</c> 'chromaprint'. Text that would not come back exactly is kept as text in
-    /// <c>txt</c>. Builds before this one wrote the text, and the length in a row of its own; <see cref="PackStored"/> turns those into
-    /// this, and a reader takes either (<see cref="Text"/>). No table, column or view changed, so the schema number did not.</para></summary>
+    /// <c>txt</c>. An earlier build wrote the text, and the length in a row of its own; <see cref="PackStored"/> turns those into
+    /// this, and a reader takes either (<see cref="Text"/>).</para></summary>
     internal static class ChromaprintStore
     {
         internal const string ProducerKey = "fpcalc";

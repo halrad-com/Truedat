@@ -67,7 +67,7 @@ namespace Truedat.Store
         }
 
         /// <summary>Inside the caller's transaction: the copy's tags were read now, by <paramref name="runId"/> (null = a backfill).
-        /// True when they had not been read before: "not known" became "known" (S7-2), which is a change for a reader even when the
+        /// True when they had not been read before: "not known" became "known", which is a change for a reader even when the
         /// read found no tags.</summary>
         internal static bool TagsRead(StoreDal dal, long locationId, long? runId, string nowUtc)
         {
@@ -78,7 +78,7 @@ namespace Truedat.Store
 
         /// <summary>Inside the caller's transaction: the file is not the one whose tags were read (other audio, or written since), and
         /// this run did not read them. The facts stay, as an option that is off never removes what the store holds, but the copy goes
-        /// back to "not read", so the next capture reads the file (<see cref="TagsReadIndex"/>; review 2026-12-12, TD-TAGS). True when
+        /// back to "not read", so the next capture reads the file (<see cref="TagsReadIndex"/>). True when
         /// they had been read: "known" became "not known", which is a change for a reader.</summary>
         internal static bool TagsOutdated(StoreDal dal, long locationId)
         {

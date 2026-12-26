@@ -8,7 +8,7 @@ namespace Truedat.Store
     /// provenance tables (run, check_result, work_item, conflict) and feature rows. Every method is one
     /// statement, prepared once per connection and reused; transactions belong to the caller.
     /// Every statement is RESET as soon as its result has been read: a statement left on a row holds a
-    /// WAL read mark, and that is exactly what made the first real import's checkpoint fail with
+    /// WAL read mark, and a checkpoint then fails with
     /// "database table is locked".</summary>
     internal sealed class StoreDal : IDisposable
     {
@@ -76,10 +76,10 @@ namespace Truedat.Store
         internal void MetaSet(string key, string value)
             => Exec("INSERT INTO store_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;", key, value);
 
-        /// <summary>store-v3 T07: the consumer-visible publication generation, a <c>store_meta</c> row. 0 until the first
+        /// <summary>The consumer-visible publication generation, a <c>store_meta</c> row. 0 until the first
         /// mutation advances it. Every successful consumer-visible mutation — scan flush, maintenance verb, merge, restore,
         /// import — calls <see cref="AdvanceGeneration"/> inside its transaction; the exports carry the value in their headers
-        /// (<c>CatalogOrigin</c>), which is how a hub tells a current triple from one left behind (M8).</summary>
+        /// (<c>CatalogOrigin</c>), which is how a hub tells a current triple from one left behind.</summary>
         internal const string GenerationKey = "generation";
         internal long Generation()
             => long.TryParse(MetaGet(GenerationKey), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var g) ? g : 0;
@@ -123,29 +123,28 @@ namespace Truedat.Store
             => Row("SELECT id FROM machine WHERE hostname = ? COLLATE NOCASE ORDER BY created_utc LIMIT 1;", s => s.GetString(0), null, hostname);
 
         /// <summary>A primary root is a PATH of the library, not a machine's: the same path registered again from another machine (a
-        /// copied store imported on the adopting host, codex 2026-10-23 F1) reuses the row, so a path is never two locations that
+        /// copied store imported on the adopting host) reuses the row, so a path is never two locations that
         /// publication dedupes and maintenance edits half of. A mirror root is one machine's view and stays per (machine, path).</summary>
         internal long EnsureRoot(string machineId, string path, string role, string nowUtc)
         {
             // The same path in another spelling is the same root, so the request is matched against this machine's roots in
             // canonical form and under EVERY role — the role policy below then reads a held row that is really there. Matched in
-            // C#, not SQL: '=' is byte-exact and SQLite's lower() is ASCII-only (labs 2026-10-24 finding 1 — the earlier SQL form
-            // also sat in a non-verbatim literal, where '\' is an escaped quote, so it normalised nothing). An exact-string lookup
-            // over one role is what let `x:\MIRROR`, `X:/mirror` and `X:\mirror\` walk past a held MIRROR row and insert a second
+            // C#, not SQL: '=' is byte-exact and SQLite's lower() is ASCII-only. An exact-string lookup
+            // over one role would let `x:\MIRROR`, `X:/mirror` and `X:\mirror\` walk past a held MIRROR row and insert a second
             // row for one path, leaving the store with the same path as both a mirror and a primary.
             var want = CanonicalPath.Root(path);
             if (role == "primary")
             {
-                // A primary root is a path of the LIBRARY, whichever machine registered it (codex 2026-10-23 F1): the same path in any
+                // A primary root is a path of the LIBRARY, whichever machine registered it: the same path in any
                 // spelling — separators, trailing separator, case — is the same root, oldest row first. Asked BEFORE any promotion below:
-                // promoting this machine's mirror beside another machine's primary made two primaries at one path, and the fold that
-                // followed deleted one machine's copy rows with no backup (review 2026-10-25 R1).
+                // promoting this machine's mirror beside another machine's primary would make two primaries at one path, and the fold
+                // that follows would delete one machine's copy rows.
                 foreach (var r in LibraryRoots())
                     if (string.Equals(CanonicalPath.Root(r.Path), want, StringComparison.OrdinalIgnoreCase)) return r.Id;
             }
             // A primary request over a row THIS machine holds at the same path under another role, and no primary at that path anywhere:
             // the scan has proven the path is the library here, and a mirror is one machine's view of ANOTHER machine's library — so the
-            // row becomes primary (review 2026-10-24 #4: the refusal from 8884c86 stopped every scan over such a store, and no verb could
+            // row becomes primary (a refusal would stop every scan over such a store, and no verb can
             // change the role).
             if (role == "primary")
                 foreach (var r in RootsForMachine(machineId))
@@ -204,9 +203,9 @@ namespace Truedat.Store
         /// The library's roots. A library is one catalog and one store, and its entries live wherever the operator put the
         /// files — any number of folders on any number of drives; MusicBee and the hub serve them all. A root is only how the
         /// store records a path; it never decides what is published. So the library is every PRIMARY root, whichever machine
-        /// registered it (mirror roots are another machine's view of the same audio). Picking ONE root here is what published 154
-        /// of MTest's 3,439 tracks and then refused; picking "this machine's roots" is what cut a store copied to another box to
-        /// the one root that box registered (2026-10-23). The same path under two machines collapses where the entries are read
+        /// registered it (mirror roots are another machine's view of the same audio). Picking ONE root here would publish only a
+        /// part of the library; picking "this machine's roots" would cut a store copied to another computer to
+        /// the one root that computer registered. The same path under two machines collapses where the entries are read
         /// into a dictionary keyed by path.
         /// </summary>
         internal List<(long Id, string Path, string Role)> LibraryRoots()
@@ -219,11 +218,11 @@ namespace Truedat.Store
         }
 
         /// <summary>
-        /// The roots a write of <paramref name="role"/> may land under (codex rescan 2026-10-23 R1). A primary write — a scan, a
+        /// The roots a write of <paramref name="role"/> may land under. A primary write — a scan, a
         /// catalog import, a store-backed verb's result — belongs to the library, so its roots are <see cref="LibraryRoots"/>: the
-        /// same set publication reads. Routing it over EVERY root let the longest-prefix pick land on an older MIRROR root over the
-        /// same path, so --strip-smfm cleared the mirror's scores and --prune-entry retired the mirror's location while the published
-        /// primary kept both, exit 0. A mirror or endpoint write sees only that role's roots on the writing machine (a mirror root is
+        /// same set publication reads. Routing it over EVERY root would let the longest-prefix pick land on an older MIRROR root over
+        /// the same path: --strip-smfm would clear the mirror's scores and --prune-entry retire the mirror's location while the published
+        /// primary keeps both, exit 0. A mirror or endpoint write sees only that role's roots on the writing machine (a mirror root is
         /// one machine's view; <see cref="EnsureRoot"/> keeps them per machine).
         /// </summary>
         internal List<(long Id, string Path, string Role)> RootsForWrites(string machineId, string role)
@@ -253,12 +252,11 @@ namespace Truedat.Store
         }
 
         /// <summary>
-        /// A primary root inside another primary root — or at the SAME path as an older one, registered from another machine before
-        /// <see cref="EnsureRoot"/> reused rows across machines (codex 2026-10-23 F1) — is redundant: every path under it is already
+        /// A primary root inside another primary root — or at the SAME path as an older one, registered from another machine by
+        /// an earlier build — is redundant: every path under it is already
         /// under the other, so it is folded into it: its locations move under the surviving root (root-relative paths recomputed with
-        /// the same <see cref="CanonicalPath.Split"/> the insert uses) and the inner row is dropped. A fresh scan used to mint a
-        /// sub-folder as a root at its first checkpoint and the real parent later (MTest, 2026-10-18), and a catalog import then
-        /// wrote every entry under the old root a second time under the new one. A library may have any number of DISJOINT
+        /// the same <see cref="CanonicalPath.Split"/> the insert uses) and the inner row is dropped. Left as two roots, a catalog
+        /// import would write every entry under the inner root a second time under the outer one. A library may have any number of DISJOINT
         /// roots (folders on several drives); those are left alone and all published (<see cref="LibraryRoots"/>). A path recorded under BOTH roots
         /// (an explicit --library-root import over a store that already held the deeper root) keeps the location whose copy is
         /// newer; the other's run and check history move onto it, and its copy, verdict and location row go. Runs in the
@@ -286,10 +284,10 @@ namespace Truedat.Store
                 folds.Add(FoldRootInto(inner.Id, inner.Path, outer.Value.Id, outer.Value.Path, "is inside"));
             }
             // The same path registered twice by ONE machine in two spellings — under two roles, or under one — is one root held as
-            // two rows (EnsureRoot matched byte-exact and swept only primaries until 8884c86, so `x:\MIRROR` beside a held `X:\mirror`
+            // two rows (an earlier build matched byte-exact, so `x:\MIRROR` beside a held `X:\mirror`
             // mirror row inserted a primary beside it). The survivor is the PRIMARY row when the group holds one, else the oldest:
             // a primary root is the library's, and nothing that was published may stop being published because a repair picked the
-            // mirror. No row changes role — this chooses which existing row stays, not a promotion (R1b/D3 is the operator's).
+            // mirror. No row changes role — this chooses which existing row stays, not a promotion.
             foreach (var group in AliasGroups())
             {
                 var survivor = group.FirstOrDefault(r => r.Role == "primary");
@@ -351,7 +349,7 @@ namespace Truedat.Store
                 if (keep == locId)
                 {
                     Exec("UPDATE track_location SET root_id = ?, rel_path = ?, canonical_path = ? WHERE id = ?;", outerId, rel, canon, locId);
-                    CopyChange.Changed(this, locId);   // C1: its root moved, which present_copy shows
+                CopyChange.Changed(this, locId);   // its root moved, which present_copy shows
                     fold.Moved++;
                 }
             }
@@ -463,7 +461,7 @@ namespace Truedat.Store
         internal long UpsertLocation(string entityId, long rootId, string relPath, string canonicalPath, string displayPath, string? lastModifiedUtc, string nowUtc)
         {
             // An arrival with no mtime (a ledger row) never erases a known mtime or respells a display path
-            // (review #1: a skipped.csv row naming a cataloged path nulled lastModified and broke the gate).
+            // (a skipped.csv row naming a cataloged path would null its lastModified).
             Exec("INSERT INTO track_location(entity_id, root_id, rel_path, canonical_path, display_path, last_modified_utc, last_seen_utc, state) " +
                  "VALUES (?, ?, ?, ?, ?, ?, ?, 'present') " +
                  "ON CONFLICT(root_id, canonical_path) DO UPDATE SET entity_id = excluded.entity_id, rel_path = excluded.rel_path, " +
@@ -473,7 +471,7 @@ namespace Truedat.Store
             return FindLocation(rootId, canonicalPath, out _) ?? throw new StoreException($"location vanished after upsert: {displayPath}");
         }
 
-        /// <summary>T06 (--fixup --remap whose old prefix IS the root): move the root row and every location's display path under it, in
+        /// <summary>--fixup --remap whose old prefix IS the root: move the root row and every location's display path under it, in
         /// the caller's transaction. Locations keep their ids, entities, copies and history — a re-key, not a delete-and-add. Returns the
         /// number of locations whose display path changed.</summary>
         internal int MoveRoot(long rootId, string newRootPath)
@@ -484,11 +482,11 @@ namespace Truedat.Store
             FindRootForRole(owner, newRootPath, "primary");
             var oldRootPath = Row("SELECT path FROM library_root WHERE id = ?;", s => s.GetString(0), null, rootId);
             Exec("UPDATE library_root SET path = ? WHERE id = ?;", newRootPath, rootId);
-            // C1: every copy under the root now shows the new root path (and display path), so each is a change; the same spelling is none.
+            // Every copy under the root now shows the new root path (and display path), so each is a change; the same spelling is none.
             if (!string.Equals(oldRootPath, newRootPath, StringComparison.Ordinal)) CopyChange.ChangedUnderRoot(this, rootId);
             // rel_path already records the suffix. Raw display-prefix slicing loses separators on trailing-root spellings,
             // and SQLite lower() cannot match Unicode casing. Neither spelling should decide whether a location moves.
-            // Only the rows whose display path actually changes count (review 2026-10-24 #7): a remap to the spelling the root already has is
+            // Only the rows whose display path actually changes count: a remap to the spelling the root already has is
             // a no-op, and must not report moves or advance the generation.
             // rel_path is normalized. A file whose name the disk spells another way keeps that spelling: the moved path must open it.
             var spelled = new List<(long Id, string Path)>();
@@ -525,7 +523,7 @@ namespace Truedat.Store
             var locations = new Dictionary<string, long>(PathComparer.Instance);
             using (var st = Db.Prepare("SELECT l.display_path, l.id FROM track_location l JOIN library_root r ON r.id = l.root_id WHERE r.role = 'primary' AND l.state = 'present';"))
                 while (st.Step()) locations[st.GetString(0)!] = st.GetInt64(1);
-            // Review 2026-10-24 #6: a path the verb kept that the store does not hold as a present primary location is a refusal naming the
+            // A path the verb kept that the store does not hold as a present primary location is a refusal naming the
             // path, never a KeyNotFoundException. Both dictionaries use truedat's path comparer — the one every catalog key space uses.
             long Loc(string path) => locations.TryGetValue(path, out var id) ? id : throw new StoreException($"remap: {path} has no present primary location in the store");
             var winners = sources.Select(kv => (Path: kv.Key, Original: kv.Value, Id: Loc(kv.Value))).ToList();
@@ -571,7 +569,7 @@ namespace Truedat.Store
                 if (duplicate.HasValue && duplicate.Value != w.Id) { FoldLocationInto(w.Id, duplicate.Value); collisions++; }
                 Exec("UPDATE track_location SET root_id = ?, rel_path = ?, canonical_path = ?, display_path = ? WHERE id = ?;",
                     rootId, relative, canonical, CanonicalPath.Root(path) + "\\" + CanonicalPath.Under(path, w.Path), w.Id);
-                CopyChange.Changed(this, w.Id);   // C1: its path moved
+                CopyChange.Changed(this, w.Id);   // its path moved
             }
             var folds = FoldNestedRoots();
             if (collisions > 0 || folds.Any(f => f.Merged > 0)) VerdictStore.DeriveAll(this, nowUtc);
@@ -592,10 +590,10 @@ namespace Truedat.Store
             TagFoundStore.Forget(this, drop);
             SmfmStore.Forget(this, drop);
             Exec("DELETE FROM track_location WHERE id = ?;", drop);
-            CopyChange.Changed(this, keep);   // C1: the survivor now stands for both; the dropped row is gone (not a deletion feed)
+            CopyChange.Changed(this, keep);   // the survivor now stands for both; the dropped row is gone (not a deletion feed)
         }
 
-        /// <summary>T18 / T06 D1: retire a location (the file moved away or the entry was removed) — its media, description, copy row
+        /// <summary>Retire a location (the file moved away or the entry was removed) — its media, description, copy row
         /// and history stay; the export and the hub read present locations only. Returns true when it was present.</summary>
         internal bool RetireLocation(long locationId, string nowUtc)
         {
@@ -603,7 +601,7 @@ namespace Truedat.Store
             if (present)
             {
                 Exec("UPDATE track_location SET state = 'retired', last_seen_utc = ? WHERE id = ?;", nowUtc, locationId);
-                CopyChange.Changed(this, locationId);   // S7-2: leaving the disk is a change; the copy row stays, with state in track_location
+            CopyChange.Changed(this, locationId);   // leaving the disk is a change; the copy row stays, with state in track_location
             }
             return present;
         }
@@ -621,9 +619,9 @@ namespace Truedat.Store
         internal string? LocationLastModified(long locationId)
             => Row("SELECT last_modified_utc FROM track_location WHERE id = ?;", s => s.GetString(0), null, locationId);
 
-        /// <summary>T07: the columns of a location an export or a store reader can see (entity, display path, mtime, state) — read
+        /// <summary>The columns of a location an export or a store reader can see (entity, display path, mtime, state) — read
         /// before and after an upsert to tell a visible change from a last-seen stamp. Four separate values, compared column by
-        /// column (TDA 082: a joined string could collide on a path containing the separator).</summary>
+        /// column (a joined string could collide on a path containing the separator).</summary>
         internal (string Entity, string Display, string? Modified, string State)? LocationVisible(long locationId)
             => Row("SELECT entity_id, display_path, last_modified_utc, state FROM track_location WHERE id = ?;",
                    s => ((string Entity, string Display, string? Modified, string State)?)(s.GetString(0)!, s.GetString(1)!, s.IsNull(2) ? null : s.GetString(2), s.GetString(3)!),   // NOT NULL columns but the mtime
@@ -695,13 +693,13 @@ namespace Truedat.Store
             public long? RunId; public string? ProducerKey; public string? ProducerVersion;
         }
 
-        /// <summary>The stored description of a media with its content key and the producer that wrote it, or null when none (S2 C2).</summary>
+        /// <summary>The stored description of a media with its content key and the producer that wrote it, or null when none.</summary>
         internal ContentRow? ReadContent(string entityId)
             => Row(ReadContentSql,
                    s => (ContentRow?)new ContentRow { RunId = s.IsNull(0) ? (long?)null : s.GetInt64(0), ProducerKey = s.GetString(1), ProducerVersion = s.GetString(2), ContentKey = s.GetString(3) ?? "", ContentKeyKind = s.GetString(4) ?? "", Values = TrackEntryMapper.ReadContentValues(s, 5) },
                    null, entityId);
 
-        /// <summary>The stored copy facts of a location (copy-column order), or null when none (S2 C2).</summary>
+        /// <summary>The stored copy facts of a location (copy-column order), or null when none.</summary>
         internal object?[]? ReadCopyValues(long locationId)
             => Row(ReadCopySql, s => (object?[]?)TrackEntryMapper.ReadCopyValues(s, 0), null, locationId);
 
@@ -710,11 +708,11 @@ namespace Truedat.Store
             " FROM track_content c LEFT JOIN run r ON r.id = c.run_id WHERE c.entity_id = ?;";
         static readonly string ReadCopySql = "SELECT " + TrackEntryMapper.CopyColumnList("p") + " FROM track_copy p WHERE p.location_id = ?;";
 
-        /// <summary>A content value that differs beyond noise under the same producer: recorded, never written over (S2 C2).</summary>
+        /// <summary>A content value that differs beyond noise under the same producer: recorded, never written over.</summary>
         /// <summary>Idempotent: the same open drift (entity, field, both values) is recorded once, however many times the same
-        /// catalog is re-imported — the 32 known drifts on the real store must not grow by 128 rows per pass.</summary>
+        /// catalog is re-imported.</summary>
         /// <para><paramref name="state"/> is <c>open</c> for an import's kept-stored drift and <c>resolved</c> for a fresh
-        /// re-measurement that replaced the description (T01): the old/new pair is history there, not a question.</para>
+        /// re-measurement that replaced the description: the old/new pair is history there, not a question.</para>
         internal bool InsertDriftConflict(string entityId, string field, string? valueA, string? valueB, long? runA, long? runB, string detail, string nowUtc, string state = "open")
         {
             Exec("INSERT INTO conflict(entity_a, kind, field, value_a, value_b, run_a, run_b, detail, state, created_utc) " +
@@ -724,8 +722,8 @@ namespace Truedat.Store
             return Db.Changes > 0;
         }
 
-        /// <summary>Closes the OPEN value-drift rows for one field of a media once a fresh measurement has replaced the description
-        /// (T01, review finding 5): the question "which value is right?" is answered by the remeasure, so the open row would be
+        /// <summary>Closes the OPEN value-drift rows for one field of a media once a fresh measurement has replaced the
+        /// description: the question "which value is right?" is answered by the remeasure, so the open row would be
         /// stale. Returns how many were closed.</summary>
         internal int CloseOpenDrift(string entityId, string field)
         {
@@ -733,16 +731,16 @@ namespace Truedat.Store
             return Db.Changes;
         }
 
-        /// <summary>T19: every entry of one media (each of its copies), with the location id and display path — the verdict projection's
+        /// <summary>Every entry of one media (each of its copies), with the location id and display path — the verdict projection's
         /// input, rebuilt through the mapper from the rows AS STORED. Its own statement (callers write while iterating).</summary>
         internal List<(long LocationId, string DisplayPath, TrackEntry Entry)> ReadEntriesForEntity(string entityId)
             => ReadLocationEntries(" WHERE l.entity_id = ?", entityId);
 
-        /// <summary>T19: one copy's entry, rebuilt the same way (none when the copy has no stored description).</summary>
+        /// <summary>One copy's entry, rebuilt the same way (none when the copy has no stored description).</summary>
         internal List<(long LocationId, string DisplayPath, TrackEntry Entry)> ReadEntriesForLocation(long locationId)
             => ReadLocationEntries(" WHERE l.id = ?", locationId);
 
-        /// <summary>T19: every entry in the store with its location id (the re-derive pass).</summary>
+        /// <summary>Every entry in the store with its location id (the re-derive pass).</summary>
         internal List<(long LocationId, string DisplayPath, TrackEntry Entry)> ReadAllLocationEntries() => ReadLocationEntries("", null);
 
         List<(long, string, TrackEntry)> ReadLocationEntries(string where, object? bind)
@@ -855,7 +853,7 @@ namespace Truedat.Store
             => Row("SELECT 1 FROM run WHERE producer_key = ? AND entity_id IS ? AND outcome = ? AND source IS ? AND started_utc = ? LIMIT 1;", _ => true, false,
                    producerKey, entityId, outcome, source, startedUtc);
 
-        /// <summary>Dedupe by content, not by file mtime: the errors CSV is rewritten on every scan (review #5).</summary>
+        /// <summary>Dedupe by content, not by file mtime: the errors CSV is rewritten on every scan.</summary>
         internal bool RunExistsContent(string producerKey, string? entityId, string outcome, string? source, string? errorText, string? failedComponents)
             => Row("SELECT 1 FROM run WHERE producer_key = ? AND entity_id IS ? AND outcome = ? AND source IS ? AND error_text IS ? AND failed_components IS ? LIMIT 1;", _ => true, false,
                    producerKey, entityId, outcome, source, errorText, failedComponents);
@@ -877,12 +875,12 @@ namespace Truedat.Store
                     "attempts = max(attempts, excluded.attempts), review_state = excluded.review_state, review_note = excluded.review_note;",
                     entityId, producerKey, targetVersion, state, (long)attempts, reviewState, reviewNote);
 
-        /// <summary>A description replaced by a newer (or unorderable) producer: the trace of the pair, already resolved (review #5).</summary>
+        /// <summary>A description replaced by a newer (or unorderable) producer: the trace of the pair, already resolved.</summary>
         internal void InsertReplacedConflict(string entityId, string oldProducer, string newProducer, long? runA, long? runB, string detail, string nowUtc)
             => Exec("INSERT INTO conflict(entity_a, kind, value_a, value_b, run_a, run_b, detail, state, created_utc) VALUES (?, 'content-replaced', ?, ?, ?, ?, ?, 'resolved', ?);",
                     entityId, oldProducer, newProducer, runA, runB, detail, nowUtc);
 
-        /// <summary>Open conflicts per kind (review #6: the surface review focus 2 names).</summary>
+        /// <summary>Open conflicts per kind.</summary>
         internal Dictionary<string, long> OpenConflictsByKind()
         {
             var d = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -891,7 +889,7 @@ namespace Truedat.Store
             return d;
         }
 
-        // ---------------------------------------------------------------- artifacts (S2 C-A)
+        // ---------------------------------------------------------------- artifacts
         /// <summary>Records a content-addressed artifact file; the same (content, kind, format) is recorded once.</summary>
         internal bool InsertArtifact(string contentHash, string contentHashKind, long? runId, string kind, string formatVersion, string relPath, long bytes, string sha256, string nowUtc)
         {
@@ -907,7 +905,7 @@ namespace Truedat.Store
         /// <summary>Row count of a schema table. Internal callers only — the name is interpolated.</summary>
         internal long Count(string table) => Row($"SELECT count(*) FROM \"{table}\";", s => s.GetInt64(0), 0L);
 
-        // ---------------------------------------------------------------- segments and values (S2 C4, the edges producer)
+        // ---------------------------------------------------------------- segments and values (the edges producer)
         internal void EnsureProducer(string key, string version, string kind, bool needsAudio)
             => Exec("INSERT INTO producer(key, version, kind, needs_audio) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET version = excluded.version;", key, version, kind, needsAudio ? 1L : 0L);
         internal string? ProducerVersion(string key) => Row("SELECT version FROM producer WHERE key = ?;", s => s.GetString(0), null, key);
@@ -951,7 +949,7 @@ namespace Truedat.Store
             return d;
         }
 
-        /// <summary>The refresh gate's list (operator 2026-10-12: the edge backfill is the scan, not a second pipeline): sha-keyed content
+        /// <summary>The refresh gate's list (the edge backfill is the scan, not a second pipeline): sha-keyed content
         /// with a description and no edge row at <paramref name="version"/>. A failed fold at that version is a recorded failure and is
         /// left out unless <paramref name="includeFailed"/> (--retry-errors), the scan's errors-ledger rule: nothing is retried
         /// implicitly, so a file whose fold fails is not re-analysed on every --refresh. Entity-keyed content has no sha for a
@@ -959,9 +957,9 @@ namespace Truedat.Store
         /// <summary>The query behind <see cref="ContentKeysLackingEdges"/>; a field so the self-test can EXPLAIN exactly this SQL.</summary>
         internal const string LackingEdgesSql = "SELECT c.content_key FROM track_content c WHERE c.content_key_kind <> 'entity' " +
             "AND NOT EXISTS (SELECT 1 FROM value v WHERE v.content_hash = c.content_key AND v.producer_key = ?1 AND v.producer_version = ?2 AND v.segment_id = 0 AND v.field = 'edges.status') " +
-            "AND (?3 = 1 OR NOT EXISTS (SELECT 1 FROM run r WHERE r.entity_id = c.entity_id AND r.producer_key = ?1 AND r.producer_version = ?2 AND +r.outcome = 'failed' AND coalesce(r.failed_components, '') <> 'spill-lost'));";   // a lost spill never parks a track (TDA N1)
+            "AND (?3 = 1 OR NOT EXISTS (SELECT 1 FROM run r WHERE r.entity_id = c.entity_id AND r.producer_key = ?1 AND r.producer_version = ?2 AND +r.outcome = 'failed' AND coalesce(r.failed_components, '') <> 'spill-lost'));";   // a lost spill never parks a track
         // `+r.outcome`: the unary plus keeps the planner off ix_run_outcome, so the failed-run test goes through ix_run_entity — the
-        // track's few runs — instead of every failed run in the store for every candidate track (TDA 040; pinned by EdgeSelfTest).
+        // track's few runs — instead of every failed run in the store for every candidate track (pinned by EdgeSelfTest).
 
         internal HashSet<string> ContentKeysLackingEdges(string producerKey, string version, bool includeFailed)
         {
@@ -1019,7 +1017,7 @@ namespace Truedat.Store
 
         /// <summary>Every hashed content key the store holds (the lacking-edges query's own <c>content_key_kind &lt;&gt; 'entity'</c> filter):
         /// a catalog entry whose sha is not in this set is invisible to <see cref="ContentKeysLackingEdges"/>, so --refresh cannot
-        /// re-analyse it for edges (keeper 083 / TDA 062, N1 — the scan says so).</summary>
+        /// re-analyse it for edges (the scan says so).</summary>
         internal HashSet<string> ContentKeysHeld()
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1028,12 +1026,12 @@ namespace Truedat.Store
             return set;
         }
 
-        /// <summary>The extractor build most of this version's edge rows record (review M4) — the companion header's source.</summary>
+        /// <summary>The extractor build most of this version's edge rows record — the companion header's source.</summary>
         internal string? EdgesExtractorBuild(string producerVersion)
             => Row("SELECT txt FROM value WHERE producer_key = 'edges' AND producer_version = ? AND segment_id = 0 AND field = 'edges.extractor' GROUP BY txt ORDER BY count(*) DESC LIMIT 1;", s => s.GetString(0), null, producerVersion);
 
         /// <summary>Every content key holding an edge row (the whole-track status word) at this producer version, in key order.</summary>
-        /// <summary>hub:H02: whether the store holds an edge result of ANY version (an 'edges.status' whole-track row) — the stamp's gate.</summary>
+        /// <summary>Whether the store holds an edge result of ANY version (an 'edges.status' whole-track row) — the stamp's gate.</summary>
         internal bool HasAnyEdgeResults()
             => ScalarLong("SELECT EXISTS (SELECT 1 FROM value WHERE producer_key = 'edges' AND segment_id = 0 AND field = 'edges.status');") == 1;
 

@@ -8,9 +8,8 @@ namespace Truedat.Store
     /// drop the wide row. The description that wins is the entity's lowest location id — its first-imported copy.
     ///
     /// A disagreement is a difference BEYOND run-to-run noise (<see cref="TrackEntryMapper.ContentEqualWithinNoise"/>):
-    /// on the real 72,477-track store 590 duplicate-sha copies differed only in the 4th decimal of spectral-shape
-    /// statistics (the extractor is not bit-deterministic, constraint 3) and one differed in 91 fields (a real sha
-    /// collision). Noise is counted and logged, never stored as a conflict; the real one is.</summary>
+    /// the extractor is not bit-deterministic, so copies of one audio can differ in the 4th decimal of spectral-shape
+    /// statistics. Noise is counted and logged, never stored as a conflict; a real difference (a sha collision) is.</summary>
     internal static class SchemaV2Migration
     {
         internal const string ConflictKind = "content-disagree-at-split";
@@ -50,7 +49,7 @@ namespace Truedat.Store
                 {
                     var entity = sel.GetString(0)!;
                     var display = sel.GetString(2) ?? "";
-                    var values = TrackEntryMapper.ReadContentValuesLegacyV2(sel, 3);   // v1 rows are REAL / float64 (the v2 representation); the v3 decoder must not touch them (keeper, T04 WIP review)
+                    var values = TrackEntryMapper.ReadContentValuesLegacyV2(sel, 3);   // v1 rows are REAL / float64 (the v2 representation); the v3 decoder must not touch them
                     if (entity != currentEntity) { currentEntity = entity; primary = values; continue; }   // lowest location id = the description
                     bool anyConflict = false, anyNoise = false;
                     for (int k = 0; k < values.Length; k++)

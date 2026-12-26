@@ -6,12 +6,11 @@ namespace Truedat.Store
 {
     /// <summary>
     /// <c>--purge &lt;capture&gt; [--dry-run]</c>: the one way a capture's stored rows leave the store. Turning a capture off
-    /// stops it being written and never removes what is already there (CLAUDE.md), so a store carries what earlier builds
-    /// captured until this verb is run — the operator's 2026-12-13 ruling: "we need a purge verb for all of the things that
-    /// can be enabled and disabled", chained, "probably just remove it all".
+    /// stops it being written and never removes what is already there, so a store carries what earlier builds
+    /// captured until this verb is run.
     ///
     /// What a capture owns is derived from <see cref="StoreSize.Map"/>, the same table the size report reads, so the line
-    /// that says what a feature costs and the verb that removes it can never come to disagree. Chained means the
+    /// that says what a feature costs and the verb that removes it can never come to disagree. The
     /// bookkeeping that exists only because of the capture goes with it: its run rows, failed ones included, and its
     /// producer row. The analysis itself and the per-file bookkeeping name no capture, so no spelling of this verb can
     /// reach them.

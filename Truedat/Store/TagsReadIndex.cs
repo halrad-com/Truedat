@@ -6,7 +6,7 @@ using System.IO;
 namespace Truedat.Store
 {
     /// <summary>When the store last read each copy's tags, so a scan's unchanged cache hit reads them again only where the store
-    /// lacks them (GO review 2026-12-07, after b0d91b6 stopped the reread on every hit): a copy whose tags were never read (a store
+    /// lacks them: a copy whose tags were never read (a store
     /// seeded from a catalog, or a copy the store does not hold), or one whose lyrics file was written after that read or is gone. An
     /// unchanged file whose tags were read stays a hit with no tag read.</summary>
     internal static class TagsReadIndex
@@ -15,8 +15,8 @@ namespace Truedat.Store
         /// which case no hit reads tags on account of it.
         /// The copies are the ones a scan here writes: those under the library's own (primary) folders, whichever computer recorded
         /// them (<see cref="StoreDal.LibraryRoots"/>). A store that moved can keep the former computer's folder row, and leaving that
-        /// copy out read its tags again on every scan (implementation review 2026-12-12). Never a mirror's: another computer's copy at
-        /// the same path must not stand in for this one's (code review 2026-12-07 CR-2).</summary>
+        /// copy out would read its tags again on every scan. Never a mirror's: another computer's copy at
+        /// the same path must not stand in for this one's.</summary>
         internal static Index? Load(string storePath) => Load(storePath, Environment.MachineName);
 
         /// <summary>Path -> when its tags were read, and the lyrics files the store holds facts from.</summary>

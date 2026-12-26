@@ -3,11 +3,11 @@ using System.Collections.Generic;
 
 namespace Truedat.Store
 {
-    /// <summary>Schema v7: what a media is. The place only (operator 2026-12-09: "the detection and logging is separate from the
-    /// ability to have a place to define it"): the declared list of types (<c>media_type_name</c>), the type of each media with
+    /// <summary>Schema v7: what a media is. The place only, no detection:
+    /// the declared list of types (<c>media_type_name</c>), the type of each media with
     /// where it came from (<c>file_entity.media_type</c>, <c>media_type_source</c>, <c>media_type_utc</c>), and the view readers
     /// use (<c>entity_media_type</c>). A media nobody has typed has no source, and the view shows no type for it: the column's
-    /// old default, 'music', was a stand-in, never a finding. Nothing in this class decides a type.</summary>
+    /// older default, 'music', is a stand-in, never a finding. Nothing in this class decides a type.</summary>
     internal static class MediaTypes
     {
         /// <summary>The types a media can be. The nine of the universal-library design, and <c>speech</c> for spoken word that is

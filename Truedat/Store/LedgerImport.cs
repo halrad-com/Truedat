@@ -9,7 +9,7 @@ namespace Truedat.Store
     internal sealed class VerifyRow { public string Status = ""; public string Path = ""; public string? Detail; public string? BackfilledFields; }
 
     /// <summary>Pure readers for the ledgers beside a catalog. Keyed by header (tolerant-reader
-    /// convention): an errors CSV written before 2026-07-30 lacks FailedComponents and still reads.
+    /// convention): an errors CSV from an older build lacks FailedComponents and still reads.
     /// A missing file is an empty ledger, not an error.</summary>
     internal static class LedgerImport
     {

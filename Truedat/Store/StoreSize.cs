@@ -7,14 +7,13 @@ namespace Truedat.Store
     /// <summary>
     /// What a store's bytes are being spent on, by FEATURE rather than by table — the answer to "why is that file so big",
     /// and to "how much do I care", since each line names the switch that turns the feature off and the verb that removes
-    /// what it already wrote (operator 2026-12-13: "a way to answer the question, why is that file so big" ... "when its
-    /// broken down into features its a way you can decide how much you care").
+    /// what it already wrote.
     ///
     /// An ESTIMATE of the rows' own payload: every column summed at about the width SQLite stores it in (an integer by its
     /// magnitude, a REAL at 8, text and blobs by encoded length) plus the record header. It goes by declared type, so a rowid
     /// alias or a whole-number REAL is counted a few bytes high. Index b-trees and page slack are not row payload; the report
     /// shows them, with the estimate's error, as one remainder. dbstat would be exact, but its compile option is absent on some
-    /// Windows builds of winsqlite3 (measured 2026-10-11), and it cannot split a table two features share.
+    /// Windows builds of winsqlite3, and it cannot split a table two features share.
     /// </summary>
     internal static class StoreSize
     {
@@ -105,7 +104,7 @@ namespace Truedat.Store
         /// <paramref name="where"/> narrows it. 0 when the table is not in this store's schema.
         /// <para>Text is measured as ENCODED BYTES (<c>length(CAST(c AS BLOB))</c>), not characters: SQLite's
         /// <c>length()</c> on text counts characters, so a library of non-ASCII titles and paths undercounts its own
-        /// storage by however much UTF-8 adds (review 2026-12-13, P2). The header is counted too: the serial type of a long
+        /// storage by however much UTF-8 adds. The header is counted too: the serial type of a long
         /// text or blob takes two or three bytes, not one.</para></summary>
         internal static long PayloadBytes(SqliteDb db, string table, string? where, out long rows)
         {

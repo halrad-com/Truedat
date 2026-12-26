@@ -9,11 +9,11 @@ using System.Threading;
 namespace Truedat.Store
 {
     /// <summary>
-    /// <c>store-result.json</c> — the machine record of a store verb's outcome (store-v3 T11), written beside
+    /// <c>store-result.json</c> — the machine record of a store verb's outcome, written beside
     /// <c>truedat.db</c> on EVERY exit path of a verb that touched the store (the <c>apply-result.json</c> rule: a
     /// caller that captures only a bounded stdout tail must never have to parse it). The hub's result-file reader
-    /// (hub:H03d) consumes it after every launched scan/verb exit; the field names below are the hub's, verbatim
-    /// (restfulbee:architect, 2026-10-15 18:30Z) — the hub renders <c>messages[].text</c> as written and never
+    /// consumes it after every launched scan/verb exit; the field names below are the hub's, verbatim
+    /// — the hub renders <c>messages[].text</c> as written and never
     /// composes wording of its own, so a message's text IS the operator-facing sentence.
     /// </summary>
     internal sealed class StoreResultFile
@@ -28,13 +28,12 @@ namespace Truedat.Store
         public string Verb = "";
         public string StartedUtc = "";
         /// <summary>The process boundary's time — present iff <see cref="ExitCode"/> is; NULL on a provisional record (a finish that has
-        /// not happened is not observed; RBA 052: "last written" in a field named finished would be the stand-in the rule forbids).</summary>
+        /// not happened is not observed: a "last written" time in a field named finished would say it had).</summary>
         public string? FinishedUtc;
-        /// <summary>When this record was written, every write, provisional or final — "how stale is this provisional record" (additive, RBA 052).</summary>
+        /// <summary>When this record was written, every write, provisional or final — "how stale is this provisional record".</summary>
         public string WrittenUtc = "";
         /// <summary>The process exit code the launcher also sees; the file is the tiebreak when the launcher saw none. NULL while
-        /// the process has not finished (a provisional scan record): a file left behind by a killed process must not claim 0
-        /// (TDA review of 368374a, P1).</summary>
+        /// the process has not finished (a provisional scan record): a file left behind by a killed process must not claim 0.</summary>
         public int? ExitCode;
         /// <summary>completed | interrupted | failed.</summary>
         public string Outcome = StoreResult.OutcomeCompleted;
@@ -57,7 +56,7 @@ namespace Truedat.Store
         public StoreResultFolder? Folder;
         public StoreResultPaths? Paths => (StoreResultPaths?)List ?? Folder;
         /// <summary>Scans only: how many tracks the library holds, and how many of them --refresh-chroma would analyze again with the
-        /// extractor beside truedat. Null = not known, never 0 (restfulbee 054; operator 2026-12-12: the hub showed nothing).</summary>
+        /// extractor beside truedat. Null = not known, never 0.</summary>
         public long? AnalysisTracks, AnalysisBehind;
         /// <summary>Where this run's working files are (<see cref="global::Truedat.WorkFolder"/>), read back by <see cref="StoreResult.TryRead"/>;
         /// null when the record carries none.</summary>
@@ -137,8 +136,8 @@ namespace Truedat.Store
             Interlocked.Increment(ref _excluded);
             if (_folderSkips != null) Name(path, "excluded", reason);
         }
-        /// <summary>A skip names itself, like a failure does: the count alone left a hub able to say "148 skipped"
-        /// and nothing else, so a person could not tell DSD from a file held by a review record (operator, 2026-12-15).</summary>
+        /// <summary>A skip names itself, like a failure does: from the count alone a hub can say how many were skipped
+        /// and nothing else, and a person cannot tell DSD from a file held by a review record.</summary>
         public void Skipped(string path, string reason) { Interlocked.Increment(ref _skipped); Name(path, "skipped", reason); }
         public void Failed(string path, string reason) { Interlocked.Increment(ref _failed); Name(path, "failed", reason); }
         public void NotFound(string path, string reason) { Interlocked.Increment(ref _notFound); Name(path, "notFound", reason); }
@@ -200,7 +199,7 @@ namespace Truedat.Store
         }
 
         /// <summary>The pending scan is a list scan and its list has been read: the record says so, with how many distinct paths
-        /// were listed. The other counts stay null until the run ends (the agreed rule: a count not known yet is null).</summary>
+        /// were listed. The other counts stay null until the run ends (a count not known yet is null).</summary>
         internal static void BeginList(string listPath, long listed)
         {
             var rec = _scan;
@@ -276,7 +275,7 @@ namespace Truedat.Store
     {
         public string Path = "";
         /// <summary>NULL when the verb never read the store (it did not exist, or the verb refused before opening it) — 0 is a
-        /// store fact, null is "not read" (TDA review of 368374a, P3b).</summary>
+        /// store fact, null is "not read".</summary>
         public int? SchemaVersion;
         /// <summary>The COMMITTED generation after this verb (0 is valid: nothing has advanced it yet); NULL when not read.</summary>
         public long? Generation;
@@ -306,7 +305,7 @@ namespace Truedat.Store
     internal static partial class StoreResult
     {
         /// <summary>The detail keys that partition `entries`: every entry a scan or import received is in exactly one, so they sum to
-        /// `entries` (operator 2026-10-22: every entry accounted for). `failures` are error rows, not entries, and stay beside them.</summary>
+        /// `entries` (every entry accounted for). `failures` are error rows, not entries, and stay beside them.</summary>
         internal static readonly string[] EntryBuckets =
             { "described", "rekeyed", "edited", "remeasured", "confirmed", "drift", "contentReplaced", "filled", "copyOnly", "unchanged", "stale", "unrooted", "unstorable" };
     }
@@ -328,9 +327,9 @@ namespace Truedat.Store
 
         // ---- the scan's record: begun when the scan starts, enriched by the flush, FINISHED at the process boundary ----
         //
-        // Keeper review of 9706c5b (P1, reproduced with the compiled exe): the flush wrote "completed / exit 0" from the
-        // sink report alone, so a --file-list run whose source volume was gone (process exit 3, nothing analysed) left a
-        // record saying it completed. Persistence success is not operation success: the exit code, source loss, analysis
+        // Persistence success is not operation success. A flush that wrote "completed / exit 0" from the
+        // sink report alone would do so for a --file-list run whose source volume is gone (process exit 3, nothing
+        // analyzed). The exit code, source loss, analysis
         // failures and Ctrl+C are all decided by the scan AFTER its flush. So the flush writes a PROVISIONAL record
         // (outcome "interrupted" — true if the process dies before the boundary), the scan notes what it decides as it
         // decides it (<see cref="NoteScanOutcome"/>), and <see cref="FinishScan"/> — called from Main's finally, on
@@ -343,11 +342,11 @@ namespace Truedat.Store
         static string? _scanNotKept;
 
         /// <summary>What the scan measured and the store did NOT keep, for the end summary — null when it kept
-        /// everything. The buckets carrying this have always been in <c>store-result.json</c> and in the live
+        /// everything. The buckets carrying this are in <c>store-result.json</c> and in the live
         /// <c>store:</c> console line, but that line is printed during the final writes, BEFORE the summary tee
-        /// opens, so it reaches no saved summary. A scan that analysed a track, had its description dropped, and
-        /// printed nothing but <c>Analyzed: 1</c> is how a permanently-unanalyzable track went unnoticed for six
-        /// weeks (field report 2026-11-30). Actionable, so it earns a console line: the operator paid for an
+        /// opens, so it reaches no saved summary. Without this note a scan that analyzed a track and had its description
+        /// dropped prints nothing but <c>Analyzed: 1</c>, and a permanently-unanalyzable track goes unnoticed.
+        /// Actionable, so it earns a console line: the operator paid for an
         /// analysis and the store threw it away.</summary>
         internal static string? ScanNotKept => _scanNotKept;
 
@@ -370,8 +369,8 @@ namespace Truedat.Store
         /// <summary>A scan with a store in force has begun: the previous verb's record is stale from here, so a
         /// provisional one replaces it — a refusal before the first flush still leaves a record at the boundary.
         /// Keyed on the STORE: the hooks re-enter on the per-file modes (same store → the same pending record), and a
-        /// different store starts a fresh one — the keeper's recovery finding (six scan-result failures): a record left
-        /// pending for a deleted fixture must never receive the next store's flush.</summary>
+        /// different store starts a fresh one: a record left
+        /// pending for another store must never receive the next store's flush.</summary>
         internal static void BeginScan(string? storePath, string startedUtc)
         {
             if (storePath == null) return;
@@ -398,8 +397,8 @@ namespace Truedat.Store
 
         static void RemoveOwnProvisional(string recordPath, string? startedUtc)
         {
-            // Review #21: reading the record and then deleting the path were two steps, and another scan could finish its own record
-            // at that place in between - the delete then removed THAT one. The record is moved aside under a name of this scan's own
+            // Never read the record and then delete the path: another scan could finish its own record
+            // at that place in between, and the delete would remove THAT one. The record is moved aside under a name of this scan's own
             // first (one atomic rename): from then on nothing another scan writes at the path can be touched, and what was moved is
             // what gets judged. Not ours after all: put back, unless a newer record has been written there since.
             string aside = recordPath + "." + Guid.NewGuid().ToString("N") + ".removing";
@@ -432,7 +431,7 @@ namespace Truedat.Store
 
         /// <summary>An id'd message for the record's messages channel, which a hub renders. A condition a person
         /// must be told about by name — a full disk — says so here, not only inside the reason's prose: the hub
-        /// otherwise falls back to "the last scan stopped", which tells nobody anything (restfulbee, 2026-12-15).
+        /// otherwise falls back to "the last scan stopped", which tells nobody anything.
         /// Replaces an earlier message with the same id; nothing is recorded when no record is pending.</summary>
         internal static void NoteMessage(string id, string text, string? action = null)
         {
@@ -441,8 +440,8 @@ namespace Truedat.Store
             _scan.Messages.Add(new StoreResultMessage { Id = id, Text = text, Action = action });
         }
 
-        /// <summary>T18a-d: a store-authoritative scan published the triple derived from the store (at a checkpoint or at the end). The scan's
-        /// pending record carries what the LAST publication wrote; a failed publication says so (the store is ahead of the files, T07) and
+        /// <summary>A store-authoritative scan published the triple derived from the store (at a checkpoint or at the end). The scan's
+        /// pending record carries what the LAST publication wrote; a failed publication says so (the store is ahead of the files) and
         /// names its cause. FinishScan writes it at the process boundary.</summary>
         internal static void NoteScanExport(ExportReport rep, Exception? error)
         {
@@ -481,8 +480,8 @@ namespace Truedat.Store
         }
 
         /// <summary>The final write, from the process boundary — EXACTLY ONCE: the pending record is cleared on the way out,
-        /// so Main's finally after its crash catch is a no-op and cannot overwrite the CLR exit code with 0 (keeper recovery
-        /// packet, item 4). Precedence: a store write failure is a failed verb whatever the exit code (the catalog is complete;
+        /// so Main's finally after its crash catch is a no-op and cannot overwrite the CLR exit code with 0.
+        /// Precedence: a store write failure is a failed verb whatever the exit code (the catalog is complete;
         /// the STORE verb is not); then what the scan noted; then the exit code — 0 is completed, anything else failed with a
         /// plain sentence. Null when no scan record is pending.</summary>
         internal static string? FinishScan(int exitCode)
@@ -505,11 +504,11 @@ namespace Truedat.Store
 
         /// <summary>
         /// The scan's record, from the SCAN-WIDE sink tally (<see cref="ScanSink.Total"/>: every checkpoint flush and the final
-        /// one summed — a per-flush report would carry only the last flush's counts, TDA review P2a). Written by
+        /// one summed — a per-flush report would carry only the last flush's counts). Written by
         /// <see cref="ScanSink.Flush"/> itself (so a flush is self-contained and names its record) and again by the scan after
         /// the companion step, with the companion named by hash — latest wins. Both are PROVISIONAL ("interrupted", exit code
         /// null, until <see cref="FinishScan"/>); a failed final store write is final on its own. <c>export.performed</c> is
-        /// false until T18 moves the scan's save onto the publisher: today the scan writes a v1 catalog. Never throws.
+        /// false here; <see cref="NoteScanExport"/> records a publication. Never throws.
         /// </summary>
         internal static string? WriteScan(string? storePath, ScanSinkReport r, bool edgesOn, string? companionPath, string? startedUtc = null)
         {
@@ -527,9 +526,9 @@ namespace Truedat.Store
             return path;
         }
 
-        /// <summary>codex rescan 2026-10-23 R7: a STOP's own final write of the scan record. The explicit stop paths save and then end the
-        /// process past Main's finally (Environment.Exit, or the OS after a close handler), so the record on disk stayed PROVISIONAL —
-        /// export.performed false, exit code null, stale store facts — while the store and the files were saved. The stop seals it:
+        /// <summary>A STOP's own final write of the scan record. The explicit stop paths save and then end the
+        /// process past Main's finally (Environment.Exit, or the OS after a close handler), so without this the record on disk would stay
+        /// PROVISIONAL — export.performed false, exit code null, stale store facts — while the store and the files are saved. The stop seals it:
         /// the committed store facts and the scan-wide tally refreshed, the LAST publication kept exactly as <see cref="NoteScanExport"/>
         /// left it (never reset), outcome interrupted (a store write failure still outranks it), the exit code the stop knows — 130 from
         /// the scan's own handler, null for a native close — and the stop's own sentence. Sealed: the pending record is cleared, so a
@@ -558,7 +557,7 @@ namespace Truedat.Store
             if (rec == null || fullStore == null) return null;
             ApplyPaths(rec);
             // The final store flush may have been SKIPPED (a persistent checkpoint failure) so no flush refreshed the record: the committed
-            // generation and the scan-wide tally are read now, the export block kept as the last publication left it (codex Cli.Persistent).
+            // generation and the scan-wide tally are read now, the export block kept as the last publication left it.
             RefreshScanFacts(rec, fullStore, ScanSink.Total, Program._stageOpts.Edges);
             var path = SealStopped(rec, fullStore, exitCode, reason);
             ResetScanForTest();
@@ -603,7 +602,7 @@ namespace Truedat.Store
                 }
             }
             catch (Exception ex) { StoreLog.Warn($"store-result: store not readable for the record ({ex.Message})"); }
-            // Keeper 099: the scan's RESOLVED array flag (the persistence gate it set before any write) and the rows the sticky rule kept
+            // The scan's RESOLVED array flag (the persistence gate it set before any write) and the rows the sticky rule kept
             // arrays on while that flag was off — the tally over every flush. Edges on/off stays the companion's presence + detail.edgesOn.
             rec.Capture = new StoreResultCapture
             {
@@ -616,7 +615,7 @@ namespace Truedat.Store
                 ["contentReplaced"] = r.ContentReplaced, ["entitiesCreated"] = r.EntitiesCreated, ["edges"] = r.Edges, ["edgesFailed"] = r.EdgesFailed,
                 ["edgesOn"] = edgesOn ? 1 : 0, ["elapsedMs"] = r.ElapsedMs, ["checkpointFailures"] = r.CheckpointFailures, ["spillsLost"] = r.SpillsLost,
                 ["supersededPruned"] = r.SupersededPruned,
-                // Operator 2026-10-22: the outcome buckets — one per entry, summing to `entries` (EntryBuckets names them all).
+                // The outcome buckets — one per entry, summing to `entries` (EntryBuckets names them all).
                 ["described"] = r.Described, ["rekeyed"] = r.ContentRekeyed, ["edited"] = r.Edited, ["confirmed"] = r.Confirmed, ["filled"] = r.Filled,
                 ["copyOnly"] = r.CopyOnly, ["stale"] = r.Stale, ["unrooted"] = r.Unrooted, ["unstorable"] = r.Unstorable, ["cacheHitKeys"] = r.CacheHitKeys,
             };
@@ -649,7 +648,7 @@ namespace Truedat.Store
         {
             r.ExitCode = exitCode; r.Outcome = outcome; r.Reason = reason;
             r.WrittenUtc = DateTime.UtcNow.ToString("o");
-            r.FinishedUtc = exitCode.HasValue ? r.WrittenUtc : null;   // the agreed rule: a finish that has not happened is null
+            r.FinishedUtc = exitCode.HasValue ? r.WrittenUtc : null;   // a finish that has not happened is null
             // A verb that fails names its failure under the same ids a scan does.
             if (outcome == OutcomeFailed && !string.IsNullOrEmpty(reason) && exitCode is int code && global::Truedat.Failure.KindForExit(code) is global::Truedat.Failure.Kind kind
                 && !r.Messages.Exists(m => m.Id.StartsWith(global::Truedat.Failure.Family, StringComparison.Ordinal)))
@@ -675,7 +674,7 @@ namespace Truedat.Store
                     if (r.ExitCode.HasValue) w.WriteNumber("exitCode", r.ExitCode.Value); else w.WriteNull("exitCode");
                     w.WriteString("outcome", r.Outcome);
                     if (r.Reason == null) w.WriteNull("reason"); else w.WriteString("reason", r.Reason);
-                    // Hub contract (2026-11-21, additive): where this run's working files are — the hub's utility lists them from this,
+                    // Hub contract (additive): where this run's working files are — the hub's utility lists them from this,
                     // never re-deriving the rule. The folder actually used (the catalog folder after a fallback); ABSENT — not empty,
                     // not null — when the run settled none.
                     var workFolder = global::Truedat.WorkFolder.Current;
@@ -703,7 +702,7 @@ namespace Truedat.Store
                     WriteRef(w, "companion", r.Export.Companion);
                     w.WriteEndObject();
                     }
-                    // Hub contract (2026-12-12, additive): a scan's count of what a rescan would improve. Null = not known, never 0;
+                    // Hub contract (additive): a scan's count of what a rescan would improve. Null = not known, never 0;
                     // no block in another verb's record.
                     if (r.Verb == "scan" || r.Verb == VerbScanList)
                     {

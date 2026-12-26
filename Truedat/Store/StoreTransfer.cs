@@ -9,13 +9,13 @@ using System.Text;
 namespace Truedat.Store
 {
     /// <summary>
-    /// store-v3 T09 — snapshot / transfer / restore of the STORE itself, which is a different act from
+    /// Snapshot / transfer / restore of the STORE itself, which is a different act from
     /// exporting a catalog: the catalog is derived (restoring it puts back the files the hub reads), the
     /// store is the authority (restoring it puts back what those files are derived FROM).
     ///
     /// A live store is never copied as a file. Under WAL the committed state lives across three files
     /// (<c>truedat.db</c>, <c>-wal</c>, <c>-shm</c>) and a plain copy of the first one is a torn read of
-    /// whatever was in flight (G07). Every copy here goes through <c>VACUUM INTO</c>, which SQLite runs
+    /// whatever was in flight. Every copy here goes through <c>VACUUM INTO</c>, which SQLite runs
     /// against a read snapshot and writes as one consistent, already-compacted database.
     ///
     /// Restore is a MUTATION, not a transfer of state the files already show: the caller publishes the
@@ -70,7 +70,7 @@ namespace Truedat.Store
         }
 
         /// <summary>True when a ZIP archive carries a store, or when the file IS a store — the raw <c>.bak.&lt;ts&gt;.db</c> a restore
-        /// makes of the store it replaces, whose documented undo is this same command (codex review 2026-10-20 #5). False for a gz or
+        /// makes of the store it replaces, whose documented undo is this same command. False for a gz or
         /// plain catalog, which cannot carry one.</summary>
         internal static bool ArchiveContainsStore(string archivePath)
         {
@@ -93,8 +93,8 @@ namespace Truedat.Store
         internal static void ExtractStoreTo(string archivePath, string destFile)
         {
             // A raw store file (the undo backup, or any store): a consistent SQLite snapshot, never a file copy — a WAL store's committed
-            // state spans the main file and its -wal, and a copy of the main file alone is an older checkpoint that passes every check
-            // (rescan-2 R3). VacuumInto's read snapshot is what makes the staged copy whole. The source is opened read-only: it is
+            // state spans the main file and its -wal, and a copy of the main file alone is an older checkpoint that passes every
+            // check. VacuumInto's read snapshot is what makes the staged copy whole. The source is opened read-only: it is
             // the file a person kept, and the writing open would switch it to WAL mode and checkpoint it.
             if (LooksLikeStore(archivePath)) { VacuumInto(archivePath, destFile, readOnlySource: true); return; }
             using var fs = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
@@ -157,12 +157,12 @@ namespace Truedat.Store
         /// <summary>Replace <paramref name="storePath"/> with the store inside <paramref name="archivePath"/>:
         /// extract beside the target, validate it, snapshot the store being replaced (<c>VACUUM INTO</c>, rotated),
         /// swap atomically, drop the replaced store's WAL pair, advance the generation. The files are NOT published
-        /// here — the caller publishes from the restored store, so the triple still has one writer (T07). A store being
+        /// here — the caller publishes from the restored store, so the triple still has one writer. A store being
         /// replaced that SQLite cannot read has no snapshot: it is moved aside whole (<see cref="SetAsideDamaged"/>) and
         /// <see cref="RestoreResult.DamagedPath"/> names it.</summary>
         /// <param name="filesGeneration">The generation the PUBLISHED files beside the destination already carry (the catalog's origin, the
         /// companion's), or 0. The restored store's generation must exceed this too: with the destination store MISSING there is no
-        /// replaced store to floor on, and the files still say what a consumer last saw (execution review 2026-10-21, D2).</param>
+        /// replaced store to floor on, and the files still say what a consumer last saw.</param>
         /// <param name="adopt">--adopt-store: the source is another computer's live store, copied by its own rules, and its folders are
         /// moved in the staged copy before anything here is replaced.</param>
         /// <param name="dryRun">Stage, validate and prepare, then remove the staged copy: nothing is replaced.</param>
@@ -174,7 +174,7 @@ namespace Truedat.Store
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir!);
 
             // One name per run, never a shared one: a --dry-run preview takes no writer lock, so a preview and a real restore of the
-            // same store overlapped on <store>.restore.tmp and each deleted the other's staging copy (MBXGO review 2026-12-13). The
+            // same store would overlap on <store>.restore.tmp and each delete the other's staging copy. The
             // name carries this process and the moment it began, and nothing removes a staging copy it did not make. A copy left by
             // a run that died is swept at the next scan, like every other working file.
             var inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -190,15 +190,14 @@ namespace Truedat.Store
             long floor = filesGeneration;
             if (File.Exists(store))
             {
-                // labs 2026-10-24 finding 2: --restore is run precisely when the live store is torn, corrupt or held open, and this read
-                // sat outside every guard — a raw SqliteException instead of the one sentence everything below produces. An unreadable
+                // --restore is run precisely when the live store is torn, corrupt or held open, so this read is guarded: a raw
+                // SqliteException must not replace the one sentence everything below produces. An unreadable
                 // live store has no generation to floor on; the snapshot of it taken below is what decides whether the restore proceeds.
                 try { floor = Math.Max(ReadGenerationOf(store), filesGeneration); }
                 catch (Exception) { }
             }
-            // labs 2026-10-24 finding 5: a torn zip, a missing entry or a full volume is the ARCHIVE failing to be read, and said so;
-            // folded into the open's catch it read "the store in the archive cannot be opened by this build" and sent the operator to
-            // schema versions.
+            // A torn zip, a missing entry or a full volume is the ARCHIVE failing to be read, and is said so; folded into the
+            // open's catch it would read as a store this build cannot open and send the operator to schema versions.
             try { if (adopt != null) adopt.CopyTo(staged); else ExtractStoreTo(archivePath, staged); }
             catch (StoreException) { DeleteStaged(staged); throw; }
             catch (Exception ex)
@@ -209,10 +208,10 @@ namespace Truedat.Store
             try
             {
                 candidate = Validate(staged, inArchive);   // the archive's store as it was written: its schema, its generation
-                // codex 2026-10-23 F2: everything this build does when it opens a store — the schema migration, the root fold, the
+                // Everything this build does when it opens a store — the schema migration, the root fold, the
                 // flatness conversion, the verdict derivation — runs on the STAGED copy, so a candidate the validator accepts but this
-                // build cannot open is refused while the working store is still in place. It used to be installed first and opened
-                // second, and the refusal left an unopenable store where the working one had been. The generation is set here too,
+                // build cannot open is refused while the working store is still in place. Installed first and opened
+                // second, a refusal would leave an unopenable store where the working one had been. The generation is set here too,
                 // so the restored store is never opened again after the swap.
                 using (StoreLog.WorkingCopy())
                 using (var os = OpenStore.Open(staged, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
@@ -221,7 +220,7 @@ namespace Truedat.Store
                     installedSchema = SchemaMigrator.ReadVersion(os.Db);
                     adopt?.Prepare(os, dryRun);
                     generation = os.Dal.AdvanceGeneration();
-                    CopyChange.NewEpoch(os.Dal);   // S7-3: the restored numbers can repeat ones a reader saw for another state
+                    CopyChange.NewEpoch(os.Dal);   // the restored numbers can repeat ones a reader saw for another state
                     if (generation <= floor)
                     {
                         generation = floor + 1;
@@ -353,8 +352,8 @@ namespace Truedat.Store
         }
 
         /// <summary>The generation a store records, read without changing it. The read-write opener sets the write-ahead journal on
-        /// whatever it opens, so reading the floor this way turned a destination that keeps a rollback journal into a WAL store --
-        /// during a preview that is supposed to leave it alone (MBXGO review 2026-12-13).</summary>
+        /// whatever it opens, so reading the floor that way would turn a destination that keeps a rollback journal into a WAL store --
+        /// during a preview that is supposed to leave it alone.</summary>
         static long ReadGenerationOf(string storePath)
         {
             using var db = SqliteDb.OpenReadOnly(storePath);
@@ -362,15 +361,13 @@ namespace Truedat.Store
         }
 
         /// <summary>Keep the newest <paramref name="keepN"/> store snapshots beside a store (names matching
-        /// "&lt;store file name&gt;.bak."). Rotation, never truncation: keepN &lt;= 0 keeps everything — the ruling
-        /// the catalog backups already follow. Two naming formats share the prefix — the migration's <c>.bak.v2.&lt;stamp&gt;</c> and the
-        /// restore's <c>.bak.&lt;stamp&gt;.db</c> — and by NAME every <c>v…</c> sorts above every dated one, so a name sort deleted the
-        /// undo snapshot a restore had just made (codex review 2026-10-20 #4). Newest is by write time; <paramref name="protect"/>
+        /// "&lt;store file name&gt;.bak."). Rotation, never truncation: keepN &lt;= 0 keeps everything — the rule
+        /// the catalog backups follow. Two naming formats share the prefix — the migration's <c>.bak.v2.&lt;stamp&gt;</c> and the
+        /// restore's <c>.bak.&lt;stamp&gt;.db</c> — and by NAME every <c>v…</c> sorts above every dated one, so a name sort would delete the
+        /// undo snapshot a restore had just made. Newest is by write time; <paramref name="protect"/>
         /// is never deleted.</summary>
-        /// <summary>The rotation with the one line an operator sees, used wherever a store copy is made or a scan ends. Field report
-        /// 2026-12-13: four copies and 2.8 GB beside a library whose keep-backups is 2 — the setting was honoured by this rotation and
-        /// this rotation had exactly one caller, --restore, so every copy a schema upgrade, a --purge or a --remap made was kept for
-        /// good. The number means the number.</summary>
+        /// <summary>The rotation with the one line an operator sees, used wherever a store copy is made or a scan ends. A
+        /// copy a schema upgrade, a --purge or a --remap makes counts against keep-backups, as one a --restore makes does.</summary>
         internal static int RotateBackupsAndSay(string storePath, int keepN, string? protect = null)
         {
             int removed = RotateStoreBackups(storePath, keepN, protect);
@@ -385,7 +382,7 @@ namespace Truedat.Store
             var dir = Path.GetDirectoryName(Path.GetFullPath(storePath));
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
             var prefix = Path.GetFileName(storePath) + ".bak.";
-            // Fail-safe (operator 2026-11-06), the catalog backups' rule: keep the newest N AND the newest N at least half the
+            // Fail-safe, the catalog backups' rule: keep the newest N AND the newest N at least half the
             // largest, so small store backups never push the full ones out; a file that is not a SQLite database is never deleted
             // and never counted.
             // Both places a store's backups can be (WorkFolder.BackupFolders): its backup folder, then the store's own folder.
@@ -423,11 +420,11 @@ namespace Truedat.Store
             catch { return null; }
         }
 
-        /// <summary>store-v3 T10: every live entry of another store, display path → entry, across EVERY root — a shard
+        /// <summary>Every live entry of another store, display path → entry, across EVERY root — a shard
         /// store minted on another machine names its own root, and a merge reading only the primary root would drop
         /// exactly the shard's share. Read in one snapshot; the source is opened read-only and never migrated.
         /// An OLDER store is read through a migrated working copy: this build's mapper reads only the current column types,
-        /// and a v2 REAL read as a scaled integer turned bpm 120.5 into 12 (2026-10-20).</summary>
+        /// and a v2 REAL read as a scaled integer would turn bpm 120.5 into 12.</summary>
         internal static Dictionary<string, TrackEntry> ReadEntries(string storePath) => ReadAtCurrentSchema(storePath, ReadCurrent);
 
         /// <summary>Runs <paramref name="read"/> on a store at this build's schema: the store itself when it is current, otherwise a working
@@ -435,8 +432,8 @@ namespace Truedat.Store
         /// pass and the edge pass see the same tables. A store from a newer schema, or a file that is not a store, is refused.</summary>
         internal static T ReadAtCurrentSchema<T>(string storePath, Func<string, T> read)
         {
-            // Every open of the source is read-only: the writing open switches a file to WAL mode, which changed a source kept in
-            // DELETE mode (MBXGO review DB2). The older-schema copy is migrated on its own, never the source.
+            // Every open of the source is read-only: the writing open switches a file to WAL mode, which would change a source kept in
+            // DELETE mode. The older-schema copy is migrated on its own, never the source.
             int schema;
             using (var probe = SqliteDb.OpenReadOnly(storePath)) schema = SchemaMigrator.ReadVersion(probe);
             if (schema <= 0) throw StoreException.Refused($"not a truedat store: {storePath}");

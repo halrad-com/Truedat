@@ -7,9 +7,9 @@ using System.Linq;
 namespace Truedat.Store
 {
     /// <summary>
-    /// store-v3 T18: a scan with a store in force is STORE-AUTHORITATIVE. It loads its entries from the store (T18i), records every catalog
+    /// A scan with a store in force is STORE-AUTHORITATIVE. It loads its entries from the store, records every catalog
     /// change into the store (fresh analyses, cache-hit refreshes, moved files' retirements), commits at each checkpoint and at the end, and
-    /// publishes the catalog + sidecar + edges companion DERIVED from the store (T18a-d) — no JSON-first sink. Without a store the scan is
+    /// publishes the catalog + sidecar + edges companion DERIVED from the store — no JSON-first sink. Without a store the scan is
     /// unchanged.
     /// </summary>
     internal static class StoreScan
@@ -18,7 +18,7 @@ namespace Truedat.Store
         {
             internal bool Refused; internal string? Refusal;
             internal int Loaded; internal long Generation; internal string? RootPath;
-            /// <summary>Which row of the precondition table applied (TDA 106 / keeper 129).</summary>
+            /// <summary>Which row of the precondition table applied.</summary>
             internal string Case = "";
             internal string? Note;
             /// <summary>The store was completed from an earlier build's shape and its tracks have not all been analyzed again since
@@ -31,7 +31,7 @@ namespace Truedat.Store
 
         /// <summary>store_meta key: set (to the fields added) when a store made by an earlier build of the current schema is completed
         /// on open, cleared when a whole scan of the library has run to its end since. While it is set every scan analyzes again
-        /// the tracks analyzed before the upgrade (operator 2026-12-09: "detect DV1 and upgrade it to DV2 and force a rescan").</summary>
+        /// the tracks analyzed before the upgrade.</summary>
         internal const string RescanPendingKey = "rescan.pending";
         /// <summary>store_meta key, "generation@time": the catalog a --defer-publish run left behind without comparing it with the store, and when.
         /// While the catalog beside the store is still that one, the next full load makes the comparison.</summary>
@@ -48,8 +48,8 @@ namespace Truedat.Store
             catch (Exception ex) { StoreLog.Warn($"the store's rescan mark was not cleared: {ex.Message}"); }
         }
 
-        /// <summary>How many paths a refusal names inline before "and N more". Three, not ten: a refusal has to be READ, and the
-        /// operator's whole reason for not acting on one is that the action was lost in the path list (2026-10-26). A disagreement
+        /// <summary>How many paths a refusal names inline before "and N more". Three, not ten: a refusal has to be READ, and
+        /// its action must not be lost in the path list. A disagreement
         /// that can run to tens of thousands of paths does not inline them at all — see <see cref="WriteDisagreeLedger"/>.</summary>
         const int NameAtMost = 3;
 
@@ -63,9 +63,8 @@ namespace Truedat.Store
         /// value-only disagreement that way means overwriting the store with the catalog, which is the wrong direction and not a
         /// remedy to name. So when nothing is only in the catalog, an import cannot usefully move anything
         /// and must NOT be named as the remedy. Naming it anyway is a
-        /// closed loop: the operator runs it, it succeeds, the same refusal comes back. Field-reported 2026-10-26 after a
-        /// library spent three scans in it; the 2026-10-18 pass fixed the false-positive half of this refusal
-        /// (<see cref="HoldsSameFacts"/>) and left the wrong-remedy half, which this closes.</summary>
+        /// closed loop: the operator runs it, it succeeds, the same refusal comes back. The differences an import makes by
+        /// design are no disagreement at all (<see cref="HoldsSameFacts"/>).</summary>
         internal static bool ImportCanResolve(int onlyCatalogCount) => onlyCatalogCount > 0;
 
         /// <summary>A working file (WorkFolder): written to the library's work folder.</summary>
@@ -102,25 +101,25 @@ namespace Truedat.Store
         }
 
         /// <summary>
-        /// T18i: fill <paramref name="target"/> from the store, after the provenance precondition (TDA 106 table, keeper 129):
+        /// Fill <paramref name="target"/> from the store, after the provenance precondition:
         /// <list type="bullet">
         /// <item>a catalog that is there and cannot be read whole: REFUSE (<see cref="CatalogUnreadableException"/>);</item>
         /// <item>no store yet: no catalog = a fresh start; a catalog with entries = REFUSE naming <c>--store-import</c> (the store would
-        /// hold only what this scan analyses — ISSUES I3, keeper 116 Q1: explicit import only);</item>
+        /// hold only what this scan analyses — explicit import only);</item>
         /// <item>catalog ABSENT (the triple deleted): the store is authoritative — load it; the scan re-derives the files with zero
         /// re-analysis;</item>
         /// <item>catalog with <c>origin</c>, generation EQUAL to the store's: the two must agree on the root's path set — any difference is a
         /// defect and refuses, naming it;</item>
         /// <item>catalog with <c>origin</c>, generation BEHIND the store's: the store is legitimately ahead (a committed mutation whose
-        /// publication did not land, T07) — the store wins and the scan republishes; the difference is reported, not refused;</item>
+        /// publication did not land) — the store wins and the scan republishes; the difference is reported, not refused;</item>
         /// <item>catalog with <c>origin</c>, generation AHEAD of the store's: the catalog came from another store state — refuse;</item>
-        /// <item>catalog WITHOUT <c>origin</c> (a scan before T18, or a catalog-only verb run while the store was parked): ambiguous. If the
+        /// <item>catalog WITHOUT <c>origin</c> (from an older build, or a catalog-only verb run while the store was parked): ambiguous. If the
         /// path sets differ in either direction, or any shared path's entry differs (a re-analysis that reached the catalog but not the
         /// store), refuse naming the paths and the remedies; if they agree exactly, proceed.</item>
         /// </list>
-        /// The root is the one the catalog's origin names (exactly one matching row, store-intent item 8), else the store's single primary.
+        /// The root is the one the catalog's origin names (exactly one matching row), else the store's single primary.
         /// <paramref name="writeLedger"/>: only a SCAN (or a store-backed verb) writes <see cref="DisagreeLedgerName"/> — off by default,
-        /// so a read verb asking the same question (--store-info) writes nothing (operator 2026-10-26: "danger").
+        /// so a read verb asking the same question (--store-info) writes nothing.
         /// </summary>
         /// <param name="readOnly">The store is opened with <see cref="OpenStore.OpenToRead"/>: for a verb that asks the question and
         /// changes nothing (--store-info).</param>
@@ -138,7 +137,7 @@ namespace Truedat.Store
             }
             // Any other SQLite error while opening or reading it (a table gone, a damaged page, a file another program left half
             // written) is the same kind of ending. The earlier-preview shape has its own sentence in StoreOpen; this covers what no
-            // check names, so a store this build cannot read never ends a scan in an unhandled error (field report 2026-12-08).
+            // check names, so a store this build cannot read never ends a scan in an unhandled error.
             catch (SqliteException ex)
             {
                 return Refuse(new LoadResult(), "store-unreadable", $"The store {storePath} could not be read ({ex.Message}). Nothing was scanned. " + RebuildAdvice(storePath, catalogPath));
@@ -178,8 +177,8 @@ namespace Truedat.Store
                 if (deferral.Length == 2 && long.TryParse(deferral[0], out var from) && origin?.Generation == from) { deferredFrom = from; retiredSince.UnionWith(os.Dal.PathsRetiredSince(deferral[1])); }
                 var roots = os.Dal.ListRoots();
                 // The scan works on the LIBRARY — every entry, wherever its file is (StoreDal.LibraryRoots). Loading only the root a
-                // catalog names made every track under the library's other roots look new: re-analysed on every scan, and left out of
-                // the catalog again (MTest, 2026-10-18: the 12.5-hour file analysed a second time).
+                // catalog names would make every track under the library's other roots look new: analyzed again on every scan, and
+                // left out of the catalog again.
                 var load = os.Dal.LibraryRoots();
                 if (origin?.RootPath != null)
                 {
@@ -253,7 +252,7 @@ namespace Truedat.Store
                     "and scan again (the store then supersedes the catalog and republishes it). Nothing was scanned.");
             }
 
-            // No origin: a catalog written before T18, or by a catalog-only verb while the store was parked.
+            // No origin: a catalog written by an older build, or by a catalog-only verb while the store was parked.
             if (storeEntries.Count == 0 && catalog.Count > 0)
                 return Refuse(res, "no-origin-store-empty",
                     $"the store {Path.GetFullPath(storePath)} holds no entries for this library, but the catalog holds {catalog.Count:N0}: " +
@@ -271,7 +270,7 @@ namespace Truedat.Store
         }
 
         /// <summary>A path-set / value disagreement: the headline with its counts, one line per action that resolves it, and where the
-        /// paths are. Operator 2026-10-26: "less is more if something needs to be done be sure its correct and say how to fix it".
+        /// paths are.
         /// Every path is FULL — the operator runs truedat from the exe's folder, and a network library's store is in %LOCALAPPDATA%.
         /// Keeping the catalog means a fresh store, and the store is off by default, so that line says to scan WITH --store; a fresh
         /// store is seeded from the catalog, which carries no edges. An import is named only when it can change the outcome
@@ -313,17 +312,17 @@ namespace Truedat.Store
         }
 
         /// <summary>Whether a catalog entry with no store origin and the store's entry for the same path hold the same facts — the
-        /// question the no-origin precondition asks, which is not "same bytes". An import makes two differences by design, and the
-        /// first real library hit both (MB3, 2026-10-18: 140 of 7,641 refused, with --store-import named as the remedy for a gap it
-        /// had just made): the store holds each field at its declared precision, so an older writer's one-ulp spelling comes back
+        /// question the no-origin precondition asks, which is not "same bytes". An import makes two differences by design, and a
+        /// refusal over them would name --store-import as the remedy for a gap it had just made:
+        /// the store holds each field at its declared precision, so an older writer's one-ulp spelling comes back
         /// as the decimal it stood for; and a non-primary copy of duplicate audio comes back carrying its media's one description
-        /// (the excuse --store-roundtrip already makes, gate d). Anything else — a value beyond the precision, a copy fact, the
+        /// (the same allowance --store-roundtrip makes). Anything else — a value beyond the precision, a copy fact, the
         /// location — is still a difference.</summary>
         internal static bool HoldsSameFacts(string path, TrackEntry catalogEntry, TrackEntry storeEntry, bool nonPrimaryCopy)
             => ExportCommand.Classify(path, catalogEntry, storeEntry, nonPrimaryCopy, out _) != ExportCommand.Agreement.Different;
 
-        /// <summary>What a one-file run that publishes nothing needs of the library: that file's own entry, found by the store's index
-        /// (operator 2026-12-12: "do we need to load the full library to open it"). Null = load the library as any scan does: no store
+        /// <summary>What a one-file run that publishes nothing needs of the library: that file's own entry, found by the store's index,
+        /// so the full library is not loaded. Null = load the library as any scan does: no store
         /// file, a catalog that does not name this store's state or is ahead of it, a file outside every library folder (the whole path
         /// list decides where its folder is), or a store that will not open, which the full load words. The comparison of catalog and
         /// store is left to the next run that publishes (<see cref="DeferredFromKey"/>).</summary>
@@ -374,7 +373,7 @@ namespace Truedat.Store
 
         /// <summary>The way out of a store this build cannot read, in every message about one: the catalog rebuilds it. The advice
         /// names THIS run's store file and gives the import with this run's catalog and store, quoted - a bare --store-import
-        /// resolves its own catalog and store and can rebuild another library (keeper 084; review 2026-12-09). With no catalog
+        /// resolves its own catalog and store and can rebuild another library. With no catalog
         /// known there is no command to give, so none is invented. <paramref name="always"/>: the store cannot be used as it is,
         /// so the advice is not "if it happens again".</summary>
         internal static string RebuildAdvice(string? storePath, string? catalogPath, bool always = false)
@@ -394,8 +393,8 @@ namespace Truedat.Store
 
         /// <summary>The remedy for files behind the store, in every message that names one: a SCAN. Each scan publishes the catalog,
         /// sidecar and edges companion from the store at its checkpoints and at the end (<see cref="Publish"/>), analysed entries or
-        /// not — so no message recommends <c>--store-export</c> or <c>--edges-export</c> (operator, 2026-10-20: "it happens
-        /// automatically"). The verbs remain for a deliberate export elsewhere.</summary>
+        /// not — so no message recommends <c>--store-export</c> or <c>--edges-export</c>.
+        /// The verbs remain for a deliberate export elsewhere.</summary>
         internal const string ScanPublishes = "the next scan publishes them from the store";
         /// <summary>The same remedy as a command line, for <c>--store-info</c>'s <c>next:</c> line and its JSON.</summary>
         internal const string ScanPublishesCommand = "truedat   (a scan publishes the catalog, sidecar and edges file from the store)";
@@ -403,11 +402,11 @@ namespace Truedat.Store
         static string Names(List<string> paths)
             => paths.Count == 0 ? "" : ": " + string.Join(", ", paths.Take(NameAtMost)) + (paths.Count > NameAtMost ? $", and {paths.Count - NameAtMost:N0} more" : "");
 
-        /// <summary>T18a-d: publish the catalog + sidecar + edges companion DERIVED from the store (the --store-export publisher: one read
-        /// snapshot, generation-stamped, the ruled rename order). Returns null on success, else the failure (the store is unaffected: a
-        /// publication failure leaves the files behind the store, which T07 accepts and the next publish repairs).</summary>
-        /// <summary>Config <c>publish false</c> / <c>--no-publish</c> (operator 2026-10-25: "i just want the store, i dont want to keep the
-        /// legacy mood files around"): a scan, a store-backed verb and a restore write the STORE only — no catalog, sidecar or
+        /// <summary>Publish the catalog + sidecar + edges companion DERIVED from the store (the --store-export publisher: one read
+        /// snapshot, generation-stamped, the fixed rename order). Returns null on success, else the failure (the store is unaffected: a
+        /// publication failure leaves the files behind the store, which a scan accepts and the next publish repairs).</summary>
+        /// <summary>Config <c>publish false</c> / <c>--no-publish</c>: a scan, a store-backed verb and a restore write the
+        /// STORE only — no catalog, sidecar or
         /// mbxedges.v1.json. Off by default (false), so nothing changes until it is set. Applies only with a store in force; a scan
         /// without one still writes its catalog (it would otherwise keep nothing). --store-export / --edges-export are deliberate
         /// exports and ignore it.</summary>
@@ -452,7 +451,7 @@ namespace Truedat.Store
             if (PublishOff && !force)
             {
                 // Publication off: the store is the only output. Files left from before are kept once in a zip and removed, so a later
-                // scan's start-of-scan check never compares the store with a catalog nothing keeps current (T18i reads "rebuild").
+                // scan's start-of-scan check never compares the store with a catalog nothing keeps current.
                 report.PublicationOff = true;
                 try
                 {
@@ -463,7 +462,7 @@ namespace Truedat.Store
                 catch (Exception ex) { return ex; }
             }
             // The WHOLE library, always (StoreDal.LibraryRoots): a scan or a verb publishes every entry it holds, wherever the files are.
-            // Passing the root the scan loaded made it publish one drive's tracks — or refuse, with the library under two roots.
+            // Passing the root the scan loaded would publish one drive's tracks — or refuse, with the library under two roots.
             try { ExportCommand.Execute(new ExportOptions { StorePath = storePath, OutPath = catalogPath, Audit = StoreLog.Threshold == StoreLogLevel.Trace }, report); return null; }
             catch (Exception ex) { return ex; }
         }

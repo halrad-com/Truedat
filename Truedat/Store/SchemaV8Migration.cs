@@ -26,12 +26,12 @@ namespace Truedat.Store
                 if (!IsTable(db, table))
                 {
                     // v8.sql ran a moment ago and made this name a view over the new tables; the v7 table takes it back for the copy,
-                    // and the script makes the view again once the v7 tables are dropped (review 2026-12-11, finding 1).
+                    // and the script makes the view again once the v7 tables are dropped.
                     db.Exec($"DROP VIEW IF EXISTS {table};");
                     foreach (var st in v7.Split(';'))
                         if (System.Text.RegularExpressions.Regex.IsMatch(st, @"^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+" + table + @"\s*\(")) db.Exec(st + ";");
                 }
-            // The first v7 build that held tags had no `mapped` column and kept only names it maps (review 2026-12-12, TD-MIGRATE): its
+            // The first v7 build that held tags had no `mapped` column and kept only names it maps: its
             // facts are mapped ones, which is the default the column was given when it was added.
             if (!HasColumn(db, "tag_fact", "mapped")) db.Exec("ALTER TABLE tag_fact ADD COLUMN mapped INTEGER NOT NULL DEFAULT 1;");
             var counts = Counts(db);

@@ -21,10 +21,10 @@ namespace Truedat.Store
     internal sealed class ExportReport
     {
         public string Root = ""; public int RootCount; public string OutPath = ""; public int Entries; public int KeyMoves; public string? KeyMovesPath; public long ElapsedMs;
-        /// <summary>Store-v3 T07: the generation the triple carries; Published = the ruled publication ran (false = split
+        /// <summary>The generation the triple carries; Published = the whole publication ran (false = split
         /// fallback, v1 header); Companion = mbxedges.v1.json was part of it (the store had edge rows).</summary>
         public long Generation; public bool Published; public bool Companion;
-        /// <summary>For the store-result record (T11): the store opened, its schema, and where the sidecar/companion landed.</summary>
+        /// <summary>For the store-result record: the store opened, its schema, and where the sidecar/companion landed.</summary>
         public string StorePath = ""; public int StoreSchema; public string SidecarPath = ""; public string CompanionPath = "";
         /// <summary>Config <c>publish false</c>: nothing was published on purpose (StoreScan.PublishOff); RetiredArchive names the zip the
         /// files already there were kept in, if there were any.</summary>
@@ -35,12 +35,12 @@ namespace Truedat.Store
     {
         public int CatalogEntries, StoreEntries, Same, OnlyInCatalog, OnlyInStore, Different;
         /// <summary>Differing entries whose location is a non-primary copy of a multi-copy media and which differ ONLY in the shared
-        /// content columns: by the 1:many:1 ruling they export their media's single description, so that difference is expected. A copy
-        /// fact or lastModified difference on such a copy counts in <see cref="Different"/> (T13, gate d).</summary>
+        /// content columns: they export their media's single description, so that difference is expected. A copy
+        /// fact or lastModified difference on such a copy counts in <see cref="Different"/>.</summary>
         public int DifferentMerged;
         /// <summary>Entries whose bytes differ but whose values agree at each field's declared precision: an older writer spelled a value
         /// one ulp off its decimal ("0.0028770000000000002" for 0.002877), and the store, holding the field at that precision, gives the
-        /// decimal back. The store holds the catalog; only the spelling moved. (MB3, 2026-10-18: 47 of 7,641.)</summary>
+        /// decimal back. The store holds the catalog; only the spelling moved.</summary>
         public int SamePrecision;
         public string? FirstDifferentPath;
         public bool Equal => OnlyInCatalog == 0 && OnlyInStore == 0 && Different == 0 && CatalogEntries == StoreEntries;
@@ -55,31 +55,31 @@ namespace Truedat.Store
     /// <summary>--store-export: the store → a catalog, through the UNCHANGED writer (SaveResults, with its
     /// parts, sidecar and atomic swap), so the hub reads it exactly as a scan's save. Beside it,
     /// key-moves.json whenever any entity carries a superseded content hash — the durable old→new
-    /// mapping the 2026-10-11 FLAC-residuals finding showed was missing. --store-roundtrip is the
-    /// S1 gate made a verb: per-entry byte equality of store against catalog, writer-vs-writer.</summary>
+    /// mapping. --store-roundtrip checks per-entry byte equality of store against catalog,
+    /// writer-vs-writer.</summary>
     internal static class ExportCommand
     {
         internal const string KeyMovesFileName = "key-moves.json";
 
         /// <summary>Self-test seam: runs after the entries are read and before the generation/edge reads, so a test
-        /// can commit to the same store in between and prove the exported set still comes from ONE snapshot
-        /// (keeper review of c89d48a, P1). Null in production.</summary>
+        /// can commit to the same store in between and prove the exported set still comes from ONE snapshot.
+        /// Null in production.</summary>
         internal static Action? AfterEntriesRead;
 
-        /// <summary>Self-test seam (store-intent.md item 8): fires inside the export's read snapshot, before the root is picked, so a
+        /// <summary>Self-test seam: fires inside the export's read snapshot, before the root is picked, so a
         /// test can commit a second primary root in between and prove the published root comes from the snapshot. Null in production.</summary>
         internal static Action? BeforeRootPicked;
 
         /// <summary>Self-test seam: runs after the triple is published and before key-moves.json, so a test can fail the
-        /// verb AFTER publication and prove the record keeps the facts (keeper review of 9706c5b, P2). Null in production.</summary>
+        /// verb AFTER publication and prove the record keeps the facts. Null in production.</summary>
         internal static Action? AfterPublished;
 
         internal static int Run(ExportOptions o)
         {
-            // store-v3 T11: store-result.json on EVERY exit path — the hub reads it, never stdout. The report is filled IN
+            // Store-result.json on EVERY exit path — the hub reads it, never stdout. The report is filled IN
             // PLACE as Execute proceeds (store opened → schema/generation known → published → key moves), so a failure
-            // at any step still records everything established before it (keeper review of 9706c5b, P2: a key-moves.json
-            // failure after a generation-7 publication reported performed=false / schema 0 / generation 0).
+            // at any step still records everything established before it (a key-moves.json
+            // failure after a publication still reports the publication, the schema and the generation).
             var result = StoreResult.Begin("store-export");
             var r = new ExportReport();
             try
@@ -123,7 +123,7 @@ namespace Truedat.Store
         {
             string? storePath = r.StorePath.Length > 0 ? r.StorePath : null;
             try { if (storePath == null && !string.IsNullOrWhiteSpace(o.StorePath)) storePath = Path.GetFullPath(o.StorePath!); } catch { }
-            bool opened = r.StorePath.Length > 0;   // schema/generation are facts only once the store answered; null otherwise (TDA review P3b)
+            bool opened = r.StorePath.Length > 0;   // schema/generation are facts only once the store answered; null otherwise
             result.Store = new StoreResultStore { Path = storePath ?? "", SchemaVersion = opened ? r.StoreSchema : (int?)null, Generation = opened ? r.Generation : (long?)null, TruedatVersion = VersionInfo.Display };
             result.Export = new StoreResultExport
             {
@@ -149,16 +149,16 @@ namespace Truedat.Store
             if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir!);
 
             using var os = OpenStore.Open(o.StorePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
-            // hub:H02: the selected edge version is stamped FIRST, in its own write transaction (advancing the generation only when it
+            // The selected edge version is stamped FIRST, in its own write transaction (advancing the generation only when it
             // changes), from the same value the companion below is built with — never inside the read snapshot that follows.
             var producerVersion = new global::Truedat.Edges.EdgeSettings().ProducerVersion;
             global::Truedat.Edges.EdgeStore.StampSelectedVersion(os.Dal, producerVersion);
             // ONE snapshot for everything the export reads — root, entries, generation, edge rows, key moves — so a
-            // commit by another connection in between cannot label generation-N entries with N+1 (keeper review of
-            // c89d48a, P1). A deferred read transaction: under WAL it blocks no writer and sees none.
+            // commit by another connection in between cannot label generation-N entries with N+1.
+            // A deferred read transaction: under WAL it blocks no writer and sees none.
             using var snapshot = os.Db.BeginRead();
             r.StorePath = os.Path; r.StoreSchema = SchemaMigrator.ReadVersion(os.Db); r.Generation = os.Dal.Generation();
-            BeforeRootPicked?.Invoke();   // self-test seam: a concurrent commit lands here, inside the snapshot (item 8)
+            BeforeRootPicked?.Invoke();   // self-test seam: a concurrent commit lands here, inside the snapshot
             var roots = PickRoots(os, o.ExportRoot);
 
             var dict = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
@@ -166,15 +166,15 @@ namespace Truedat.Store
             AfterEntriesRead?.Invoke();   // self-test seam: a concurrent commit lands here
             StoreLog.Info($"export: {dict.Count} entries of {Describe(roots)} -> {outFull}");
 
-            // Store-v3 T07: --store-export means the TRIPLE — catalog (v2 header: contract + origin, the sidecar bound
-            // by hash), sidecar and companion — published in the ruled order. The generation is the store's current one;
+            // --store-export means the TRIPLE — catalog (v2 header: contract + origin, the sidecar bound
+            // by hash), sidecar and companion — published in the fixed order. The generation is the store's current one;
             // an export re-emits it, it does not advance it (only mutations do — the selected-version restamp above is one,
             // committed before this snapshot).
             var origin = new CatalogOrigin
             {
                 Kind = "export", MachineId = os.Machine.Id, StoreSchema = r.StoreSchema,
                 Truedat = VersionInfo.Display, Generation = r.Generation,
-                // store-intent.md item (8): the selected row exactly as stored, read in this snapshot — never the typed --export-root.
+                // The selected row exactly as stored, read in this snapshot — never the typed --export-root.
                 // A library whose files sit under several roots (several drives) names none: no single row describes it, and an
                 // absent rootPath is the reader's existing "not bound to one root" case.
                 RootPath = roots.Count == 1 ? roots[0].Path : null, RootRole = roots.Count == 1 ? roots[0].Role : null,
@@ -189,7 +189,7 @@ namespace Truedat.Store
                 global::Truedat.Edges.EdgeCompanion.WriteTempFromStore(os.Dal, tmp, producerVersion, "essentia_streaming_extractor_music " + build, origin.Generation);
                 return true;
             };
-            // T04: no store-side rendering rule any more — the store holds each field at its declared precision, so the ordinary catalog
+            // No store-side rendering rule: the store holds each field at its declared precision, so the ordinary catalog
             // writer produces the same bytes the scan would.
             PublicationResult? published = Program.SaveResultsPublished(outFull, dict, origin, companion);
             if (published != null) StoreLog.Info($"export: published generation {published.Generation} (sidecar {published.SidecarSha256.Substring(0, 12)}…, companion {(hasEdges ? "written" : "none — no edge rows at " + producerVersion)})");
@@ -237,7 +237,7 @@ namespace Truedat.Store
         /// no-origin precondition (StoreScan.HoldsSameFacts), so the two cannot disagree about whether the store holds the catalog.
         /// Same = identical bytes. SamePrecision = identical once both are taken to each field's declared precision: the store holds
         /// that precision, so an older writer's one-ulp spelling comes back as the decimal it stood for. MergedCopy = a non-primary copy
-        /// of duplicate audio that differs only in the shared description (T13, gate d: put the store's content columns into the
+        /// of duplicate audio that differs only in the shared description (put the store's content columns into the
         /// catalog's entry; whatever still differs is a copy fact or the location, stored per copy). Different = anything else.
         /// <paramref name="firstDifference"/> names where the renderings part, for the log.</summary>
         internal static Agreement Classify(string path, TrackEntry catalogEntry, TrackEntry storeEntry, bool nonPrimaryCopy, out string? firstDifference)
@@ -263,7 +263,7 @@ namespace Truedat.Store
         }
 
         /// <summary>Where two renderings first part, with 60 characters of each around it — a NOT EQUAL that names only the path
-        /// sends the reader to diff two catalogs by hand (C6a, 2026-10-12).</summary>
+        /// sends the reader to diff two catalogs by hand.</summary>
         internal static string FirstDifference(string a, string b)
         {
             int i = 0; while (i < a.Length && i < b.Length && a[i] == b[i]) i++;
@@ -283,8 +283,8 @@ namespace Truedat.Store
             r.CatalogEntries = Program.LoadExistingMoodsForStore(Path.GetFullPath(catalogPath), catalog);
             using var os = OpenStore.OpenToRead(storePath);   // a comparison: the store is left as it is
             var roots = PickRoots(os, exportRoot).Select(x => x.Id).ToList();
-            // v2: a non-primary copy of a multi-copy media exports its media's single description (operator's
-            // 1 : many : 1), so a difference there is expected and reported apart from unexplained ones.
+            // A non-primary copy of a multi-copy media exports its media's single description,
+            // so a difference there is expected and reported apart from unexplained ones.
             var merged = os.Dal.NonPrimaryCopyPaths(roots);
             var seen = new HashSet<string>(PathComparer.Instance);
             foreach (var (display, entry) in os.Dal.ReadEntries(roots))
@@ -308,11 +308,11 @@ namespace Truedat.Store
             return r;
         }
 
-        /// <summary>The catalog writer's bytes for one entry — the unit of the round-trip gate. T04: no rendering rule sits between
-        /// the writer and the bytes any more. Both sides (the loaded catalog entry and the store's) go through the same writer; the
+        /// <summary>The catalog writer's bytes for one entry — the unit of the round-trip gate. No rendering rule sits between
+        /// the writer and the bytes. Both sides (the loaded catalog entry and the store's) go through the same writer; the
         /// store side holds each field at its declared precision (the double Math.Round(v, dp) produced), which is the same double the
-        /// catalog's text parses to, so the C6a one-bit case ("0.022454" vs "0.022454000000000002") renders identically because the
-        /// VALUES are identical, not because a rule hid the difference. A changed measurement still differs.</summary>
+        /// catalog's text parses to, so a one-bit case ("0.022454" vs "0.022454000000000002") renders identically because the
+        /// VALUES are identical, not because a rule hides the difference. A changed measurement still differs.</summary>
         internal static string EntryJson(string path, TrackEntry entry)
         {
             using var ms = new MemoryStream();

@@ -6,7 +6,7 @@ using System.Linq;
 namespace Truedat.Store
 {
     /// <summary>--adopt-store: take the finished store of another computer that scanned the same music, so this one need not analyze
-    /// it again (operator 2026-12-13). It is a restore whose source is a live library elsewhere and whose folders move on the way in:
+    /// it again. It is a restore whose source is a live library elsewhere and whose folders move on the way in:
     /// <see cref="StoreTransfer.RestoreStore"/> does the staging, the validation, the copy of the store it replaces and the swap; this
     /// class supplies the two steps that differ — <see cref="CopyTo"/> and <see cref="Prepare"/> — and both run before anything here
     /// is replaced.

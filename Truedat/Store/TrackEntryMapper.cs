@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 
 namespace Truedat.Store
 {
-    /// <summary>TrackEntry ↔ track_feature row. THE ONLY code that knows the column list: the C2 drift
-    /// test pins the DDL to the writer's keys, the C4 test pins this list to the DDL, and the
+    /// <summary>TrackEntry ↔ track_feature row. THE ONLY code that knows the column list: the drift
+    /// test pins the DDL to the writer's keys, the mapper test pins this list to the DDL, and the
     /// round-trip test pins both directions to the writer's bytes. Vectors are float64 LE blobs
     /// (exactness first — mfcc is written at full double precision); smfmScores int32 LE.</summary>
     internal static class TrackEntryMapper
@@ -223,7 +223,7 @@ namespace Truedat.Store
         }
         internal static IReadOnlyList<string> ColumnNames => Names;
 
-        // ---- v2 split (operator invariant: file 1 : locations many : audio description 1).
+        // ---- v2 split (invariant: file 1 : locations many : audio description 1).
         // COPY = facts about one file on disk: tags as found in that copy, fingerprint_v1_* (size, codec,
         // encoder, LAME, head hash, path tail), fileMd5, SMFM (read from that copy's tags — copies differ,
         // the dedupe keeper rule depends on it), analysisDuration, trackId. Everything else describes the
@@ -278,7 +278,7 @@ namespace Truedat.Store
         static readonly int[] DescribedCols = Array.ConvertAll(Program.NotMeasuredFields, n => Array.FindIndex(Cols, c => c.Name == n));
         static readonly int[] DescribedContentK = Array.ConvertAll(DescribedCols, i => Array.IndexOf(ContentIdx, i));
 
-        /// <summary>The list of fields not measured belongs to the eleven values it describes (S7-1). An arrival with a list keeps its
+        /// <summary>The list of fields not measured belongs to the eleven values it describes. An arrival with a list keeps its
         /// own. One without takes <paramref name="other"/>'s only when each of the eleven values it carries equals the other's exactly;
         /// otherwise the list is NULL, unknown, because a list describing other values would be false. Both rows in ToRow() order.</summary>
         internal static object? NotMeasuredFor(object?[] row, object?[]? other)
@@ -319,9 +319,9 @@ namespace Truedat.Store
         }
         internal static IReadOnlyList<string> CopyColumnNames => Array.ConvertAll(CopyIdx, i => Cols[i].Name);
 
-        // ---- content comparison (the v2 split, later C2's drift rule): run-to-run extractor noise is NOT a disagreement.
-        // Measured 2026-10-12 on the real store: 590 duplicate-sha copies scanned on different days differed only in the
-        // 4th decimal of spectral-shape and band statistics (constraint 3); one real collision differed in 91 fields.
+        // ---- content comparison (the v2 split and the drift rule): run-to-run extractor noise is NOT a disagreement.
+        // Copies of one audio scanned on different days differ in the
+        // 4th decimal of spectral-shape and band statistics; a real sha collision differs in dozens of fields.
         internal const double NoiseRelative = 0.01;
         internal const double NoiseAbsolute = 1e-6;
         internal static int ContentColumnCount => ContentIdx.Length;
@@ -341,7 +341,7 @@ namespace Truedat.Store
         internal static bool ContentEqualWithinNoise(int k, object? a, object? b) => ValueEqual(Cols[ContentIdx[k]].Kind, a, b, exact: false);
 
         /// <summary>True when two values of content column k are exactly equal (no noise allowance) — the comparison a fresh
-        /// measurement is held to (T01): a re-measurement that differs at all is the newer observation and is stored as such.</summary>
+        /// measurement is held to: a re-measurement that differs at all is the newer observation and is stored as such.</summary>
         internal static bool ContentEqualExact(int k, object? a, object? b) => ValueEqual(Cols[ContentIdx[k]].Kind, a, b, exact: true);
 
         /// <summary>The content column k of a ToRow() row.</summary>
@@ -378,7 +378,7 @@ namespace Truedat.Store
                 int ci = idx[k];
                 values[k] = Cols[ci].Kind switch
                 {
-                    Kind.Real => FromScaled(st.GetInt64(c), ColScale[ci], ColDp[ci]),                             // T04: scaled INTEGER -> the double Math.Round(v, dp) produced
+                    Kind.Real => FromScaled(st.GetInt64(c), ColScale[ci], ColDp[ci]),                             // Scaled INTEGER -> the double Math.Round(v, dp) produced
                     Kind.Int => st.GetInt64(c),
                     Kind.Text => st.GetString(c),
                     Kind.VecF64 => ColSparse[ci] ? DecodeSparse(st.GetBlob(c)!, ColScale[ci], ColDp[ci], Cols[ci].Name) : DecodeI32Scaled(st.GetBlob(c)!, ColScale[ci], ColDp[ci], Cols[ci].Name),
@@ -416,7 +416,7 @@ namespace Truedat.Store
         // store from JSON today; the rule is pinned so a future producer cannot create one by accident).
         static bool Near(double a, double b) => (double.IsNaN(a) && double.IsNaN(b)) || Math.Abs(a - b) <= Math.Max(NoiseAbsolute, NoiseRelative * Math.Max(Math.Abs(a), Math.Abs(b)));
 
-        // ---- copy facts an arrival observed (keeper 067/068). The catalog reader collapses an absent key into a default (trackId 0,
+        // ---- copy facts an arrival observed. The catalog reader collapses an absent key into a default (trackId 0,
         // bitDepth 0, empty text), so the row alone cannot tell "the catalog did not carry it" from an explicit zero. An entry read
         // from a catalog for the store carries a mask of the copy keys it actually holds (present and not JSON null); a scan's
         // entry carries none and observes every column, as before.
@@ -454,7 +454,7 @@ namespace Truedat.Store
             {
                 var path = CopyJsonPath[k];
                 if (path.Length > 1 && !fingerprintParsed) continue;
-                // SMFM: the reader's own key rule (Program.SelectSmfmKey), never a second copy of it (keeper 073).
+                // SMFM: the reader's own key rule (Program.SelectSmfmKey), never a second copy of it.
                 bool present = path.Length == 1 && path[0].StartsWith("smfm", StringComparison.Ordinal)
                     ? track.ValueKind == System.Text.Json.JsonValueKind.Object && Program.SelectSmfmKey(track, path[0], out _)
                     : names.Has(path);
@@ -487,9 +487,9 @@ namespace Truedat.Store
         }
 
         /// <summary>An entry's property names, read once per object level, so the two observed masks (about 200 paths per entry) look
-        /// each one up instead of scanning the object's properties from the start: a JsonElement has no name index, and that scan was
-        /// 72 µs of every catalog entry read (2026-12-06). A name given twice resolves to its last value, as TryGetProperty does.
-        /// A path step that is not an object, a missing name or a null value is "not carried", as before.</summary>
+        /// each one up instead of scanning the object's properties from the start: a JsonElement has no name index, and that scan
+        /// costs about 70 µs per catalog entry read. A name given twice resolves to its last value, as TryGetProperty does.
+        /// A path step that is not an object, a missing name or a null value is "not carried".</summary>
         sealed class PropertyNames
         {
             readonly Dictionary<string, System.Text.Json.JsonElement>? _map;
@@ -532,7 +532,7 @@ namespace Truedat.Store
         /// (<paramref name="catalogImport"/>), in a column the catalog prints at fewer places than the store keeps — equal to the stored
         /// value as the writer prints it (<c>Math.Round(stored, Dp)</c>, the catalog writer's own expression): a 1-dp catalog duration
         /// agreeing with a 6-dp stored one is the same observation. A scan's value is a fresh measurement at the store's precision,
-        /// so it is held to exact equality (keeper 070: a fresh 8.5 replaces a stored 8.54321).</summary>
+        /// so it is held to exact equality (a fresh 8.5 replaces a stored 8.54321).</summary>
         static bool CopyAgrees(int k, object? stored, object? arriving, bool catalogImport)
         {
             if (ValueEqual(Cols[CopyIdx[k]].Kind, stored, arriving, exact: true)) return true;
@@ -543,11 +543,11 @@ namespace Truedat.Store
         /// not observed (<paramref name="observed"/> bit clear) or agreeing (<see cref="CopyAgrees"/>) keeps the STORED value — a
         /// new copy row stores NULL for an unobserved column; anything else is the arrival. Copy facts describe the file, so an
         /// supplied difference is the newer observation and wins exactly. An arriving NULL preserves the stored value unless
-        /// <paramref name="clearNull"/> allows an explicit clear (a verb, or a supplied empty string parsed as NULL) — NULL is not present
-        /// (operator 2026-10-25), for a scan as much as for an import. A column in <paramref name="cleared"/> is an explicit removal: it is
+        /// <paramref name="clearNull"/> allows an explicit clear (a verb, or a supplied empty string parsed as NULL) — NULL is not
+        /// present, for a scan as much as for an import. A column in <paramref name="cleared"/> is an explicit removal: it is
         /// written NULL whatever the stored value (the scan's stale whole-file MD5 after a tag-only edit). <paramref name="observed"/> null = every
         /// column eligible (a scan's entry). <paramref name="catalogImport"/> is the caller's explicit statement that the arrival is a catalog
-        /// import, the only arrival the written-precision equivalence applies to (keeper 070, TDA 054: a scan's value is a fresh
+        /// import, the only arrival the written-precision equivalence applies to (a scan's value is a fresh
         /// measurement and replaces exactly). <paramref name="firstDifference"/> names the first column written, for the log.</summary>
         internal static object?[]? MergeCopy(object?[]? storedCopy, object?[] row, ulong? observed, bool catalogImport, out string? firstDifference, bool clearNull = false, ulong cleared = 0)
         {
@@ -575,12 +575,12 @@ namespace Truedat.Store
         }
 
         /// <summary>A ToRow() row whose content columns are the STORED values except the given fills, which keep the arriving
-        /// value — the row an UpsertContent writes when a null is filled under the same producer (review #4).</summary>
+        /// value — the row an UpsertContent writes when a null is filled under the same producer.</summary>
         internal static object?[] WithStoredContentExcept(object?[] row, object?[] storedContent, ICollection<int> fills)
         {
             var merged = (object?[])row.Clone();
             for (int k = 0; k < ContentIdx.Length; k++) if (!fills.Contains(k)) merged[ContentIdx[k]] = storedContent[k];
-            // C2: the list is judged against the row as it will be stored. Whichever side it came from (a fill takes the arrival's
+            // The list is judged against the row as it will be stored. Whichever side it came from (a fill takes the arrival's
             // list when the stored one was NULL), it stands only if that side carried exactly the eleven values the row keeps; an
             // arrival rejected as older must not label the stored values with its own list.
             if (merged[NotMeasuredCol] != null)
@@ -606,7 +606,7 @@ namespace Truedat.Store
         }
 
         /// <summary>A ToRow() row whose content columns are the ARRIVING values wherever the arrival observed one, and the STORED
-        /// values where it did not (arrived NULL) — the row a remeasure writes (T01, review finding 1): a scan without ffmpeg, or
+        /// values where it did not (arrived NULL) — the row a remeasure writes: a scan without ffmpeg, or
         /// with --no-bitusage, must not erase the bitUsage / HF values an earlier scan measured.</summary>
         internal static object?[] WithStoredContentWhereUnobserved(object?[] row, object?[] storedContent)
         {
@@ -636,7 +636,7 @@ namespace Truedat.Store
         }
 
         /// <summary>Every column that carries a number, with its kind name (Real / Int / VecF64 / VecI32) — the schema-walk seam the
-        /// FieldPrecision self-test uses to refuse a numeric column nobody declared a precision for (T03).</summary>
+        /// FieldPrecision self-test uses to refuse a numeric column nobody declared a precision for.</summary>
         internal static IEnumerable<(string Name, string Kind)> NumericColumns()
         {
             foreach (var c in Cols) if (c.Kind != Kind.Text) yield return (c.Name, c.Kind.ToString());
@@ -648,7 +648,7 @@ namespace Truedat.Store
         /// <summary>Index of a copy column in CopyIdx order (what ReadCopyValues returns); -1 when unknown.</summary>
         internal static int CopyIndexOf(string name) { for (int k = 0; k < CopyIdx.Length; k++) if (Cols[CopyIdx[k]].Name == name) return k; return -1; }
 
-        /// <summary>Keeper 099: what a per-file scan (--analyze-file, --file-list, --folder) OBSERVES of a copy — every copy fact except
+        /// <summary>What a per-file scan (--analyze-file, --file-list, --folder) OBSERVES of a copy — every copy fact except
         /// trackId. Those modes read tags, never an iTunes XML, so their trackId is the default 0, a value nobody observed; marked
         /// unobserved, it can never replace the XML id an iTunes-XML scan stored (MergeCopy keeps the stored value). The iTunes-XML
         /// scan leaves CopyObserved null (all observed), so an id it reads still replaces the stored one.</summary>
@@ -672,11 +672,11 @@ namespace Truedat.Store
 
         /// <summary>What a store-backed VERB observes of a copy: everything the published catalog carries — i.e. every copy column except
         /// the ones the field policy keeps out of the file (trackId). Those arrive as the type's default (0), a value nobody observed, and
-        /// marked observed they replaced a stored NULL (execution review 2026-10-21, D5).</summary>
+        /// marked observed they would replace a stored NULL.</summary>
         internal static ulong VerbCopyObserved => AllCopyObservedExcept(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(CopyColumnNames, FieldPolicy.IsExcluded)));
 
         /// <summary>The copy columns a stored row has NO value for — the only ones a known-older arrival may touch (a fill, never a
-        /// replacement; execution review 2026-10-21, D4). No stored row at all = every column.</summary>
+        /// replacement). No stored row at all = every column.</summary>
         internal static ulong CopyMaskWhereNull(object?[]? storedCopy)
         {
             if (storedCopy == null) return AllCopyObserved;
@@ -699,7 +699,7 @@ namespace Truedat.Store
 
         /// <summary>The first column of a ToRow() row that the typed store CANNOT hold (a scalar beyond int64 at its scale, a vector
         /// element beyond int32, a sparse vector longer than u16), with the reason — or null when the whole row is storable. Called
-        /// BEFORE any entry mutation (keeper partial-entry defect, T04): an entry is rejected whole or written whole, never a changed
+        /// BEFORE any entry mutation: an entry is rejected whole or written whole, never a changed
         /// content row beside an old copy row. Mirrors exactly what BindIdx would throw on.</summary>
         internal static string? FirstUnstorable(object?[] row)
         {
@@ -726,7 +726,7 @@ namespace Truedat.Store
         }
 
         /// <summary>Names of the columns (ContentIdx or CopyIdx order) whose value carries more digits than the field's declared
-        /// precision — what the v3 migration must canonicalise and therefore report (T04b). Parser output never appears here.</summary>
+        /// precision — what the v3 migration must canonicalise and therefore report. Parser output never appears here.</summary>
         internal static IEnumerable<string> ColumnsBeyondPrecision(object?[] values, bool content)
         {
             var idx = content ? ContentIdx : CopyIdx;
@@ -771,7 +771,7 @@ namespace Truedat.Store
         }
 
         /// <summary>The entry as a row — every REAL and every f64 vector element at the field's STORE precision (FieldPrecision
-        /// StoreDp; T04), so a value agrees with what the scaled-integer column can hold and two arrivals of one measurement
+        /// StoreDp), so a value agrees with what the scaled-integer column can hold and two arrivals of one measurement
         /// compare like with like in the drift/unchanged tests. The identity for every parser-produced value. Ints and text pass
         /// through.</summary>
         internal static object?[] ToRow(TrackEntry entry)
@@ -782,7 +782,7 @@ namespace Truedat.Store
                 var v = Cols[i].Get(entry);
                 switch (Cols[i].Kind)
                 {
-                    // T04: the canonical form of a numeric field is its declared precision (FieldPrecision), not six significant figures.
+                    // The canonical form of a numeric field is its declared precision (FieldPrecision), not six significant figures.
                     // Parser output is already at that dp, so this is the identity for every scanned value; it makes a hand-built entry
                     // (a fixture, a future producer) agree with what the scaled-integer column can hold, so a re-arrival compares equal.
                     case Kind.Real when v is double d: row[i] = Canon(d, ColDp[i]); break;
@@ -801,7 +801,7 @@ namespace Truedat.Store
             return row;
         }
 
-        /// <summary>T13 (gate d): <paramref name="copySide"/> with every CONTENT column replaced by <paramref name="contentSide"/>'s — the
+        /// <summary><paramref name="copySide"/> with every CONTENT column replaced by <paramref name="contentSide"/>'s — the
         /// copy facts and the location (lastModified) stay the copy's own. Two entries that render the same bytes after this differ only
         /// in the shared description, the one difference a non-primary copy of a multi-copy media is allowed.</summary>
         internal static TrackEntry WithContentOf(TrackEntry copySide, TrackEntry contentSide)
@@ -822,20 +822,20 @@ namespace Truedat.Store
         /// cleared by the verb — written back as an exact arrival it would erase what the store holds.</summary>
         internal static TrackEntry WithPolicyCutFrom(TrackEntry arriving, TrackEntry stored) => WithPolicyCutFrom(arriving, stored, null);
 
-        /// <summary>The policy-cut columns from <paramref name="first"/> where it has a value, else from <paramref name="second"/> (codex rescan
-        /// 2026-10-23 R2: a merge source's NULL is unobserved, never a clear of the destination's value under the same content).</summary>
+        /// <summary>The policy-cut columns from <paramref name="first"/> where it has a value, else from <paramref name="second"/>
+        /// (a merge source's NULL is unobserved, never a clear of the destination's value under the same content).</summary>
         internal static TrackEntry WithPolicyCutFrom(TrackEntry arriving, TrackEntry? first, TrackEntry? second)
         {
             var row = ToRow(arriving); var f = first != null ? ToRow(first) : null; var s = second != null ? ToRow(second) : null; bool any = false;
-            // The arriving row's OWN value first (labs 2026-10-24 defect 3: a foreign catalog that carries bpmHistogram was ignored), then
-            // the supplies in order; a NULL is "not present", never a clear (the plan's null rule).
+            // The arriving row's OWN value first (a foreign catalog can carry bpmHistogram), then
+            // the supplies in order; a NULL is "not present", never a clear.
             for (int i = 0; i < Cols.Length; i++) if (FieldPolicy.IsExcluded(Cols[i].Name)) { row[i] = row[i] ?? f?[i] ?? s?[i]; any = true; }
             return any ? FromValues(row, arriving.LastModified) : arriving;
         }
 
         /// <summary>Every CONTENT column the arriving entry does not carry taken from <paramref name="first"/>, else <paramref name="second"/>
-        /// — for a MERGE's winning entry under the same content identity (labs 2026-10-24 defect 1: the verb's exact-arrival rule made a
-        /// catalog that lacked mfcc clear the stored blob). "Does not carry" is the entry's <see cref="ObservedContentMask"/> when the
+        /// — for a MERGE's winning entry under the same content identity (by the verb's exact-arrival rule alone, a
+        /// catalog that lacks mfcc would clear the stored blob). "Does not carry" is the entry's <see cref="ObservedContentMask"/> when the
         /// catalog reader recorded one — so a field the parser turned into a default (bpm 0, key "") counts as absent — else a NULL
         /// value. Present values are untouched, zero and empty included when observed. The caller has already bound both supplies to the
         /// winner's identity; this never looks across it. The entry returned for a mask says in its own <c>ContentObserved</c> which
@@ -853,7 +853,7 @@ namespace Truedat.Store
                 if (i == ChromaFoldCol && ownMarker) continue;
                 if (i == NotMeasuredCol)
                 {
-                    // Bound to the values (S7-1): from whichever source describes the same eleven values, else unknown.
+                    // Bound to the values: from whichever source describes the same eleven values, else unknown.
                     var list = NotMeasuredFor(row, f) ?? NotMeasuredFor(row, s);
                     if (list != null) { row[i] = list; any = true; }
                     continue;
@@ -894,8 +894,8 @@ namespace Truedat.Store
 
         /// <summary>Bit k set when the catalog entry CARRIES content column k (ContentIdx order): the key path exists and is not JSON null.
         /// Recorded by the catalog reader beside <see cref="ObservedCopyMask"/> so a merge can tell an omitted field from a supplied
-        /// zero or empty string after parsing has turned both into the same default (the plan's null rule: "preserve presence before
-        /// parsing turns missing fields into defaults; actually supplied zero/false values remain values").</summary>
+        /// zero or empty string after parsing has turned both into the same default (a supplied zero or false stays a
+        /// value).</summary>
         internal static ulong[] ObservedContentMask(System.Text.Json.JsonElement track) => ObservedContentMask(new PropertyNames(track));
 
         static ulong[] ObservedContentMask(PropertyNames names)
@@ -1029,7 +1029,7 @@ namespace Truedat.Store
         }
 
         /// <summary>True when every policy-cut CONTENT column is exactly equal between the two entries — the comparison the catalog bytes
-        /// cannot make (codex rescan 2026-10-23 R3).</summary>
+        /// cannot make.</summary>
         internal static bool ExcludedContentEqual(TrackEntry a, TrackEntry b)
         {
             var ra = ToRow(a); var rb = ToRow(b);
@@ -1055,7 +1055,7 @@ namespace Truedat.Store
                 if (st.IsNull(c)) continue;
                 values[i] = Cols[i].Kind switch
                 {
-                    // T04: the same v3 decode as ReadIdx — this is the export path (StoreDal.ReadExportEntries), so it must read what BindIdx wrote.
+                    // The same v3 decode as ReadIdx — this is the export path (StoreDal.ReadExportEntries), so it must read what BindIdx wrote.
                     Kind.Real => FromScaled(st.GetInt64(c), ColScale[i], ColDp[i]),
                     Kind.Int => st.GetInt64(c),
                     Kind.Text => st.GetString(c),
@@ -1093,7 +1093,7 @@ namespace Truedat.Store
                 if (v == null) { st.BindNull(p); continue; }
                 switch (Cols[i].Kind)
                 {
-                    // T04 storage (schema v3): scaled INTEGER for a fixed-dp scalar; int32 ×10^dp blob (or the sparse layout) for a fixed-dp vector.
+                    // Schema v3 storage: scaled INTEGER for a fixed-dp scalar; int32 ×10^dp blob (or the sparse layout) for a fixed-dp vector.
                     case Kind.Real:
                     {
                         double d = (double)v;
@@ -1167,7 +1167,7 @@ namespace Truedat.Store
             }
         }
 
-        // ---- T04: the store's representation of numbers (schema v3). In-memory rows stay double / double[]; only the bytes change.
+        // ---- The store's representation of numbers (schema v3). In-memory rows stay double / double[]; only the bytes change.
         // Fixed(dp)       -> INTEGER = round(v × 10^dp). Read back as stored / 10^dp, which is the double Math.Round(v, dp) produced.
         // FixedVec(dp)    -> BLOB of int32 ×10^dp, little-endian.
         // SparseFixedVec  -> BLOB: u16 length, u16 count, then (u16 index, int32 value) per non-zero — self-describing, exact.
@@ -1179,18 +1179,18 @@ namespace Truedat.Store
         static int[] BuildDp() { var d = new int[Cols.Length]; for (int i = 0; i < Cols.Length; i++) d[i] = (Cols[i].Kind == Kind.Real || Cols[i].Kind == Kind.VecF64) && FieldPrecision.TryGet(Cols[i].Name, out var s) ? s.StoreDp : 0; return d; }
         static long[] BuildScales() { var s = new long[Cols.Length]; for (int i = 0; i < Cols.Length; i++) { s[i] = 1; for (int k = 0; k < ColDp[i]; k++) s[i] *= 10; } return s; }
         static bool[] BuildSparse() { var b = new bool[Cols.Length]; for (int i = 0; i < Cols.Length; i++) b[i] = Cols[i].Kind == Kind.VecF64 && FieldPrecision.TryGet(Cols[i].Name, out var s) && s.Shape == FieldPrecision.Shape.SparseFixedVec; return b; }
-        // Canon normalises -0.0 to +0.0 as well (review finding 2): Math.Round(-tiny, dp) is -0.0, the catalog writer prints it "-0", but the
+        // Canon normalizes -0.0 to +0.0 as well: Math.Round(-tiny, dp) is -0.0, the catalog writer prints it "-0", but the
         // store's integer has no signed zero. The values are equal; the exporter's round-trip classes "-0" vs "0" as the sign of zero.
         static double Canon(double v, int dp) => double.IsNaN(v) || double.IsInfinity(v) ? v : Math.Round(v, dp) + 0.0;   // + 0.0 turns -0.0 into +0.0
         /// <summary>True when the decimal d stands for is exactly representable as an integer at this scale: |d × scale| is within a few
-        /// ulps of an integer. This — not double equality with Math.Round — is the migration's preservation test (review finding 1): a
+        /// ulps of an integer. This — not double equality with Math.Round — is the migration's preservation test: a
         /// real v2 value is a shortest-text double, and Math.Round of it can legitimately sit one ulp away while the DECIMAL is intact.</summary>
         internal static bool Representable(double d, long scale)
         {
             if (double.IsNaN(d) || double.IsInfinity(d)) return true;   // binds NULL; nothing to lose
             double s = d * scale;
             if (Math.Abs(s) > 9.0e15) return false;
-            double tol = Math.Max(1e-9, Math.Abs(s) * 8.9e-16);          // ~4 ulps of s, floored for tiny magnitudes (an exact-integer gate refuses genuine data: mutation-checked)
+            double tol = Math.Max(1e-9, Math.Abs(s) * 8.9e-16);          // ~4 ulps of s, floored for tiny magnitudes (an exact-integer gate would refuse genuine data)
             return Math.Abs(s - Math.Round(s)) <= tol;
         }
         static long ToScaled(double v, long scale, string name)
@@ -1200,9 +1200,9 @@ namespace Truedat.Store
             return (long)Math.Round(s);
         }
         /// <summary>The double a stored scaled integer stands for — DEFINED as what Math.Round(v, dp) produces, so the store
-        /// reproduces the PARSER's double by construction (the parser is Math.Round(raw, dp)). THE 1-ULP CASE (named and pinned,
-        /// T04; measured on .NET Framework 4.8 x64): the double nearest 0.022454 renders "0.022454", but Math.Round(it, 6) — and
-        /// 22454.0 / 1e6 — return the neighbour one ulp BELOW ("0.022453999999999998"). The scan wrote that lower neighbour, the
+        /// reproduces the PARSER's double by construction (the parser is Math.Round(raw, dp)). THE 1-ULP CASE (pinned;
+        /// .NET Framework 4.8 x64): the double nearest 0.022454 renders "0.022454", but Math.Round(it, 6) — and
+        /// 22454.0 / 1e6 — return the neighbor one ulp BELOW ("0.022453999999999998"). The scan writes that lower neighbor, the
         /// catalog's text carries it, and the store must give back exactly that double, not the shortest-text decimal, for the
         /// export to be byte-equal. Wrapping the division in Math.Round makes "same as the parser" the definition rather than a
         /// coincidence of this runtime's division.</summary>
@@ -1228,7 +1228,7 @@ namespace Truedat.Store
         static byte[] EncodeSparse(double[] a, long scale, string name)
         {
             if (a.Length > ushort.MaxValue) throw new StoreException($"{name}: a {a.Length}-element vector exceeds the sparse layout's u16 length; nothing was written.");
-            // NaN / Infinity elements are treated as 0 here exactly as the dense encoder does (review finding 3: the two must agree).
+            // NaN / Infinity elements are treated as 0 here exactly as the dense encoder does (the two must agree).
             int count = 0; for (int i = 0; i < a.Length; i++) if (a[i] != 0 && !double.IsNaN(a[i]) && !double.IsInfinity(a[i])) count++;
             var b = new byte[4 + count * 6]; int o = 0;
             b[o++] = (byte)(a.Length & 0xFF); b[o++] = (byte)(a.Length >> 8);
@@ -1242,7 +1242,7 @@ namespace Truedat.Store
             }
             return b;
         }
-        // A corrupt blob is refused with the column named, never decoded into a plausible wrong vector (review finding 4).
+        // A corrupt blob is refused with the column named, never decoded into a plausible wrong vector.
         static double[] DecodeSparse(byte[] b, long scale, int dp, string name)
         {
             if (b.Length < 4) throw new StoreException($"{name}: sparse vector blob is {b.Length} bytes, shorter than its 4-byte header — the row is damaged.");

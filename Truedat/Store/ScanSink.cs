@@ -13,33 +13,33 @@ namespace Truedat.Store
     internal sealed class ScanSinkReport
     {
         public bool Ok; public string? Error;
-        /// <summary>T18: store locations retired by this flush (moved files' old paths) and cache-hit refreshes written as copy facts.</summary>
+        /// <summary>Store locations retired by this flush (moved files' old paths) and cache-hit refreshes written as copy facts.</summary>
         /// <summary>Locations retired this flush / cache-hit entries the scan handed over as copy-fact refreshes (keys, not an outcome bucket).</summary>
         public int Retired, CacheHitKeys;
-        /// <summary>Operator 2026-10-22 (accounting): the outcome buckets beside Unchanged / Remeasured / Drift / ContentReplaced / ContentRekeyed —
+        /// <summary>The outcome buckets beside Unchanged / Remeasured / Drift / ContentReplaced / ContentRekeyed —
         /// one per entry, summing to <see cref="Entries"/> (<see cref="Accounted"/>). See ImportReport for each bucket's meaning.</summary>
         public int Described, Edited, Confirmed, Filled, CopyOnly, Unrooted, Unstorable;
         public long Accounted => Unrooted + Unstorable + Stale + Described + ContentRekeyed + Edited + Remeasured + Confirmed + Drift + ContentReplaced + Filled + CopyOnly + Unchanged;
         public string Buckets => $"described {Described}, re-keyed {ContentRekeyed}, edited {Edited}, remeasured {Remeasured}, confirmed {Confirmed}, drift {Drift}, replaced {ContentReplaced}, filled {Filled}, copy-only {CopyOnly}, unchanged {Unchanged}, stale {Stale}, unrooted {Unrooted}, unstorable {Unstorable}";
         public string BucketsCompact => ImportReport.CompactBuckets(Described, ContentRekeyed, Edited, Remeasured, Confirmed, Drift, ContentReplaced, Filled, CopyOnly, Unchanged, Stale, Unrooted, Unstorable);
-        /// <summary>T18: entries a FAILED FINAL flush did not write — under a store-authoritative scan they existed only in memory, so they are
+        /// <summary>Entries a FAILED FINAL flush did not write — under a store-authoritative scan they existed only in memory, so they are
         /// lost (exact). A failed checkpoint re-queues instead and counts nothing here.</summary>
         public int LostEntries;
-        /// <summary>The exception behind <see cref="Error"/> (T18, keeper 131 / TDA 119): the scan's checkpoint classifies the CAUSE from it
+        /// <summary>The exception behind <see cref="Error"/>: the scan's checkpoint classifies the CAUSE from it
         /// (SQLite result code, Windows HResult) instead of a message string. Never serialised.</summary>
         public System.Exception? ErrorException;
         public int Entries, Failures, Unchanged, Drift, ContentReplaced, ContentRekeyed, Remeasured, Stale, EntitiesCreated, Artifacts, ArtifactsShared;
         public long ArtifactBytes;
-        /// <summary>S2 C4: edge rows written / edge folds that failed (a failed 'edges' run row, no partial row).</summary>
+        /// <summary>Edge rows written / edge folds that failed (a failed 'edges' run row, no partial row).</summary>
         public int Edges, EdgesFailed;
         /// <summary>Checkpoint flushes (final: false) that failed this scan; their entries were re-queued for the final flush.</summary>
         public int CheckpointFailures;
         /// <summary>Edge spills the store could not read back when writing (recorded as failed edges runs): a STORE-side loss, so the scan's
-        /// record is failed, not completed (keeper 006 / TDA rule).</summary>
+        /// record is failed, not completed.</summary>
         public int SpillsLost;
-        /// <summary>Keeper 099: edge rows written with arrays only by the sticky rule while the array flag was off (capture.stickyRowsRefreshed).</summary>
+        /// <summary>Edge rows written with arrays only by the sticky rule while the array flag was off (capture.stickyRowsRefreshed).</summary>
         public int StickyRowsRefreshed;
-        /// <summary>Operator 2026-10-22: rows at a superseded edge producer version removed because the current version holds the track
+        /// <summary>Rows at a superseded edge producer version removed because the current version holds the track
         /// (per-write prunes plus the scan's end-of-run sweep over the residue an earlier version bump left).</summary>
         public long SupersededPruned;
         public long ElapsedMs; public string? ResultPath; public string? StorePath;
@@ -54,26 +54,26 @@ namespace Truedat.Store
         }
     }
 
-    /// <summary>S2 C3 — the scan writes the store. The scan paths call <see cref="Record"/> for every entry they
-    /// analysed this run (never for a cache hit) and the errors-ledger writer calls <see cref="RecordFailure"/>;
-    /// after the catalog is saved exactly as today, <see cref="Flush"/> writes the collected entries through the
+    /// <summary>The scan writes the store. The scan paths call <see cref="Record"/> for every entry they
+    /// analyzed this run (never for a cache hit) and the errors-ledger writer calls <see cref="RecordFailure"/>;
+    /// <see cref="Flush"/> writes the collected entries through the
     /// import's in-memory entry as producer essentia@&lt;build&gt;, one run row per entry, plus a failed run per
-    /// failure. A store failure is counted, logged and reported — it never costs a catalog entry.</summary>
+    /// failure. A store failure is counted, logged and reported, never thrown.</summary>
     internal static class ScanSink
     {
         static readonly ConcurrentDictionary<string, TrackEntry> _entries = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
         static readonly ConcurrentQueue<ScanFailure> _failures = new ConcurrentQueue<ScanFailure>();
-        /// <summary>T18: paths whose recorded entry is a CACHE-HIT refresh (copy facts, a re-key) rather than a fresh measurement. Written under
+        /// <summary>Paths whose recorded entry is a CACHE-HIT refresh (copy facts, a re-key) rather than a fresh measurement. Written under
         /// the import producer's shared run, never as an Essentia observation (a cache hit measured nothing).</summary>
         static readonly ConcurrentDictionary<string, byte> _copyOnly = new ConcurrentDictionary<string, byte>(PathComparer.Instance);
-        /// <summary>T18: catalog keys the scan removed (a moved file's old path): their store location is retired in the flush's transaction.</summary>
+        /// <summary>Catalog keys the scan removed (a moved file's old path): their store location is retired in the flush's transaction.</summary>
         static readonly ConcurrentDictionary<string, byte> _retire = new ConcurrentDictionary<string, byte>(PathComparer.Instance);
 
         /// <summary>The extractor build the scan ran with (producer version of every run row); set at scan start.</summary>
         internal static string ExtractorBuild = "unknown";
 
         /// <summary>The scan-wide tally: every flush's counts summed, the first failed checkpoint counted, the FINAL flush's failure
-        /// recorded. This — not the last flush's report — is what the scan's store-result.json carries (TDA review of 368374a, P2a).</summary>
+        /// recorded. This — not the last flush's report — is what the scan's store-result.json carries.</summary>
         internal static ScanSinkReport Total = new ScanSinkReport { Ok = true };
 
         /// <summary>The directory of the store in force (set when the store path is resolved); null = no store, keep nothing.
@@ -84,9 +84,9 @@ namespace Truedat.Store
         static readonly ConcurrentDictionary<string, string> _stashed = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // catalog key -> pending artifact file, once Record() has tied the two together
         static readonly ConcurrentDictionary<string, string> _artifacts = new ConcurrentDictionary<string, string>(PathComparer.Instance);
-        // S2 C4: the edges producer's result per analysed path (stashed by the extractor core), then per catalog key (tied by Record).
-        // Spilled to disk as one packed file each (review I3): ~11 KB of objects per track resident until the flush would have been
-        // ~800 MB at 72k tracks; the dictionaries hold paths. Same pending directory as the main-JSON stash, extension .edges.
+        // The edges producer's result per analyzed path (stashed by the extractor core), then per catalog key (tied by Record).
+        // Spilled to disk as one packed file each: about 11 KB of objects per track, held until the flush, adds up over a large
+        // library; the dictionaries hold paths. Same pending directory as the main-JSON stash, extension .edges.
         static readonly ConcurrentDictionary<string, string> _stashedEdges = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         static readonly ConcurrentDictionary<string, string> _edges = new ConcurrentDictionary<string, string>(PathComparer.Instance);
 
@@ -97,14 +97,14 @@ namespace Truedat.Store
 
         internal static void Reset() { _entries.Clear(); _copyOnly.Clear(); _retire.Clear(); _stashed.Clear(); _artifacts.Clear(); _stashedEdges.Clear(); _foldUsable.Clear(); _edges.Clear(); while (_failures.TryDequeue(out _)) { } Total = new ScanSinkReport { Ok = true }; }
 
-        /// <summary>S2 C4: the extractor core hands over the edges result for the path it analysed; Record ties it to the entry.
+        /// <summary>The extractor core hands over the edges result for the path it analyzed; Record ties it to the entry.
         /// Written to disk at once (packed); a failure to spill is logged and the fold is dropped — never a failed track.</summary>
         /// <summary>Self-test seam: when set, the next spill write fails with this message (a full disk, an unwritable pending directory).</summary>
         internal static string? FailEdgeStashForTest;
 
         /// <summary>Whether the fold stashed for an analysed path can be written: it folded (or was correctly unavailable for a
         /// short track) and its spill reached the disk. Kept per analysed path from the stash until the next flush or reset, so the
-        /// answer outlives Record (review #20).</summary>
+        /// answer outlives Record.</summary>
         static readonly ConcurrentDictionary<string, bool> _foldUsable = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         internal static bool HasUsableFold(string analysedPath) => _foldUsable.TryGetValue(analysedPath, out var ok) && ok;
 
@@ -126,8 +126,8 @@ namespace Truedat.Store
             catch (Exception ex)
             {
                 // Never dropped: the entry still gets its fold, as a marker the import loop reads back as a FAILED edges run naming this
-                // cause (the same path as a spill that went missing). Dropping it here left the track with no edges, no failed run, and a
-                // summary saying 0 folds failed.
+                // cause (the same path as a spill that went missing). Dropping it here would leave the track with no edges, no failed run,
+                // and a summary saying 0 folds failed.
                 if (_stashedEdges.TryGetValue(analysedPath, out var previous)) TryDelete(previous);
                 _stashedEdges[analysedPath] = UnspilledPrefix + ex.Message;
                 _foldUsable[analysedPath] = false;
@@ -140,8 +140,8 @@ namespace Truedat.Store
 
 
         /// <summary>Reads a spilled fold. READ ONLY — the file is deleted by the import loop after the transaction that wrote its rows has
-        /// committed (<see cref="DeleteSpill"/>), never here: deleting at read lost the fold when the batch rolled back (keeper 006 on
-        /// b4622f7 — the re-queued retry found no file, wrote no edge rows, and the record said completed). Null, with the reason, when the
+        /// committed (<see cref="DeleteSpill"/>), never here: a delete at read would lose the fold when the batch rolls back, and the
+        /// re-queued retry would find no file and write no edge rows while the record says completed. Null, with the reason, when the
         /// file is gone or unreadable; the caller records that as a FAILED edges run, never as "no fold".</summary>
         internal static global::Truedat.Edges.EdgeFoldResult? ReadEdges(string file, out string? error)
         {
@@ -160,11 +160,11 @@ namespace Truedat.Store
 
         /// <summary>The failed-components mark of a lost-spill edges run. A lost spill is a store-side loss, not an audio condition: the refresh
         /// gate (<see cref="StoreDal.ContentKeysLackingEdges"/>) does NOT treat it as a recorded fold failure, so a plain --refresh re-folds
-        /// the track — as the record's sentence promises (TDA N1 on 3244dbe).</summary>
+        /// the track — as the record's sentence promises.</summary>
         internal const string SpillLostComponent = "spill-lost";
 
-        /// <summary>The fold result that stands in for a spill the store could not read back: a FAILED edges run naming the reason (TDA
-        /// rule: a missing or unreadable stash is EdgesFailed, never "no fold").</summary>
+        /// <summary>The fold result that stands in for a spill the store could not read back: a FAILED edges run naming the reason
+        /// (a missing or unreadable stash is EdgesFailed, never "no fold").</summary>
         internal static global::Truedat.Edges.EdgeFoldResult LostFold(string reason)
         {
             var r = new global::Truedat.Edges.EdgeFoldResult { ProducerVersion = EdgeProducerVersion };
@@ -186,7 +186,7 @@ namespace Truedat.Store
         }
 
         /// <summary>A retry handed the core a different path (a downmixed or transcoded WAV): move its stash to the path the
-        /// scan will Record with (review #2). A stash already under <paramref name="toPath"/> (the first attempt's) is
+        /// scan will Record with. A stash already under <paramref name="toPath"/> (the first attempt's) is
         /// replaced by the retry's. No-op when nothing is stashed under <paramref name="fromPath"/>.</summary>
         internal static void Rekey(string fromPath, string toPath)
         {
@@ -198,7 +198,7 @@ namespace Truedat.Store
         }
 
         /// <summary>The scan will never Record this analysed path (the health gate failed it, or a retry's result was not kept):
-        /// delete its stash now (review #3).</summary>
+        /// delete its stash now.</summary>
         internal static void Discard(string analysedPath)
         {
             if (_stashedEdges.TryRemove(analysedPath, out var edges)) TryDelete(edges);
@@ -235,11 +235,11 @@ namespace Truedat.Store
 
         static readonly object _tieLock = new object();
 
-        /// <summary>T18: the scan changed this catalog entry WITHOUT analysing it (a cache-hit tier rebuilt it: lastModified, fingerprint, tags,
+        /// <summary>The scan changed this catalog entry WITHOUT analysing it (a cache-hit tier rebuilt it: lastModified, fingerprint, tags,
         /// a re-key). Under a store-authoritative scan the store must hold it too, as copy facts — written under the import producer, so it is
         /// never recorded as a measurement. The rebuilt entry is the scan's whole statement of the file (tags from the XML, the rest
         /// carried or decided), so every copy column is observed — a value it carries lands. A NULL it carries is NOT present and keeps
-        /// the stored fact (operator 2026-10-25); the one fact the tier knows is stale, the whole-file MD5 after a tag-only edit, rides as
+        /// the stored fact; the one fact the tier knows is stale, the whole-file MD5 after a tag-only edit, rides as
         /// CopyCleared, an explicit removal, so it cannot come back from the store on publish. The per-file modes set their own mask first
         /// (no XML, so no trackId); this fills in only when the caller declared none.</summary>
         internal static void RecordCacheHit(string path, TrackEntry entry)
@@ -254,7 +254,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>T18: the scan removed this catalog key (a file moved; the old path is gone). Its store location is retired.</summary>
+        /// <summary>The scan removed this catalog key (a file moved; the old path is gone). Its store location is retired.</summary>
         internal static void RecordRetire(string path)
         {
             lock (_tieLock)
@@ -272,9 +272,9 @@ namespace Truedat.Store
 
         internal const string ResultFileName = "store-result.json";
 
-        /// <summary>Writes everything recorded since the last flush, then clears it. The catalog already holds the ENTRIES, so a
-        /// failed store write loses no description — the next import recovers them; the edge folds are not in the catalog, so a
-        /// failed flush drops them (counted and logged) and the next --refresh re-analyses those tracks. Never throws.
+        /// <summary>Writes everything recorded since the last flush, then clears it. A failed checkpoint keeps its batch for the
+        /// final flush. A failed final write loses its entries (the catalog is derived from the store, so they are in neither)
+        /// and drops their edge folds; both are counted and logged, and a later scan analyses those tracks again. Never throws.
         /// <paramref name="final"/> false is the scan's periodic checkpoint (beside its catalog save, workers still running): it
         /// writes what is tied and leaves the untied stashes alone, because mid-scan those belong to tracks still in flight.
         /// The end-of-scan flush (final) also drops untied stashes and sweeps stale pending files — after the write, so a scan
@@ -305,9 +305,9 @@ namespace Truedat.Store
             if (entries.Count == 0 && failures.Count == 0 && retire.Count == 0) { if (final) SweepLeftovers(); report.Ok = true; return report; }
             try
             {
-                // store-v3 T11: the scan's record (store-result.json, the hub:H03d shape) is written by the scan itself at the
+                // The scan's record (store-result.json) is written by the scan itself at the
                 // end of the run (Program.WriteScanStoreResult), after the companion step — not the import-shaped file here.
-                // ONE transaction per flush (TDA P3 on b4622f7): a failed flush re-queues the whole batch, so nothing of it may have committed
+                // ONE transaction per flush: a failed flush re-queues the whole batch, so nothing of it may have committed
                 // — with per-5,000 batches the retry would under-count the committed batches' edges and their spills would be gone.
                 var r = ImportCommand.ExecuteEntries(storePath, entries, null, "primary", true, "essentia", extractorBuild,
                     $"scan:{Environment.MachineName}@{DateTime.UtcNow:o}", failures, null, rootHints, artifacts, edges, batchSize: int.MaxValue,
@@ -326,12 +326,12 @@ namespace Truedat.Store
                 report.Ok = false; report.Error = ex.Message; report.ErrorException = ex;
                 if (!final)
                 {
-                    // A failed CHECKPOINT keeps its batch for the final flush (TDA review of 368374a, P2a: dropping it left the entries out of
-                    // the store for the run while the record said completed). A path the workers re-recorded meanwhile keeps the newer entry.
+                    // A failed CHECKPOINT keeps its batch for the final flush (dropping it would leave the entries out of
+                    // the store for the run while the record says completed). A path the workers re-recorded meanwhile keeps the newer entry.
                     lock (_tieLock)
                     {
                         // A path the workers re-recorded meanwhile is SUPERSEDED: its newer entry stays, and the old batch's artifact and
-                        // edge stash files are deleted rather than re-attached to the newer entry (TDA re-review of b4622f7, not-blocking 2).
+                        // edge stash files are deleted rather than re-attached to the newer entry.
                         var superseded = new HashSet<string>(PathComparer.Instance);
                         foreach (var kv in entries) if (!_entries.TryAdd(kv.Key, kv.Value)) superseded.Add(kv.Key); else if (copyOnly.Contains(kv.Key)) _copyOnly[kv.Key] = 1;
                         foreach (var k in retire) if (!_entries.ContainsKey(k)) _retire[k] = 1;
@@ -346,7 +346,7 @@ namespace Truedat.Store
                     foreach (var p in artifacts.Values) { try { System.IO.File.Delete(p); } catch { } }
                     foreach (var p in edges.Values) TryDelete(p);
                     report.LostEntries = entries.Count;
-                    // T18: the scan is store-authoritative — the catalog is derived from the store, so these entries are in neither (exact count).
+                    // The scan is store-authoritative — the catalog is derived from the store, so these entries are in neither (exact count).
                     StoreLog.Error($"store write failed: {ex.Message} ({entries.Count} entries and {failures.Count} failure rows not written: lost, the store is the record and " +
                                    "the files show its last publication" +
                                    (edges.Count > 0 ? $"; {edges.Count} edge fold(s) dropped — the next --refresh re-analyses those tracks" : "") + ")");
@@ -358,12 +358,12 @@ namespace Truedat.Store
             else if (final) { Total.Ok = false; Total.Error = report.Error; }
             else { Total.CheckpointFailures++; report.CheckpointFailures = Total.CheckpointFailures; }
             if (final) SweepLeftovers();
-            // store-v3 T11: the end-of-run record from the TALLY, on both outcomes (the scan re-writes it after the companion step).
+            // The end-of-run record from the TALLY, on both outcomes (the scan re-writes it after the companion step).
             if (final) { StoreResult.WriteScan(storePath, Total, edges.Count > 0 || Total.Edges > 0, null); report.ResultPath = Total.ResultPath; }
             return report;
         }
 
-        /// <summary>End of scan only (review #3): nothing will tie a stash once the scan is over, and a killed earlier scan may have
+        /// <summary>End of scan only: nothing will tie a stash once the scan is over, and a killed earlier scan may have
         /// left pending files behind — both are swept, so artifacts\pending cannot grow without bound.</summary>
         static void SweepLeftovers()
         {

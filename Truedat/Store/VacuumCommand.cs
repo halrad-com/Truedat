@@ -46,11 +46,11 @@ namespace Truedat.Store
             catch (Exception ex) { Console.Error.WriteLine("Error: store-vacuum failed: " + ex.Message); return global::Truedat.Program.ExitForCause(ex); }
         }
 
-        /// <summary>Operator 2026-10-22 ("can we do a vacuum at the end as routine maintenance"): the scan's end-of-run compaction. A plain
+        /// <summary>The scan's end-of-run compaction, as routine maintenance. A plain
         /// VACUUM in WAL mode — NOT the verb's journal-mode switch, which needs the store closed everywhere and fails with "database is
         /// locked" while the hub holds it (a plain VACUUM with an idle reader open does not). Runs every time — no
         /// freelist gate: most reclaimable space is half-empty pages, which freelist_count cannot see, so a free-page
-        /// threshold skipped stores that were mostly reclaimable. Skipped (null) with a warning only when the volume has
+        /// threshold would skip stores that are mostly reclaimable. Skipped (null) with a warning only when the volume has
         /// less than twice the store free, because VACUUM in WAL mode writes the whole database into the WAL first. The WAL is
         /// checkpointed and truncated afterwards so the file IS the store again. Nothing stored changes (round-trip pinned).</summary>
         internal static VacuumReport? Compact(string storePath)

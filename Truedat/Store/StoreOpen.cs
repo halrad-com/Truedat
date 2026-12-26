@@ -71,8 +71,8 @@ namespace Truedat.Store
                 db = SqliteDb.Open(full, create, exclusiveLocking: network);
                 SchemaMigrator.Apply(db, truedatVersion);
                 // A store at the current number made by an earlier build, before a column was added to that schema's script in
-                // place: the migrator runs no script on it, so it lacks what this build reads. Such a store is not refused (operator
-                // 2026-12-09: optional, like no edges - no worse than before, better once rescanned): the columns the script adds
+                // place: the migrator runs no script on it, so it lacks what this build reads. Such a store is not refused (what it
+                // lacks is optional, and a rescan fills it): the columns the script adds
                 // with ADD COLUMN are added here, empty. Only a column nothing can add leaves the store unusable, and that one is
                 // refused before anything is written to it.
                 // What the mapper needs and no script line adds cannot be made: such a store is refused, untouched.
@@ -102,22 +102,22 @@ namespace Truedat.Store
                     StoreLog.Info($"store views made again from the current script: {string.Join(", ", staleViews)}. {full}");
                 }
                 dal = new StoreDal(db);
-                // Detect, upgrade, force the rescan (operator 2026-12-09): the mark makes every scan analyze again the tracks analyzed
+                // Detect, upgrade, force the rescan: the mark makes every scan analyze again the tracks analyzed
                 // before the upgrade, until a whole scan has run to its end (StoreScan.RescanPendingKey).
                 if (addedFields != null) dal.MetaSet(StoreScan.RescanPendingKey, addedFields);
                 MediaTypes.SyncNames(dal);   // the list of types a media can be, for readers; written only when it differs
                 var machine = MachineIdentity.EnsureMinted(dal, Environment.MachineName, nowUtc);
                 FoldNestedRoots(db, dal, nowUtc);   // a store left with nested primary roots is repaired before anything reads it
                 ConvertSpectralFlatness(db, dal);   // rows an older build wrote with the three-band average get Essentia's value
-                VerdictStore.EnsureCurrent(db, dal, nowUtc);   // T19: derive / re-derive the verdict projection when the build's tags differ
+                VerdictStore.EnsureCurrent(db, dal, nowUtc);   // Derive / re-derive the verdict projection when the build's tags differ
                 StoreLog.Info($"store open: {full} (schema v{SchemaMigrator.ReadVersion(db)}, sqlite {probe.VersionText}, machine {machine.Id} on {machine.CreatedByHost})");
                 return new OpenStore(db, dal, machine, probe, full);
             }
             catch (SqliteException ex)
             {
-                // Not a database, locked, read-only share: one plain sentence, never an escaping stack trace (review #6).
-                // The DAL's cached statements go first: a connection closed under live statements stays open, and the file
-                // stayed locked — a refused restore could not delete its staging copy (codex 2026-10-23 F2 follow-up).
+                // Not a database, locked, read-only share: one plain sentence, never an escaping stack trace.
+                // The DAL's cached statements go first: a connection closed under live statements stays open and keeps the file
+                // locked, and a refused restore could then not delete its staging copy.
                 dal?.Dispose(); db?.Dispose();
                 throw new StoreException($"The store {full} could not be opened: {ex.Message}") { RebuildMayHelp = true };
             }
@@ -204,8 +204,8 @@ namespace Truedat.Store
         static void FoldNestedRoots(SqliteDb db, StoreDal dal, string nowUtc)
         {
             if (!dal.HasNestedRoots()) return;
-            // Default safe (operator 2026-10-15): this repair DELETES rows — the losing duplicate location's copy and verdict — so the store
-            // is copied beside itself first, as the schema migration does (review 2026-10-24 #5). VACUUM INTO runs outside the transaction.
+            // Default safe: this repair DELETES rows — the losing duplicate location's copy and verdict — so the store
+            // is copied beside itself first, as the schema migration does. VACUUM INTO runs outside the transaction.
             string backup = SchemaMigrator.BackupBeside(db, "roots");
             List<RootFold> folds;
             using (var tx = db.BeginTransaction())
@@ -227,7 +227,7 @@ namespace Truedat.Store
         internal const string FlatnessConvertedKey = "spectralFlatness.converted";
 
         /// <summary>spectralFlatness is Essentia's spectral_flatness_db: FlatnessDB over the Bark bands, emitted by the music extractor as
-        /// barkbands_flatness_db, so it equals barkFlatness. Rows written 2026-08-11 .. 2026-10-19 carry truedat's old three-band
+        /// barkbands_flatness_db, so it equals barkFlatness. Rows an older build wrote carry a three-band
         /// average instead; they are converted from the stored Bark value (same 4-dp scaled integer, so the copy is exact), no audio
         /// read. A consumer-visible change, so the generation advances. A store with nothing to convert opens as a read. The look
         /// reads every description (no index serves it), so it is made once: <see cref="FlatnessConvertedKey"/> records the answer.</summary>

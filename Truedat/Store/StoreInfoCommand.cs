@@ -15,18 +15,18 @@ namespace Truedat.Store
         public long FileBytes, WalBytes, PageCount, PageSize, FreePages;
         // The database's own size, pages × page size. The rows are read from THAT, while FileBytes is the main file on
         // disk, which a committed-but-uncheckpointed WAL leaves behind — so the feature breakdown is measured against
-        // this, never against the file length (review 2026-12-13, P2: the parts could otherwise exceed the whole).
+        // this, never against the file length (the parts could otherwise exceed the whole).
         public long LogicalBytes;
         public long Tracks;                       // descriptions: track_content rows, one per media (a mirror does not add any)
         public long FeatureRows;                  // copies: track_copy rows, one per location (a mirror does add these)
         public long SplitConflicts;               // content-disagree-at-split conflicts recorded by the v1→v2 migration
         public RunHistory History = new RunHistory();   // the run history and the keep-runs cap in force for this run (0 = all)
         public int KeepRuns;
-        public long ArtifactCount, ArtifactBytes;  // S2 C-A: aggregate artifacts (compressed extractor output) and their bytes on disk
-        public Dictionary<string, long> ConflictsByKind = new Dictionary<string, long>(StringComparer.Ordinal);   // open conflicts per kind (review #6)
+        public long ArtifactCount, ArtifactBytes;  // aggregate artifacts (compressed extractor output) and their bytes on disk
+        public Dictionary<string, long> ConflictsByKind = new Dictionary<string, long>(StringComparer.Ordinal);   // open conflicts per kind
         public double BytesPerTrack;              // FileBytes / Tracks
         // What the bytes are being spent on, by feature, biggest first (StoreSize): the answer to "why is that file so
-        // big", with the switch or verb beside each line that has one (operator 2026-12-13).
+        // big", with the switch or verb beside each line that has one.
         public List<StoreSize.Part> Features = new List<StoreSize.Part>();
         public double? MedianRtf;                 // analysisDuration / (durationMs/1000), median over rows with both
         public int RtfSamples;
@@ -36,10 +36,10 @@ namespace Truedat.Store
         public long LocationsOnSharedKeys;
         public long SupersededHashes;             // non-primary content-hash facets (key moves)
         public long NoShaFeatures;                // feature rows keyed entity:<uuid>
-        // S2 C4: the edges producer — media with an edge row, bytes of packed rows, ok/failed 'edges' runs, median fold+PCM ms.
+        // The edges producer — media with an edge row, bytes of packed rows, ok/failed 'edges' runs, median fold+PCM ms.
         public long EdgeTracks, EdgeUnavailable, EdgeBytes, EdgeRunsOk, EdgeRunsFailed; public double? EdgeMedianMs; public string EdgesVersion = "";
 
-        // store-v3 T12 — the state the operator and the hub's OOBE ask for: which generation the store is at, whether
+        // The state the operator and the hub's OOBE ask for: which generation the store is at, whether
         // the published files are at that generation, what the store has CAPTURED (arrays are opt-in and sticky), and
         // the one command that closes whatever gap there is. Every field is read from the store or from the files
         // beside it; none is inferred from the command line.
@@ -52,10 +52,10 @@ namespace Truedat.Store
         public string NextCommand = "";           // the command that closes the gap this state names
     }
 
-    /// <summary>--store-info: the measurements S1 owes, all derived from the store by query — bytes per
-    /// track (spec §3 rule 6, decision 3), real-time factor from the imported
+    /// <summary>--store-info: measurements derived from the store by query — bytes per
+    /// track, real-time factor from the imported
     /// analysisDuration, failure rate by component, coverage by capture wave, content shared by several
-    /// locations (the per-location vs per-hash decision), key moves, and what the bytes are spent on by
+    /// locations, key moves, and what the bytes are spent on by
     /// feature (<see cref="StoreSize"/>: the rows' own payload, since dbstat's compile option is absent on
     /// some Windows builds of winsqlite3).</summary>
     internal static class StoreInfoCommand
@@ -101,7 +101,7 @@ namespace Truedat.Store
                 Console.WriteLine(i.ConflictsByKind.Count > 0
                     ? "  open conflicts: " + string.Join(", ", i.ConflictsByKind.Select(kv => $"{kv.Key} {kv.Value:N0}"))
                     : "  open conflicts: none");
-                // Coverage per producer (C5: "done is a query"): eligible = every description, captured = those with an edge row.
+                // Coverage per producer: eligible = every description, captured = those with an edge row.
                 Console.WriteLine($"  edges ({i.EdgesVersion}): eligible {i.Tracks:N0}, captured {i.EdgeTracks:N0} ({i.EdgeUnavailable:N0} unavailable: under the floor), missing {Math.Max(0, i.Tracks - i.EdgeTracks):N0}" +
                     (i.EdgeRunsOk + i.EdgeRunsFailed > 0
                         ? $"; {i.EdgeBytes:N0} bytes of packed rows ({(i.EdgeTracks > 0 ? i.EdgeBytes / (double)i.EdgeTracks : 0):N0}/track); runs {i.EdgeRunsOk:N0} ok, {i.EdgeRunsFailed:N0} failed" + (i.EdgeMedianMs.HasValue ? $"; median fold+PCM {i.EdgeMedianMs:F0} ms" : "")
@@ -109,7 +109,7 @@ namespace Truedat.Store
                 Console.WriteLine(i.ArtifactCount > 0
                     ? $"  aggregate artifacts: {i.ArtifactCount:N0} files, {i.ArtifactBytes:N0} bytes beside the store ({i.ArtifactBytes / (double)i.ArtifactCount:N0} bytes each; {(i.Tracks > 0 ? i.ArtifactCount * 100.0 / i.Tracks : 0):F1}% of descriptions)"
                     : "  aggregate artifacts: none (kept by scans run with --store)");
-                // store-v3 T12: the state the OOBE and the operator read — generation, what the files show, what is captured.
+                // The state the OOBE and the operator read — generation, what the files show, what is captured.
                 Console.WriteLine($"  generation: {i.Generation:N0}; files: {i.FilesState}"
                     + (i.PublishedGeneration.HasValue ? $" (catalog at generation {i.PublishedGeneration.Value:N0})" : "")
                     + (i.FilesWhy != null ? $" — {i.FilesWhy}" : "") + $"  [{i.CatalogPath}]");
@@ -146,12 +146,12 @@ namespace Truedat.Store
         }
 
         /// <summary><paramref name="catalogPath"/> is the catalog the store was resolved against. Without it the files are looked for beside
-        /// the database — wrong for --store-dir, an explicit --store and a network library's local store, where the state read "absent"
-        /// and the next command exported a second catalog into the database's folder (codex review 2026-10-20 #8).</summary>
+        /// the database — wrong for --store-dir, an explicit --store and a network library's local store, where the state would read
+        /// "absent" and the next command would export a second catalog into the database's folder.</summary>
         internal static StoreInfo Collect(string? storePath, string? catalogPath = null, bool features = false)
         {
             var i = CollectOpen(storePath, catalogPath, features);
-            // Rescan-2 R5: a scan is the remedy only when it would RUN. A catalog with no origin is accepted by the T18i precondition when
+            // A scan is the remedy only when it would RUN. A catalog with no origin is accepted by the scan's precondition when
             // it agrees with the store and REFUSED when it does not — so store-info asks the precondition itself (the store is closed
             // again by now: one connection at a time, the network stores are opened exclusively) and names the reconciliation instead of
             // a scan that would refuse.
@@ -190,20 +190,20 @@ namespace Truedat.Store
             var wal = os.Path + "-wal";
             i.WalBytes = File.Exists(wal) ? new FileInfo(wal).Length : 0;
             // One snapshot for the size and what it is made of: a scan committing between them would make the parts and the whole
-            // belong to two states of the store (review 2026-12-13).
+            // belong to two states of the store.
             using (var read = db.BeginRead())
             {
             i.PageCount = long.Parse(db.ExecScalar("PRAGMA page_count;") ?? "0");
             i.PageSize = long.Parse(db.ExecScalar("PRAGMA page_size;") ?? "0");
             i.FreePages = long.Parse(db.ExecScalar("PRAGMA freelist_count;") ?? "0");
             i.LogicalBytes = i.PageCount * i.PageSize;
-            // v2: FeatureRows = copies (one per location); Tracks = descriptions (one per media). A mirror adds
-            // copies, never descriptions — the operator's 1 : many : 1 made visible.
+            // FeatureRows = copies (one per location); Tracks = descriptions (one per media). A mirror adds
+            // copies, never descriptions.
             i.FeatureRows = i.Counts["track_copy"];
             i.Tracks = i.Counts["track_content"];
             i.BytesPerTrack = i.Tracks > 0 ? (double)i.FileBytes / i.Tracks : 0;
             // Scanning every table's payload costs a read of the whole file, so only a caller that shows the breakdown
-            // asks for it: the scan summary's store block does not (review 2026-12-13).
+            // asks for it: the scan summary's store block does not.
             if (features) i.Features = StoreSize.ByFeature(db);
             read.Complete();
             }
@@ -243,7 +243,7 @@ namespace Truedat.Store
             i.ArtifactCount = i.Counts["artifact"];
             i.ArtifactBytes = long.Parse(db.ExecScalar("SELECT coalesce(sum(bytes), 0) FROM artifact;") ?? "0");
             i.ConflictsByKind = dal.OpenConflictsByKind();
-            // S2 C4/C5: edges coverage and cost, from the value and run tables — the SAME gap --work drains (review I2): the current
+            // Edges coverage and cost, from the value and run tables — the SAME gap --work drains: the current
             // producer version only, and 'unavailable' (a track under the floor) counts as captured because the drain treats it as done.
             var edgesVersion = new global::Truedat.Edges.EdgeSettings().ProducerVersion;
             i.EdgesVersion = edgesVersion;
@@ -251,7 +251,7 @@ namespace Truedat.Store
             { st.Bind(1, edgesVersion); st.Step(); i.EdgeTracks = st.GetInt64(0); }
             using (var st = db.Prepare("SELECT count(DISTINCT content_hash) FROM value WHERE producer_key = 'edges' AND producer_version = ? AND segment_id = 0 AND field = 'edges.status' AND txt = 'unavailable';"))
             { st.Bind(1, edgesVersion); st.Step(); i.EdgeUnavailable = st.GetInt64(0); }
-            // v4 (T05): the typed edge rows' blobs (HPCP + opt-in arrays) plus the whole-track vector rows.
+            // v4: the typed edge rows' blobs (HPCP + opt-in arrays) plus the whole-track vector rows.
             i.EdgeBytes = long.Parse(db.ExecScalar("SELECT coalesce(sum(length(vec)), 0) FROM value WHERE producer_key = 'edges';") ?? "0")
                         + long.Parse(db.ExecScalar("SELECT coalesce(sum(coalesce(length(hpcp), 0) + coalesce(length(arrays), 0)), 0) FROM edge;") ?? "0");
             i.EdgeRunsOk = long.Parse(db.ExecScalar("SELECT count(*) FROM run WHERE producer_key = 'edges' AND outcome = 'ok';") ?? "0");
@@ -261,7 +261,7 @@ namespace Truedat.Store
                 while (st.Step()) edgeMs.Add(st.GetInt64(0));
             if (edgeMs.Count > 0) { edgeMs.Sort(); i.EdgeMedianMs = edgeMs.Count % 2 == 1 ? edgeMs[edgeMs.Count / 2] : (edgeMs[edgeMs.Count / 2 - 1] + edgeMs[edgeMs.Count / 2]) / 2.0; }
 
-            // store-v3 T12: the state block.
+            // The state block.
             i.Generation = dal.Generation();
             i.EdgeArrayTracks = long.Parse(db.ExecScalar("SELECT count(DISTINCT content_hash) FROM edge WHERE arrays IS NOT NULL;") ?? "0");
             i.CatalogPath = catalogPath != null
@@ -290,7 +290,7 @@ namespace Truedat.Store
             }
             else if (origin.Generation > i.Generation)
             {
-                // Rescan-2 R5: FilesBehind reads any generation mismatch as "behind", but a catalog AHEAD of the store came from another
+                // FilesBehind reads any generation mismatch as "behind", but a catalog AHEAD of the store came from another
                 // store state and the scan refuses it (StoreScan "catalog-ahead") — so a scan is not the remedy here.
                 i.PublishedGeneration = origin.Generation;
                 i.FilesState = "catalog-ahead";
@@ -348,7 +348,7 @@ namespace Truedat.Store
                     ["bytes"] = i.EdgeBytes, ["runsOk"] = i.EdgeRunsOk, ["runsFailed"] = i.EdgeRunsFailed, ["medianMs"] = i.EdgeMedianMs,
                     ["arrayTracks"] = i.EdgeArrayTracks,
                 },
-                // store-v3 T12: machine-readable state for the hub's detect-and-guide half.
+                // Machine-readable state for the hub's detect-and-guide half.
                 ["state"] = new JsonObject
                 {
                     ["generation"] = i.Generation,

@@ -9,9 +9,9 @@ namespace Truedat.Store
     ///
     /// <b>What reaches the console by default is an error, or a notice: a one-time event the reader would otherwise not
     /// know happened.</b> Everything else — progress notes, per-track outcomes, conditions truedat handled itself — is
-    /// written only under <c>--audit</c> (<see cref="SetVerbose"/>). Before 2026-11-29 info and warn lines printed too: a
-    /// first scan with a store put more than twenty lines on the console, a refresh one per track, and some carried the
-    /// word WARN for things that were neither wrong nor anything the reader could act on. So, when adding a line: if the
+    /// written only under <c>--audit</c> (<see cref="SetVerbose"/>). On the console they would be one line per track on a
+    /// refresh, some with the word WARN for things that are neither wrong nor
+    /// anything the reader can act on. So, when adding a line: if the
     /// reader must do something, it is an error and says what; if something happened to their store once, it is a notice
     /// in plain words; otherwise it is info, debug or warn, and only the audit log holds it. The counts of what happened
     /// to the tracks belong in the scan's summary, never in a line per track.
@@ -22,7 +22,7 @@ namespace Truedat.Store
         internal static StoreLogLevel Threshold = StoreLogLevel.Notice;
         internal static Action<string> Sink = s => Console.Error.WriteLine(s);
         /// <summary>Where a written line goes besides the console: the run's audit log file, when the run has one. The
-        /// console sink is stderr and truedat.log is made from stdout, so without this the store's lines never reached
+        /// console sink is stderr and truedat.log is made from stdout, so without this the store's lines never reach
         /// the file.</summary>
         internal static Action<string>? LogFile = global::Truedat.Program.LogNote;
 

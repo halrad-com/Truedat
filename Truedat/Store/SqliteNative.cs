@@ -5,7 +5,7 @@ using System.Text;
 namespace Truedat.Store
 {
     /// <summary>Flat P/Invoke surface over Windows' built-in <c>winsqlite3.dll</c>. No managed
-    /// provider, no shipped native DLL (spike 2026-10-11, pass on Win10 and Win11). Everything that
+    /// provider, no shipped native DLL. Everything that
     /// touches SQLite goes through <see cref="SqliteDb"/>; this class is declarations only.</summary>
     internal static class SqliteNative
     {

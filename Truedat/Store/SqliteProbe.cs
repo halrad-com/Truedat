@@ -22,7 +22,7 @@ namespace Truedat.Store
         internal const int StoreUnavailable = 7;
     }
 
-    /// <summary>The open guard (operator, 2026-10-11: "handle if not found, just in case"). Every
+    /// <summary>The open guard. Every
     /// failure class is a distinct, plain refusal — never a crash, never a stack trace, never a
     /// silent fallback. Compile options are probed by name because the Windows build varies per OS
     /// (Win10 ships without FTS5) while the version number does not tell you that.</summary>

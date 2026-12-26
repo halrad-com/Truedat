@@ -8,8 +8,7 @@ using System.Text.Json;
 namespace Truedat.Store
 {
     /// <summary>
-    /// The catalog header's <c>origin</c> block — the publication record for the export triple
-    /// (store-v3 sprint T07/T08; plan "Publication protocol", hub:H03a/H09). The catalog IS the
+    /// The catalog header's <c>origin</c> block — the publication record for the export triple. The catalog IS the
     /// record: it names the generation and binds the sidecar by content. Old readers skip the
     /// unknown root keys; the hub reads them from the bounded head it already scans for
     /// <c>trackCount</c>, so <see cref="WriteHeader"/> must be called right after that key.
@@ -30,7 +29,7 @@ namespace Truedat.Store
         /// <summary>SHA-256 of the sidecar bytes written from the same generation: 64 lower-case
         /// hex characters. The encoding is a contract (same class as <c>ruleId</c>).</summary>
         internal string SidecarSha256 = "";
-        /// <summary>store-intent.md item (8): the root the export published — <c>library_root.path</c> byte for byte as STORED (no
+        /// <summary>The root the export published — <c>library_root.path</c> byte for byte as STORED (no
         /// normalisation) and that row's role. Null when absent (a legacy export, a scan-written catalog): the file binding never
         /// depends on them; an absent root leaves the catalog unresolved for STORE selection only.</summary>
         internal string? RootPath;
@@ -49,7 +48,7 @@ namespace Truedat.Store
             w.WriteString("exportedAt", o.ExportedAt);
             w.WriteNumber("generation", o.Generation);
             w.WriteString("sidecarSha256", o.SidecarSha256);
-            // store-intent.md item (8): flat, after sidecarSha256, so a bounded prefix reader takes them like generation.
+            // Flat, after sidecarSha256, so a bounded prefix reader takes them like generation.
             if (o.RootPath != null) w.WriteString("rootPath", o.RootPath);
             if (o.RootRole != null) w.WriteString("rootRole", o.RootRole);
             w.WriteEndObject();
@@ -72,7 +71,7 @@ namespace Truedat.Store
             // A split catalog (mbxmoods.json.1 .. .K): EVERY part carries the same origin, and the set reads as published only when they
             // all agree on the generation and the sidecar binding. A torn set (a publication interrupted between part renames, a part from
             // another generation) reads as "no v2 origin", so FilesBehind reports it and the next publication rewrites it whole — the same
-            // every-part rule the hub applies (hub:H03a, MBX 51c1e9757).
+            // every-part rule the hub applies.
             origin = new CatalogOrigin();
             for (int i = 0; i < parts.Count; i++)
             {
@@ -85,7 +84,7 @@ namespace Truedat.Store
 
         /// <summary>
         /// The same bounded read for any export whose root carries <c>contract</c> and <c>origin</c>
-        /// (the companion carries <c>origin.generation</c> from T07 on). <paramref name="requiredContract"/>
+        /// (the companion carries <c>origin.generation</c>). <paramref name="requiredContract"/>
         /// must match the root <c>contract</c> exactly.
         /// </summary>
         internal static bool TryReadHead(string path, string requiredContract, out CatalogOrigin origin)
@@ -200,7 +199,7 @@ namespace Truedat.Store
         internal long Generation;
     }
 
-    /// <summary>The ruled rename order. Each value names the step ABOUT to run.</summary>
+    /// <summary>The rename order. Each value names the step ABOUT to run.</summary>
     internal enum PublicationStep { CompanionAside = 1, Catalog = 2, Companion = 3, Sidecar = 4, Done = 5 }
 
     internal sealed class PublicationResult
@@ -215,12 +214,10 @@ namespace Truedat.Store
     }
 
     /// <summary>
-    /// Publishes an export triple (catalog, sidecar, companion) from temp files, in the order the
-    /// store-v3 plan rules (operator 2026-10-15; keeper PG02 recheck; hub a4814ab53):
+    /// Publishes an export triple (catalog, sidecar, companion) from temp files, in this order:
     /// <list type="number">
     /// <item>move the live companion aside (<c>.prev</c>) — a legacy hub sees "no edges" for these
-    /// seconds instead of serving the previous generation's edge values beside the new catalog
-    /// (the state the keeper measured as mixed; operator call #7 = aside while the window is open);
+    /// seconds instead of serving the previous generation's edge values beside the new catalog;
     /// this runs whether or not the new generation publishes a companion, so edges on → off never
     /// leaves the old one live beside the new catalog;</item>
     /// <item>catalog (all parts);</item>
@@ -233,7 +230,7 @@ namespace Truedat.Store
     /// <c>mtime &gt;= catalog mtime</c> plus equal counts, and its one blind spot (a NEWER sidecar
     /// beside an older catalog) is unreachable when the sidecar lands last. The mtimes are set
     /// explicitly on the temps before any rename because a rename preserves the temp's write
-    /// time (measured 2026-10-15): a sidecar temp hashed before the catalog temp exists would
+    /// time: a sidecar temp hashed before the catalog temp exists would
     /// otherwise be older than the catalog forever.
     /// </summary>
     internal static class Publication
@@ -353,7 +350,7 @@ namespace Truedat.Store
         }
 
         /// <summary>
-        /// M8 — the recovery predicate: is the published SET behind the store? It checks the whole
+        /// The recovery predicate: is the published SET behind the store? It checks the whole
         /// set, not the catalog alone: the catalog must carry a v2 origin at the store's generation,
         /// the sidecar beside it must hash to <c>origin.sidecarSha256</c>, and the companion must be
         /// present at that generation when edges are on — or absent when they are off (a stale one

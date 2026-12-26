@@ -6,7 +6,7 @@ namespace Truedat.Store
     /// <summary>RFC 9562 version-7 UUIDs as canonical lowercase text. Time-ordered: the first 48 bits are
     /// unix milliseconds and the 12-bit rand_a field is a per-millisecond counter, so ids minted
     /// back-to-back sort in minting order as plain strings — which is what makes a UUID-ordered export
-    /// append-mostly (spec §3). Formatted here rather than through System.Guid, whose ToString()
+    /// append-mostly. Formatted here rather than through System.Guid, whose ToString()
     /// byte-swaps the first three groups and would scramble that ordering.</summary>
     internal static class Uuid7
     {

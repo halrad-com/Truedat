@@ -4,8 +4,8 @@ using System.Linq;
 
 namespace Truedat.Store
 {
-    /// <summary>What the store's run history holds, and the cap on it (config key <c>keep-runs</c>, operator 2026-12-11: "i need size
-    /// per run metrics. and probably cap number of runs as a setting"). A run row records one attempt — what was analyzed, by which
+    /// <summary>What the store's run history holds, and the cap on it (config key <c>keep-runs</c>).
+    /// A run row records one attempt — what was analyzed, by which
     /// tool, with what outcome — and every full scan pass adds one per track per producer (the analysis and, with edges, the edge fold),
     /// so the history grows with every pass and nothing else removes it.</summary>
     internal sealed class RunHistory

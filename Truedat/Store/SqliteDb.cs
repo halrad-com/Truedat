@@ -9,8 +9,8 @@ namespace Truedat.Store
         public SqliteException(int rc, string message) : base(message) { ResultCode = rc; }
     }
 
-    /// <summary>One connection. Opens with WAL, a 5 s busy timeout and foreign keys ON (the recovery
-    /// review's first "do not repeat"). Everything is UTF-8 in and out, so a non-ASCII store path or
+    /// <summary>One connection. Opens with WAL, a 5 s busy timeout and foreign keys ON.
+    /// Everything is UTF-8 in and out, so a non-ASCII store path or
     /// value never needs translating.</summary>
     internal sealed class SqliteDb : IDisposable
     {
@@ -36,9 +36,8 @@ namespace Truedat.Store
         }
 
         /// <summary>Page size for a store created by this build. SQLite's default is 4096; a track_feature row
-        /// is ~2 KB with its 149-column header, so two never fit a 4 KB leaf and every row took a page of its
-        /// own (measured 2026-10-11: 368.9 MB for 131.7 MB of feature payload, 1.34x the JSON). At 16 KB
-        /// about seven rows share a page and the same store is 261.8 MB, 0.95x the JSON. 32 KB gains 2 more
+        /// is ~2 KB with its 149-column header, so two never fit a 4 KB leaf and every row takes a page of its
+        /// own. At 16 KB about seven rows share a page and the same store is about 30 % smaller. 32 KB gains 2 more
         /// points while doubling the bytes moved per point read and per small write — not worth it.</summary>
         internal const int DefaultPageSize = 16384;
 
@@ -82,14 +81,14 @@ namespace Truedat.Store
         /// <para>What that does NOT mean is "touches nothing on disk". Opening a database whose header says WAL makes
         /// SQLite create the usual <c>-shm</c> (and an empty <c>-wal</c>) beside it if they are absent, because the WAL
         /// index is how a reader finds the committed pages; every reader does this, the hub included, and the empty
-        /// <c>-wal</c> is harmless. The database file itself is byte-identical across such a run — measured.</para>
+        /// <c>-wal</c> is harmless. The database file itself is byte-identical across such a run.</para>
         ///
         /// <para>Where the directory is not writable and no <c>-shm</c> exists, the read fails outright (SQLite answers
         /// SQLITE_READONLY_CANTINIT, because recovering a WAL would be a write). That is reported as itself rather than
         /// retried read-write — the caller tells the user to run it when nothing holds the store.</para></summary>
         /// <param name="queryOnly">On by default. Off only to take a <c>VACUUM INTO</c> copy of a file that is not ours to change:
-        /// <c>query_only</c> refuses that statement, while the read-only open still lets it write the new file and never the source
-        /// (measured 2026-12-07). The guarantee that the source is not written is the open flag, not the pragma.</param>
+        /// <c>query_only</c> refuses that statement, while the read-only open still lets it write the new file and never the
+        /// source. The guarantee that the source is not written is the open flag, not the pragma.</param>
         /// <param name="leaveNoSideFiles">For a reader that has to leave the folder as it found it (a verb that only reports, a
         /// file a person keeps): the <c>-shm</c> and empty <c>-wal</c> SQLite makes for this reader are removed when it closes,
         /// if neither was there when it opened (<see cref="RemoveOwnSideFiles"/>).</param>
@@ -155,8 +154,8 @@ namespace Truedat.Store
 
         /// <summary>A READ snapshot (deferred BEGIN): every read until <see cref="SqliteTransaction.Complete"/> sees
         /// one consistent state of the store — under WAL a concurrent writer's commit becomes invisible to it. No
-        /// write lock is taken, so a running scan's flush is not blocked. Used by the export (store-v3 T07, keeper
-        /// review of c89d48a P1): generation, entries and edge rows must come from ONE snapshot or a commit between
+        /// write lock is taken, so a running scan's flush is not blocked. Used by the export:
+        /// generation, entries and edge rows must come from ONE snapshot or a commit between
         /// the reads mislabels the published set.</summary>
         internal SqliteTransaction BeginRead()
         {
@@ -202,7 +201,7 @@ namespace Truedat.Store
         {
             if (_db == IntPtr.Zero) return;
             // Leave the .db self-contained: a store travels to mirror boxes as a file by the same sync
-            // that carries the catalog, so no -wal may be left holding pages (S2 C0).
+            // that carries the catalog, so no -wal may be left holding pages.
             // The checkpoint waits (the busy timeout) for a reader on an older snapshot, then gives up and SAYS so in its result row
             // (busy, wal frames, frames copied) — it does not throw. The hub reads the store through a read-only connection, which can
             // never checkpoint, so what this close leaves in the -wal stays until truedat's next run: say so when it is not empty.
