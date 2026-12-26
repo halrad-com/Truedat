@@ -840,7 +840,7 @@ Everything outside Core is nullable: a value Essentia did not produce is left ou
 
 Which fields are written is set by `mbxmoods-schema.json` beside the exe: a field in its `excluded` block is not written, and `--fixup` strips it from existing catalogs (`bpmHistogram` and `trackId` today). Bringing a cut Essentia field back costs a full rescan, because the extractor's output is not kept.
 
-`chromaFold` on each entry is the marker for the rules its values were saved under (6 today). A track with a lower number was analyzed before a correction; `--refresh-chroma` re-analyzes those.
+`chromaFold` on each entry is the marker for the rules its values were saved under (6 today). A track with a lower number was analyzed before a correction, or by an Essentia build truedat does not recognize; `--refresh-chroma` re-analyzes those once a recognized build is installed.
 
 ### Core — energy and rhythm
 

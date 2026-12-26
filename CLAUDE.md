@@ -171,10 +171,14 @@ The field-by-field schema is the `truedat-schema` skill.
 - **`chromaFold` is the one marker for how a build turns extractor output into saved values**, and the hub reads it.
   Every analyzed track carries `Program.ChromaFoldCurrent` (6). From 5 on it depends on the extractor build
   (`ChromaFoldForBuild`: `.10` gives 6, `.9` gives 5, older gives 4), and `--refresh-chroma` analyzes again only tracks
-  below what the installed extractor can produce. Raise it when a change makes a newly analyzed track's saved values
+  below what the installed extractor can produce. An extractor missing from the build list gives 5 at most, whatever its
+  output says: `ChromaOverSound` runs only for a known build. Raise it when a change makes a newly analyzed track's saved values
   differ from what the previous build would have saved. Never add a second marker. A track analyzed again across a
   marker change writes no value-drift rows (`TrackEntryMapper.MarkerChanged`). The store holds it in
   `track_content.chromaFold`.
+- **An extractor build is known by the MD5 it had before signing** (`Program.ExtractorMd5`). Signing it again needs no
+  new entry in the build tables; a new build does. Any other change to the file makes it unknown, on purpose. Pinned by
+  `ExtractorIdentitySelfTest`.
 - **`KnownAnswerSelfTest`** checks loudness and the spectral values against answers known beforehand, through the real
   command line. Extend it for any field whose computation changes.
 

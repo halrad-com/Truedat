@@ -2937,7 +2937,8 @@ namespace Truedat
         ///       (<see cref="ChromaFoldForBuild"/>), so an analysis by an older extractor carries 4 and a later refresh can fill it.
         ///   6 = the spectral averages leave out frames with no sound, the momentary and short-term loudness averages leave out
         ///       silence, low bass counts in full in the loudness, and tempo is the peak of TempoCNN's summed output (extractor
-        ///       output-x64.10, 2026-12-11; depends on the extractor, as 5 does).</summary>
+        ///       output-x64.10; depends on the extractor, as 5 does). An extractor missing from the build list gets 5
+        ///       at most: the chroma correction (<see cref="ChromaOverSound"/>) runs only for a known build.</summary>
         internal const int ChromaFoldCurrent = 6;
         /// <summary>The marker an analysis by output-x64.9 gets: TempoCNN's tempo, averages still over silence.</summary>
         internal const int ChromaFoldTempo = 5;
@@ -21167,6 +21168,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             DeferPublishSelfTest.Run(Assert);                        // --analyze-file --defer-publish, through the command line
             KnownAnswerSelfTest.Run(Assert);                         // loudness and spectral values: EBU signals, tones, noise, silence, through the command line
+            ExtractorIdentitySelfTest.Run(Assert);                   // which extractor build a file is, signed or not, and what a scan with an unknown one saves
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
@@ -33990,6 +33992,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     json = File.ReadAllText(tempJson);
                     features = ParseEssentiaOutput(json);
                     if (chroma && features != null && ChromaOverSound.Correct(features, edgesFrames) is string why) return (null, edgesPrepError ?? why);
+                    // An extractor that is not in the build list names its own build in its output, but its chroma was not corrected here.
+                    // The lower marker lets --refresh-chroma find the track once a known extractor is in place.
+                    if (!chroma && features?.ChromaFold >= ChromaFoldCurrent) features.ChromaFold = ChromaFoldTempo;
                 }
                 finally { _stageParse.RecordSince(parseStartedAt); }
                 if (features != null)

@@ -24,7 +24,7 @@ namespace Truedat
             return o.ToArray();
         }
         /// <summary>A major triad of plain tones, with silence (digital zero) before, inside and after it.</summary>
-        static float[] Chord(double before, double gap, double after)
+        internal static float[] Chord(double before, double gap, double after)
         {
             var o = new List<float>();
             void Zero(double s) { for (int i = 0; i < (int)(s * Rate); i++) o.Add(0f); }
@@ -43,7 +43,7 @@ namespace Truedat
             return o;
         }
         /// <summary>The same samples in both channels, 32-bit float.</summary>
-        static void WriteWav(string path, float[] x)
+        internal static void WriteWav(string path, float[] x)
         {
             using var w = new BinaryWriter(File.Create(path));
             int bytes = x.Length * 8;

@@ -53,7 +53,8 @@ audio again. Such fields are not in the re-extract canary.
 - **The marker** (nullable int): `chromaFold`, the number of the rules this track's saved values were produced under
   (`Program.ChromaFoldCurrent`, 6). 6 = averages over the sound only, low bass in full in the loudness, tempo from
   TempoCNN's summed output (extractor `.10`); 5 = TempoCNN's `tempo` / `tempoAgreement` (extractor `.9`; read from the
-  output's build id, so an older extractor's analysis carries 4); 4 = `.asf` audio, AIFF and WavPack named `wma` /
+  output's build id, so an older extractor's analysis carries 4; an extractor missing from the build list gives 5 at
+  most, because its chroma is not corrected); 4 = `.asf` audio, AIFF and WavPack named `wma` /
   `aiff` / `wavpack` (an older entry is relabeled from `codecRaw` at read, `RelabelCodec`); 3 = beat energy and the
   energy fields at full places; 2 = the corrected chroma grouping. Absent = written before the marker existed. Set on
   every analyzed track, with or without chroma, so `--refresh-chroma` cannot loop on a silent track. Raise it whenever a
