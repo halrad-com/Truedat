@@ -9,7 +9,7 @@ namespace Truedat
 {
     /// <summary>
     /// A scan keeps up what the library's store holds: an existing store is used, and the edges, tag readings and fingerprints
-    /// it holds are added to with no flag. A --no- flag skips one run, --purge is the only lasting off, and the listing says
+    /// it holds are added to with no flag. A --no- flag skips one run, config false keeps a capture off, only --purge removes one, and the listing says
     /// for each feature whether the library holds it, whether the next scan keeps it up, and whether this computer can.
     /// </summary>
     internal static class LibraryFeaturesSelfTest

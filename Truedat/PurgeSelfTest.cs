@@ -172,7 +172,7 @@ namespace Truedat
         static string Sha(string file) { using var h = System.Security.Cryptography.SHA256.Create(); using var f = File.OpenRead(file); return BitConverter.ToString(h.ComputeHash(f)).Replace("-", ""); }
 
         /// <summary>A capture whose tables point at each other: the blocks name their copy, so the rows must go whatever order the map
-        /// lists them in, and a reader of the copy's change number must see it move (review 2026-12-13).</summary>
+        /// lists them in, and a reader of the copy's change number must see it move.</summary>
         static void TestSmfm(Action<bool, string> assert)
         {
             var dir = NewDir();
@@ -298,8 +298,8 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>A preview leaves the file as it was, byte for byte. An older store is not updated to be previewed: the run says so
-        /// and stops (review 2026-12-13: the preview opened the store as a writer, which migrated it). Schema 0 = this build's own.</summary>
+        /// <summary>A preview leaves the file as it was, byte for byte. An older store is not updated to be previewed: opening it as a
+        /// writer would migrate it, so the run says so and stops. Schema 0 = this build's own.</summary>
         static void TestDryRunWritesNothing(Action<bool, string> assert, int schema)
         {
             var dir = NewDir();

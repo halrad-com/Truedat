@@ -9,9 +9,9 @@ namespace Truedat.Store
     ///
     /// By default: an error, and a one-time event the reader would otherwise not know happened (the store was brought to
     /// a newer schema and a backup made; the store became this computer's; duplicate folders were merged). Nothing else.
-    /// Progress notes, per-track outcomes and handled conditions are written only under <c>--audit</c>. They used to
-    /// print — a first scan with a store put more than twenty lines on the console, a refresh one per track, some
-    /// labeled WARN for things that were neither wrong nor anything the reader could act on.
+    /// Progress notes, per-track outcomes and handled conditions are written only under <c>--audit</c>: on the console they
+    /// would be many lines a scan, one per track on a refresh, about things that are neither wrong nor anything the reader
+    /// can act on.
     /// </summary>
     internal static class StoreLogSelfTest
     {
@@ -42,8 +42,8 @@ namespace Truedat.Store
                 assert(lines.SequenceEqual(new[] { "[store] n" }), $"store-log: a quiet scope still lets an event through ({string.Join(" | ", lines)})");
 
                 // Every line that is written also goes to the audit log file. The console sink is stderr, and truedat.log is
-                // made from stdout alone, so under --audit the store's lines were on the screen and missing from the file
-                // (review 2026-12-09).
+                // made from stdout alone, so without this the store's lines under --audit would be on the screen and missing
+                // from the file.
                 var fileWas = StoreLog.LogFile;
                 var file = new List<string>();
                 try

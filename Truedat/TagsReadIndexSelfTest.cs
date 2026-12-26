@@ -30,7 +30,7 @@ namespace Truedat
             AdoptedLibrary(assert);
         }
 
-        // Review 2026-12-12, TD-TAGS: a file replaced, or only retagged, while the capture is off. The store keeps the tags it read
+        // A file replaced, or only retagged, while the capture is off. The store keeps the tags it read
         // before, but they are no longer this file's: the next scan with the capture on must read them again.
         static void FileChangedWhileOff(Action<bool, string> assert)
         {
@@ -83,7 +83,7 @@ namespace Truedat
             TagFacts = new List<TagFacts.Fact>(), TagItems = new List<TagItems.Row>(), TagFound = found,
         };
 
-        // Implementation review 2026-12-12: a lyrics file deleted since the read left what was found in it in the store for good.
+        // A lyrics file deleted since the read: what was found in it must not stay in the store for good.
         static void LyricsFileRemoved(Action<bool, string> assert)
         {
             string root = Path.Combine(SelfTestTemp.Root, "tagslrc-" + Guid.NewGuid().ToString("N"));
@@ -108,7 +108,7 @@ namespace Truedat
             finally { try { Directory.Delete(root, true); } catch { } }
         }
 
-        // Implementation review 2026-12-12: a store that came from another computer, whose library folder is still that computer's
+        // A store that came from another computer, whose library folder is still that computer's
         // because this one had the same path as a mirror. A scan here writes that copy, so it is the one whose read counts.
         static void AdoptedLibrary(Action<bool, string> assert)
         {
@@ -138,7 +138,7 @@ namespace Truedat
             finally { try { Directory.Delete(root, true); } catch { } }
         }
 
-        // CR-2 (code review 2026-12-07): present_copy holds every machine's copies, and two machines can hold the same path. The index is
+        // present_copy holds every machine's copies, and two machines can hold the same path. The index is
         // this computer's view: the library's own (primary) folders of this host, or of the store's home a scan here adopts. Another
         // machine's copy at the same path must not stand in for this one's, whichever of the two rows the view returns last.
         static void Collision(Action<bool, string> assert)

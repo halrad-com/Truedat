@@ -40,15 +40,15 @@ namespace Truedat
             TestCli(assert);
         }
 
-        /// <summary>Review #9: an unattended --reset with no --imeanit is refused (exit 2) — and before this fix, the library scan's entry
-        /// had already settled the work folder and moved the working files beside the catalog into it. A refusal changes nothing, so
-        /// the inventory is taken without settling anything and the folder is settled only after the confirmation.</summary>
+        /// <summary>An unattended --reset with no --imeanit is refused (exit 2), and a refusal changes nothing. The library scan's entry
+        /// settles the work folder, which moves the working files beside the catalog into it, so the inventory is taken without settling
+        /// anything and the folder is settled only after the confirmation.</summary>
         static void TestRefusalMovesNothing(Action<bool, string> assert)
         {
             var exe = typeof(Program).Assembly.Location;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             {
-                Console.WriteLine("  NOT RUN  reset-refusal #9: a reset refuses to start without essentia_streaming_extractor_music.exe beside the test binary");
+                Console.WriteLine("  NOT RUN  reset-refusal: a reset refuses to start without essentia_streaming_extractor_music.exe beside the test binary");
                 return;
             }
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "reset-refusal-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -83,17 +83,17 @@ namespace Truedat
                     var moved = files.Where(kv => !File.Exists(kv.Key) || File.ReadAllText(kv.Key) != kv.Value).Select(kv => Path.GetFileName(kv.Key)).ToList();
                     bool ok = exit == 2 && moved.Count == 0 && !Directory.Exists(work);
                     if (!ok) keep = true;
-                    assert(ok, $"reset-refusal #9: an unattended {verb} without --imeanit exits 2 and every file is where it was, no work folder made (exit {exit}{(moved.Count > 0 ? "; moved: " + string.Join(", ", moved) : "")}{(Directory.Exists(work) ? "; work folder made" : "")})");
+                    assert(ok, $"reset-refusal: an unattended {verb} without --imeanit exits 2 and every file is where it was, no work folder made (exit {exit}{(moved.Count > 0 ? "; moved: " + string.Join(", ", moved) : "")}{(Directory.Exists(work) ? "; work folder made" : "")})");
                 }
             }
-            catch (Exception ex) { keep = true; assert(false, "reset-refusal #9: threw " + ex.GetType().Name + ": " + ex.Message); }
+            catch (Exception ex) { keep = true; assert(false, "reset-refusal: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
         }
 
-        /// <summary>Review #8: a restore given an archive beside the catalog, with a work folder elsewhere, moved its own input into the
-        /// work folder while settling it and then reported the archive missing (exit 2). Review #11: with a store in force and a
-        /// DIRECTORY where an archived rule file goes, the store was restored, the rule file failed, the run exited 1 — and
-        /// store-result.json said completed, exit 0. In child processes (a restore needs no extractor).</summary>
+        /// <summary>A restore given an archive beside the catalog, with a work folder elsewhere, must not move its own input into the
+        /// work folder while settling it and then report the archive missing. With a store in force and a DIRECTORY where an archived
+        /// rule file goes, the restore is refused before the store is touched, and store-result.json says so: never completed, exit 0,
+        /// for a run that failed. In child processes (a restore needs no extractor).</summary>
         static void TestRestoreInputAndRecord(Action<bool, string> assert)
         {
             var exe = typeof(Program).Assembly.Location;
@@ -103,7 +103,7 @@ namespace Truedat
             const string Good = "{\"version\":1,\"generatedBy\":\"restore-input\",\"trackCount\":0,\"tracks\":{}}";
             try
             {
-                // ---- #8
+                // ---- the archive a restore is given stays where it is
                 {
                     var lib = Path.Combine(root, "input", "Library");
                     var work = Path.Combine(root, "input", "elsewhere");
@@ -116,12 +116,12 @@ namespace Truedat
                     var output = RunChild(exe, lib, "--no-config --no-store --restore " + Q(snap) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "input.log"), output);
                     Check(exit == 0 && File.ReadAllText(catalog) == Good,
-                        $"restore-input #8: a restore by absolute path from the catalog folder, with a work folder elsewhere, restores (exit {exit})");
+                        $"restore-input: a restore by absolute path from the catalog folder, with a work folder elsewhere, restores (exit {exit})");
                     Check(File.Exists(snap) && !File.Exists(Path.Combine(work, Path.GetFileName(snap))),
-                        "restore-input #8: and the archive it was handed is where it was - the move never takes a run's own input");
+                        "restore-input: and the archive it was handed is where it was - the move never takes a run's own input");
                 }
 
-                // ---- #11
+                // ---- a rule file that cannot be put back, and what the run record says
                 {
                     var src = Path.Combine(root, "record", "src");
                     var lib = Path.Combine(root, "record", "Library");
@@ -147,23 +147,23 @@ namespace Truedat
                     var catalog = Path.Combine(lib, Program.MoodsFileName);
                     var output = RunChild(exe, lib, "--no-config --store " + Q(store) + " --restore " + Q(zip) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "record.log"), output);
-                    Check(exit == Failure.RefusedExit, $"restore-record #11: a directory where an archived rule file goes refuses the restore (exit {exit})");
+                    Check(exit == Failure.RefusedExit, $"restore-record: a directory where an archived rule file goes refuses the restore (exit {exit})");
                     var recPath = Path.Combine(lib, global::Truedat.Store.StoreResultFile.FileName);
                     global::Truedat.Store.StoreResultFile? rec = null;
                     bool read = File.Exists(recPath) && global::Truedat.Store.StoreResult.TryRead(recPath, out rec);
                     Check(read && rec!.Outcome == global::Truedat.Store.StoreResult.OutcomeFailed && rec.ExitCode == Failure.RefusedExit,
-                        $"restore-record #11: and store-result.json says so - outcome failed, exit code 2 ({(read ? rec!.Outcome + "/" + rec.ExitCode : "no record")})");
+                        $"restore-record: and store-result.json says so - outcome failed, exit code 2 ({(read ? rec!.Outcome + "/" + rec.ExitCode : "no record")})");
                     Check(!File.Exists(store) && !File.Exists(catalog),
-                        "restore-record #11: the destination is checked before the first write - neither the store nor the catalog was put in place");
+                        "restore-record: the destination is checked before the first write - neither the store nor the catalog was put in place");
                 }
             }
             catch (Exception ex) { keep = true; assert(false, "restore-input: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
         }
 
-        /// <summary>Review #10: the scan finds the exclusion playlist beside the library OR in its Playlists folder (PlaylistReader.Discover),
-        /// and the reset looked only beside the library — so after a "full" reset the playlist in Playlists\ still excluded tracks from
-        /// the rebuild. The reset takes every place the scan looks, under its relative name, and a restore puts it back there.</summary>
+        /// <summary>The scan finds the exclusion playlist beside the library OR in its Playlists folder (PlaylistReader.Discover).
+        /// A reset that looked only beside the library would leave a playlist in Playlists\ that still excludes tracks from the
+        /// rebuild. The reset takes every place the scan looks, under its relative name, and a restore puts it back there.</summary>
         static void TestPlaylistInPlaylistsFolder(Action<bool, string> assert)
         {
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "reset-playlist-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -183,33 +183,33 @@ namespace Truedat
                 var reset = ResetCommand.Collect(ResetCommand.Verb.Reset, catalog, null, null);
                 var names = reset.Select(f => f.EntryName).ToList();
                 assert(names.Contains("Playlists/" + PlaylistReader.ConventionName + ".m3u8") && names.Contains("Playlists/" + PlaylistReader.ConventionName + ".m3u"),
-                    $"reset-playlist #10: --reset takes the exclusion playlist from the Playlists folder too, under its relative name ({string.Join(", ", names)})");
-                assert(!names.Any(n => n.IndexOf("Road Trip", StringComparison.OrdinalIgnoreCase) >= 0), "reset-playlist #10: and no other playlist");
+                    $"reset-playlist: --reset takes the exclusion playlist from the Playlists folder too, under its relative name ({string.Join(", ", names)})");
+                assert(!names.Any(n => n.IndexOf("Road Trip", StringComparison.OrdinalIgnoreCase) >= 0), "reset-playlist: and no other playlist");
                 var clear = ResetCommand.Collect(ResetCommand.Verb.Clear, catalog, null, null).Select(f => f.EntryName).ToList();
-                assert(!clear.Any(n => n.StartsWith("Playlists/", StringComparison.Ordinal)), "reset-playlist #10: --clear keeps it, as it keeps the other rule files");
+                assert(!clear.Any(n => n.StartsWith("Playlists/", StringComparison.Ordinal)), "reset-playlist: --clear keeps it, as it keeps the other rule files");
 
                 var zip = Path.Combine(root, "mbxmoods-reset-20261122-000000.zip");
                 ResetCommand.Execute(reset, zip);
                 assert(!File.Exists(inFolder) && !File.Exists(inFolderM3u) && File.Exists(Path.Combine(playlists, "Road Trip.m3u8")),
-                    "reset-playlist #10: after the reset the exclusion playlists are gone from Playlists\\ (and the other playlist is not)");
-                assert(PlaylistReader.Discover(lib) == null, "reset-playlist #10: so the scan after the reset finds no exclusion playlist");
+                    "reset-playlist: after the reset the exclusion playlists are gone from Playlists\\ (and the other playlist is not)");
+                assert(PlaylistReader.Discover(lib) == null, "reset-playlist: so the scan after the reset finds no exclusion playlist");
 
                 var rules = ResetCommand.RuleEntries(zip);
                 assert(rules.Contains("Playlists/" + PlaylistReader.ConventionName + ".m3u8"),
-                    $"reset-playlist #10: a restore of that archive counts the playlist among the operator's files ({string.Join(", ", rules)})");
+                    $"reset-playlist: a restore of that archive counts the playlist among the operator's files ({string.Join(", ", rules)})");
                 Directory.Delete(playlists, true);   // the folder itself may be gone by then too
                 ResetCommand.RestoreRules(zip, rules, lib);
                 assert(File.Exists(inFolder) && File.ReadAllText(inFolder) == "D:\\Music\\excluded.flac\r\n" && File.Exists(inFolderM3u),
-                    "reset-playlist #10: and puts it back where it was, in Playlists\\, byte for byte");
+                    "reset-playlist: and puts it back where it was, in Playlists\\, byte for byte");
             }
-            catch (Exception ex) { assert(false, "reset-playlist #10: threw " + ex.GetType().Name + ": " + ex.Message); }
+            catch (Exception ex) { assert(false, "reset-playlist: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
         }
 
         /// <summary>--restore of archives whose shape is not "a catalog and maybe its rules", in child processes (a restore needs no
-        /// extractor, so these always run). Review 2026-11-21: #1 a reset archive holding only the exclusion rules installed the rules
-        /// AS the catalog (the "first entry" fallback); a custom-named catalog's reset archive restored apply-result.json as the
-        /// catalog the same way. #4 a rule entry whose name holds a backslash resolved outside the catalog folder, and was written there.</summary>
+        /// extractor, so these always run). A reset archive holding only the exclusion rules must not install the rules AS the catalog,
+        /// nor a custom-named catalog's reset archive its apply-result.json: there is no "first entry" fallback. A rule entry whose name
+        /// holds a backslash can resolve outside the catalog folder, and must not be written there.</summary>
         static void TestRestoreArchiveShapes(Action<bool, string> assert)
         {
             var exe = typeof(Program).Assembly.Location;
@@ -234,7 +234,7 @@ namespace Truedat
                     return path;
                 }
 
-                // ---- #1: a reset archive of a library that had rules and nothing else
+                // ---- a reset archive of a library that had rules and nothing else
                 {
                     var lib = Path.Combine(root, "rules-only", "Library");
                     Directory.CreateDirectory(lib);
@@ -245,15 +245,15 @@ namespace Truedat
                     var output = RunChild(exe, lib, "--no-config --no-store --restore " + Q(zip) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "rules-only.log"), output);
                     Check(File.ReadAllBytes(catalog).SequenceEqual(before),
-                        "restore-shapes #1: a rules-only reset archive leaves the catalog byte for byte as it was (the rules are never installed as the catalog)");
+                        "restore-shapes: a rules-only reset archive leaves the catalog byte for byte as it was (the rules are never installed as the catalog)");
                     var rulesBack = Path.Combine(lib, ExclusionStore.FileName);
                     Check(exit == 0 && File.Exists(rulesBack) && File.ReadAllText(rulesBack) == Rules,
-                        $"restore-shapes #1: and it restores what it holds, the rule file, byte for byte (exit {exit})");
+                        $"restore-shapes: and it restores what it holds, the rule file, byte for byte (exit {exit})");
                     Check(!Directory.GetFiles(lib, "*.restore.tmp").Any() && !Directory.GetFiles(lib, Program.MoodsFileName + ".bak.*").Any(),
-                        "restore-shapes #1: nothing was staged or backed up for a catalog the archive does not hold");
+                        "restore-shapes: nothing was staged or backed up for a catalog the archive does not hold");
                 }
 
-                // ---- #1: an archive holding neither a catalog nor a rule file is refused, and changes nothing
+                // ---- an archive holding neither a catalog nor a rule file is refused, and changes nothing
                 {
                     var lib = Path.Combine(root, "nothing", "Library");
                     Directory.CreateDirectory(lib);
@@ -263,10 +263,10 @@ namespace Truedat
                     var output = RunChild(exe, lib, "--no-config --no-store --restore " + Q(zip) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "nothing.log"), output);
                     Check(exit != 0 && File.ReadAllText(catalog) == Good && output.Contains("no catalog"),
-                        $"restore-shapes #1: an archive with no catalog and no rule file is refused with a sentence, the catalog untouched (exit {exit})");
+                        $"restore-shapes: an archive with no catalog and no rule file is refused with a sentence, the catalog untouched (exit {exit})");
                 }
 
-                // ---- #1: a custom-named catalog's reset archive restores THAT catalog, not the first .json in the archive
+                // ---- a custom-named catalog's reset archive restores THAT catalog, not the first .json in the archive
                 {
                     var lib = Path.Combine(root, "custom", "Library");
                     Directory.CreateDirectory(lib);
@@ -277,10 +277,10 @@ namespace Truedat
                     var output = RunChild(exe, lib, "--no-config --no-store --restore " + Q(zip) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "custom.log"), output);
                     Check(exit == 0 && File.ReadAllText(catalog) == Good,
-                        $"restore-shapes #1: a custom-named catalog's reset archive restores its own catalog entry (exit {exit}, catalog now {(File.Exists(catalog) ? File.ReadAllText(catalog) : "<absent>")})");
+                        $"restore-shapes: a custom-named catalog's reset archive restores its own catalog entry (exit {exit}, catalog now {(File.Exists(catalog) ? File.ReadAllText(catalog) : "<absent>")})");
                 }
 
-                // ---- #4: a rule entry whose name walks out of the catalog folder: the whole archive is refused before any write
+                // ---- a rule entry whose name walks out of the catalog folder: the whole archive is refused before any write
                 {
                     var case4 = Path.Combine(root, "escape");
                     var lib = Path.Combine(case4, "Library");
@@ -292,16 +292,16 @@ namespace Truedat
                     var zip = Zip(case4, "mbxmoods-reset-20261121-010206.zip", (Program.MoodsFileName, "{\"tracks\":{\"restored\":{}}}"), (evilName, Rules));
                     bool fixtureIsTheAttack;
                     using (var z = ZipFile.OpenRead(zip)) fixtureIsTheAttack = z.Entries.Any(e => e.FullName == evilName);
-                    Check(fixtureIsTheAttack, "restore-shapes #4: the fixture archive really holds an entry named " + evilName);
+                    Check(fixtureIsTheAttack, "restore-shapes: the fixture archive really holds an entry named " + evilName);
                     var output = RunChild(exe, lib, "--no-config --no-store --restore " + Q(zip) + " --moods " + Q(catalog), out int exit);
                     File.WriteAllText(Path.Combine(root, "escape.log"), output);
                     var outside = Path.Combine(case4, "x.json");
                     Check(!File.Exists(outside) && !File.Exists(outside + ".restore.tmp"),
-                        $"restore-shapes #4: nothing is written outside the catalog folder ({outside})");
+                        $"restore-shapes: nothing is written outside the catalog folder ({outside})");
                     Check(exit != 0 && File.ReadAllBytes(catalog).SequenceEqual(before) && !Directory.GetFiles(lib, Program.MoodsFileName + ".bak.*").Any(),
-                        $"restore-shapes #4: the whole archive is refused before any write - the catalog is untouched and was not backed up (exit {exit})");
+                        $"restore-shapes: the whole archive is refused before any write - the catalog is untouched and was not backed up (exit {exit})");
                     Check(output.Contains("is refused") && output.Contains("not a plain file name") && output.Contains(evilName),
-                        "restore-shapes #4: the refusal says why and names the entry");
+                        "restore-shapes: the refusal says why and names the entry");
                 }
             }
             catch (Exception ex) { keep = true; assert(false, "restore-shapes: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
@@ -675,7 +675,7 @@ namespace Truedat
             finally { try { Directory.Delete(root, true); } catch { } }
         }
 
-        /// <summary>Review #18: --clear carries the ignore decisions of the review list it ARCHIVED, not of the copy it read before the
+        /// <summary>--clear carries the ignore decisions of the review list it ARCHIVED, not of the copy it read before the
         /// confirmation prompt. Here the two differ (as they do when the hub changes a decision while the prompt waits): the archived
         /// list says ignore X, the earlier read said ignore Y; X is carried.</summary>
         static void TestCarriedFromArchive(Action<bool, string> assert)
@@ -702,18 +702,18 @@ namespace Truedat
                 var carried = ResetCommand.CarriedForClear(ResetCommand.Verb.Clear, readBeforePrompt, zip, "review/" + ReviewLedger.FileName, out var err);
                 assert(err == null && carried != null && carried.Count == 1 && carried.Find(@"D:\Music\X.flac")?.State == ReviewState.Ignore
                        && carried.Find(@"D:\Music\Y.flac") == null && readBeforePrompt.Find(@"D:\Music\Y.flac") != null,
-                    $"clear-archived #18: the decisions carried are the archived list's (X), not the earlier read's (Y) ({carried?.Count ?? -1}, {err})");
+                    $"clear-archived: the decisions carried are the archived list's (X), not the earlier read's (Y) ({carried?.Count ?? -1}, {err})");
                 assert(ResetCommand.CarriedFromArchive(ResetCommand.Verb.Reset, zip, "review/" + ReviewLedger.FileName, out _) == null,
-                    "clear-archived #18: --reset carries nothing");
+                    "clear-archived: --reset carries nothing");
                 assert(ResetCommand.CarriedFromArchive(ResetCommand.Verb.Clear, zip, "review/absent.json", out var none) == null && none == null,
-                    "clear-archived #18: an archive with no review list carries nothing and is not an error");
+                    "clear-archived: an archive with no review list carries nothing and is not an error");
                 var bad = Path.Combine(root, "bad.json"); File.WriteAllText(bad, "{ not json");
                 var badZip = Path.Combine(root, "mbxmoods-clear-20261122-000001.zip");
                 CatalogArchive.WriteZipBackup(new[] { (bad, "review/" + ReviewLedger.FileName) }, badZip, requireWholeDocuments: false);
                 ResetCommand.CarriedFromArchive(ResetCommand.Verb.Clear, badZip, "review/" + ReviewLedger.FileName, out var badErr);
-                assert(badErr != null, "clear-archived #18: an archived list that cannot be read is an error, not an empty carry");
+                assert(badErr != null, "clear-archived: an archived list that cannot be read is an error, not an empty carry");
                 assert(ResetCommand.CarriedForClear(ResetCommand.Verb.Clear, readBeforePrompt, zip, null, out _) == null,
-                    "clear-archived #18: a review list that was not archived carries nothing, whatever the earlier read held");
+                    "clear-archived: a review list that was not archived carries nothing, whatever the earlier read held");
 
                 // Read before anything is removed: a carry that cannot be read stops Execute with every file still in place.
                 var kept = Path.Combine(root, "kept.txt"); File.WriteAllText(kept, "still here");
@@ -722,9 +722,9 @@ namespace Truedat
                 try { ResetCommand.Execute(new[] { (kept, "kept.txt") }, stopZip, null, beforeRemove: () => "cannot read the carried list"); }
                 catch (ResetCommand.StoppedBeforeRemovalException) { stopped = true; }
                 assert(stopped && File.Exists(kept) && File.Exists(stopZip),
-                    "clear-archived #18: a failure reading the carried decisions stops the run before anything is removed, the archive kept");
+                    "clear-archived: a failure reading the carried decisions stops the run before anything is removed, the archive kept");
             }
-            catch (Exception ex) { assert(false, "clear-archived #18: threw " + ex.GetType().Name + ": " + ex.Message); }
+            catch (Exception ex) { assert(false, "clear-archived: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
         }
 
@@ -833,7 +833,7 @@ namespace Truedat
                 var catalog = Path.Combine(lib, "mbxmoods.json");
                 var errors = Path.Combine(lib, "mbxmoods-errors.csv");
                 var skipped = Path.Combine(lib, "mbxmoods-skipped.csv");
-                var ledger = Path.Combine(lib, ReviewLedger.FileName);   // beside the catalog since 2026-11-30
+                var ledger = Path.Combine(lib, ReviewLedger.FileName);   // beside the catalog
                 File.WriteAllText(catalog, OldCatalog);
                 File.WriteAllText(errors, "old error list\r\n");
                 File.WriteAllText(skipped, "old skip list\r\n");
@@ -972,7 +972,7 @@ namespace Truedat
                     var leftover = Path.Combine(lib, "mbxmoods-scan-2025-01-01-9.txt");
                     File.WriteAllText(leftover, "a summary an earlier build left beside the catalog");
                     var elsewhere = Path.Combine(root, "elsewhere");
-                    // Named by its bare file name, as the hints print it: finding it is what used to settle the work folder.
+                    // Named by its bare file name, as the hints print it: finding it must not settle the work folder.
                     var blocked = RunChild(exe, lib, "--no-config --no-store --restore " + Q(Path.GetFileName(resetZips[0])) + " --moods " + Q(catalog), out int blockedExit);
                     File.WriteAllText(Path.Combine(root, "restore-blocked.log"), blocked);
                     Check(blockedExit != 0 && blocked.Contains(newer), $"reset-restore-cli: a rule file that exists now stops the restore, named (exit {blockedExit})");
@@ -1024,8 +1024,8 @@ namespace Truedat
                     Check(File.Exists(farRules), "reset-cli: and it is left alone");
                 }
 
-                // ---- review #3: --reset with --exclusions naming the library's OWN rule file. The reset would archive and remove
-                //      that file and the scan after it would then require it: catalog gone, exit 1. Refused before anything is removed.
+                // ---- --reset with --exclusions naming the library's OWN rule file. The reset would archive and remove that file and
+                //      the scan after it would then require it: catalog gone, exit 1. Refused before anything is removed.
                 {
                     var ownRules = Path.Combine(lib, ExclusionStore.FileName);
                     if (!File.Exists(ownRules)) File.WriteAllText(ownRules, rules[ExclusionStore.FileName]);
@@ -1036,11 +1036,11 @@ namespace Truedat
                     var own = RunChild(exe, lib, common + " --reset --imeanit --exclusions " + Q(ownRules), out int ownExit);
                     File.WriteAllText(Path.Combine(root, "reset-own-rules.log"), own);
                     Check(ownExit == 2 && File.Exists(catalog) && File.ReadAllBytes(catalog).SequenceEqual(catBefore),
-                        $"reset-cli #3: --reset --exclusions naming the library's own rule file is refused with exit 2 and the catalog is still there (exit {ownExit})");
+                        $"reset-cli: --reset --exclusions naming the library's own rule file is refused with exit 2 and the catalog is still there (exit {ownExit})");
                     Check(File.Exists(ownRules) && File.ReadAllBytes(ownRules).SequenceEqual(rulesBefore) && Archives(ResetCommand.ArchivePrefix) == archivesBefore,
-                        "reset-cli #3: nothing was removed or archived - the rule file is where it was");
+                        "reset-cli: nothing was removed or archived - the rule file is where it was");
                     var ownLine = own.Split('\n').FirstOrDefault(l => l.Contains("--exclusions") && l.Contains(ownRules)) ?? "";
-                    Check(ownLine.Contains("Nothing was changed"), $"reset-cli #3: the refusal names the --exclusions file and says nothing was changed ({ownLine.Trim()})");
+                    Check(ownLine.Contains("Nothing was changed"), $"reset-cli: the refusal names the --exclusions file and says nothing was changed ({ownLine.Trim()})");
                 }
 
                 if (analyzable)

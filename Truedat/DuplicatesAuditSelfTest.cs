@@ -8,8 +8,8 @@ namespace Truedat
     /// <summary>
     /// <c>--duplicates --moods &lt;catalog&gt; --audit</c> writes its report to <c>truedat.log</c> beside that catalog, as
     /// <c>--stats --audit</c> does. The route that reports over a named catalog returns before the scan sets up its log, so
-    /// until 2026-12-07 the flag was accepted and nothing was written. Drives the real exe as a child process: the
-    /// fault was in which route ran, which a call into the reporter cannot see.
+    /// it has to set up its own. Drives the real exe as a child process: which route runs is what is tested, and a call into
+    /// the reporter cannot see that.
     /// </summary>
     internal static class DuplicatesAuditSelfTest
     {

@@ -9,9 +9,8 @@ namespace Truedat
     /// two rules that decide them: a conversion runs for as long as it is making progress, with no
     /// wall-clock cap, and it is not started when its output would not fit in the staging folder.
     ///
-    /// Before this a fixed 300 s cap sat on each of them. The work is proportional to the length
-    /// of the track, so the cap fired on exactly the tracks where falling back cost the most, after
-    /// spending the 300 s.
+    /// The work is proportional to the length of the track, so a fixed time cap would fire on exactly
+    /// the tracks where falling back costs the most, after spending the cap.
     /// </summary>
     internal static class ResampleSelfTest
     {

@@ -627,7 +627,7 @@ namespace Truedat
             finally { Program._noSmfm = wasOff; try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>N1: a read that fails is not a read that found none. A failed SMFM read leaves the store's blocks; only a read
+        /// <summary>A read that fails is not a read that found none. A failed SMFM read leaves the store's blocks; only a read
         /// that opened the file and found no payload removes them. Scan and backfill alike.</summary>
         static void TestReadFailure(Action<bool, string> assert)
         {
@@ -680,7 +680,7 @@ namespace Truedat
             return f.ToArray();
         }
 
-        /// <summary>N2: the backfill writes to this computer's copy of a path, never to another machine's copy at the same path,
+        /// <summary>The backfill writes to this computer's copy of a path, never to another machine's copy at the same path,
         /// whichever row the store lists last.</summary>
         static void TestBackfillScope(Action<bool, string> assert)
         {
@@ -732,7 +732,7 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>N4: a block whose stated length runs past the end of the payload, however large, is kept as the opaque tail
+        /// <summary>A block whose stated length runs past the end of the payload, however large, is kept as the opaque tail
         /// and never sized from that length; a store batch holding it commits its other entries too.</summary>
         static void TestBadLength(Action<bool, string> assert)
         {
@@ -799,7 +799,7 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>N3: a cached --folder run with SMFM read and --refresh-smfm fills the store's blocks, through the real
+        /// <summary>A cached --folder run with SMFM read and --refresh-smfm fills the store's blocks, through the real
         /// command line, not only the catalog's fields.</summary>
         static void TestCachedFolderCli(Action<bool, string> assert)
         {
@@ -878,7 +878,7 @@ namespace Truedat
             return stdoutText + stderrText;
         }
 
-        /// <summary>R1: a library moved to this computer can still hold its primary folder under the old machine, with this
+        /// <summary>A library moved to this computer can still hold its primary folder under the old machine, with this
         /// computer's mirror at the same path. The path's library copy is that primary, whichever machine recorded it: the SMFM,
         /// tag and library-length writers reach it, and the mirror stays as it was.</summary>
         static void TestAdoptedPrimary(Action<bool, string> assert)

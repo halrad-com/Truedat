@@ -23,7 +23,7 @@ namespace Truedat
             TestWriters(assert);
             TestConvert(assert, fail: false);
             TestConvert(assert, fail: true);
-            TestConvert(assert, fail: false, absent: "tag_found");   // an earlier v7 build's store (review 2026-12-11, finding 1)
+            TestConvert(assert, fail: false, absent: "tag_found");   // an earlier v7 build's store
             TestConvert(assert, fail: false, absent: "tag_item");
             TestConvert(assert, fail: true, absent: "tag_found");
             TestConvertFirstV7(assert);
@@ -31,7 +31,7 @@ namespace Truedat
             TestReclaimAcrossRuns(assert);
         }
 
-        /// <summary>The cleanup is decided by the store, not the process (review 2026-12-10 F2): rows replaced by one run, closed, are
+        /// <summary>The cleanup is decided by the store, not the process: rows replaced by one run, closed, are
         /// cleaned by the next run's end-of-scan step though that run changes no tags; a store with no mark is not swept.</summary>
         static void TestReclaimAcrossRuns(Action<bool, string> assert)
         {
@@ -230,9 +230,9 @@ namespace Truedat
             finally { SchemaV8Migration.FailAfterCopyForTest = false; try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>The first schema 7 script that held tags (7d8d95d, 2026-12-05), statement for statement: tag_fact with no
+        /// <summary>The first schema 7 script that held tags, statement for statement: tag_fact with no
         /// <c>mapped</c>, no inventory, no found rows, no read stamps. Kept as it was, so the conversion is tested on the shape such
-        /// a store really has and not on today's v7.</summary>
+        /// a store really has and not on the current v7.</summary>
         const string FirstV7WithTags = @"
 CREATE TABLE IF NOT EXISTS track_duration (
   location_id INTEGER NOT NULL REFERENCES track_location(id),
@@ -257,7 +257,7 @@ CREATE TABLE IF NOT EXISTS tag_fact (
   PRIMARY KEY (location_id, name, seq)
 ) WITHOUT ROWID;";
 
-        // Review 2026-12-12, TD-MIGRATE: a store made by that build could not be opened ("no such column: mapped").
+        // A store made by that build has no "mapped" column. It must open and convert, not fail with "no such column: mapped".
         static void TestConvertFirstV7(Action<bool, string> assert)
         {
             var dir = NewDir();

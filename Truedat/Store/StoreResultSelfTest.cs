@@ -8,22 +8,22 @@ using System.Threading;
 
 namespace Truedat.Store
 {
-    /// <summary>Self-tests for <c>store-result.json</c> (store-v3 T11): the hub:H03d contract round-trips, every verb exit path
-    /// writes it, the export's record names the published files by hash, and — the keeper's three compiled reproductions of
-    /// 9706c5b — the scan's record carries the verb's FINAL outcome (exit 3 is never "completed / 0"), an export failure after
-    /// publication keeps the publication facts, and an edges export records the generation its FILE was stamped with.</summary>
+    /// <summary>Self-tests for <c>store-result.json</c>: the contract round-trips, every verb exit path writes it, the export's
+    /// record names the published files by hash, the scan's record carries the verb's FINAL outcome (exit 3 is never
+    /// "completed / 0"), an export failure after publication keeps the publication facts, and an edges export records the
+    /// generation its FILE was stamped with.</summary>
     internal static class StoreResultSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Store-result self-test (store-v3 T11: the hub:H03d record round-trips, temp + rename, no BOM)");
+            Console.WriteLine("Store-result self-test (the record round-trips, temp + rename, no BOM)");
             try { TestRoundTrip(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.RoundTrip: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: --store-export writes the record on success AND on failure; facts survive a late failure)");
+            Console.WriteLine("Store-result self-test (--store-export writes the record on success AND on failure; facts survive a late failure)");
             try { TestExportWritesIt(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Export: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ExportCommand.AfterPublished = null; }
-            Console.WriteLine("Store-result self-test (store-v3 T11: the scan's record is provisional until the process boundary; outcome follows the verb)");
+            Console.WriteLine("Store-result self-test (the scan's record is provisional until the process boundary; outcome follows the verb)");
             try { TestReceiptReplacement(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Replacement: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { StoreResult.ResetScanForTest(); }
@@ -34,69 +34,68 @@ namespace Truedat.Store
             try { TestRecordFollowsTheStore(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Follows: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (codex rescan R7: a stopped scan seals its record — exit code, committed generation, the last publication — before the process ends)");
+            Console.WriteLine("Store-result self-test (a stopped scan seals its record — exit code, committed generation, the last publication — before the process ends)");
             try { TestFinishStoppedScan(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Stopped: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: a multi-flush scan — the record carries the tally; a failed checkpoint is re-queued, a failed final flush fails the record)");
+            Console.WriteLine("Store-result self-test (a multi-flush scan — the record carries the tally; a failed checkpoint is re-queued, a failed final flush fails the record)");
             try { TestMultiFlushTally(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.MultiFlush: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: a failed checkpoint keeps every tied payload — entry, artifact, edge fold — for the retry)");
+            Console.WriteLine("Store-result self-test (a failed checkpoint keeps every tied payload — entry, artifact, edge fold — for the retry)");
             try { TestCheckpointPayloadRetry(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.CheckpointPayload: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: a rollback after the writes leaves every pending file; a missing spill is a failed run, not a completed record)");
+            Console.WriteLine("Store-result self-test (a rollback after the writes leaves every pending file; a missing spill is a failed run, not a completed record)");
             try { TestPayloadRollbackAndLostSpill(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.PayloadRollback: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ImportCommand.FailAfterEntriesForTest = 0; ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: a scan refusal writes its own failed record with the sentence and a non-zero exit)");
+            Console.WriteLine("Store-result self-test (a scan refusal writes its own failed record with the sentence and a non-zero exit)");
             try { TestRefuseScan(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.RefuseScan: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: the scan's failure rows commit with the entries — a failure there loses no payload)");
+            Console.WriteLine("Store-result self-test (the scan's failure rows commit with the entries — a failure there loses no payload)");
             try { TestFailureRowsSameTransaction(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.FailureRowsTx: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ImportCommand.FailBeforeCommitForTest = false; ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: a failures-only flush commits its failed run in its own transaction)");
+            Console.WriteLine("Store-result self-test (a failures-only flush commits its failed run in its own transaction)");
             try { TestFailuresOnlyFlush(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.FailuresOnly: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: --edges-export records the generation the companion was stamped with)");
+            Console.WriteLine("Store-result self-test (--edges-export records the generation the companion was stamped with)");
             try { TestEdgesExportGeneration(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.EdgesExport: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { Program.AfterEdgesCompanionWritten = null; }
-            Console.WriteLine("Store-result self-test (keeper 099: the scan record's capture block is the scan's real array flag and its real sticky refreshes)");
+            Console.WriteLine("Store-result self-test (the scan record's capture block is the scan's real array flag and its real sticky refreshes)");
             bool savedCapture = global::Truedat.Edges.EdgeStore.CaptureArraysDefault; var savedDir = ScanSink.StoreDirectory;
             try { TestScanCaptureFacts(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Capture: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { global::Truedat.Edges.EdgeStore.CaptureArraysDefault = savedCapture; ScanSink.StoreDirectory = savedDir; ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (keeper 109: stickyRowsRefreshed counts rows a write actually refreshed — never an unavailable or failed fold's untouched rows; once per committed refresh)");
+            Console.WriteLine("Store-result self-test (stickyRowsRefreshed counts rows a write actually refreshed — never an unavailable or failed fold's untouched rows; once per committed refresh)");
             try { TestStickyCountExact(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.StickyExact: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ImportCommand.FailAfterEntriesForTest = 0; global::Truedat.Edges.EdgeStore.CaptureArraysDefault = savedCapture; ScanSink.StoreDirectory = savedDir; ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (TDA 092: the scan's final store step rewrites the companion when the RUN added edges — checkpoints included — and prints scan-wide totals)");
+            Console.WriteLine("Store-result self-test (the scan's final store step rewrites the companion when the RUN added edges — checkpoints included — and prints scan-wide totals)");
             var savedOut = Console.Out;
             try { TestFinishScanStoreCompanion(assert); }
             catch (Exception ex) { Console.SetOut(savedOut); assert(false, $"StoreResult.FinishCompanion: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { Console.SetOut(savedOut); global::Truedat.Edges.EdgeStore.CaptureArraysDefault = savedCapture; ScanSink.StoreDirectory = savedDir; ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (keeper 113: the keeper's exact trigger — BPM 111 published, a checkpoint commits 222, an empty final flush — plus no-new-edges and a failed final flush)");
+            Console.WriteLine("Store-result self-test (BPM 111 published, a checkpoint commits 222, an empty final flush — plus no-new-edges and a failed final flush)");
             try { TestCompanionKeeperTrigger(assert); }
-            catch (Exception ex) { Console.SetOut(savedOut); assert(false, $"StoreResult.KeeperTrigger: threw {ex.GetType().Name}: {ex.Message}"); }
+            catch (Exception ex) { Console.SetOut(savedOut); assert(false, $"StoreResult.CompanionTrigger: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { Console.SetOut(savedOut); ImportCommand.FailAfterEntriesForTest = 0; global::Truedat.Edges.EdgeStore.CaptureArraysDefault = savedCapture; ScanSink.StoreDirectory = savedDir; ScanSink.Reset(); StoreResult.ResetScanForTest(); }
-            Console.WriteLine("Store-result self-test (store-v3 T11: --store-import writes the common record on success AND on failure)");
+            Console.WriteLine("Store-result self-test (--store-import writes the common record on success AND on failure)");
             try { TestImportWritesIt(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.Import: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Store-result self-test (store-v3 T06 Step 0: the nine catalog-changing verbs refuse with a store in force — failed record, store never created; no store = no refusal)");
+            Console.WriteLine("Store-result self-test (the nine catalog-changing verbs refuse with a store in force — failed record, store never created; no store = no refusal)");
             int savedExit = Environment.ExitCode;
             try { TestRefuseCatalogVerb(assert); }
             catch (Exception ex) { assert(false, $"StoreResult.RefuseCatalogVerb: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { Environment.ExitCode = savedExit; }
         }
 
-        /// <summary>T06 Step 0 (TDA 103 / keeper 118). The predicate is the run's resolved store path, so the helper is driven with
-        /// a path and with null; the truth table over flags/config/--no-store and the nine real entry points is the CLI receipt
-        /// (the verbs dispatch inside MainCore). What this pins: the record (verb spelling the hub reads, failed, exit 1, the
+        /// <summary>The predicate is the run's resolved store path, so the helper is driven with a path and with null (the verbs
+        /// dispatch inside MainCore). What this pins: the record (verb spelling the hub reads, failed, exit 1, the
         /// sentence naming the store), that the refusal never opens or creates the store, and the --restore wording — a
         /// catalog import is not a restore and never removes entries.</summary>
         static void TestRefuseCatalogVerb(Action<bool, string> assert)
@@ -137,7 +136,7 @@ namespace Truedat.Store
                     assert(said.Contains("seeds or extends the store") && said.Contains("it does not restore the store") && said.Contains("never removes store entries")
                         && !said.Contains("--store-import restores") && !said.Contains("restore the store with"),
                         $"--restore wording: an import seeds or extends, it is not a restore and never deletes ({said.Trim()})");
-                    // T09: the refusal is now about THIS archive, not about the verb — it names the member a store snapshot
+                    // The refusal is about THIS archive, not about the verb — it names the member a store snapshot
                     // carries and points at the snapshot that would have worked, so the operator is not left thinking a store
                     // can never be restored.
                     assert(said.Contains(StoreTransfer.StoreEntryName) && said.Contains("carries no store") && said.Contains("--snapshot"),
@@ -248,8 +247,8 @@ namespace Truedat.Store
                 assert(ok.Export.Companion == null, "export success: no edge rows -> companion null");
                 assert(ok.Detail != null && ok.Detail["entries"] == 1, "export success: detail.entries");
 
-                // Keeper repro (P2, first half): an unknown export root is refused by PickRoot AFTER the store opened — the record still
-                // lands, and it keeps the schema and generation the store answered with (9706c5b wrote 0 / 0).
+                // An unknown export root is refused by PickRoot AFTER the store opened — the record still
+                // lands, and it keeps the schema and generation the store answered with, not 0 / 0.
                 int code2 = ExportCommand.Run(new ExportOptions { StorePath = store, OutPath = outPath, ExportRoot = @"Z:\no-such-root" });
                 bool readBad = StoreResult.TryRead(resultPath, out var bad);
                 assert(code2 != 0 && readBad && bad.Verb == "store-export" && bad.Outcome == "failed" && bad.ExitCode == code2 && !string.IsNullOrEmpty(bad.Reason) && !bad.Export.Performed,
@@ -257,7 +256,7 @@ namespace Truedat.Store
                 assert(bad.Store.Path == Path.GetFullPath(store) && bad.Store.SchemaVersion == schema && bad.Store.Generation == gen,
                     $"export failure before publication: the store block keeps the schema ({bad.Store.SchemaVersion}) and generation ({bad.Store.Generation}) the store answered with — never 0 / 0");
 
-                // Keeper repro (P2, second half): a failure AFTER the triple is published (their case: a directory sitting where key-moves.json
+                // A failure AFTER the triple is published (here a directory sitting where key-moves.json
                 // goes) must not erase the publication — the files are on disk at generation N and the record says so.
                 ExportCommand.AfterPublished = () => throw new IOException("key-moves.json is a directory");
                 int code3;
@@ -280,10 +279,10 @@ namespace Truedat.Store
 
         static ScanSinkReport OkReport(string store) => new ScanSinkReport { Ok = true, Entries = 3, Failures = 1, Edges = 2, EdgesFailed = 0, Remeasured = 1, EntitiesCreated = 2, ElapsedMs = 42, StorePath = store };
 
-        // codex rescan 2026-10-23 R7: the explicit stop paths saved and then Environment.Exit(130)'d past Main's finally, so the record on
-        // disk stayed PROVISIONAL — export.performed false, exit code null, stale store facts — while the store and the files were saved.
-        // The stop seals the record itself: refreshed store facts, the LAST publication (never reset), outcome interrupted, the exit
-        // code it knows (130 from the scan's own handler; null for a native close, which the OS ends), and nothing can rewrite it after.
+        // The explicit stop paths save and then Environment.Exit(130) past Main's finally, so a record finished only there would
+        // stay PROVISIONAL on disk — export.performed false, exit code null, stale store facts — while the store and the files are
+        // saved. The stop seals the record itself: refreshed store facts, the LAST publication (never reset), outcome interrupted, the
+        // exit code it knows (130 from the scan's own handler; null for a native close, which the OS ends), and nothing can rewrite it after.
         static void TestFinishStoppedScan(Action<bool, string> assert)
         {
             const string started = "2026-10-23T00:00:00.0000000Z";
@@ -301,27 +300,27 @@ namespace Truedat.Store
                 var r = new StoreResultFile();
                 bool ok = path != null && StoreResult.TryRead(path!, out r);
                 assert(ok && r.Outcome == "interrupted" && r.ExitCode == 130 && r.Reason == "saved 3 completed analyses" && r.FinishedUtc != null,
-                    $"R7: a stopped scan's record is sealed interrupted with the exit code the stop knows and the stop's own sentence ({r.Outcome}/{r.ExitCode}/{r.Reason}/{r.FinishedUtc})");
+                    $"a stopped scan's record is sealed interrupted with the exit code the stop knows and the stop's own sentence ({r.Outcome}/{r.ExitCode}/{r.Reason}/{r.FinishedUtc})");
                 assert(ok && r.Export.Performed && r.Export.Generation == gen && r.Export.Catalog != null && r.Store.Generation == gen && r.Detail != null && r.Detail["entries"] == 3,
-                    $"R7: the record carries the LAST publication (not reset) and the committed store facts ({r.Export.Performed}/{r.Export.Generation}/{r.Store.Generation}/{(r.Detail == null ? "no detail" : r.Detail["entries"].ToString())})");
+                    $"the record carries the LAST publication (not reset) and the committed store facts ({r.Export.Performed}/{r.Export.Generation}/{r.Store.Generation}/{(r.Detail == null ? "no detail" : r.Detail["entries"].ToString())})");
                 var finAfter = StoreResult.FinishScan(0);
                 var after = new StoreResultFile(); bool afterOk = path != null && StoreResult.TryRead(path!, out after);
                 assert(finAfter == null && afterOk && after.Outcome == "interrupted" && after.ExitCode == 130,
-                    $"R7: a later boundary finish is a no-op — the stopped record is never rewritten completed/0 ({finAfter}/{after.Outcome}/{after.ExitCode})");
+                    $"a later boundary finish is a no-op — the stopped record is never rewritten completed/0 ({finAfter}/{after.Outcome}/{after.ExitCode})");
 
-                // codex recheck 2026-10-24 C4: EndFinal(error) with NO stop joined kept the failure only as console text; a stop arriving
-                // after the settle (before Main's finally) sealed "interrupted; the final writes saved it" over a final write that threw.
+                // EndFinal(error) with NO stop joined must keep the failure in the record, not only as console text: a stop arriving
+                // after the settle (before Main's finally) must not seal "interrupted; the final writes saved it" over a final write that threw.
                 StoreResult.BeginScan(store, started);
                 ScanStop.Arm(_ => "unexpected emergency save", handleCtrlC: false);
-                assert(ScanStop.BeginFinal(), "C4 fixture: the final writes own the session");
+                assert(ScanStop.BeginFinal(), "fixture: the final writes own the session");
                 ScanStop.EndFinal(new IOException("boom: catalog held open"));
                 var late = ScanStop.Fire(130);
                 var c4 = new StoreResultFile(); bool c4Ok = StoreResult.TryRead(StoreResult.PathFor(store), out c4);
                 assert(c4Ok && c4.Outcome == "failed" && c4.ExitCode == 130 && (c4.Reason ?? "").Contains("boom") && (late ?? "").Contains("failed"),
-                    $"C4: a late stop after a THROWING final write seals FAILED with the write's cause and exit 130 ({c4.Outcome}/{c4.ExitCode}/{c4.Reason}; answer '{late}')");
+                    $"a late stop after a THROWING final write seals FAILED with the write's cause and exit 130 ({c4.Outcome}/{c4.ExitCode}/{c4.Reason}; answer '{late}')");
                 StoreResult.ResetScanForTest();
 
-                // codex recheck-2 (C3 coverage): the PeriodicSave test proves the seal is ATTEMPTED for a stop joining between EndFinal's
+                // The PeriodicSave test proves the seal is ATTEMPTED for a stop joining between EndFinal's
                 // gate holds; this proves the record is ON DISK, sealed with that stop's exit, before the stop returns — a real store.
                 StoreResult.BeginScan(store, started);
                 var previousHook = ScanStop.BetweenFinalLocksForTest;
@@ -329,7 +328,7 @@ namespace Truedat.Store
                 try
                 {
                     ScanStop.Arm(_ => "unexpected emergency save", handleCtrlC: false);
-                    assert(ScanStop.BeginFinal(), "C3 disk fixture: the final writes own the session");
+                    assert(ScanStop.BeginFinal(), "disk fixture: the final writes own the session");
                     ScanStop.BetweenFinalLocksForTest = () =>
                     {
                         joiner = new Thread(() => { try { ScanStop.Fire(130); if (StoreResult.TryRead(StoreResult.PathFor(store), out var rec)) atReturn = rec; } finally { joinerReturned.Set(); } }) { IsBackground = true };
@@ -339,7 +338,7 @@ namespace Truedat.Store
                     ScanStop.EndFinal();
                     bool returned = joinerReturned.Wait(5000);
                     assert(joinerWaited && returned && atReturn != null && atReturn.Outcome == "interrupted" && atReturn.ExitCode == 130 && atReturn.Reason != StoreResult.ProvisionalReason,
-                        $"C3: a stop joining between EndFinal's gate holds finds its record ON DISK when it returns (waited {joinerWaited}, returned {returned}, {atReturn?.Outcome}/{atReturn?.ExitCode})");
+                        $"a stop joining between EndFinal's gate holds finds its record ON DISK when it returns (waited {joinerWaited}, returned {returned}, {atReturn?.Outcome}/{atReturn?.ExitCode})");
                 }
                 finally { ScanStop.BetweenFinalLocksForTest = previousHook; ScanStop.EndFinal(); if (joiner == null || joiner.Join(5000)) joinerReturned.Dispose(); StoreResult.ResetScanForTest(); }
 
@@ -348,7 +347,7 @@ namespace Truedat.Store
                 var path2 = StoreResult.FinishStoppedScan(store, OkReport(store), edgesOn: false, companionPath: null, exitCode: null, reason: "console closed: saved");
                 var n2 = new StoreResultFile(); bool n2Ok = path2 != null && StoreResult.TryRead(path2!, out n2);
                 assert(n2Ok && n2.Outcome == "interrupted" && n2.ExitCode == null && File.ReadAllText(path2!).Contains("\"exitCode\": null"),
-                    $"R7: a native close seals interrupted with exitCode null — never an invented 130 ({n2.Outcome}/{n2.ExitCode})");
+                    $"a native close seals interrupted with exitCode null — never an invented 130 ({n2.Outcome}/{n2.ExitCode})");
             }
         }
 
@@ -377,7 +376,7 @@ namespace Truedat.Store
                 StoreResult.BeginScan(real.P("truedat.db"), started);
                 assert(File.Exists(first), "record follows the store: a record that is not this scan's provisional one is left alone");
 
-                // Review #21: another scan finishes its record at that place in the moment between this scan deciding the record is
+                // Another scan finishes its record at that place in the moment between this scan deciding the record is
                 // its own and removing it. The other scan's record must survive.
                 StoreResult.ResetScanForTest();
                 File.Delete(first);
@@ -386,7 +385,7 @@ namespace Truedat.Store
                 try { StoreResult.BeginScan(real.P("truedat.db"), started); }
                 finally { StoreResult.BeforeProvisionalRemovedForTest = null; }
                 assert(File.Exists(first) && File.ReadAllText(first).Contains("\"completed\""),
-                    "record follows the store: a record another scan writes at that place while this one removes its own is never deleted (review #21)");
+                    "record follows the store: a record another scan writes at that place while this one removes its own is never deleted");
                 // ("name.*" also matches "name" itself in a Windows file search, so the record is taken out by name.)
                 var leftBeside = Array.FindAll(System.IO.Directory.GetFiles(Path.GetDirectoryName(first)!, Path.GetFileName(first) + ".*"),
                     f => !string.Equals(f, first, StringComparison.OrdinalIgnoreCase));
@@ -503,7 +502,7 @@ namespace Truedat.Store
                 StoreResult.BeginScan(store, started);
                 assert(StoreResult.TryRead(resultPath, out var begun) && begun.Verb == "scan" && begun.Outcome == "interrupted" && begun.ExitCode == null && begun.Reason == StoreResult.ProvisionalReason && begun.StartedUtc == started && begun.Store.Path == Path.GetFullPath(store),
                     $"BeginScan: provisional record (verb scan, interrupted, the provisional reason, NO exit code) replaces the previous verb's ({begun.Verb}/{begun.Outcome}/{begun.ExitCode}/{begun.Reason})");
-                assert(File.ReadAllText(resultPath).Contains("\"exitCode\": null"), "BeginScan: the bytes say exitCode null (the agreed pending-result rule), never 0");
+                assert(File.ReadAllText(resultPath).Contains("\"exitCode\": null"), "BeginScan: the bytes say exitCode null (the pending-result rule), never 0");
                 assert(begun.FinishedUtc == null && File.ReadAllText(resultPath).Contains("\"finishedUtc\": null") && begun.WrittenUtc.EndsWith("Z"),
                     $"BeginScan: finishedUtc null while provisional (a finish that has not happened is not observed), writtenUtc present ({begun.FinishedUtc}/{begun.WrittenUtc})");
                 // A store that does not exist yet (a scan refused before its first flush): schema/generation are NOT READ -> null, not 0.
@@ -519,7 +518,7 @@ namespace Truedat.Store
                 }
                 StoreResult.BeginScan(store, started);
 
-                // 2. The flush writes its facts — still provisional. The keeper's P1 reproduction: 9706c5b wrote completed / 0 here.
+                // 2. The flush writes its facts — still provisional, never completed / 0.
                 File.WriteAllText(d.P("mbxedges.v1.json"), "{\"contract\":\"mbxedges.v1\",\"tracks\":{}}");
                 var path = StoreResult.WriteScan(store, OkReport(store), edgesOn: true, companionPath: d.P("mbxedges.v1.json"), startedUtc: started);
                 StoreResultFile r = new StoreResultFile();
@@ -529,10 +528,10 @@ namespace Truedat.Store
                     $"WriteScan: persistence success is NOT operation success — the record stays provisional until the boundary ({r.Outcome}/{r.ExitCode}/{r.Reason})");
                 assert(r.Store.Path == Path.GetFullPath(store) && r.Store.SchemaVersion >= 3 && r.Store.TruedatVersion == VersionInfo.Display, "WriteScan: store block read from the store");
                 assert(!r.Export.Performed && r.Export.Catalog == null && r.Export.Companion != null && r.Export.Companion.Sha256 == Publication.Sha256Hex(d.P("mbxedges.v1.json")),
-                    "WriteScan: export.performed false (the scan path publishes with T18); the companion this run wrote is named by hash");
-                assert(r.Capture != null && r.Capture.EdgeArrays == "off", "WriteScan: capture block present (arrays off: the flag ships with T05)");
+                    "WriteScan: export.performed false (nothing is published yet); the companion this run wrote is named by hash");
+                assert(r.Capture != null && r.Capture.EdgeArrays == "off", "WriteScan: capture block present (arrays off)");
                 assert(r.Detail != null && r.Detail["entries"] == 3 && r.Detail["failures"] == 1 && r.Detail["edges"] == 2 && r.Detail["remeasured"] == 1 && r.Detail["checkpointFailures"] == 0, "WriteScan: detail counters");
-                // "Killed after the first flush" (fixture-only, per the keeper): no FinishScan ever runs — the file on disk must still
+                // "Killed after the first flush" (fixture-only): no FinishScan ever runs — the file on disk must still
                 // say interrupted with NO exit code, never completed / 0.
                 var killed = new StoreResultFile();
                 assert(StoreResult.TryRead(resultPath, out killed) && killed.Outcome == "interrupted" && killed.ExitCode == null && File.ReadAllText(resultPath).Contains("\"exitCode\": null"),
@@ -547,7 +546,7 @@ namespace Truedat.Store
                 var textAfterFinish = File.ReadAllText(resultPath);
                 assert(StoreResult.FinishScan(3) == null && File.ReadAllText(resultPath) == textAfterFinish, "FinishScan twice: the second call is a no-op — the record is sealed, the file unchanged");
 
-                // 4. The keeper's P1 reproduction, exact shape: the flush reported Ok, the scan then found its source gone (process exit 3).
+                // 4. The flush reported Ok, the scan then found its source gone (process exit 3).
                 StoreResult.WriteScan(store, OkReport(store), edgesOn: false, companionPath: null, startedUtc: started);
                 StoreResult.NoteScanOutcome(StoreResult.OutcomeInterrupted, "the source became unreachable — remaining paths were not examined: D:\\ offline");
                 StoreResult.FinishScan(3);
@@ -586,7 +585,7 @@ namespace Truedat.Store
                 assert(crashPath == resultPath && afterCrash == null && StoreResult.TryRead(resultPath, out cr) && cr.Outcome == "failed" && cr.ExitCode == unchecked((int)0xE0434352) && cr.Reason == "truedat stopped on an unexpected error: boom",
                     $"crash: the CLR exit code survives Main's finally ({cr.Outcome}/{cr.ExitCode})");
 
-                // 8. Lifecycle isolation (the keeper's six scan-result failures): a record left pending for THIS store, whose directory is
+                // 8. Lifecycle isolation: a record left pending for THIS store, whose directory is
                 //    then deleted, must never receive the NEXT store's flush — the next flush gets its own record at its own path.
                 StoreResult.WriteScan(store, OkReport(store), false, null, started);   // pending, never finished
                 using (var d2 = new Dir())
@@ -652,9 +651,9 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>Keeper finding on b4622f7 (store-t11-b4622f7/checkpoint-payload-probe): a checkpoint that fails AFTER the edge spill was
-        /// consumed lost the fold — the spill file was deleted at read, before the transaction committed — so the retry wrote the entry and
-        /// the artifact but no edge rows, and the record said completed. Every tied payload must stay recoverable until its write commits.</summary>
+        /// <summary>A checkpoint that fails AFTER the edge spill was consumed must not lose the fold. If the spill file were deleted at
+        /// read, before the transaction commits, the retry would write the entry and the artifact but no edge rows, and the record would
+        /// say completed. Every tied payload must stay recoverable until its write commits.</summary>
         static void TestCheckpointPayloadRetry(Action<bool, string> assert)
         {
             const string started = "2026-10-15T00:00:00.0000000Z";
@@ -677,7 +676,7 @@ namespace Truedat.Store
                     ScanSink.StashEdges(key, fold);
                     ScanSink.Record(key, entry, key);
                     assert(ScanSink.Pending == 1 && ScanSink.PendingArtifacts == 1 && ScanSink.PendingEdges == 1, $"tied: 1 entry, 1 artifact, 1 edge spill pending ({ScanSink.Pending}/{ScanSink.PendingArtifacts}/{ScanSink.PendingEdges})");
-                    // The keeper's trigger: a CHECKPOINT whose artifact commit refuses the producer build AFTER the entry and the fold were consumed.
+                    // A CHECKPOINT whose artifact commit refuses the producer build AFTER the entry and the fold were consumed.
                     var c = ScanSink.Flush(store, "bad/build", new[] { key }, final: false);
                     assert(!c.Ok && ScanSink.Pending == 1 && ScanSink.PendingArtifacts == 1 && ScanSink.PendingEdges == 1 && ScanSink.Total.CheckpointFailures == 1,
                         $"the failed checkpoint re-queued the entry WITH its artifact and its edge spill ({c.Ok}; {ScanSink.Pending}/{ScanSink.PendingArtifacts}/{ScanSink.PendingEdges}; {c.Error})");
@@ -704,7 +703,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>TDA regressions (2) and (3) on keeper 006: a rollback AFTER the artifact rows were written leaves every pending file where it
+        /// <summary>A rollback AFTER the artifact rows were written leaves every pending file where it
         /// was and no row-less committed file; a spill that is missing at write time is a FAILED edges run and the record is not completed.</summary>
         static void TestPayloadRollbackAndLostSpill(Action<bool, string> assert)
         {
@@ -767,7 +766,7 @@ namespace Truedat.Store
                     }
                     assert(lost.Ok && lost.Entries == 1 && lost.Edges == 0 && lost.EdgesFailed == 1 && lost.SpillsLost == 1 && failedRuns == 1,
                         $"a missing spill is a FAILED edges run naming the reason, counted as lost — never 'no fold' (edges {lost.Edges}, failed {lost.EdgesFailed}, lost {lost.SpillsLost}, failed runs naming it {failedRuns})");
-                    // TDA N1: a lost spill is a STORE-side loss, so it must not park the track — the failed run is marked 'spill-lost' and a plain
+                    // A lost spill is a STORE-side loss, so it must not park the track — the failed run is marked 'spill-lost' and a plain
                     // --refresh (no --retry-errors) still lists the track as lacking edges, exactly as the record's sentence promises.
                     assert(component == "spill-lost" && stillLacking, $"a lost spill does not park the track: run component '{component}' (spill-lost), still lacking edges for a plain --refresh = {stillLacking}");
                     var rec = new StoreResultFile();
@@ -776,9 +775,9 @@ namespace Truedat.Store
                         $"the record is NOT completed when a fold was lost: {rec.Outcome} / {rec.Reason}");
 
                     // (4) a fold that could not be SPILLED at all (disk full, the pending directory unwritable): the same rule as (3) — a failed
-                    //     edges run naming the cause, counted as lost, the track still lacking edges. Before: StashEdges warned and dropped the
-                    //     fold, so the entry arrived with no fold, no edges run was written, the summary said "0 folds failed", and the track had
-                    //     no edges with nothing in the store saying why.
+                    //     edges run naming the cause, counted as lost, the track still lacking edges. A fold that is only warned about and
+                    //     dropped would leave the track with no edges, "0 folds failed" in the summary, and nothing in the store saying
+                    //     why.
                     ScanSink.Reset(); StoreResult.ResetScanForTest();
                     const string k4 = @"D:\music\rb4.flac"; var sha4 = new string('b', 64);
                     ScanSink.FailEdgeStashForTest = "There is not enough space on the disk.";
@@ -799,7 +798,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>Keeper P2-c/P2-d (TDA on keeper 007): every scan refusal after the store is resolved writes ITS OWN scan/failed record
+        /// <summary>Every scan refusal after the store is resolved writes ITS OWN scan/failed record
         /// with the exact sentence and a non-zero exit code — the previous verb's record is never left standing, and a refused scan is
         /// never "completed".</summary>
         static void TestRefuseScan(Action<bool, string> assert)
@@ -832,9 +831,9 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>TDA N2 on 3244dbe: the scan's failure rows were written in a SECOND transaction after the entries had committed, Finish had
-        /// moved the artifacts and the spills were deleted; a failure there re-queued the whole flush — committed entries with no spills — and the
-        /// retry recorded spurious lost folds. They must commit together.</summary>
+        /// <summary>The scan's failure rows commit in ONE transaction with the entries. In a second transaction, after Finish has moved
+        /// the artifacts and the spills are deleted, a failure would re-queue the whole flush — committed entries with no spills — and
+        /// the retry would record spurious lost folds.</summary>
         static void TestFailureRowsSameTransaction(Action<bool, string> assert)
         {
             const string started = "2026-10-15T00:00:00.0000000Z";
@@ -874,7 +873,7 @@ namespace Truedat.Store
                     var path = StoreResult.WriteScan(store, ScanSink.Total, true, null, started); StoreResult.FinishScan(0);
                     assert(fin.Ok && fin.Entries == 2 && fin.Edges == 2 && fin.SpillsLost == 0 && fin.Failures == 1 && rows == 2 && failRows == 1 && path != null && StoreResult.TryRead(path!, out rec) && rec.Outcome == "completed" && rec.Detail != null && rec.Detail["spillsLost"] == 0 && rec.Detail["failures"] == 1,
                         $"the clean retry commits entries, edges AND the failure row together, no lost fold: ok {fin.Ok}, entries {fin.Entries}, edges {fin.Edges}, lost {fin.SpillsLost}, failures {fin.Failures}, rows {rows}, failed runs {failRows}, record {rec.Outcome}");
-                    // Operator 2026-10-22: the record's detail accounts for EVERY entry — the buckets it names sum to `entries` (MB3's EV3 record named 1,399 of 7,655).
+                    // The record's detail accounts for EVERY entry — the buckets it names sum to `entries`.
                     long Det(string k) => rec.Detail != null && rec.Detail.TryGetValue(k, out var v) ? v : -1;
                     long bucketSum = 0; foreach (var k in StoreResult.EntryBuckets) bucketSum += Det(k);
                     assert(rec.Detail != null && bucketSum == Det("entries") && Det("entries") == 2,
@@ -884,7 +883,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>TDA Z1 on 76cf2da: a flush with ZERO entries and some failures (an --analyze-file / --file-list call whose only file failed)
+        /// <summary>A flush with ZERO entries and some failures (an --analyze-file / --file-list call whose only file failed)
         /// takes ImportEntriesCore's own transaction for the failure rows — it must commit exactly one failed run (components + error) and the
         /// record must say failures 1.</summary>
         static void TestFailuresOnlyFlush(Action<bool, string> assert)
@@ -926,9 +925,9 @@ namespace Truedat.Store
             return doc.RootElement.TryGetProperty("origin", out var o) && o.TryGetProperty("generation", out var g) ? g.GetInt64() : -1;
         }
 
-        // Keeper 099: WriteScan wrote capture { edgeArrays: "off", stickyRowsRefreshed: 0 } whatever the scan did. The block must be
-        // the scan's resolved array flag and the edge rows it wrote WITH arrays only because the media already held them while the
-        // flag was off ("sticky per track"). Three scans through the real sink, each its own record.
+        // The record's capture block must be the scan's resolved array flag and the edge rows it wrote WITH arrays only because the
+        // media already held them while the flag was off ("sticky per track"), never a fixed { edgeArrays: "off",
+        // stickyRowsRefreshed: 0 }. Three scans through the real sink, each its own record.
         static void TestScanCaptureFacts(Action<bool, string> assert)
         {
             const string P = @"D:\music\verdict\a-lavc.mp3";
@@ -963,10 +962,10 @@ namespace Truedat.Store
             }
         }
 
-        // Keeper 109 on a57e709: the count read every arrays-bearing row for the content/version AFTER the write, so an 'unavailable'
-        // fold — which returns after the whole-track rows and never touches an edge row — reported the two rows an earlier scan captured.
-        // The count must be what the write refreshed: 0 for unavailable and failed folds (rows, array bytes and run ids untouched), 2 for a
-        // real sticky refresh, once per COMMITTED refresh across a rolled-back checkpoint, and the scan-wide sum across checkpoints.
+        // The count must be what the write refreshed, not every arrays-bearing row for the content/version AFTER the write: an
+        // 'unavailable' fold returns after the whole-track rows and never touches an edge row, so it must not report the two rows an
+        // earlier scan captured. So: 0 for unavailable and failed folds (rows, array bytes and run ids untouched), 2 for a real sticky
+        // refresh, once per COMMITTED refresh across a rolled-back checkpoint, and the scan-wide sum across checkpoints.
         static void TestStickyCountExact(Action<bool, string> assert)
         {
             const string P = @"D:\music\verdict\a-lavc.mp3", Q = @"D:\music\verdict\b-lame.mp3";
@@ -997,7 +996,7 @@ namespace Truedat.Store
             }
             using (var d = new Dir())
             {
-                // the keeper's trigger: a captured content/version, then an UNAVAILABLE fold with the flag off
+                // a captured content/version, then an UNAVAILABLE fold with the flag off
                 var store = d.P("unavailable.db");
                 NewScan(d.Root, true); Record(d.Root, P, Fold(d.Root, "ok")); ScanSink.Flush(store, "output-x64.5", new[] { P });
                 var before = Rows(store);
@@ -1044,9 +1043,9 @@ namespace Truedat.Store
             }
         }
 
-        // TDA 092 (my finding on dd27ebd): the final store step gated the companion rewrite on the FINAL flush's edge count, so a long
-        // --store --edges scan whose checkpoints committed every edge row and whose final flush was empty left mbxedges.v1.json behind the
-        // store. Two edge-bearing checkpoints and an empty final flush, through the real sink and Program.FinishScanStore.
+        // The final store step rewrites the companion when the RUN added edges, not when the FINAL flush did: a long --store --edges
+        // scan can commit every edge row at its checkpoints and end with an empty final flush, which would leave mbxedges.v1.json
+        // behind the store. Two edge-bearing checkpoints and an empty final flush, through the real sink and Program.FinishScanStore.
         static void TestFinishScanStoreCompanion(Action<bool, string> assert)
         {
             const string P = @"D:\music\verdict\a-lavc.mp3", Q = @"D:\music\verdict\b-lame.mp3";
@@ -1085,10 +1084,9 @@ namespace Truedat.Store
             }
         }
 
-        // Keeper 113 / TDA 095: the keeper's exact trigger, reproduced on dd27ebd (companion stayed BPM 111 / generation 2 while the store
-        // held 222 / generation 3). Through the real sink and Program.FinishScanStore — which now also writes the scan's record, as the
-        // scan does. Four runs on one store: (A) a prior run publishes BPM 111; (B) a checkpoint commits BPM 222, the final flush is empty;
-        // (C) a run that adds no edges; (D) a run whose final flush FAILS.
+        // The companion must follow the store's VALUES, not only its row count. Through the real sink and Program.FinishScanStore,
+        // which also writes the scan's record, as the scan does. Four runs on one store: (A) a prior run publishes BPM 111; (B) a
+        // checkpoint commits BPM 222, the final flush is empty; (C) a run that adds no edges; (D) a run whose final flush FAILS.
         static void TestCompanionKeeperTrigger(Action<bool, string> assert)
         {
             const string P = @"D:\music\verdict\a-lavc.mp3";
@@ -1131,7 +1129,7 @@ namespace Truedat.Store
                 var a = Comp();
                 assert(a.HeadBpm == 111 && a.Gen == StoreGen(), $"setup (A): the prior run published BPM 111 at the store's generation (bpm {a.HeadBpm}, companion gen {a.Gen}, store {StoreGen()})");
 
-                // (B) the keeper's trigger: a checkpoint commits BPM 222, the final flush is empty
+                // (B) a checkpoint commits BPM 222, the final flush is empty
                 NewScan(); Record(222);
                 var cp = ScanSink.Flush(store, "output-x64.5", new[] { P }, final: false);
                 long afterCheckpoint = StoreGen();
@@ -1185,8 +1183,8 @@ namespace Truedat.Store
                        && ok.Export.Companion != null && ok.Export.Companion.Sha256 == Publication.Sha256Hex(companion) && ok.Export.Catalog == null && ok.Export.Sidecar == null,
                     $"edges-export: record generation {ok.Export.Generation} == file origin.generation {CompanionGeneration(companion)} == store {gen}; companion named by hash; no catalog/sidecar");
 
-                // Keeper repro (P2 edge): a commit by another connection lands between the companion write and the record — 9706c5b re-read
-                // the store and recorded 8 against a file stamped 7. The record must carry the generation the FILE was stamped with.
+                // A commit by another connection lands between the companion write and the record. The record must carry the generation
+                // the FILE was stamped with, not one re-read from the store.
                 Program.AfterEdgesCompanionWritten = () => { using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")); os.Dal.AdvanceGeneration(); };
                 int code2;
                 try { code2 = Program.RunEdgesExport(store, companion, settings); }
@@ -1220,7 +1218,7 @@ namespace Truedat.Store
                 int code = ImportCommand.Run(new ImportOptions { StorePath = store, CatalogPath = catalog, LibraryRoot = @"D:\music", RootRole = "primary" });
                 assert(code == 0 && File.Exists(resultPath) && StoreResult.TryRead(resultPath, out ok) && ok.Verb == "store-import" && ok.Outcome == "completed" && ok.ExitCode == 0 && ok.Reason == null,
                     "import success: exit 0, the common record beside the store, completed");
-                // T07: the import's one committed batch created an entry a reader can see, so the committed generation is 1.
+                // The import's one committed batch created an entry a reader can see, so the committed generation is 1.
                 assert(ok.Store.Path == Path.GetFullPath(store) && ok.Store.SchemaVersion == SchemaOf(store) && ok.Store.Generation == 1 && !ok.Export.Performed && ok.Detail != null && ok.Detail["entries"] == 1 && ok.Detail["entitiesCreated"] == 1,
                     $"import success: store block from the opened store (schema {ok.Store.SchemaVersion}, committed generation {ok.Store.Generation}), nothing published, detail counters");
                 assert(File.Exists(Path.Combine(d.Root, ImportCommand.ResultFileName)), "import success: the verb's own store-import-result.json is still written beside it");
@@ -1231,7 +1229,7 @@ namespace Truedat.Store
                 assert(code2 != 0 && StoreResult.TryRead(resultPath, out bad) && bad.Verb == "store-import" && bad.Outcome == "failed" && bad.ExitCode == code2 && bad.Reason != null && bad.Reason.Contains("not found") && bad.Store.Path == Path.GetFullPath(store)
                        && bad.Store.SchemaVersion == null && bad.Store.Generation == null && bad.Detail == null,
                     $"import failure before the store opened: failed record with the reason, the store named, schema/generation NOT READ -> null, no counts ({bad.Reason}; {bad.Store.SchemaVersion}/{bad.Store.Generation})");
-                // TDA coverage ask: a failure AFTER the store opened, through Run — the record keeps the at-open schema/generation and carries no
+                // A failure AFTER the store opened, through Run — the record keeps the at-open schema/generation and carries no
                 // counts from the rolled-back batch.
                 long genNow = AdvanceTo(store, 5);
                 var afterOpen = new StoreResultFile();

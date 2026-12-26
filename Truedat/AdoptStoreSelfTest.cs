@@ -171,8 +171,8 @@ namespace Truedat
             }
             assert(Contents(lib) == mine, "and refused before anything was copied");
 
-            // A preview reads the generation of the store it would replace. Doing that through the writing opener set the
-            // write-ahead journal on it, so previewing a store that keeps a rollback journal changed it (MBXGO review 2026-12-13).
+            // A preview reads the generation of the store it would replace. Doing that through the writing opener would set the
+            // write-ahead journal on it, so previewing a store that keeps a rollback journal would change it.
             using (var db = SqliteDb.Open(store, create: false)) db.Exec("PRAGMA journal_mode=delete;");
             string before = One(store, "PRAGMA journal_mode;"), kept = Contents(lib);
             var preview = Truedat(lib, "--adopt-store " + Q(theirs) + " --remap " + Q(TheirMusic + "=" + music) + " --moods " + Q(catalog) + " --dry-run", out int previewExit);

@@ -19,7 +19,7 @@ namespace Truedat
             OtherCopy(assert);
             SameAudioOnce(assert);
         }
-        /// <summary>Review #17: two copies of one audio in a run are analyzed once, whichever order and timing they arrive in.</summary>
+        /// <summary>Two copies of one audio in a run are analyzed once, whichever order and timing they arrive in.</summary>
         static void SameAudioOnce(Action<bool, string> assert)
         {
             var none = System.Threading.CancellationToken.None;
@@ -65,7 +65,7 @@ namespace Truedat
             assert(waiter4Claimed, "same audio: a copy waiting on an analysis that failed analyzes the audio itself");
         }
 
-        /// <summary>Review #5. When a track's audio is already in the catalog under another path, the acoustic features are reused
+        /// <summary>When a track's audio is already in the catalog under another path, the acoustic features are reused
         /// and everything that belongs to the copy comes from the copy: its own text, its own SMFM block, its own place in the
         /// library. The donor's are another file's.</summary>
         static void OtherCopy(Action<bool, string> assert)
@@ -194,7 +194,7 @@ namespace Truedat
             assert(new SpoolBudget(0).Reserve(300, Cd).SpoolBytes == 0 && new SpoolBudget(-1).TotalBytes == 0,
                 "spool budget: with no reading of free RAM nothing is held in memory");
 
-            // Review #7: the extractor refuses to hold a track when its OWN estimate - length x rate x channels x 4 bytes, plus 5%
+            // The extractor refuses to hold a track when its OWN estimate - length x rate x channels x 4 bytes, plus 5%
             // (audioloader.cpp, startRecording) - is over the cap it was handed. A grant smaller than that is counted here as a track
             // held in memory while the extractor decodes it once per pass. The grant must cover the extractor's estimate, for a
             // length read from the file's header that may be a little shorter than the one the extractor reads.
@@ -206,18 +206,18 @@ namespace Truedat
                     $"spool budget: the grant covers the extractor's own check at {secs:F0} s, with the length up to 1% longer than the header said ({grant.SpoolBytes:N0} >= {extractorWants:N0})");
             }
             assert(new SpoolBudget(120 * GiB).Reserve(840, Cd).SpoolBytes >= 311169600,
-                "spool budget: the review's 14-minute 44.1 kHz stereo track gets at least the 311,169,600 bytes the extractor asked for");
+                "spool budget: a 14-minute 44.1 kHz stereo track gets at least the 311,169,600 bytes the extractor asked for");
 
-            // Review #12: every worker's extractor runs whether or not its track is held in memory, so a grant must leave room for the
+            // Every worker's extractor runs whether or not its track is held in memory, so a grant must leave room for the
             // extractors of the workers that have not started yet. Without that, early tracks take the room and later extractors push
             // what is reserved over the budget.
-            // A list or folder scan knows no lengths, so it runs with the default typical length (codex, after e5827df).
+            // A list or folder scan knows no lengths, so it runs with the default typical length.
             var twelveUnknown = new SpoolBudget(8 * GiB, workers: 20);
             for (int i = 0; i < 20; i++) twelveUnknown.Reserve(12 * 60, Cd);
             assert(twelveUnknown.ReservedBytes <= twelveUnknown.TotalBytes,
                 $"spool budget: 20 workers on 12-minute tracks in 8 GiB stay inside the budget when the run knows no typical length ({twelveUnknown.ReservedBytes:N0} of {twelveUnknown.TotalBytes:N0})");
             // The budget is an estimate, not a hard bound: an extractor's own memory is spent whatever is granted, and the lengths of
-            // tracks not yet started are unknown. Shorter tracks first, then longer ones (codex, after 7817215): the early grants fit,
+            // tracks not yet started are unknown. Shorter tracks first, then longer ones: the early grants fit,
             // the later extractors are bigger than any estimate made then. Pinned so a change cannot widen the overrun silently.
             var mixedOrder = new SpoolBudget(8 * GiB, workers: 20);
             for (int i = 0; i < 16; i++) mixedOrder.Reserve(6 * 60, Cd);

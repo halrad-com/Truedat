@@ -101,7 +101,7 @@ namespace Truedat
                 Check(output.Contains("1 skipped, not analyzable"), "scan-advice: the one a scan skips every time is named as that");
                 Check(!output.Contains("just stale") && !output.Contains("truedat --refresh"), "scan-advice: and neither is recommended a --refresh, which could reach neither");
 
-                // ---- what a scan skips on purpose, every run, is not printed: it needs nobody (operator, 2026-12-04)
+                // ---- what a scan skips on purpose, every run, is not printed: it needs nobody
                 Check(!output.Contains("[skipped short-file]") && !output.Contains("Short files:"),
                     "scan-quiet: a too-short file is neither printed as it is skipped nor given a summary row");
                 Check(!output.Contains("(skip: previous error"),

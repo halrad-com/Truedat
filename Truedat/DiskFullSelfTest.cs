@@ -3,9 +3,8 @@ using System.IO;
 
 namespace Truedat
 {
-    /// <summary>A full disk is the commonest way a scan ends badly on a library volume that has been filling for
-    /// months, and it used to end as "an unexpected error" with the runtime's own stack — which reads as a fault in
-    /// truedat and says nothing a person can act on. Field report, 2026-12-14.</summary>
+    /// <summary>A full disk is a common way for a scan to end badly. It must end with a sentence a person can act on,
+    /// never as "an unexpected error" with the runtime's own stack, which reads as a fault in truedat.</summary>
     internal static class DiskFullSelfTest
     {
         internal static void Run(Action<bool, string> assert)
@@ -70,15 +69,15 @@ namespace Truedat
                    && !DiskFull.Is(new IOException("held", unchecked((int)0x80070020))),
                 "disk full: the top-level test is the same one the checkpoint path uses");
 
-            // Operator, 2026-12-15: "i dont want to see 1 for out of disk space got it." A launcher reads the code,
-            // so it is a contract: its own number, and not one another refusal already means.
+            // A launcher reads the code, so it is a contract: out of disk space has its own number, not 1 and not one
+            // another refusal already means.
             assert(DiskFull.Exit == 4 && DiskFull.Exit != WriterLock.BusyExit && DiskFull.Exit != 1 && DiskFull.Exit != 2 && DiskFull.Exit != 3,
                 $"disk full: it has an exit code of its own ({DiskFull.Exit})");
             assert(DiskFull.MessageId == "failure:disk-full" && DiskFull.MessageId.StartsWith(DiskFull.Family, StringComparison.Ordinal),
                 $"disk full: the record's id names the kind under the failure family, so a hub admits the family once ({DiskFull.MessageId})");
 
-            // A store-backed scan meets a full disk at its publication or its flush, where the failure is CAUGHT and
-            // used to read as this path's own exit 1 and a paragraph of prose. Measured on a real run, 2026-12-14.
+            // A store-backed scan meets a full disk at its publication or its flush, where the failure is CAUGHT. It
+            // must give the same code there, not this path's own exit 1.
             var full = new IOException("There is not enough space on the disk.", unchecked((int)0x80070070));
             var catalogRanOut = new Program.FinalWrites { Catalog = Program.FinalWrite.Failed, Store = Program.FinalWrite.Written, CatalogError = full };
             var storeRanOut = new Program.FinalWrites { Store = Program.FinalWrite.Failed, StoreException = new Store.SqliteException(13, "database or disk is full"), StoreError = "x" };

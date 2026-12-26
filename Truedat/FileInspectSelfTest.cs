@@ -128,10 +128,10 @@ namespace Truedat
         static FileInspect.Item? One(FileInspect.Report r, string block, string id, string? detail = null)
             => r.Items.FirstOrDefault(i => i.Block.StartsWith(block, StringComparison.Ordinal) && i.Id == id && (detail == null || i.Detail.Contains(detail)));
 
-        /// <summary>ID3v2.3 separates several values with "/", so the tag library splits a slash inside one name: AC/DC came back
-        /// as two artists and a genre written "Punk / Hardcore / Goth" as pieces that kept their spaces (restfulbee, 2026-12-14:
-        /// 176 artists and 26,815 genres on one library). And ID3v1, which cuts text at 30 letters, became facts beside the new
-        /// block's under the same names. A real file, written by the tag library itself.</summary>
+        /// <summary>ID3v2.3 separates several values with "/", so the tag library splits a slash inside one name: AC/DC comes back
+        /// as two artists, and a genre written "Punk / Hardcore / Goth" as pieces that keep their spaces. And ID3v1, which cuts
+        /// text at 30 letters, must not become facts beside the new block's under the same names. A real file, written by the tag
+        /// library itself.</summary>
         static void Id3SlashAndOldBlock(Action<bool, string> assert, string dir)
         {
             string path = Path.Combine(dir, "slash.mp3");
@@ -174,9 +174,9 @@ namespace Truedat
                 "tag-fact: the old block's value is still in the inventory, which lists every item");
         }
 
-        /// <summary>A WAV's INFO list. The tag library offers RIFF INFO only through its common fields, and those returned no artist
-        /// and no album for files that hold IART and IPRD (restfulbee, 2026-12-14, on a real library; reproduced here on a
-        /// file written byte by byte). The list is read by the ids the file holds instead.</summary>
+        /// <summary>A WAV's INFO list. The tag library offers RIFF INFO only through its common fields, and those return no artist
+        /// and no album for files that hold IART and IPRD (this file is written byte by byte). The list is read by the ids the
+        /// file holds instead.</summary>
         static void WavInfoList(Action<bool, string> assert, string dir)
         {
             string path = Path.Combine(dir, "info.wav");
@@ -192,8 +192,8 @@ namespace Truedat
             assert(One(r, "RiffInfo", "IART")?.Value == "The Artist\0",
                 "inspect: the value is what the file holds, terminator included");
 
-            // A chunk of no payload before the list used to end the walk, so every INFO field after it was lost (2026-12-14). The
-            // header has already moved the file on by eight bytes, so an empty chunk can never be the loop the guard was there for.
+            // A chunk of no payload before the list must not end the walk, or every INFO field after it is lost. The header has
+            // already moved the file on by eight bytes, so an empty chunk cannot make the walk loop.
             string padded = Path.Combine(dir, "padded.wav");
             File.WriteAllBytes(padded, Wav(new[] { ("INAM", "Padded"), ("IART", "Someone") }, emptyChunkFirst: true));
             var pr = FileInspect.ReadTags(padded);
@@ -441,7 +441,7 @@ namespace Truedat
             assert(r != null && FileInspect.Render(r, false).Count > 0, "inspect: and that report prints");
         }
 
-        /// <summary>N5: --inspect --json through the command line keeps stdout one JSON document when the catalog cannot be read:
+        /// <summary>--inspect --json through the command line keeps stdout one JSON document when the catalog cannot be read:
         /// the report itself says why.</summary>
         static void JsonCli(Action<bool, string> assert, string dir)
         {

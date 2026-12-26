@@ -8,7 +8,7 @@ using Truedat.Store;
 namespace Truedat.Edges
 {
     /// <summary>
-    /// hub:H02 — the store's SELECTED edge version, store_meta 'edges.selectedVersion' (TDA 086, keeper 108, RBA 068/069). Driven
+    /// The store's SELECTED edge version, store_meta 'edges.selectedVersion'. Driven
     /// through the real verbs (--store-export via ExportCommand.Run, --edges-export via Program.RunEdgesExport). Pins: the key and the
     /// value format; absent until a publish site runs on a store holding edge results; the stamp equals the companion header's
     /// producerVersion; a CHANGED stamp advances the generation once, an unchanged one never; the stamp and its advance are committed
@@ -19,14 +19,14 @@ namespace Truedat.Edges
     {
         static readonly string Current = new EdgeSettings().ProducerVersion;
         const string Older = "edges@v1;e30;p10";
-        /// <summary>The version the edge key was estimated under WITHOUT the extractor's preprocessing (969086f corrected the estimator but
-        /// left this version in place, so stored wrong keys looked current — codex rescan R4). Rows under it must read as stale.</summary>
+        /// <summary>The version the edge key was estimated under WITHOUT the extractor's preprocessing. Its stored keys are wrong, so
+        /// rows under it must read as stale.</summary>
         const string PreKeyFix = "edges@v2;e30;p10";
         const string KindSha = "content_hash:audio-stream-sha256";
 
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Edge stamp self-test (hub:H02: store_meta 'edges.selectedVersion' — written by the two publish sites before their snapshot, advancing only on change)");
+            Console.WriteLine("Edge stamp self-test (store_meta 'edges.selectedVersion' — written by the two publish sites before their snapshot, advancing only on change)");
             Block(assert, "key and format", () => TestKeyAndFormat(assert));
             Block(assert, "edges-export restamp", () => TestEdgesExportRestamp(assert));
             Block(assert, "no edge results", () => TestNoEdgeResults(assert));
@@ -37,7 +37,7 @@ namespace Truedat.Edges
             Block(assert, "single-file refresh", () => TestSingleFileRefresh(assert));
         }
 
-        /// <summary>Review X1 (2026-12-12): edges made by an extractor before build 10 hold the old loudness. --refresh makes them again
+        /// <summary>Edges made by an extractor before build 10 hold the old loudness. --refresh makes them again
         /// once the newer extractor is installed, once, and an older extractor never asks for any.</summary>
         static void TestOlderExtractorEdges(Action<bool, string> assert)
         {
@@ -77,7 +77,7 @@ namespace Truedat.Edges
             assert(!Asked("output-x64.10"), "a track too short for edges is not analyzed again for them");
             assert(apart == 0 && alike >= 12, $"one file's own question answers as the two lists do ({alike} alike, {apart} apart)");
             assert(!os.Dal.EdgesStaleFor(new string('7', 64), EdgeStore.ProducerKey, Current, "output-x64.10", false), "audio the store does not hold is not asked for");
-            // Implementation review 2026-12-12: one file read every track's row.
+            // One file's question must not read every track's row.
             // The fixture's statistics say one row, for which walking the table is the right plan; without them the planner answers as for a library.
             if (os.Db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat1';") == "1") os.Db.Exec("DELETE FROM sqlite_stat1;");
             if (os.Db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE name = 'sqlite_stat4';") == "1") os.Db.Exec("DELETE FROM sqlite_stat4;");
@@ -88,7 +88,7 @@ namespace Truedat.Edges
             assert(plan.Count > 0 && !plan.Any(p => p.StartsWith("SCAN")), "one file's question walks no table: " + string.Join("; ", plan));
         }
 
-        /// <summary>Review X1, the caller it was missing from: --analyze-file --refresh asks the store about this file's edges, as the
+        /// <summary>--analyze-file --refresh asks the store about this file's edges, as the
         /// library and list scans do. Through the real command line and the installed extractor.</summary>
         static void TestSingleFileRefresh(Action<bool, string> assert)
         {
@@ -125,9 +125,9 @@ namespace Truedat.Edges
             assert(again == "0 cached", $"once: the next run is cached ({again})");
         }
 
-        /// <summary>R4: a fold-rule change is a new producer version (EdgeSettings' own contract). The key estimator changed in 969086f;
-        /// rows folded before it must be on the lacking-edges list (so --refresh re-folds them) and out of the companion, never served
-        /// as current.</summary>
+        /// <summary>A fold-rule change is a new producer version (EdgeSettings' own contract). Rows folded before the key estimator's
+        /// correction must be on the lacking-edges list (so --refresh re-folds them) and out of the companion, never served as
+        /// current.</summary>
         static void TestAlgorithmGeneration(Action<bool, string> assert)
         {
             using var d = new Dir("algogen");
@@ -309,7 +309,7 @@ namespace Truedat.Edges
                 $"the restamp and its advance were committed BEFORE publication and survive its failure (stamp '{after.Stamp}'; generation {first.Generation} -> {after.Generation})");
             assert(read && rec.Outcome == "failed" && !rec.Export.Performed && rec.Export.Catalog == null && rec.Export.Companion == null,
                 $"the failed record claims no published file (outcome {rec.Outcome}; performed {rec.Export?.Performed}; catalog {(rec.Export?.Catalog == null ? "none" : rec.Export.Catalog.Path)}; companion {(rec.Export?.Companion == null ? "none" : rec.Export.Companion.Path)})");
-            // The ruled publish order moves the live companion ASIDE first (operator call #7, Publication step 1), so an interrupted
+            // The publish order moves the live companion ASIDE first (Publication step 1), so an interrupted
             // publish leaves NO previous companion live: a hub sees "no edges", never the old generation's beside the new store.
             // The aside copy stays as evidence and still names its own, older generation.
             var aside = compPath + Publication.CompanionAsideSuffix;

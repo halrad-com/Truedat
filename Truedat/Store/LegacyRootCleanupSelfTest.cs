@@ -133,7 +133,7 @@ namespace Truedat.Store
             string repaired;
             using (var os = OpenStore.Open(dir.Store, false, VersionInfo.Display, Now()))
             {
-                // Review 2026-10-24 #5: the fold deletes the losing duplicate location's copy and verdict rows — default safe means a copy of
+                // The fold deletes the losing duplicate location's copy and verdict rows — default safe means a copy of
                 // the store beside it first, as the schema migration does.
                 assert(System.IO.Directory.GetFiles(System.IO.Path.GetDirectoryName(dir.Store)!, System.IO.Path.GetFileName(dir.Store) + ".bak.roots.*").Length == 1,
                     label + ": the alias repair on open backed the store up first (.bak.roots.<stamp> beside it)");
@@ -275,7 +275,7 @@ namespace Truedat.Store
         {
             var columns = new List<string>();
             using (var info = db.Prepare("PRAGMA table_info(" + Q(table) + ");"))
-                while (info.Step()) if (info.GetString(1) != omit && !(table == "track_copy" && info.GetString(1) == "change_seq")) columns.Add(info.GetString(1)!);   // a location change is expected to number the copy (C1); every value is still compared
+                while (info.Step()) if (info.GetString(1) != omit && !(table == "track_copy" && info.GetString(1) == "change_seq")) columns.Add(info.GetString(1)!);   // a location change is expected to number the copy; every value is still compared
             string field(string c) => "quote(\"" + c.Replace("\"", "\"\"") + "\")";
             var expression = string.Join(" || '|' || ", columns.Select(c => "length(" + field(c) + ") || ':' || " + field(c)));
             var result = new StringBuilder(table + "\n");

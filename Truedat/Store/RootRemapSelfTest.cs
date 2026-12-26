@@ -236,8 +236,8 @@ namespace Truedat.Store
                     && os.Dal.ScalarLong("SELECT count(*) FROM run WHERE location_id = ?;", retiredId) == 0,
                     "the retired destination history is reparented to the explicit winner");
             }
-            // B5 recheck B1: the remap deleted the retired destination's copy row and the only backup was the catalog zip, which never held
-            // it. The store is backed up before a remap writes, so that copy can be recovered.
+            // A remap deletes the retired destination's copy row, and the catalog zip never holds that row. The store is backed up
+            // before a remap writes, so that copy can be recovered.
             var backups = System.IO.Directory.GetFiles(f.Directory, "truedat.db.bak.remap.*");
             long kept = -1;
             if (backups.Length == 1) using (var db = SqliteDb.Open(backups[0], false)) kept = long.Parse(db.ExecScalar($"SELECT count(*) FROM track_copy WHERE location_id = {retiredId};") ?? "-1");
@@ -338,7 +338,7 @@ namespace Truedat.Store
         {
             var columns = new List<string>();
             using (var info = db.Prepare("PRAGMA table_info(" + Sql(table) + ");"))
-                while (info.Step()) if (info.GetString(1) != omit && !(table == "track_copy" && info.GetString(1) == "change_seq")) columns.Add(info.GetString(1)!);   // a location change is expected to number the copy (C1); every value is still compared
+                while (info.Step()) if (info.GetString(1) != omit && !(table == "track_copy" && info.GetString(1) == "change_seq")) columns.Add(info.GetString(1)!);   // a location change is expected to number the copy; every value is still compared
             string Field(string c) => "quote(\"" + c.Replace("\"", "\"\"") + "\")";
             var expression = string.Join(" || '|' || ", columns.Select(c => "length(" + Field(c) + ") || ':' || " + Field(c)));
             var result = new StringBuilder(table + "\n");

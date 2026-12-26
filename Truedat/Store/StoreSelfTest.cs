@@ -13,30 +13,30 @@ namespace Truedat.Store
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Store self-test (C1: sqlite layer + open guard)");
+            Console.WriteLine("Store self-test (sqlite layer + open guard)");
             Block(assert, "StoreLog", () => TestStoreLog(assert));
             Block(assert, "SqliteProbe seam", () => TestProbeSeam(assert));
             Block(assert, "SqliteProbe real", () => TestProbeReal(assert));
             Block(assert, "SqliteDb", () => TestDb(assert));
             Block(assert, "CloseCheckpoint", () => TestCloseCheckpoint(assert));
-            Console.WriteLine("Store self-test (C2: schema v1 + drift)");
+            Console.WriteLine("Store self-test (schema v1 + drift)");
             Block(assert, "Schema", () => TestSchema(assert));
-            Console.WriteLine("Store self-test (C3a: uuid v7 + canonical paths)");
+            Console.WriteLine("Store self-test (uuid v7 + canonical paths)");
             Block(assert, "Uuid7", () => TestUuid7(assert));
             Block(assert, "CanonicalPath", () => TestCanonicalPath(assert));
-            Console.WriteLine("Store self-test (C3b: machine identity + entity resolution)");
+            Console.WriteLine("Store self-test (machine identity + entity resolution)");
             Block(assert, "MachineIdentity", () => TestMachineIdentity(assert));
             Block(assert, "EntityResolver", () => TestEntityResolver(assert));
             Block(assert, "RestoreRefusals", () => TestRestoreRefusals(assert));
-            Console.WriteLine("Store self-test (C4: TrackEntry mapper + feature rows)");
+            Console.WriteLine("Store self-test (TrackEntry mapper + feature rows)");
             Block(assert, "TrackEntryMapper", () => TestMapper(assert));
             Block(assert, "FeatureRows", () => TestFeatureRows(assert));
-            Console.WriteLine("Store self-test (C5: import)");
+            Console.WriteLine("Store self-test (import)");
             Block(assert, "LedgerImport", () => TestLedgerReaders(assert));
             Block(assert, "Import", () => TestImport(assert));
             Block(assert, "MergeSafety", () => MergeSafetySelfTest.Run(assert));
             Block(assert, "RootRemap", () => RootRemapSelfTest.Run(assert));
-            Console.WriteLine("Store self-test (C6: export + round-trip gate)");
+            Console.WriteLine("Store self-test (export + round-trip gate)");
             Block(assert, "Export", () => TestExport(assert));
             Block(assert, "NestedRoots", () => TestNestedRoots(assert));
             Block(assert, "MoveRootCounts", () => TestMoveRootCounts(assert));
@@ -51,37 +51,37 @@ namespace Truedat.Store
             Block(assert, "ImportFoldBacksUp", () => TestImportFoldBacksUp(assert));
             Block(assert, "LegacyRootCleanup", () => LegacyRootCleanupSelfTest.Run(assert));
             Block(assert, "FlatnessDefinition", () => TestFlatnessDefinition(assert));
-            Console.WriteLine("Store self-test (C7: verbs answering from the store)");
+            Console.WriteLine("Store self-test (verbs answering from the store)");
             Block(assert, "StoreDictionary", () => TestStoreDictionary(assert));
-            Console.WriteLine("Store self-test (C8: --store-info measurements)");
+            Console.WriteLine("Store self-test (--store-info measurements)");
             Block(assert, "StoreInfo", () => TestStoreInfo(assert));
             Console.WriteLine("Store self-test (page size: 16 KB pages by default, --store-vacuum repacks)");
             Block(assert, "Vacuum", () => TestVacuum(assert));
             Console.WriteLine("Store self-test (precision: the field's declared dp on the store path, no six-figure rewrite, the catalog writer untouched)");
             Block(assert, "StorePrecision", () => TestStorePrecision(assert));
-            Console.WriteLine("Store self-test (T03: one FieldPrecision registry; every numeric column declared; the parser rounds from it)");
+            Console.WriteLine("Store self-test (one FieldPrecision registry; every numeric column declared; the parser rounds from it)");
             Block(assert, "FieldPrecision", () => TestFieldPrecision(assert));
             Block(assert, "FieldPrecisionWiring", () => TestFieldPrecisionWiring(assert));
-            Console.WriteLine("Store self-test (T04: schema v3 — typed columns, exact values, sparse histogram, v2 -> v3 migration with backup)");
+            Console.WriteLine("Store self-test (schema v3 — typed columns, exact values, sparse histogram, v2 -> v3 migration with backup)");
             Block(assert, "SchemaV3", () => TestSchemaV3(assert));
-            Console.WriteLine("Store self-test (S2 C0: default store location is local; network opens exclusive)");
+            Console.WriteLine("Store self-test (default store location is local; network opens exclusive)");
             Block(assert, "StoreLocation", () => TestStoreLocation(assert));
-            Console.WriteLine("Store self-test (S2 C2: a differing value is a conflict, never an overwrite; equal re-imports write nothing)");
+            Console.WriteLine("Store self-test (a differing value is a conflict, never an overwrite; equal re-imports write nothing)");
             Block(assert, "Drift", () => TestDrift(assert));
-            Console.WriteLine("Store self-test (keeper 067: a copy fact the arrival did not observe, or carries only at its written precision, keeps the stored value)");
+            Console.WriteLine("Store self-test (a copy fact the arrival did not observe, or carries only at its written precision, keeps the stored value)");
             Block(assert, "CopyMerge", () => TestCopyMerge(assert));
             Block(assert, "PerFileIdentity", () => TestPerFileIdentity(assert));
             Block(assert, "RoundtripCopyFacts", () => TestRoundtripCopyFacts(assert));
             Block(assert, "RoundtripPrecision", () => TestRoundtripPrecision(assert));
-            Console.WriteLine("Store self-test (keeper 083/084 N1: --refresh before an import says why no track is selected for edges, and names the import for this catalog/store)");
+            Console.WriteLine("Store self-test (--refresh before an import says why no track is selected for edges, and names the import for this catalog/store)");
             Block(assert, "EdgesRefreshNotice", () => TestEdgesRefreshNotice(assert));
-            Console.WriteLine("Store self-test (S2 C3: the scan writes the store through the import's in-memory entry)");
+            Console.WriteLine("Store self-test (the scan writes the store through the import's in-memory entry)");
             Block(assert, "ScanSink", () => TestScanSink(assert));
-            Console.WriteLine("Store self-test (S2 C-A: the extractor's aggregate output is kept, compressed, once per content)");
+            Console.WriteLine("Store self-test (the extractor's aggregate output is kept, compressed, once per content)");
             Block(assert, "Artifacts", () => TestArtifacts(assert));
         }
 
-        // ---------------------------------------------------------------- S2 C-A: the aggregate artifact
+        // ---------------------------------------------------------------- the aggregate artifact
         static void TestArtifacts(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "art-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -102,7 +102,7 @@ namespace Truedat.Store
                 var pending2 = ArtifactStore.Stash(dir, json);
                 var c2 = ArtifactStore.Commit(dir, pending2, key, "output-x64.4");
                 assert(!c2.Created && !File.Exists(pending2) && c2.Sha256 == c1.Sha256, "a second copy of the same content under the same build is discarded: one artifact per (content key, build)");
-                // Review #1: a different extractor build is a different artifact — its own file, never the old file's bytes under a new label.
+                // A different extractor build is a different artifact — its own file, never the old file's bytes under a new label.
                 var pending5 = ArtifactStore.Stash(dir, json.Replace("1793.406", "1793.5"));
                 var c5 = ArtifactStore.Commit(dir, pending5, key, "output-x64.5");
                 assert(c5.Created && c5.RelPath != c1.RelPath && c5.Sha256 != c1.Sha256 && File.Exists(Path.Combine(dir, c1.RelPath)) && File.Exists(Path.Combine(dir, c5.RelPath)),
@@ -150,7 +150,7 @@ namespace Truedat.Store
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                     assert(r2.Ok && r2.Artifacts == 0 && r2.ArtifactsShared == 1 && os.Dal.Count("artifact") == 2, $"re-analysing the same audio under the same build adds no artifact ({r2.Artifacts} new, {r2.ArtifactsShared} shared, rows {os.Dal.Count("artifact")})");
 
-                // Review #1 end to end: the same audio analysed by a newer build gets a second artifact file and row.
+                // The same audio analysed by a newer build gets a second artifact file and row.
                 ScanSink.StashMainJson(@"C:\stage\abc3.flac", json.Replace("1793.406", "1793.5"));
                 ScanSink.Record(@"D:\Music\Tool\a.flac", entries[@"D:\Music\Tool\a.flac"], @"C:\stage\abc3.flac");
                 var r5 = ScanSink.Flush(store, "output-x64.5", entries.Keys);
@@ -163,13 +163,13 @@ namespace Truedat.Store
                         $"a newer build files its own artifact: two paths, two shas for one content hash ({os.Dal.Count("artifact")} rows)");
                 }
 
-                // Review #2: a retry hands the core a different path (the downmixed WAV); the caller re-keys the stash to the source it will Record.
+                // A retry hands the core a different path (the downmixed WAV); the caller re-keys the stash to the source it will Record.
                 ScanSink.StashMainJson(@"C:\stage\tmp-downmix.wav", json);
                 ScanSink.Rekey(@"C:\stage\tmp-downmix.wav", @"C:\stage\multichannel.flac");
                 ScanSink.Record(@"D:\Music\Tool\b.mp3", entries[@"D:\Music\Tool\b.mp3"], @"C:\stage\multichannel.flac");
                 assert(ScanSink.PendingArtifacts == 1, "Rekey moves a stash from the retry's path to the source path Record will use");
                 ScanSink.Rekey(@"C:\stage\never-stashed", @"C:\stage\x");   // a no-op, never a throw
-                // Review #3: a stash the scan never ties (health-gate failure) is discarded explicitly, and anything still untied at the flush is dropped.
+                // A stash the scan never ties (health-gate failure) is discarded explicitly, and anything still untied at the flush is dropped.
                 ScanSink.StashMainJson(@"C:\stage\failed-gate.flac", json);
                 var failedPending = Directory.GetFiles(ArtifactStore.PendingDir(dir)).Length;
                 ScanSink.Discard(@"C:\stage\failed-gate.flac");
@@ -181,8 +181,8 @@ namespace Truedat.Store
                 assert(r6.Ok && Directory.GetFiles(ArtifactStore.PendingDir(dir)).Length == 0 && !File.Exists(stale),
                     $"the flush drops every untied stash and sweeps stale pending files from a killed scan ({Directory.GetFiles(ArtifactStore.PendingDir(dir)).Length} left)");
                 assert(ArtifactStore.SweepPending(dir, TimeSpan.FromDays(1)) == 0, "nothing stale remains to sweep");
-                // Operator 2026-10-22: the pre-1c7b8dd spill place (<store>\artifacts\pending) is removed once it is empty — an empty
-                // directory from 2026-10-18 sat in every upgraded instance; a legacy dir that still holds a fresh file stays.
+                // The spill place of an earlier build (<store>\artifacts\pending) is removed once it is empty; a legacy dir that
+                // still holds a fresh file stays.
                 var prevWork = ArtifactStore.WorkRoot;
                 ArtifactStore.WorkRoot = Path.Combine(dir, "stage");
                 try
@@ -201,7 +201,7 @@ namespace Truedat.Store
             finally { ScanSink.Reset(); ScanSink.StoreDirectory = null; try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---------------------------------------------------------------- S2 C3: the scan writes the store
+        // ---------------------------------------------------------------- the scan writes the store
         static void TestScanSink(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "sink-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -269,12 +269,12 @@ namespace Truedat.Store
                 var r2 = ScanSink.Flush(store, "output-x64.4", entries.Keys);
                 assert(r2.Ok && r2.Unchanged == 2 && r2.Drift == 0, $"re-flushing equal entries writes nothing ({r2.Unchanged} unchanged, {r2.Drift} drift, {r2.ContentReplaced} replaced, {r2.ContentRekeyed} rekeyed, {r2.Stale} stale, {r2.Entries} entries, {r2.EntitiesCreated} created, ok {r2.Ok} {r2.Error})");
 
-                // codex 2026-10-23 F5: the shared/cache-only run outcomes used to be written AFTER the entries' transaction committed, so a
-                // failure there read as a failed flush and re-queued a batch that had committed (spills gone). They are written in the last
-                // batch's transaction: a failure there rolls the whole batch back, and the retry is a true retry.
+                // The shared/cache-only run outcomes are written in the last batch's transaction. Written AFTER the entries'
+                // transaction commits, a failure there would read as a failed flush and re-queue a batch that had committed (spills
+                // gone). In the same transaction a failure rolls the whole batch back, and the retry is a true retry.
                 var f5store = Path.Combine(Path.GetDirectoryName(store)!, "f5.db");
                 foreach (var kv in FixtureEntries(@"D:\Music")) ScanSink.Record(kv.Key, kv.Value);
-                assert(ScanSink.Flush(f5store, "output-x64.4", entries.Keys).Ok, "F5 setup: a store with the fixture");
+                assert(ScanSink.Flush(f5store, "output-x64.4", entries.Keys).Ok, "setup: a store with the fixture");
                 var seamEntry = FixtureEntries(@"D:\Music")[@"D:\Music\Tool\a.flac"];
                 seamEntry.Features!.Bpm = 199;
                 ScanSink.Record(@"D:\Music\Tool\a.flac", seamEntry);
@@ -292,11 +292,11 @@ namespace Truedat.Store
                            && os.Db.ExecScalar("SELECT count(*) FROM run WHERE outcome = 'ok' AND location_id IS NULL AND producer_key = 'essentia';") == os.Db.ExecScalar("SELECT count(*) FROM run WHERE location_id IS NULL AND producer_key = 'essentia';"),
                         $"the retry is a true retry: the value lands once, one history row, and no shared run is left 'failed' from the rolled-back attempt ({rs2.Buckets})");
 
-                // codex 2026-10-23 F4: a replacement from a DIFFERENT producer wrote the raw arriving row, so a column the arrival did not
-                // observe (bitUsage / HF from a scan without ffmpeg) was wiped — while the same arrival agreeing within noise kept it.
+                // A replacement from a DIFFERENT producer must not write the raw arriving row: a column the arrival did not observe
+                // (bitUsage / HF from a scan without ffmpeg) keeps its stored value, as it does when the arrival agrees within noise.
                 var f4store = Path.Combine(Path.GetDirectoryName(store)!, "f4.db");
                 foreach (var kv in FixtureEntries(@"D:\Music")) ScanSink.Record(kv.Key, kv.Value);
-                assert(ScanSink.Flush(f4store, "output-x64.4", entries.Keys).Ok, "F4 setup: a store with the fixture");
+                assert(ScanSink.Flush(f4store, "output-x64.4", entries.Keys).Ok, "setup: a store with the fixture");
                 using (var os = OpenStore.Open(f4store, false, "selftest", DateTime.UtcNow.ToString("o")))
                 using (var tx = os.Db.BeginTransaction())
                 { os.Db.Exec("UPDATE track_content SET hfEnergyRatio = 123456 WHERE entity_id = (SELECT entity_id FROM track_location WHERE display_path = 'D:\\Music\\Tool\\a.flac');"); tx.Complete(); }
@@ -308,7 +308,7 @@ namespace Truedat.Store
                 using (var os = OpenStore.Open(f4store, false, "selftest", DateTime.UtcNow.ToString("o")))
                     assert(rf4.Ok && rf4.ContentReplaced == 1 && os.Db.ExecScalar("SELECT hfEnergyRatio FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\Tool\\a.flac';") == "123456",
                         $"a newer producer's replacement keeps the stored columns the arrival did not observe ({rf4.ContentReplaced} replaced; hfEnergyRatio {os.Db.ExecScalar("SELECT hfEnergyRatio FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\Tool\\a.flac';") ?? "NULL"})");
-                // A NEWER extractor build with a changed value replaces the description, with a resolved 'content-replaced' conflict as the trace (review #5).
+                // A NEWER extractor build with a changed value replaces the description, with a resolved 'content-replaced' conflict as the trace.
                 var newer = FixtureEntries(@"D:\Music");
                 var bpm5 = newer[@"D:\Music\Tool\a.flac"].Features!.Bpm * 1.5;
                 newer[@"D:\Music\Tool\a.flac"].Features!.Bpm = bpm5;
@@ -334,7 +334,7 @@ namespace Truedat.Store
                 var r3c = ScanSink.Flush(store, "md5:deadbeef0123", entries.Keys);
                 assert(r3c.Ok && r3c.ContentReplaced == 1, $"a build that cannot be ordered replaces (with its trace) rather than guessing ({r3c.ContentReplaced} replaced, {r3c.Drift} drift)");
 
-                // T01 (F2, I01): a fresh measurement from the SAME producer/version REPLACES the description and stamps its own run.
+                // A fresh measurement from the SAME producer/version REPLACES the description and stamps its own run.
                 // The store never keeps the older value under the newer run; within-noise tolerance is import-only.
                 var remeasured = FixtureEntries(@"D:\Music");
                 var bpmSame = 77 * 1.25;
@@ -360,8 +360,8 @@ namespace Truedat.Store
                 noise[@"D:\Music\Tool\a.flac"].Features!.Bpm = bpmNoise;
                 ScanSink.Record(@"D:\Music\Tool\a.flac", noise[@"D:\Music\Tool\a.flac"]);
                 var r7 = ScanSink.Flush(store, "md5:deadbeef0123", entries.Keys);
-                // "Exactly" = as the mapper stores it: the store path's precision rule (six significant figures until T04 removes it)
-                // applies to every write, so the oracle is the mapper's own rendering of the fresh entry, never a literal.
+                // "Exactly" = as the mapper stores it: the store path's precision rule applies to every write, so the oracle is the
+                // mapper's own rendering of the fresh entry, never a literal.
                 int bpmCol = TrackEntryMapper.ContentIndexOf("bpm");
                 var bpmNoiseStored = TrackEntryMapper.FormatContent(bpmCol, TrackEntryMapper.ContentValue(TrackEntryMapper.ToRow(noise[@"D:\Music\Tool\a.flac"]), bpmCol));
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
@@ -370,7 +370,7 @@ namespace Truedat.Store
                         && os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift';") == driftRowsAfterRemeasure,
                         $"a within-noise fresh measurement still replaces exactly (as the mapper stores it), with no new conflict row ({r7.Remeasured} remeasured, {r7.Unchanged} unchanged, stored {StoredText(os, @"D:\Music\Tool\a.flac", "bpm")} vs {bpmNoiseStored}, conflicts {os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift';")} vs {driftRowsAfterRemeasure})");
 
-                // T01 review finding 1: a remeasure must not wipe stored values that the arrival did not observe (NULL columns —
+                // A remeasure must not wipe stored values that the arrival did not observe (NULL columns —
                 // ffmpeg absent, --no-bitusage). First store a bitUsage under this producer, then remeasure with it nulled and bpm changed.
                 var withBits = FixtureEntries(@"D:\Music");
                 withBits[@"D:\Music\Tool\a.flac"].Features!.Bpm = bpmNoise;
@@ -391,13 +391,13 @@ namespace Truedat.Store
                 var r10 = ScanSink.Flush(store, "md5:deadbeef0123", entries.Keys);
                 assert(r10.Ok && r10.Unchanged == 1 && r10.Remeasured == 0 && r10.Drift == 0,
                     $"re-flushing the remeasured entry unchanged writes nothing ({r10.Unchanged} unchanged, {r10.Remeasured} remeasured, {r10.Drift} drift)");
-                // Operator 2026-10-22 ("can we fix the accounting"): every entry a flush receives lands in EXACTLY ONE bucket, and the buckets
-                // sum to the entries — the MB3 EV3 record named 1,399 of 7,655. The earlier reports of this block are checked the same way.
+                // Every entry a flush receives lands in EXACTLY ONE bucket, and the buckets sum to the entries. The earlier reports
+                // of this block are checked the same way.
                 foreach (var (name, rep) in new[] { ("r6", r6), ("r7", r7), ("r8", r8), ("r9", r9), ("r10", r10) })
                     assert(rep.Accounted == rep.Entries, $"{name}: the buckets sum to the entries ({rep.Accounted} of {rep.Entries}: {rep.Buckets})");
-                // A fresh measurement from a DIFFERENT producer that AGREES within noise: today it wrote nothing, so a description a catalog
-                // import seeded stayed stamped import@1 after the scan had measured it (MB3: 6,147 of 7,538). Now it is CONFIRMED — the fresh
-                // values and the measuring run take the row, exactly as a remeasure does; no conflict row (agreement is not information).
+                // A fresh measurement from a DIFFERENT producer that AGREES within noise is CONFIRMED, not dropped, or a description a
+                // catalog import seeded would stay stamped import@1 after the scan had measured it. The fresh values and the measuring
+                // run take the row, exactly as a remeasure does; no conflict row (agreement is not information).
                 string ProducerOf(OpenStore os) => os.Db.ExecScalar("SELECT r.producer_version FROM track_content c JOIN run r ON r.id = c.run_id JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\Tool\\a.flac';") ?? "";
                 string conflictsBefore;
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o"))) conflictsBefore = os.Db.ExecScalar("SELECT count(*) FROM conflict;") ?? "";
@@ -430,11 +430,11 @@ namespace Truedat.Store
                 ScanSink.Record(@"D:\Music\Tool\brand-new.flac", newEntry);
                 var c4 = ScanSink.Flush(store, "md5:cafe0000cafe", entries.Keys);
                 assert(c4.Ok && c4.Described == 1 && c4.EntitiesCreated == 1 && c4.Unchanged == 0 && c4.Accounted == c4.Entries, $"a first description is 'described' ({c4.Buckets})");
-                // Review finding 5: once the description is replaced, an OPEN drift row for that field is stale — it is closed.
+                // Once the description is replaced, an OPEN drift row for that field is stale — it is closed.
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                     assert(os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift' AND state = 'open' AND field = 'bpm';") == "0",
                         $"a remeasure closes the stale open drift rows for the field it replaced ({os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift' AND state = 'open' AND field = 'bpm';")} still open)");
-                // Review 2026-10-22 F1: an arrival that DRIFTS beyond noise on one column and FILLS a null on another (an older build here) is
+                // An arrival that DRIFTS beyond noise on one column and FILLS a null on another (an older build here) is
                 // one entry: counted once, as drift. The fill still lands (null -> value loses nothing); the stored description is kept.
                 const string dfPath = @"D:\Music\Tool\drift-fill.flac";
                 var df1 = FixtureEntries(@"D:\Music")[@"D:\Music\Tool\a.flac"]; df1.AudioStreamSha256 = new string('8', 64); df1.Features!.BitUsage = null;
@@ -461,7 +461,7 @@ namespace Truedat.Store
             finally { ScanSink.Reset(); try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---------------------------------------------------------------- S2 C2: observation integrity
+        // ---------------------------------------------------------------- observation integrity
         static void TestDrift(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "drift-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -520,7 +520,7 @@ namespace Truedat.Store
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                     assert(r4.Drift == 1 && os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift';") == "1", $"re-importing the same drifted catalog records no duplicate conflict (drift {r4.Drift}, rows {os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift';")})");
 
-                // 3b. Review #4: a stored NULL gaining a value under the same producer is a FILL, not drift; a value going to NULL is "not observed".
+                // 3b. A stored NULL gaining a value under the same producer is a FILL, not drift; a value going to NULL is "not observed".
                 var filled = FixtureEntries(@"D:\Music");
                 filled[@"D:\Music\Tool\a.flac"].Features!.Bpm = origBpmA * 1.25;   // keep the known drift in place
                 filled[@"D:\Music\Tool\b.mp3"].Features!.BitUsage = new BitUsageSummary { LowestNonZeroBit = 8, BottomBitActivity = 0.5, EffectiveBits = 24, SamplesAnalyzed = 1000, Method = "test" };
@@ -534,7 +534,7 @@ namespace Truedat.Store
                     assert(rf.Filled == 1 && os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift';") == "1",
                         $"a null bitUsage gaining values is filled (1 filled), no new conflict ({rf.Filled} filled, conflicts {os.Db.ExecScalar("SELECT count(*) FROM conflict WHERE kind = 'value-drift';")})");
                     assert(os.Db.ExecScalar("SELECT c.bitUsage_lowestNonZeroBit FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\Tool\\b.mp3';") == "8", "the filled value is stored");
-                    // T01 (F2, I01): a fill never re-stamps the row — the retained columns keep the run that measured them.
+                    // A fill never re-stamps the row — the retained columns keep the run that measured them.
                     assert(os.Db.ExecScalar("SELECT c.run_id FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\Tool\\b.mp3';") == runBeforeFill,
                         $"a fill keeps the description's run stamp (was {runBeforeFill}, now {os.Db.ExecScalar("SELECT c.run_id FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\Tool\\b.mp3';")})");
                 }
@@ -555,9 +555,9 @@ namespace Truedat.Store
                     assert(r5.ContentRekeyed == 1 && os.Db.ExecScalar("SELECT c.content_key FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\old\\legacy.flac';") == "2222222222222222222222222222222222222222222222222222222222222222",
                         $"a key move re-keys the description to the new hash without a drift conflict (rekeyed {r5.ContentRekeyed}, drift {r5.Drift})");
 
-                // 5. ...but the reverse is not a key move: an OLDER catalog carrying the pre-2026-07-21 TagLib-region hash for the same FLAC
+                // 5. ...but the reverse is not a key move: an OLDER catalog carrying the older TagLib-region hash for the same FLAC
                 // is the stale observation of a media the store already describes under its frame hash. It must not re-key the description
-                // back to the legacy hash or put the old values over the new (codex review 2026-10-20, #2).
+                // back to the legacy hash or put the old values over the new.
                 var older = FixtureEntries(@"D:\Music");
                 older[@"D:\Music\old\legacy.flac"].Features!.Bpm = 77;   // the old catalog's (different) measurement
                 WriteCatalog(catalog, older);
@@ -570,10 +570,10 @@ namespace Truedat.Store
                         $"an older catalog's legacy FLAC hash does not re-key or regress the frame-keyed description (rekeyed {r6.ContentRekeyed}, key {key6}, bpm {bpm6})");
                 }
 
-                // 5b. The same arrival against a description a SCAN wrote (producer essentia) — how it arises in the field. Step 5's
-                // description was an import's, so both sides were import@1 and the drift rule kept it for the wrong reason; with the
-                // producers differing nothing could order the two and the older catalog REPLACED the scan's values (EV3 pre-tag
-                // review, H2). A legacy-hash arrival is a known-older observation: the description and its run stand, exactly.
+                // 5b. The same arrival against a description a SCAN wrote (producer essentia). In step 5 the description is an
+                // import's, so both sides are import@1 and the drift rule keeps it. With the producers differing nothing else orders
+                // the two, and the older catalog must not REPLACE the scan's values: a legacy-hash arrival is a known-older
+                // observation, so the description and its run stand, exactly.
                 const string sqlBpm = "SELECT c.bpm FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\old\\legacy.flac';";
                 const string sqlRun = "SELECT c.run_id FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = 'D:\\Music\\old\\legacy.flac';";
                 var scanned = FixtureEntries(@"D:\Music")[@"D:\Music\old\legacy.flac"];
@@ -583,8 +583,8 @@ namespace Truedat.Store
                 scanned.Features.Title = "Senjara"; scanned.Features.Genre = null!;   // the scan's copy facts: a title, and a genre it did not observe
                 ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\Music\old\legacy.flac"] = scanned },
                     @"D:\Music", "primary", true, "essentia", "output-x64.5", "scan", null, null);
-                // Execution review D4: the alias branch kept the DESCRIPTION but the copy merge still ran as "newer wins", so the older
-                // catalog's title and head hash replaced the scan's. A known-older arrival may only FILL a copy fact the store lacks.
+                // The alias branch keeps the DESCRIPTION, and the copy merge must not run as "newer wins" either, or the older
+                // catalog's title and head hash replace the scan's. A known-older arrival may only FILL a copy fact the store lacks.
                 older[@"D:\Music\old\legacy.flac"].Features!.Title = "Senjara (old catalog)";
                 older[@"D:\Music\old\legacy.flac"].Features!.Genre = "Jazz";
                 const string sqlCopy = "SELECT p.title || '|' || coalesce(p.genre, '<null>') FROM track_copy p JOIN track_location l ON l.id = p.location_id WHERE l.display_path = 'D:\\Music\\old\\legacy.flac';";
@@ -593,7 +593,7 @@ namespace Truedat.Store
                 {
                     bpmScan = os.Db.ExecScalar(sqlBpm) ?? ""; runScan = os.Db.ExecScalar(sqlRun) ?? "";
                     assert(os.Db.ExecScalar(sqlCopy) == "Senjara|",
-                        "a scan's NULL genre is not present and keeps the stored explicit empty string (NULL never clears, operator 2026-10-25)");
+                        "a scan's NULL genre is not present and keeps the stored explicit empty string (NULL never clears)");
                 }
                 assert(bpmScan == "1500", $"fixture: the scan's description is in place (bpm {bpmScan}, expected 1500)");
                 WriteCatalog(catalog, older);   // the old catalog again: legacy hash, bpm 77
@@ -612,11 +612,11 @@ namespace Truedat.Store
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---------------------------------------------------------------- S2 C0: store location
-        // ---------------------------------------------------------------- --refresh before an import (keeper 083/084 / TDA 062/063, N1)
-        // With no store yet, `--store --edges --refresh` printed nothing about edges and wrote 0 edge rows, exit 0: the lacking-edges
-        // list comes from the store. The scan now says why and names the import that repairs THIS catalog/store pair, with explicit
-        // quoted paths (a bare --store-import can resolve a different catalog); exit code, record and track selection are unchanged.
+        // ---------------------------------------------------------------- store location
+        // ---------------------------------------------------------------- --refresh before an import
+        // With no store yet, `--store --edges --refresh` can write no edge rows: the lacking-edges list comes from the store. The
+        // scan says why and names the import that repairs THIS catalog/store pair, with explicit quoted paths (a bare
+        // --store-import can resolve a different catalog); exit code, record and track selection are unchanged.
         static void TestEdgesRefreshNotice(Action<bool, string> assert)
         {
             const string Db = @"D:\My Lib\truedat.db", Cat = @"D:\My Lib\mbxmoods.json";
@@ -626,7 +626,7 @@ namespace Truedat.Store
                    && absent.Contains("a track analysed for another reason still gets them"),
                 $"refresh + store path + edges + no store file: quoted store, the import for THIS catalog/store, no promise about other analysis ({absent})");
             assert(Program.AbsentStoreEdgesNotice(false, Db, true, false, Cat) == null, "no --refresh: silent (not asking for edges backfill)");
-            assert(Program.AbsentStoreEdgesNotice(true, null, true, false, Cat) == null, "no store in force: silent (TDA 062's condition)");
+            assert(Program.AbsentStoreEdgesNotice(true, null, true, false, Cat) == null, "no store in force: silent");
             assert(Program.AbsentStoreEdgesNotice(true, Db, false, false, Cat) == null, "no edges: silent");
             assert(Program.AbsentStoreEdgesNotice(true, Db, true, true, Cat) == null, "the store exists: no absent-store sentence (the count line speaks)");
 
@@ -688,18 +688,18 @@ namespace Truedat.Store
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---------------------------------------------------------------- copy facts (keeper 067/068, TDA 052/053)
-        // An ordinary --store-import of a catalog without trackId (the export cut) wrote 0 over every stored copy's trackId, and
-        // a 1-dp catalog analysisDuration replaced the store's 6-dp value whenever the copy row was rewritten for any reason.
+        // ---------------------------------------------------------------- copy facts
+        // An ordinary --store-import of a catalog without trackId (the export cut) must not write 0 over every stored copy's
+        // trackId, and a 1-dp catalog analysisDuration must not replace the store's 6-dp value when the copy row is rewritten.
         // A copy fact the arriving catalog does not carry (absent, or JSON null) is not observed and keeps the stored value; an
         // explicit value (zero, empty, nonzero) is an observation and is written; a value equal to the stored one as the writer
         // prints it (FieldPrecision Dp) is the same observation.
-        // T13 (gate d): a non-primary copy of a multi-copy media exports its media's ONE description, so only the shared CONTENT columns
-        // may differ from its catalog entry. Its copy facts (tags, trackId, fingerprint, SMFM, analysisDuration, fileMd5) and its location
-        // (lastModified) are stored per copy and must round-trip exactly — the gate used to excuse ANY difference on such a copy.
-        // MB3 (2026-10-18): a catalog written by an older build spells some values one ulp off their decimal; the store holds each field
-        // at its declared precision and gives the decimal back. The gate reported those 47 entries as NOT EQUAL — the store holds the
-        // catalog, only the spelling differs — while a value one step beyond the precision must still fail it.
+        // A non-primary copy of a multi-copy media exports its media's ONE description, so only the shared CONTENT columns
+        // may differ from its catalog entry. Its copy facts (tags, trackId, fingerprint, SMFM, analysisDuration, fileMd5) and its
+        // location (lastModified) are stored per copy and must round-trip exactly.
+        // A catalog written by an older build spells some values one ulp off their decimal; the store holds each field at its
+        // declared precision and gives the decimal back. Only the spelling differs, so the gate counts such an entry as equal — while
+        // a value one step beyond the precision must still fail it.
         static void TestRoundtripPrecision(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "rt-precision-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -767,7 +767,7 @@ namespace Truedat.Store
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // Keeper 099: the per-file scan modes (--analyze-file, --file-list, --folder) have no iTunes XML, so their entries carry the
+        // The per-file scan modes (--analyze-file, --file-list, --folder) have no iTunes XML, so their entries carry the
         // default trackId 0 — a value nobody observed. Through the REAL hand-off (Program.RecordPerFileScanEntry -> ScanSink -> the
         // store) that 0 must not replace the XML id an iTunes-XML scan stored, while every copy fact the per-file scan DID observe
         // (its tags) still lands; and an XML scan that observes a different id replaces it (the explicit replacement, proven apart).
@@ -898,7 +898,7 @@ namespace Truedat.Store
                 assert(Copy("trackId") == "7021" && Copy("analysisDuration") == "8543210" && Copy("fileMd5") == "0123456789abcdef0123456789abcdef" && Copy("fingerprint_v1_bitDepth") == "24",
                     $"a rewritten copy row keeps every unobserved and agreeing value (trackId {Copy("trackId")}, analysisDuration {Copy("analysisDuration")}, fileMd5 {Copy("fileMd5")}, bitDepth {Copy("fingerprint_v1_bitDepth")})");
 
-                // 3b. Keeper 070 — the pair to pass 1: the written-precision equivalence is for CATALOG reads only. Through the catalog
+                // 3b. The pair to pass 1: the written-precision equivalence is for CATALOG reads only. Through the catalog
                 //     the agreeing 1-dp / 3-dp values keep the stored 6-dp ones; through the scan's own write path (ScanSink, producer
                 //     essentia — the shared WriteDescriptionAndCopy) the same numbers are fresh measurements and replace exactly.
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
@@ -927,10 +927,10 @@ namespace Truedat.Store
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                     os.Db.Exec($"UPDATE track_copy SET analysisDuration = 8543210, trackId = 7021 WHERE location_id = (SELECT l.id FROM track_location l WHERE l.display_path = '{P}');");
 
-                // 3c. Keeper 073 / TDA 057 — the mask must select the SAME key the reader reads. One rule, shared by both (Program.
-                //     SelectSmfmKey): the modern smfm* key when present and not JSON null, else the legacy sensme* key. 5524bcf's reader
-                //     stopped at a modern null while its mask went on to the legacy array, so the merge wrote the reader's null over the
-                //     stored scores. Controls: modern null + legacy array, null alone, the legacy key alone, the modern key alone, [].
+                // 3c. The mask must select the SAME key the reader reads. One rule, shared by both (Program.
+                //     SelectSmfmKey): the modern smfm* key when present and not JSON null, else the legacy sensme* key. Were they to
+                //     differ, the merge could write the reader's null over the stored scores. Controls: modern null + legacy array,
+                //     null alone, the legacy key alone, the modern key alone, [].
                 string Hex(params int[] v) => string.Concat(v.Select(x => BitConverter.ToString(BitConverter.GetBytes(x)).Replace("-", "")));   // int32 LE, as stored
                 int[] Ten(int first, int step) => Enumerable.Range(0, 10).Select(i => first + i * step).ToArray();
                 string? CopyExpr(string expr) { using var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")); return os.Db.ExecScalar($"SELECT {expr} {Where};"); }
@@ -969,9 +969,9 @@ namespace Truedat.Store
                 assert(Copy("smfmBpm") == "88250000" && Copy("smfmChannelName") == "modern" && Copy("smfmChannel") == "4",
                     $"smfmBpm / smfmChannelName / smfmChannel: a valid modern value beats the legacy one (bpm {Copy("smfmBpm")}, name {Copy("smfmChannelName")}, channel {Copy("smfmChannel")})");
 
-                // Keeper 078 / TDA 088 — the name pair. The reader has always treated an EMPTY modern smfmChannelName as "no value here"
-                // and fallen through to the legacy name; 027d43a's shared selector picked the empty modern key instead (read as none,
-                // counted observed), so an import could clear a stored name. The rule now treats "" like null, in the reader and the mask.
+                // The name pair. The reader treats an EMPTY modern smfmChannelName as "no value here" and falls through to the
+                // legacy name. The mask must do the same: picking the empty modern key (read as none, counted observed) would let
+                // an import clear a stored name. The rule treats "" like null, in the reader and the mask.
                 string? NameRun() => CopyExpr("p.smfmChannelName || '@' || p.run_id");
                 Write(entries, t => t["smfmChannelName"] = "seeded");
                 Import();
@@ -1068,8 +1068,8 @@ namespace Truedat.Store
         }
 
         // ---------------------------------------------------------------- page size / vacuum
-        // Measured 2026-10-11 on the real X: store: a feature row is ~2 KB, two do not fit a 4 KB leaf,
-        // so SQLite stored one row per page and the store was 1.34x the JSON. At 16 KB pages it is 0.95x.
+        // A feature row is ~2 KB and two do not fit a 4 KB leaf, so SQLite would store one row per page and the store
+        // would be larger than the JSON. At 16 KB pages it is smaller.
         static void TestVacuum(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "vac-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -1111,10 +1111,9 @@ namespace Truedat.Store
                 var r2 = VacuumCommand.Execute(store, 8192);
                 assert(r2.PageSizeBefore == SqliteDb.DefaultPageSize && r2.PageSizeAfter == 8192, "an explicit --page-size re-tunes an already-repacked store");
 
-                // Operator 2026-10-22 ("can we do a vacuum at the end as routine maintenance"): the scan's end-of-run compaction is a plain
-                // VACUUM in WAL mode — the verb's journal-mode switch fails with "database is locked" while the hub holds the store open
-                // , a plain VACUUM does not. It runs every scan (no free-page gate)
-                // and reports before/after.
+                // The scan's end-of-run compaction is a plain VACUUM in WAL mode: the verb's journal-mode switch fails with
+                // "database is locked" while the hub holds the store open, and a plain VACUUM does not. It runs every scan (no
+                // free-page gate) and reports before/after.
                 using (var db = SqliteDb.Open(store, create: false))
                 {
                     db.Exec("CREATE TABLE junk(x BLOB); INSERT INTO junk VALUES (zeroblob(3000000)); DELETE FROM junk; DROP TABLE junk;");
@@ -1136,9 +1135,9 @@ namespace Truedat.Store
                 var rt2 = ExportCommand.Roundtrip(store, catalog, null);
                 assert(rt2.Equal && rt2.Same == entries.Count, $"round-trip is EQUAL after the routine compaction (same {rt2.Same}, different {rt2.Different})");
 
-                // 2026-10-22: a store can be mostly reclaimable with almost nothing on the freelist —
-                // the rest was half-empty pages, which freelist_count cannot see — so a freelist gate skipped both. Deleting every other
-                // row reproduces that shape: pages half full, almost none free. The scan's compaction must still shrink the file.
+                // A store can be mostly reclaimable with almost nothing on the freelist: the rest is half-empty pages, which
+                // freelist_count cannot see, so a freelist gate would skip it. Deleting every other row makes that shape: pages half
+                // full, almost none free. The scan's compaction must still shrink the file.
                 using (var db = SqliteDb.Open(store, create: false))
                 {
                     db.Exec("CREATE TABLE slack(id INTEGER PRIMARY KEY, b BLOB);");
@@ -1192,7 +1191,7 @@ namespace Truedat.Store
                 assert(info.BytesPerTrack == (double)info.FileBytes / 5, "bytes/track (per distinct track) derives from the file size");
                 assert(info.RtfSamples == 3 && info.MedianRtf.HasValue && Math.Abs(info.MedianRtf.Value - 10.0) < 1e-9, $"median RTF over the 3 rows with both durations = 10 (got {info.MedianRtf}, n={info.RtfSamples})");
                 assert(info.FailedComponents.TryGetValue("sha", out var fsha) && fsha == 1 && info.FailedComponents.TryGetValue("fingerprint", out var ffp) && ffp == 1, "failed components split on ';' and counted per component");
-                assert(info.ConflictsByKind.TryGetValue("sha-collision-props-differ", out var cc) && cc == 1 && info.ConflictsByKind.Count == 1, $"--store-info counts open conflicts by kind (review #6) ({string.Join(",", info.ConflictsByKind.Keys)})");
+                assert(info.ConflictsByKind.TryGetValue("sha-collision-props-differ", out var cc) && cc == 1 && info.ConflictsByKind.Count == 1, $"--store-info counts open conflicts by kind ({string.Join(",", info.ConflictsByKind.Keys)})");
                 assert(info.Coverage["loudnessMomentary"] == 1 && info.Coverage["dynamicComplexity"] == 1 && info.Coverage["fingerprint.v1"] == 6 && info.Coverage["smfmScores"] == 1,
                     $"coverage by wave: extended {info.Coverage["loudnessMomentary"]}, capture-once {info.Coverage["dynamicComplexity"]}, fingerprint {info.Coverage["fingerprint.v1"]}, smfm {info.Coverage["smfmScores"]} (only the fully populated entry has the waves)");
                 assert(info.ContentKeysShared == 1 && info.LocationsOnSharedKeys == 2, $"one content key shared by 2 locations (d1/d2) ({info.ContentKeysShared}/{info.LocationsOnSharedKeys})");
@@ -1201,9 +1200,9 @@ namespace Truedat.Store
                 int rc = StoreInfoCommand.Run(store, false);
                 assert(rc == 0 && File.Exists(Path.Combine(dir, StoreInfoCommand.ResultFileName)), "Run writes store-info.json beside the store and exits 0");
 
-                // Codex review 2026-10-20 #8: the catalog is not always beside the database (--store-dir, an explicit --store, a network
-                // library's local store). Given the catalog it was resolved against, store-info reports THOSE files; it used to look
-                // beside the database, report them absent, and recommend exporting a second catalog into the database's folder.
+                // The catalog is not always beside the database (--store-dir, an explicit --store, a network
+                // library's local store). Given the catalog it was resolved against, store-info reports THOSE files. Looking beside
+                // the database would report them absent and recommend exporting a second catalog into the database's folder.
                 var libDir = Path.Combine(dir, "lib"); Directory.CreateDirectory(libDir);
                 var libCatalog = Path.Combine(libDir, Program.MoodsFileName);
                 using (StoreLog.Quiet()) ExportCommand.Execute(new ExportOptions { StorePath = store, OutPath = libCatalog });
@@ -1236,12 +1235,12 @@ namespace Truedat.Store
                 assert(same == 6, $"every entry in the store dictionary writes the same bytes as the JSON-loaded one ({same}/6)");
                 assert(fromStore.ContainsKey(@"d:\music\TOOL\A.FLAC") && fromStore.ContainsKey("D:/Music/Tool/a.flac"), "the dictionary keys compare like PathComparer (case- and separator-insensitive), as the verbs expect");
 
-                // #6: a --store that is not a database is a plain refusal, never an escaping SqliteException.
+                // A --store that is not a database is a plain refusal, never an escaping SqliteException.
                 var notDb = Path.Combine(dir, "notadb.db");
                 File.WriteAllText(notDb, "this is not a database");
                 bool plain = false; string? why = null;
                 try { StoreDictionary.Load(notDb, null, out _); } catch (StoreException ex) { plain = true; why = ex.Message; } catch (Exception ex) { why = ex.GetType().Name + ": " + ex.Message; }
-                assert(plain && why != null && why.Contains("notadb.db"), $"#6 a non-database --store is a StoreException naming the file ({why})");
+                assert(plain && why != null && why.Contains("notadb.db"), $"a non-database --store is a StoreException naming the file ({why})");
 
                 // The verb itself, on the store's dictionary: RunDuplicates groups the two same-sha entries.
                 var dupDir = Path.Combine(dir, "dupes"); Directory.CreateDirectory(dupDir);
@@ -1327,14 +1326,13 @@ namespace Truedat.Store
         }
 
         /// <summary>
-        /// A fresh scan mints its roots from the paths analysed SO FAR, so a first checkpoint holding one sub-folder minted that
-        /// sub-folder as the primary root, and a later batch under a sibling folder minted the real parent beside it. Two primary
-        /// roots, one inside the other, made every later publication refuse ("2 primary roots; pass --export-root"): the MTest scan
-        /// of 2026-10-18 published 154 of 3,439 tracks at its first checkpoint and nothing after. Nested primaries are never a real
-        /// choice — the containing root IS the library — so the store keeps ONE: the fold runs where a root is minted (prevention)
-        /// and at open (repair of a store an earlier build left nested), and every reader sees one root.
+        /// A fresh scan mints its roots from the paths analyzed SO FAR, so a first checkpoint holding one sub-folder can mint that
+        /// sub-folder as the primary root, and a later batch under a sibling folder the real parent beside it. Two primary
+        /// roots, one inside the other, would make every later publication refuse ("2 primary roots; pass --export-root"). Nested
+        /// primaries are never a real choice — the containing root IS the library — so the store keeps ONE: the fold runs where a
+        /// root is minted (prevention) and at open (repair of a store an earlier build left nested), and every reader sees one root.
         /// </summary>
-        // Review 2026-10-24 #4: a root this machine held as a MIRROR at the library's own path made every scan refuse (8884c86). A mirror
+        // A root this machine holds as a MIRROR at the library's own path must not make the scan refuse. A mirror
         // is one machine's view of ANOTHER machine's library; the scan proving the path is the library here makes that row primary.
         static void TestMirrorRowAtLibraryPathIsPromoted(Action<bool, string> assert)
         {
@@ -1355,16 +1353,16 @@ namespace Truedat.Store
                 {
                     var roots = os.Dal.ListRoots();
                     assert(thrown == null && roots.Count == 1 && roots[0].Role == "primary" && os.Dal.Count("track_location") == 1,
-                        $"#4: a mirror row this machine held at the library's path is promoted by the scan, not refused (thrown: {thrown?.Message ?? "none"}; roots {roots.Count} [{string.Join(",", roots.Select(r => r.Role))}]; locations {os.Dal.Count("track_location")})");
+                        $"a mirror row this machine held at the library's path is promoted by the scan, not refused (thrown: {thrown?.Message ?? "none"}; roots {roots.Count} [{string.Join(",", roots.Select(r => r.Role))}]; locations {os.Dal.Count("track_location")})");
                 }
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // Review 2026-10-25 R1: another machine held the path as PRIMARY and this machine held it as a mirror. The promotion ran first,
-        // made a second primary at the same path, and the import's fold then deleted one machine's copy of a song the import was not even
-        // about — with no backup. A primary is a path of the library whoever registered it, so the held primary is reused and this
-        // machine's mirror is left exactly as it was. (fileMd5 is only a marker telling the two copy rows apart.)
+        // Another machine holds the path as PRIMARY and this machine holds it as a mirror. Promoting the mirror would make a second
+        // primary at the same path, and the import's fold would then delete one machine's copy of a song the import is not even
+        // about. A primary is a path of the library whoever registered it, so the held primary is reused and this machine's mirror is
+        // left exactly as it was. (fileMd5 is only a marker telling the two copy rows apart.)
         static void TestPromotionReusesAnotherMachinesPrimary(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), "truedat-promote2-" + Guid.NewGuid().ToString("N"));
@@ -1402,13 +1400,13 @@ namespace Truedat.Store
                     var md5s = Q("SELECT group_concat(fileMd5, ',') FROM (SELECT c.fileMd5 FROM track_copy c JOIN track_location l ON l.id = c.location_id WHERE l.display_path LIKE '%song.flac' ORDER BY c.fileMd5);");
                     var newRoot = Q("SELECT r.role FROM track_location l JOIN library_root r ON r.id = l.root_id WHERE l.display_path LIKE '%new.flac';");
                     assert(roles == "primary,mirror" && md5s == "11111111111111111111111111111111,22222222222222222222222222222222" && newRoot == "primary",
-                        $"R1: a primary import over another machine's primary keeps both copies and both roots (roots [{roles}], song copies [{md5s}], new.flac under [{newRoot}])");
+                        $"a primary import over another machine's primary keeps both copies and both roots (roots [{roles}], song copies [{md5s}], new.flac under [{newRoot}])");
                 }
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // Review 2026-10-25 R1 (second half): a fold the IMPORT has to run (a root minted around one the store already held) deletes the
+        // A fold the IMPORT has to run (a root minted around one the store already held) deletes the
         // losing duplicate's copy, so it is backed up first — as the open-time repair does.
         static void TestImportFoldBacksUp(Action<bool, string> assert)
         {
@@ -1423,14 +1421,14 @@ namespace Truedat.Store
                 using (StoreLog.Quiet())
                     ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"X:\music\inner\a.flac"] = E('a', 2), [@"X:\music\b.flac"] = E('b', 2) }, @"X:\music", "primary", true, "essentia", "selftest", "fixture", null, null);
                 var backups = Directory.GetFiles(dir, "truedat.db.bak.roots.*");
-                assert(backups.Length == 1, $"R1: the import's root fold backs the store up first ({backups.Length} backup(s) beside the store)");
+                assert(backups.Length == 1, $"the import's root fold backs the store up first ({backups.Length} backup(s) beside the store)");
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // Operator 2026-10-25 ("the files imported should be zipped and backed up... they get clobbered then what"): a store publish
-        // replaces mbxmoods.json with no backup, and the editing verbs' zips rotate out after keep-backups. So the catalog a store
-        // imports is pinned first, as a zip named by its content, which rotation never matches and a repeat import does not duplicate.
+        // A store publish replaces mbxmoods.json with no backup, and the editing verbs' zips rotate out after keep-backups. So the
+        // catalog a store imports is pinned first, as a zip named by its content, which rotation never matches and a repeat import
+        // does not duplicate.
         static void TestImportPinsSourceCatalog(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), "truedat-pin-" + Guid.NewGuid().ToString("N"));
@@ -1457,8 +1455,8 @@ namespace Truedat.Store
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
 
-            // codex 2026-10-25 N1: a split catalog (mbxmoods.json.1 / .2) imported fine but pinned nothing — PinImported looked for the
-            // single file — and the first publication deleted both parts (one file OR parts, never both). Every part is pinned, whole.
+            // A split catalog (mbxmoods.json.1 / .2) has no single file to pin, and the first publication deletes both parts (one
+            // file OR parts, never both). Every part is pinned, whole.
             dir = Path.Combine(Path.GetTempPath(), "truedat-pin-parts-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
@@ -1534,7 +1532,7 @@ namespace Truedat.Store
             }
             finally { try { Directory.Delete(dir, true); } catch { } }
 
-            // codex 2026-10-25 N2: a pin that cannot be written must stop the import before the store is touched — PinCatalog is also what
+            // A pin that cannot be written must stop the import before the store is touched — PinCatalog is also what
             // the seeding scan calls first, so the same refusal keeps a scan from rewriting the one unprotected copy.
             dir = Path.Combine(Path.GetTempPath(), "truedat-pin-fail-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -1654,9 +1652,9 @@ namespace Truedat.Store
             }
         }
 
-        // codex 2026-10-25 (plan follow-up): the sha cache tiers rebuild an entry from a full body read, then dropped the fresh MD5 to NULL
-        // without --file-md5. With NULL now "not present", that left a stale stored MD5 standing after a tag edit. The rule keeps the fresh
-        // one where an MD5 was held, adds none where none was, and removes a held one explicitly when nothing fresh is at hand.
+        // The sha cache tiers rebuild an entry from a full body read. NULL means "not present", so a fresh MD5 dropped to NULL
+        // without --file-md5 would leave a stale stored MD5 standing after a tag edit. The rule keeps the fresh one where an MD5 was
+        // held, adds none where none was, and removes a held one explicitly when nothing fresh is at hand.
         static void TestShaTierMd5Rule(Action<bool, string> assert)
         {
             bool was = Program._fileMd5Enabled;
@@ -1813,8 +1811,8 @@ namespace Truedat.Store
             }
         }
 
-        // Review 2026-10-24 #7: MoveRoot counted every row under the root as moved, so a remap to the spelling the root already had
-        // advanced the generation and reported a move for a no-op.
+        // A remap to the spelling the root already has is a no-op: MoveRoot must not count every row under the root as moved, or it
+        // would advance the generation and report a move.
         static void TestMoveRootCounts(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), "truedat-moveroot-" + Guid.NewGuid().ToString("N"));
@@ -1864,7 +1862,7 @@ namespace Truedat.Store
                 ScanSink.Reset();
 
                 // 1. The first checkpoint: only the anchors folder has been analysed, so the root lands one level too deep,
-                //    and the first publication names it (exactly what MTest's 20:34 catalog carries).
+                //    and the first publication names it.
                 var first = new Dictionary<string, TrackEntry>(PathComparer.Instance)
                 {
                     [Inner + @"\a1.flac"] = Entry("1111111111111111111111111111111111111111111111111111111111111111", "flac-frames", "flac", 100000),
@@ -1905,7 +1903,7 @@ namespace Truedat.Store
                 assert(!load.Refused && load.Case == "store-ahead" && load.RootPath == Outer && target.Count == 5,
                     $"a catalog naming a folded root loads the containing root, store ahead ({load.Case}, refused {load.Refused}: {load.Refusal}, root {load.RootPath}, {target.Count} entries)");
 
-                // 4. The publication that refused for 90 minutes now writes every entry.
+                // 4. The publication writes every entry.
                 var outPath = Path.Combine(outDir, "mbxmoods.json");
                 var rn = ExportCommand.Execute(new ExportOptions { StorePath = store, OutPath = outPath });
                 var written = File.ReadAllText(outPath);
@@ -1970,10 +1968,10 @@ namespace Truedat.Store
                     assert(db.ExecScalar("PRAGMA foreign_key_check;") == null, "no foreign key left dangling");
                 }
 
-                // 6b. THE SAME PATH UNDER TWO MACHINES (codex 2026-10-23 F1 / F6). A copied store imported on the adopting host with
-                //     --machine-adopt registered the library's root a second time under that host, so every path under it was two
-                //     locations: publication kept one, --store-roundtrip counted both and failed, --strip-smfm / --prune-entry edited
-                //     the one the export did not show. On open the later row folds into the older: one root, one location per path.
+                // 6b. THE SAME PATH UNDER TWO MACHINES. A copied store imported on the adopting host with --machine-adopt by an
+                //     earlier build holds the library's root a second time under that host, so every path under it is two locations:
+                //     publication keeps one, --store-roundtrip counts both and fails, --strip-smfm / --prune-entry edit the one the
+                //     export does not show. On open the later row folds into the older: one root, one location per path.
                 string keep = Raw($"SELECT id FROM track_location WHERE display_path = '{Inner}\\a1.flac';")!;
                 RawExec("INSERT INTO machine(id, hostname, created_utc) VALUES ('01a10000-0000-7000-8000-00000000beef', 'PRODBOX', '2026-10-23T00:00:00Z');" +
                         $"INSERT INTO library_root(machine_id, path, role, created_utc) VALUES ('01a10000-0000-7000-8000-00000000beef', '{Outer}', 'primary', '2026-10-23T00:00:01Z');" +
@@ -2005,7 +2003,7 @@ namespace Truedat.Store
                 var rt = ExportCommand.Execute(new ExportOptions { StorePath = store, OutPath = outPath });
                 var rr = ExportCommand.Roundtrip(store, outPath, null);
                 assert(rt.Entries == 6 && rr.Equal && rr.StoreEntries == 6,
-                    $"F6: the export holds every path once and the roundtrip against it is EQUAL ({rt.Entries} exported, store {rr.StoreEntries}, catalog {rr.CatalogEntries}, different {rr.Different})");
+                    $"the export holds every path once and the roundtrip against it is EQUAL ({rt.Entries} exported, store {rr.StoreEntries}, catalog {rr.CatalogEntries}, different {rr.Different})");
                 RawExec("DELETE FROM verdict WHERE location_id = (SELECT id FROM track_location WHERE rel_path = 'extra/e1.flac');" +
                         "DELETE FROM track_copy WHERE location_id = (SELECT id FROM track_location WHERE rel_path = 'extra/e1.flac');" +
                         "DELETE FROM track_location WHERE rel_path = 'extra/e1.flac';");   // back to the five the sections below count
@@ -2042,7 +2040,7 @@ namespace Truedat.Store
                 var lf = StoreScan.LoadAuthoritative(store, foreign, new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
                 assert(lf.Refused && lf.Refusal!.Contains(@"Z:\Elsewhere"), $"a catalog from another store's library still refuses, naming its root ({lf.Refusal})");
 
-                // CanonicalPath.Contains is the one containment rule both the fold and the T18i fallback use.
+                // CanonicalPath.Contains is the one containment rule both the fold and the scan's root lookup use.
                 assert(CanonicalPath.Contains(@"D:\Music", @"D:\Music\anchors") && CanonicalPath.Contains(@"d:\music\", @"D:/Music/a/b")
                        && !CanonicalPath.Contains(@"D:\Music", @"D:\Music") && !CanonicalPath.Contains(@"D:\Music", @"D:\Music2")
                        && !CanonicalPath.Contains(@"D:\Music\anchors", @"D:\Music") && CanonicalPath.Contains(@"\\nas\share", @"\\nas\share\music"),
@@ -2053,8 +2051,8 @@ namespace Truedat.Store
 
         /// <summary>
         /// spectralFlatness is Essentia's spectral_flatness_db — FlatnessDB over the Bark bands, which the music extractor emits as
-        /// barkbands_flatness_db — so in the store it equals barkFlatness wherever that is present. Rows an older build wrote (the
-        /// 2026-08-11 .. 2026-10-19 three-band average) are converted the first time the store is opened, from the stored Bark value,
+        /// barkbands_flatness_db — so in the store it equals barkFlatness wherever that is present. Rows an older build wrote (a
+        /// three-band average) are converted the first time the store is opened, from the stored Bark value,
         /// with no audio read; anything written since goes through the same rule at write time, an imported old catalog included.
         /// </summary>
         static void TestFlatnessDefinition(Action<bool, string> assert)
@@ -2179,7 +2177,7 @@ namespace Truedat.Store
                 $"\"TagLib: bad header\",Tool,X,{root}\\bad\\x.flac,42.1,500.0,sha;fingerprint",
             });
             // The second row names a path that IS in the catalog: an entry scanned before an exclusion rule
-            // existed stays in the catalog and is ledgered as skipped on every later scan (review #1).
+            // existed stays in the catalog and is ledgered as skipped on every later scan.
             File.WriteAllLines(Path.Combine(dir, "mbxmoods-skipped.csv"), new[]
             {
                 "path,extension,reason,timestamp",
@@ -2232,7 +2230,7 @@ namespace Truedat.Store
                 assert(r.VerifyRows == 2, "quick: metadata reports never import as audio verification");
                 assert(r.ErrorsRows == 1 && r.SkippedRows == 2 && r.ReviewRows == 1 && r.VerifyRows == 2 && r.ReceiptRows == 1, $"ledgers: errors {r.ErrorsRows}, skipped {r.SkippedRows}, review {r.ReviewRows}, verify {r.VerifyRows}, receipts {r.ReceiptRows}");
                 var rt0 = ExportCommand.Roundtrip(store, catalog, null);
-                assert(rt0.Equal, $"#1 a cataloged path that is also in skipped.csv keeps its lastModified: round-trip stays EQUAL ({rt0.Same}/{rt0.CatalogEntries}, different {rt0.Different}, first {rt0.FirstDifferentPath})");
+                assert(rt0.Equal, $"a cataloged path that is also in skipped.csv keeps its lastModified: round-trip stays EQUAL ({rt0.Same}/{rt0.CatalogEntries}, different {rt0.Different}, first {rt0.FirstDifferentPath})");
                 assert(File.Exists(r.ResultPath) && File.ReadAllText(r.ResultPath).Contains("\"entries\": 6"), "store-import-result.json written beside the store with the counts");
                 assert(r.StoreBytesAfter > r.StoreBytesBefore && r.StoreBytesAfter > 100_000, $"store size is measured after a WAL checkpoint, so it reflects the rows ({r.StoreBytesBefore} -> {r.StoreBytesAfter})");
                 assert(!File.Exists(store + "-wal") || new FileInfo(store + "-wal").Length == 0, "the WAL is folded into the main file at the end of an import");
@@ -2271,14 +2269,14 @@ namespace Truedat.Store
                     assert(os.Dal.Count("run") == 6, $"re-import adds exactly one run (its own); ledger runs are not duplicated ({os.Dal.Count("run")})");
                 }
 
-                // #5: the ledger files are rewritten by every scan (mtime changes) — that must not duplicate their runs.
+                // The ledger files are rewritten by every scan (mtime changes) — that must not duplicate their runs.
                 File.SetLastWriteTimeUtc(Path.Combine(catDir, "mbxmoods-errors.csv"), DateTime.UtcNow.AddMinutes(1));
                 File.SetLastWriteTimeUtc(Path.Combine(catDir, "mbxmoods-verify.receipt.json"), DateTime.UtcNow.AddMinutes(1));
                 ImportCommand.Execute(o);
                 using (var os = OpenStore.Open(store, create: false, "selftest", DateTime.UtcNow.ToString("o")))
-                    assert(os.Dal.Count("run") == 7, $"#5 touching errors.csv and the receipt does not re-insert their runs on re-import (runs {os.Dal.Count("run")}, expected 7)");
+                    assert(os.Dal.Count("run") == 7, $"touching errors.csv and the receipt does not re-insert their runs on re-import (runs {os.Dal.Count("run")}, expected 7)");
 
-                // #4b: an OLDER catalog over a newer store must not regress rows.
+                // An OLDER catalog over a newer store must not regress rows.
                 var olderDir = Path.Combine(dir, "older"); Directory.CreateDirectory(olderDir);
                 var older = FixtureEntries(@"D:\Music");
                 older[@"D:\Music\Tool\b.mp3"].LastModified = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);   // older than the store's 2026-05-01
@@ -2286,13 +2284,13 @@ namespace Truedat.Store
                 var olderCatalog = Path.Combine(olderDir, "mbxmoods.json");
                 WriteCatalog(olderCatalog, older);
                 var rs = ImportCommand.Execute(new ImportOptions { StorePath = store, CatalogPath = olderCatalog, LibraryRoot = @"D:\Music" });
-                assert(rs.Stale == 1, $"#4b an entry whose lastModified is older than the store's, with the same content key, is skipped and counted stale ({rs.Stale})");
+                assert(rs.Stale == 1, $"an entry whose lastModified is older than the store's, with the same content key, is skipped and counted stale ({rs.Stale})");
                 using (var os = OpenStore.Open(store, create: false, "selftest", DateTime.UtcNow.ToString("o")))
                 {
                     long root = os.Dal.EnsureRoot(os.Machine.Id, @"D:\Music", "primary", DateTime.UtcNow.ToString("o"));
                     double? bpm = null;
                     foreach (var (display, back) in os.Dal.ReadEntries(root)) if (string.Equals(display, @"D:\Music\Tool\b.mp3", StringComparison.OrdinalIgnoreCase)) bpm = back.Features.Bpm;
-                    assert(bpm == 120, $"#4b the stale arrival did not overwrite the row (bpm {bpm}, expected 120)");
+                    assert(bpm == 120, $"the stale arrival did not overwrite the row (bpm {bpm}, expected 120)");
                 }
 
                 // Mirror: the same library under X:\Library, imported as a mirror root -> locations, not entities.
@@ -2310,7 +2308,7 @@ namespace Truedat.Store
                 }
                 var infoAfterMirror = StoreInfoCommand.Collect(store);
                 assert(infoAfterMirror.Tracks == 5 && infoAfterMirror.FeatureRows == 12,
-                    $"#3 --store-info counts tracks as distinct entities with features (5: d1/d2 share one) and feature rows separately (12) ({infoAfterMirror.Tracks}/{infoAfterMirror.FeatureRows})");
+                    $"--store-info counts tracks as distinct entities with features (5: d1/d2 share one) and feature rows separately (12) ({infoAfterMirror.Tracks}/{infoAfterMirror.FeatureRows})");
 
                 // Batch atomicity: fail after 3 entries with batches of 2 -> exactly the first batch is in the store.
                 var store2 = Path.Combine(dir, "partial.db");
@@ -2367,7 +2365,7 @@ namespace Truedat.Store
                 && minBack.Features.HfSpectralStructure == null && minBack.Features.Mfcc == null && minBack.Features.SmfmScores == null,
                 "absent blocks come back null, not as empty objects");
 
-            // Vectors round-trip at the field's DECLARED precision (T04: mfcc is FixedVec(4)); the in-memory row keeps doubles, so
+            // Vectors round-trip at the field's DECLARED precision (mfcc is FixedVec(4)); the in-memory row keeps doubles, so
             // ToRow canonicalises each element at 4 dp and nothing else changes. (The store's int32 ×10^4 column additionally bounds
             // an element to ±214,748 — real MFCC/GFCC/contrast values are a few hundred at most; the bind refuses loudly beyond it.)
             var prec = new TrackEntry { Features = new TrackFeatures { Mfcc = new[] { -821.3456789012345, 1e-9, 0.1, 12345678.9 } }, LastModified = DateTime.UtcNow };
@@ -2410,7 +2408,7 @@ namespace Truedat.Store
                 }
                 assert(dal.Count("track_copy") == 1 && dal.Count("track_content") == 1, "UpsertFeature twice on one location -> one copy row and one content row");
                 assert(db.ExecScalar($"SELECT c.content_key_kind FROM track_copy p JOIN track_location l ON l.id = p.location_id JOIN track_content c ON c.entity_id = l.entity_id WHERE p.location_id = {loc};") == FacetKinds.ShaFrames,
-                    "the feature row carries the scheme of its content key (restfulbee ask: version every hash)");
+                    "the feature row carries the scheme of its content key");
 
                 var read = new List<(string, TrackEntry)>(dal.ReadEntries(root));
                 assert(read.Count == 1 && read[0].Item1 == display, "ReadEntries yields the location's display path");
@@ -2457,8 +2455,8 @@ namespace Truedat.Store
                 int before = lines.Count;
                 var m3 = MachineIdentity.EnsureMinted(dal, "HOST-B", now);
                 assert(!m3.HostMatches && m3.Id == m1.Id, "a copied store opened on another host keeps the id but HostMatches is false");
-                // Every run that opens a copied store used to print a WARN telling the operator to pass --machine-adopt, though a
-                // scan adopts on its own and the commands that do need it refuse with the same advice. Diagnostic only now.
+                // Diagnostic only: a scan adopts on its own, and the commands that do need --machine-adopt refuse with that advice, so
+                // a run that opens a copied store prints no WARN telling the operator to pass it.
                 assert(lines.Count == before, $"a host mismatch prints nothing at the default level ({string.Join(" | ", lines.Skip(before))})");
                 StoreLog.SetVerbose(true);
                 MachineIdentity.EnsureMinted(dal, "HOST-B", now);
@@ -2471,48 +2469,45 @@ namespace Truedat.Store
                 assert(refused, "writes as this machine are refused on a host mismatch without --machine-adopt");
                 var w3 = m3.ForWrites(dal, adopt: true, now);
                 assert(w3 != m1.Id && w3.Length == 36 && dal.Count("machine") == 2 && db.ExecScalar($"SELECT hostname FROM machine WHERE id = '{w3}';") == "HOST-B",
-                    $"#2 --machine-adopt mints a machine row for the CURRENT host and writes go under it, not under the minting machine ({dal.Count("machine")} machines)");
+                    $"--machine-adopt mints a machine row for the CURRENT host and writes go under it, not under the minting machine ({dal.Count("machine")} machines)");
                 assert(m3.ForWrites(dal, adopt: true, now) == w3 && dal.Count("machine") == 2, "adopting twice reuses the host's machine row");
 
                 long r1 = dal.EnsureRoot(m1.Id, @"D:\Music", "primary", now);
                 long r2 = dal.EnsureRoot(m1.Id, @"D:\Music", "primary", now);
                 long r3 = dal.EnsureRoot(m1.Id, @"X:\Library", "mirror", now);
                 assert(r1 == r2 && r3 != r1 && dal.Count("library_root") == 2, "EnsureRoot is idempotent per (machine, path) and distinct per path");
-                // codex rescan 2026-10-23 R1 (TDA R1b): the same machine registering the same path under ANOTHER role got the existing
-                // row back — a primary write then landed under the mirror root, which is R1 in a second coat, and the schema keys
-                // (machine, path) so both cannot exist. 8884c86 refused the collision; that stopped every scan over such a store with no
-                // verb to change the role (review 2026-10-24 #4). Operator: the primary request wins — a mirror is one machine's view of
-                // ANOTHER machine's library, so a mirror row at the library's own path on this machine becomes primary. One row, no refusal.
+                // The same machine registering the same path under ANOTHER role. The schema keys (machine, path), so both rows cannot
+                // exist: handing the existing row back would land a primary write under the mirror root, and refusing the collision
+                // would stop every scan over such a store with no verb to change the role. The primary request wins — a mirror is one
+                // machine's view of ANOTHER machine's library, so a mirror row at the library's own path on this machine becomes
+                // primary. One row, no refusal.
                 long promoted = dal.EnsureRoot(m1.Id, @"X:\Library", "primary", now);
                 assert(promoted == r3 && dal.Count("library_root") == 2 && db.ExecScalar($"SELECT role FROM library_root WHERE id = {r3};") == "primary",
-                    $"#4: a primary request over a path this machine holds as a MIRROR promotes that row — same id, now primary, nothing added (id {promoted} vs {r3}; roots {dal.Count("library_root")})");
+                    $"a primary request over a path this machine holds as a MIRROR promotes that row — same id, now primary, nothing added (id {promoted} vs {r3}; roots {dal.Count("library_root")})");
                 // The other direction is still a refusal: a MIRROR request over a path this machine holds as primary is the operator
                 // mis-typing a role, not the scan proving anything.
                 string? collision = null;
                 try { dal.EnsureRoot(m1.Id, @"D:\Music", "mirror", now); } catch (StoreException ex) { collision = ex.Message; }
                 assert(collision != null && collision.Contains(@"D:\Music") && collision.Contains("primary") && dal.Count("library_root") == 2,
-                    $"R1b: registering a path this machine holds as PRIMARY as a mirror is refused, naming the root and its role, nothing written ({collision ?? "no refusal"}; roots {dal.Count("library_root")})");
+                    $"registering a path this machine holds as PRIMARY as a mirror is refused, naming the root and its role, nothing written ({collision ?? "no refusal"}; roots {dal.Count("library_root")})");
 
-                // Codex review 2026-10-20 #6: after --machine-adopt the adopting host's roots live under ITS machine row, but default
-                // export and the scan selected roots by the creating machine's id, so the host's own library was left out (and a scan
-                // whose catalog named it refused "root-unresolved").
-                // 2026-10-23: a production box adopted a store copied from the scanning box, then scanned a file outside D:\Music.
-                // That registered a root owned by the adopting host, and "this machine's roots only" then dropped the creating
-                // machine's D:\Music: the published catalog fell to 1 track and the next scan re-analysed the whole library.
+                // After --machine-adopt the adopting host's roots live under ITS machine row. Selecting roots by the creating machine's
+                // id would leave the host's own library out (and refuse a scan whose catalog names it, "root-unresolved"); selecting
+                // this machine's roots only would drop the creating machine's D:\Music as soon as the adopting host registers a root of
+                // its own, and the next scan would analyze the whole library again.
                 // The library is every primary root, whoever registered it; mirror roots stay out (r3 is primary now — promoted above).
                 long rB = dal.EnsureRoot(w3, @"E:\Music", "primary", now);
                 var lib = dal.LibraryRoots();
                 assert(lib.Count == 3 && lib.Any(x => x.Id == r1) && lib.Any(x => x.Id == r3) && lib.Any(x => x.Id == rB),
                     $"the library is every primary root, the creating machine's and the adopting host's, never a mirror root ({string.Join(", ", lib.Select(x => x.Path))})");
-                // codex 2026-10-23 F1: the adopting host importing the same catalog registered D:\Music a second time under its own
-                // machine, so every path under it was two locations — publication kept one, maintenance verbs edited the other.
+                // The adopting host importing the same catalog must not register D:\Music a second time under its own machine: every
+                // path under it would be two locations — publication keeps one, maintenance verbs edit the other.
                 assert(dal.EnsureRoot(w3, @"d:\music\", "primary", now) == r1 && dal.Count("library_root") == 3,
                     $"a primary root is a path of the library: registering it again from another machine (any case, trailing slash) reuses the row ({dal.Count("library_root")} roots)");
                 long rM = dal.EnsureRoot(w3, @"X:\Library", "mirror", now);
                 assert(rM != r3 && dal.Count("library_root") == 4, "a mirror root is one machine's view and stays per machine");
-                // labs code review 2026-10-24 finding 1: the dedupe's SQL was written in a non-verbatim C# literal, where '\' is an escaped
-                // quote, so SQLite received replace(path, '/', '') and rtrim(.., '') — the stored side was never normalised and only a
-                // stored path with no forward slash and no trailing separator (the fixture's D:\Music) ever matched. The stored shapes:
+                // The STORED spelling is normalized too, not only the one asked for: forward slashes, a trailing separator and any
+                // case, accented letters included, name the same root. The stored shapes:
                 db.Exec($"INSERT INTO library_root(machine_id, path, role, created_utc) VALUES ('{m1.Id}', 'E:/Live/', 'primary', '{now}');");
                 long slashed = dal.ScalarLong("SELECT id FROM library_root WHERE path = 'E:/Live/';");
                 assert(dal.EnsureRoot(w3, @"e:\live", "primary", now) == slashed && dal.Count("library_root") == 5,
@@ -2529,9 +2524,9 @@ namespace Truedat.Store
             finally { StoreLog.Sink = oldSink; StoreLog.Threshold = oldThr; db.Dispose(); try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---------------------------------------------------------------- restore refusals (labs code review 2026-10-24, findings 2 + 5)
+        // ---------------------------------------------------------------- restore refusals
         // --restore is run when the live store is the problem. Every refusal here is one plain sentence ending "nothing was replaced"
-        // that names the thing that failed — never a raw SqliteException (the generation floor was read outside the guard), and never
+        // that names the thing that failed — never a raw SqliteException (the read of the generation floor included), and never
         // "the store in the archive cannot be opened by this build" for an archive that could not be READ (a truncated zip, a missing
         // entry), which sends the operator to schema versions when the problem is the file.
         static void TestRestoreRefusals(Action<bool, string> assert)
@@ -2563,7 +2558,7 @@ namespace Truedat.Store
                        && Directory.GetFiles(dir, "truedat.db.restore.*").Length == 0,
                     "…the file kept aside is the unreadable store as it was, the restored store is in its place, and no staging copy is left");
 
-                // finding 5: the archive cannot be read -> the sentence names the ARCHIVE, not this build's ability to open a store
+                // The archive cannot be read -> the sentence names the ARCHIVE, not this build's ability to open a store
                 var torn = Path.Combine(dir, "torn.zip");
                 File.WriteAllBytes(torn, new byte[] { 0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4, 5, 6, 7, 8 });   // a zip signature and nothing behind it
                 var dest = Path.Combine(dir, "dest", "truedat.db");
@@ -2620,7 +2615,7 @@ namespace Truedat.Store
                 assert(dal.HasFacet(r4.EntityId, FacetKinds.ShaFrames, shaB, out var p5) && p5 && dal.HasFacet(r4.EntityId, FacetKinds.PathCanonical, "odd/nosha.mp3", out _),
                     "the new sha is added as primary; the path facet is kept (facets are never deleted)");
 
-                // Legacy FLAC: first seen with the pre-2026-07-21 sha, later the frame-anchored one at the same path.
+                // Legacy FLAC: first seen with the older FLAC region sha, later the frame-anchored one at the same path.
                 const string legacy = "1111111111111111111111111111111111111111111111111111111111111111";
                 const string frames = "2222222222222222222222222222222222222222222222222222222222222222";
                 var l1 = EntityResolver.Resolve(dal, legacy, FacetKinds.ShaTaglibRegion, root, "old/f.flac", "import:2026-06", now);
@@ -2633,7 +2628,7 @@ namespace Truedat.Store
                 assert(EntityResolver.Resolve(dal, legacy, FacetKinds.ShaTaglibRegion, mirror, "old/f.flac", "import:mirror-old", now).EntityId == l1.EntityId,
                     "a mirror still carrying the OLD sha resolves to the same entity through the kept facet");
 
-                // #4a: an OLDER scheme arriving for a path must never demote the newer primary.
+                // An OLDER scheme arriving for a path must never demote the newer primary.
                 const string fr2 = "3333333333333333333333333333333333333333333333333333333333333333";
                 const string tl2 = "4444444444444444444444444444444444444444444444444444444444444444";
                 var q1 = EntityResolver.Resolve(dal, fr2, FacetKinds.ShaFrames, root, "prec/x.flac", "import:new", now);
@@ -2642,7 +2637,7 @@ namespace Truedat.Store
                 assert(q2.EntityId == q1.EntityId
                     && dal.HasFacet(q1.EntityId, FacetKinds.ShaFrames, fr2, out var pfr) && pfr
                     && dal.HasFacet(q1.EntityId, FacetKinds.ShaTaglibRegion, tl2, out var ptl) && !ptl,
-                    "#4a a taglib-region sha arriving for a path keyed by a frames sha is kept NON-primary; the frames sha stays primary");
+                    "a taglib-region sha arriving for a path keyed by a frames sha is kept NON-primary; the frames sha stays primary");
 
                 long loc1 = dal.UpsertLocation(r1.EntityId, root, "Tool/a.flac", "tool/a.flac", @"D:\Music\Tool\a.flac", "2026-01-01T00:00:00.0000000Z", now);
                 long loc2 = dal.UpsertLocation(r1.EntityId, root, "Tool/a.flac", "tool/a.flac", @"D:\Music\Tool\a.flac", "2026-02-02T00:00:00.0000000Z", now);
@@ -2770,7 +2765,7 @@ namespace Truedat.Store
                     // notMeasured is store-only by design (schema v7): it is never a catalog key.
                     foreach (var c in columns) if (!emitted.Contains(c) && !FieldPolicy.IsExcluded(c) && c != "lastModified" && c != "notMeasured") dead.Add(c);
                     assert(dead.Count == 0, "DRIFT: every content/copy column is an emitted catalog key" + (dead.Count == 0 ? "" : " — dead: " + string.Join(", ", dead)));
-                    // The mapper's own split must be the DDL's split (the C4 pin, both directions).
+                    // The mapper's own split must be the DDL's split (both directions).
                     var mapperContent = new HashSet<string>(TrackEntryMapper.ContentColumnNames, StringComparer.Ordinal);
                     var mapperCopy = new HashSet<string>(TrackEntryMapper.CopyColumnNames, StringComparer.Ordinal);
                     assert(mapperContent.SetEquals(contentCols), "mapper content columns == track_content DDL columns");
@@ -2780,7 +2775,7 @@ namespace Truedat.Store
                     assert(mapperContent.Contains("bpm") && mapperContent.Contains("mfcc") && mapperContent.Contains("audioStreamSha256") && mapperContent.Contains("bitUsage_effectiveBits") && mapperContent.Contains("hfEnergyRatio"),
                         "content = every Essentia descriptor, bitUsage, HF, the content hash itself");
 
-                    // Noise rule edge cases (review minor): zero, negatives, NaN, vectors.
+                    // Noise rule edge cases: zero, negatives, NaN, vectors.
                     int kb = TrackEntryMapper.ContentIndexOf("bpm"), km = TrackEntryMapper.ContentIndexOf("mfcc"), kk = TrackEntryMapper.ContentIndexOf("key");
                     assert(kb >= 0 && km >= 0 && kk >= 0, "ContentIndexOf finds content columns");
                     assert(TrackEntryMapper.ContentEqualWithinNoise(kb, 0.0, -0.0) && TrackEntryMapper.ContentEqualWithinNoise(kb, 0.0, 1e-9), "noise: 0 vs -0 and 0 vs 1e-9 are equal (absolute floor)");
@@ -2815,7 +2810,7 @@ namespace Truedat.Store
                     db.Exec($"INSERT INTO track_location(id, entity_id, root_id, rel_path, canonical_path, display_path, last_modified_utc, last_seen_utc, state) VALUES (12, 'e2', 1, 'c/two.mp3', 'c/two.mp3', 'D:\\Music\\c\\two.mp3', '{now}', '{now}', 'present');");
                     // e1 has two copies: the second differs by run-to-run NOISE on spectralCentroid (1793.4 vs 1793.7, 0.017%)
                     // and by a REAL disagreement on bpm (120 vs 135). e2 has one copy.
-                    db.Exec($"INSERT INTO track_feature(location_id, content_key, content_key_kind, updated_utc, artist, bpm, spectralCentroid, analysisDuration, smfmBpm, audioStreamSha256) VALUES (10, 'sha1', '{FacetKinds.ShaFrames}', '{now}', 'Tool', 120.0, 1793.4, 1.5, 118, 'sha1');");   // values at their declared precision (T04: the typed v3 column holds spectralCentroid at 1 dp)
+                    db.Exec($"INSERT INTO track_feature(location_id, content_key, content_key_kind, updated_utc, artist, bpm, spectralCentroid, analysisDuration, smfmBpm, audioStreamSha256) VALUES (10, 'sha1', '{FacetKinds.ShaFrames}', '{now}', 'Tool', 120.0, 1793.4, 1.5, 118, 'sha1');");   // values at their declared precision (the typed v3 column holds spectralCentroid at 1 dp)
                     db.Exec($"INSERT INTO track_feature(location_id, content_key, content_key_kind, updated_utc, artist, bpm, spectralCentroid, analysisDuration, smfmBpm, audioStreamSha256) VALUES (11, 'sha1', '{FacetKinds.ShaFrames}', '{now}', 'TOOL', 135.0, 1793.7, 2.5, NULL, 'sha1');");
                     db.Exec($"INSERT INTO track_feature(location_id, content_key, content_key_kind, updated_utc, artist, bpm, analysisDuration, audioStreamSha256) VALUES (12, 'sha2', '{FacetKinds.ShaFrames}', '{now}', 'Zep', 90.0, 3.0, 'sha2');");
                 }
@@ -2952,10 +2947,10 @@ namespace Truedat.Store
             return null;
         }
 
-        // ---------------------------------------------------------------- canonical precision (operator, 2026-10-12)
-        /// <summary>T03 (F7): one registry of field precision. (a) schema walk both ways — every numeric store column has an entry of the
-        /// matching shape and every entry names a column; (b) the pin — the parser's decimal-place literals as they stood when the
-        /// registry replaced them (change the registry and this list together, on purpose); (c) behaviour — the real parser rounds a
+        // ---------------------------------------------------------------- canonical precision
+        /// <summary>One registry of field precision. (a) schema walk both ways — every numeric store column has an entry of the
+        /// matching shape and every entry names a column; (b) the pin — the decimal places of every field, written out
+        /// (change the registry and this list together, on purpose); (c) behavior — the real parser rounds a
         /// value at the registry's dp, so the registry is read, not merely declared.</summary>
         static void TestFieldPrecision(Action<bool, string> assert)
         {
@@ -2968,7 +2963,7 @@ namespace Truedat.Store
                 {
                     "Real" => spec.Shape == FieldPrecision.Shape.Fixed,
                     "Int" => spec.Shape == FieldPrecision.Shape.Int,
-                    "VecF64" => spec.Shape == FieldPrecision.Shape.FixedVec || spec.Shape == FieldPrecision.Shape.SparseFixedVec,   // T04a: the sparse layout is a fixed-dp vector in memory
+                    "VecF64" => spec.Shape == FieldPrecision.Shape.FixedVec || spec.Shape == FieldPrecision.Shape.SparseFixedVec,   // The sparse layout is a fixed-dp vector in memory
                     "VecI32" => spec.Shape == FieldPrecision.Shape.IntVec,
                     _ => false
                 };
@@ -2979,7 +2974,7 @@ namespace Truedat.Store
             var extra = FieldPrecision.Names.Where(n => !cols.Contains(n)).ToList();
             assert(extra.Count == 0, $"FieldPrecision: every registry entry names a store column ({extra.Count} extra: {string.Join(", ", extra)})");
 
-            // (b) the pin — the literals as measured 2026-10-15 before T03 moved them: Opt/OptN defaults 4; dB/LU 2; Hz 1; tiny spectral 6;
+            // (b) the pin: Opt/OptN defaults 4; dB/LU 2; Hz 1; tiny spectral 6;
             // spectralDecrease 12; vectors 4; writer-side analysisDuration 1, smfmBpm 3; ints as ints.
             var pin = new (string Name, string Spec)[]
             {
@@ -3002,15 +2997,15 @@ namespace Truedat.Store
                 ("beatsIntervalMean","Fixed(4)"), ("beatsIntervalStdev","Fixed(4)"), ("beatsIntervalMin","Fixed(4)"), ("beatsIntervalMax","Fixed(4)"),
                 ("dissonanceStdev","Fixed(4)"), ("pitchSalienceStdev","Fixed(4)"), ("hpcpEntropyStdev","Fixed(4)"),
                 ("bitUsage_bottomBitActivity","Fixed(4)"), ("hfSpectralStructure_flatness","Fixed(4)"), ("hfSpectralStructure_imagingSymmetry","Fixed(4)"),
-                ("spectralFlatness","Fixed(4)"),   // derived field: effective precision is the derive step's 4, not the initializer's old 6 (review finding 4)
-                // 2026-11-29: a count of decimal places is right only for a number of known size. Beat energy (near 0.03), the chord-number
+                ("spectralFlatness","Fixed(4)"),   // derived field: effective precision is the derive step's 4
+                // A count of decimal places is right only for a number of known size. Beat energy (near 0.03), the chord-number
                 // rate (near 0.002) and the zero-crossing spread (near 0.01) keep six; the energies and the HF energy share keep nine.
                 ("zeroCrossingRate","Fixed(6)"), ("spectralRms","Fixed(6)"), ("beatsLoudness","Fixed(6)"), ("chordsNumberRate","Fixed(6)"), ("zeroCrossingRateStdev","Fixed(6)"),
                 ("spectralEnergy","Fixed(9)"), ("spectralEnergyLow","Fixed(9)"), ("spectralEnergyMidLow","Fixed(9)"), ("spectralEnergyMidHigh","Fixed(9)"),
                 ("spectralEnergyHigh","Fixed(9)"), ("spectralEnergyStdev","Fixed(9)"), ("hfEnergyRatio","Fixed(9)"),
                 ("spectralDecrease","Fixed(12)"),
                 ("mfcc","FixedVec(4)"), ("chordsHistogram","FixedVec(4)"), ("hpcp12","FixedVec(4)"), ("thpcp12","FixedVec(4)"), ("mfccStdev","FixedVec(4)"),
-                ("spectralContrastCoeffs","FixedVec(4)"), ("spectralContrastValleys","FixedVec(4)"), ("beatsLoudnessBandRatio","FixedVec(4)"), ("bpmHistogram","SparseFixedVec(4)"), ("gfcc","FixedVec(4)"),   // T04a: sparse storage, same 4 dp
+                ("spectralContrastCoeffs","FixedVec(4)"), ("spectralContrastValleys","FixedVec(4)"), ("beatsLoudnessBandRatio","FixedVec(4)"), ("bpmHistogram","SparseFixedVec(4)"), ("gfcc","FixedVec(4)"),   // Sparse storage, same 4 dp
                 ("smfmScores","IntVec"),
             };
             int pinFail = 0; string firstPinFail = "";
@@ -3021,17 +3016,17 @@ namespace Truedat.Store
             }
             assert(pinFail == 0, $"FieldPrecision pin: every pinned field has its pinned precision ({pinFail} differ; first: {firstPinFail})");
             assert(pin.Length == FieldPrecision.Count, $"FieldPrecision pin covers the whole registry ({pin.Length} pinned, {FieldPrecision.Count} entries)");
-            // Shared call sites (review finding 5): WriteKeyVote renders all three profiles with the edma entry and FoldHpcp36To12 serves
+            // Shared call sites: WriteKeyVote renders all three profiles with the edma entry and FoldHpcp36To12 serves
             // thpcp12 with the hpcp12 entry, so those entries must stay equal or the sharing silently stops being true.
             assert(FieldPrecision.Dp("keyVotes_krumhansl_strength") == FieldPrecision.Dp("keyVotes_edma_strength") && FieldPrecision.Dp("keyVotes_temperley_strength") == FieldPrecision.Dp("keyVotes_edma_strength"),
                 "FieldPrecision: the three key-vote strengths share one precision (the writer renders them through one entry)");
             assert(FieldPrecision.Dp("hpcp12") == FieldPrecision.Dp("thpcp12"), "FieldPrecision: hpcp12 and thpcp12 share one precision (one fold serves both)");
-            // T04: the STORE precision equals the writer's for every parser field; only the two unrounded writer-side fields hold more.
+            // The STORE precision equals the writer's for every parser field; only the two unrounded writer-side fields hold more.
             int storeWider = 0; string widerNames = "";
             foreach (var n in FieldPrecision.Names) { FieldPrecision.TryGet(n, out var sp); if (sp.StoreDp != sp.Dp) { storeWider++; widerNames += n + " "; } }
             assert(storeWider == 2 && FieldPrecision.StoreDp("analysisDuration") == 6 && FieldPrecision.Dp("analysisDuration") == 1 && FieldPrecision.StoreDp("smfmBpm") == 6 && FieldPrecision.Dp("smfmBpm") == 3,
                 $"FieldPrecision: exactly analysisDuration (1 -> 6) and smfmBpm (3 -> 6) hold more places in the store than the writer renders ({storeWider}: {widerNames.Trim()})");
-            // Typo guard (review finding 2): Opt resolves the field name BEFORE the null test, so parsing an EMPTY document touches every
+            // Typo guard: Opt resolves the field name BEFORE the null test, so parsing an EMPTY document touches every
             // OptN key — a mistyped name throws here instead of on the first real track that carries the field.
             TrackFeatures? empty = null; string emptyErr = "";
             try { empty = Program.ParseEssentiaOutput("{}"); } catch (Exception ex) { emptyErr = ex.Message; }
@@ -3056,9 +3051,9 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>T03 review finding 3: wiring proof for EVERY routed site, not one. A rich extractor document gives every parser-read
+        /// <summary>Wiring proof for EVERY routed site, not one. A rich extractor document gives every parser-read
         /// field a long-fraction value; the expectation is Math.Round(raw, dp) with dp taken from the test's own pin table, never from
-        /// FieldPrecision — so a call site reverted to a literal that differs from the registry fails here by field name. The writer
+        /// FieldPrecision — so a call site holding a literal that differs from the registry fails here by field name. The writer
         /// half renders a TrackEntry of long fractions through the real catalog writer and checks every writer-side rounding site the
         /// same way.</summary>
         static void TestFieldPrecisionWiring(Action<bool, string> assert)
@@ -3213,7 +3208,7 @@ namespace Truedat.Store
         }
 
         /// <summary>A stored content value as the mapper reads it back (v3 decode) and formats it — the way tests must read a numeric
-        /// column now that the SQL column holds a scaled integer, never raw SELECT text.</summary>
+        /// column, because the SQL column holds a scaled integer, never raw SELECT text.</summary>
         static string StoredText(OpenStore os, string displayPath, string column)
         {
             var entity = os.Db.ExecScalar("SELECT c.entity_id FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path = '" + displayPath.Replace("'", "''") + "';");
@@ -3225,9 +3220,9 @@ namespace Truedat.Store
         }
         static string Canon1(double v) => Math.Round(v, 1).ToString("R", System.Globalization.CultureInfo.InvariantCulture);   // bpm's declared precision
 
-        /// <summary>T04 (A02): schema v3 — fixed-dp fields as scaled INTEGER, fixed-dp vectors as int32 blobs, the histogram sparse, no
-        /// six-figure rounding anywhere on the store path; and T04b — a v2 store migrates forward on open, backup first, every value
-        /// preserved exactly (V15), columns typed afterwards.</summary>
+        /// <summary>Schema v3 — fixed-dp fields as scaled INTEGER, fixed-dp vectors as int32 blobs, the histogram sparse, no
+        /// six-figure rounding anywhere on the store path; and a v2 store migrates forward on open, backup first, every value
+        /// preserved exactly, columns typed afterwards.</summary>
         static void TestSchemaV3(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "v3-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -3238,12 +3233,12 @@ namespace Truedat.Store
                 var store = Path.Combine(dir, "truedat.db");
                 var entries = FixtureEntries(@"D:\Music");
                 var f = entries[@"D:\Music\Tool\a.flac"].Features!;
-                f.SpectralSpread = 22500000.1234;                 // wide-range 4 dp (MB3 maximum 2.25e7): 2.25e11 scaled, needs int64
+                f.SpectralSpread = 22500000.1234;                 // wide-range 4 dp: 2.25e11 scaled, needs int64
                 f.MelKurtosis = 1200000000.5678;                  // 1.2e9 at 4 dp
                 f.SpectralDecrease = -0.00000007;                 // 7e-8 at 12 dp -> -70000 scaled
                 f.Danceability = 0;                               // zero
                 f.DynamicRange = null;                            // null stays null
-                f.SpectralRms = 0.022454000000000002;     // the 1-ulp case (C6a): net48 renders this double as 17 digits; it IS the double nearest 0.022454
+                f.SpectralRms = 0.022454000000000002;     // the 1-ulp case: net48 renders this double as 17 digits; it IS the double nearest 0.022454
                 var hist = new double[250]; hist[10] = 0.1234; hist[120] = 0.5; hist[249] = 0.0001; f.BpmHistogram = hist;
                 f.Mfcc = new double[13]; for (int i = 0; i < 13; i++) f.Mfcc[i] = -800.1234 + i;
                 ScanSink.Record(@"D:\Music\Tool\a.flac", entries[@"D:\Music\Tool\a.flac"]);
@@ -3252,8 +3247,8 @@ namespace Truedat.Store
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                 {
                     assert(SchemaMigrator.ReadVersion(os.Db) == 8, $"a fresh store is schema v8 — v3 types, the v4 edge and verdict tables, the v5 marker column, the v6 decimal places, the v7 lengths, the v8 compact tag tables ({SchemaMigrator.ReadVersion(os.Db)})");
-                    // TDA F10 (keeper's real MB3 migration: the transient WAL reached 101.5 MB on a 139.9 MB store, beside a 103.2 MB backup): the
-                    // free-space check must cover the backup AND a WAL about the store's size, plus margin — not the backup alone.
+                    // The transient WAL of a migration can grow to about the store's size, so the free-space check must cover the
+                    // backup AND that WAL, plus margin — not the backup alone.
                     long gb = 1L << 30;
                     assert(SchemaMigrator.SpaceNeededForMigration(gb) == 2 * gb + gb / 10 && SchemaMigrator.SpaceNeededForMigration(0) == 0,
                         $"migration space check = backup + WAL (~ the store each) + 10 % ({SchemaMigrator.SpaceNeededForMigration(gb)} for 1 GiB)");
@@ -3262,16 +3257,16 @@ namespace Truedat.Store
                         $"fixed-dp fields are stored as scaled INTEGER (bpm {T("bpm")}, spread {T("spectralSpread")}, melKurtosis {T("melKurtosis")}, decrease {T("spectralDecrease")}, zero {T("danceability")}, null {T("dynamicRange")})");
                     assert(os.Db.ExecScalar("SELECT spectralDecrease FROM track_content;") == "-70000" && os.Db.ExecScalar("SELECT danceability FROM track_content;") == "0" && os.Db.ExecScalar("SELECT spectralSpread FROM track_content;") == "225000001234",
                         $"the stored integer is the decimal × 10^dp (decrease {os.Db.ExecScalar("SELECT spectralDecrease FROM track_content;")}, zero {os.Db.ExecScalar("SELECT danceability FROM track_content;")}, spread {os.Db.ExecScalar("SELECT spectralSpread FROM track_content;")})");
-                    assert(T("mfcc") == "blob" && os.Db.ExecScalar("SELECT length(mfcc) FROM track_content;") == "52", $"fixed-dp vectors are int32 ×10^dp blobs (mfcc {T("mfcc")}, {os.Db.ExecScalar("SELECT length(mfcc) FROM track_content;")} bytes; was 104 as float64)");
+                    assert(T("mfcc") == "blob" && os.Db.ExecScalar("SELECT length(mfcc) FROM track_content;") == "52", $"fixed-dp vectors are int32 ×10^dp blobs (mfcc {T("mfcc")}, {os.Db.ExecScalar("SELECT length(mfcc) FROM track_content;")} bytes)");
                     var histLen = int.Parse(os.Db.ExecScalar("SELECT length(bpmHistogram) FROM track_content;") ?? "0");
-                    assert(T("bpmHistogram") == "blob" && histLen == 4 + 3 * 6, $"bpmHistogram is sparse and self-describing: u16 length + u16 count + 3 × (u16 bin, i32 value) = 22 bytes for three non-zeros ({histLen} bytes; was 2,000)");
+                    assert(T("bpmHistogram") == "blob" && histLen == 4 + 3 * 6, $"bpmHistogram is sparse and self-describing: u16 length + u16 count + 3 × (u16 bin, i32 value) = 22 bytes for three non-zeros ({histLen} bytes)");
                     var entity = os.Db.ExecScalar("SELECT entity_id FROM track_content;")!;
                     var back = os.Dal.ReadContent(entity)!;
                     object? V(string n) => back.Values[TrackEntryMapper.ContentIndexOf(n)];
                     assert(V("spectralSpread") is double ss && ss == 22500000.1234 && V("melKurtosis") is double mk && mk == 1200000000.5678 && V("spectralDecrease") is double sd && sd == -0.00000007
                         && V("danceability") is double dz && dz == 0 && V("dynamicRange") == null,
-                        $"read-back is EXACT, no six-figure rounding: spread {V("spectralSpread")} (was 22500000 under Sig6), melKurtosis {V("melKurtosis")}, decrease {V("spectralDecrease"):R}, zero {V("danceability")}, null {(V("dynamicRange") == null ? "null" : V("dynamicRange"))}");
-                    // THE 1-ULP CASE, measured on .NET Framework 4.8 x64 (2026-10-15): the literal 0.022454000000000002 IS the double nearest
+                        $"read-back is EXACT, no six-figure rounding: spread {V("spectralSpread")}, melKurtosis {V("melKurtosis")}, decrease {V("spectralDecrease"):R}, zero {V("danceability")}, null {(V("dynamicRange") == null ? "null" : V("dynamicRange"))}");
+                    // THE 1-ULP CASE, measured on .NET Framework 4.8 x64: the literal 0.022454000000000002 IS the double nearest
                     // 0.022454 (its "R" text is "0.022454"); Math.Round(it, 6) returns the double ONE ULP BELOW ("0.022453999999999998"), and so
                     // does 22454.0 / 1e6. The parser's output for this family is therefore the lower neighbour, the scan writes that double, and
                     // the store must reproduce IT — not the shortest-text decimal — for the catalog bytes to round-trip. FromScaled is defined
@@ -3286,7 +3281,7 @@ namespace Truedat.Store
                     assert(histOk && mfccOk, $"the sparse histogram reconstructs all 250 bins exactly and the int32 vector reads back exactly (hist {(hb == null ? "null" : hb.Length.ToString())}, mfcc {(mb == null ? "null" : mb.Length.ToString())})");
                 }
 
-                // ---- (b) migration: a v2 store with rows in the v2 representation migrates on open — backup first, values exact (V15), columns typed
+                // ---- (b) migration: a v2 store with rows in the v2 representation migrates on open — backup first, values exact, columns typed
                 var v2dir = Path.Combine(dir, "v2"); Directory.CreateDirectory(v2dir);
                 var v2store = Path.Combine(v2dir, "truedat.db");
                 var row = TrackEntryMapper.ToRow(entries[@"D:\Music\Tool\a.flac"]);
@@ -3312,13 +3307,13 @@ namespace Truedat.Store
                     int diff = 0; string firstDiff = "";
                     // A v2 store holds the columns of its time; one added by a later schema is not in it and reads back empty.
                     for (int k = TrackEntryMapper.LegacyContentColumnCount; k < TrackEntryMapper.ContentColumnCount; k++)
-                        assert(back?.Values[k] == null, $"V15: a column newer than the v2 store ({TrackEntryMapper.ContentColumnName(k)}) is empty after the migration, not invented");
-                    assert(TrackEntryMapper.LegacyContentIsPrefix, "V15: the columns an old store had come first, so a value's position means the same to the old migration steps");
+                        assert(back?.Values[k] == null, $"a column newer than the v2 store ({TrackEntryMapper.ContentColumnName(k)}) is empty after the migration, not invented");
+                    assert(TrackEntryMapper.LegacyContentIsPrefix, "the columns an old store had come first, so a value's position means the same to the old migration steps");
                     for (int k = 0; k < TrackEntryMapper.LegacyContentColumnCount; k++)
                         if (!TrackEntryMapper.ContentEqualExact(k, TrackEntryMapper.ContentValue(row, k), back?.Values[k])) { diff++; if (firstDiff == "") firstDiff = $"{TrackEntryMapper.ContentColumnName(k)}: {TrackEntryMapper.FormatContent(k, TrackEntryMapper.ContentValue(row, k))} -> {TrackEntryMapper.FormatContent(k, back?.Values[k])}"; }
                     var copyBack = os.Dal.ReadCopyValues(7);
                     var copyDiff = copyBack == null ? "copy row missing" : TrackEntryMapper.FirstCopyDifference(copyBack, row);
-                    assert(back != null && diff == 0 && copyDiff == null, $"V15: every v2 value lands in its typed column EXACTLY ({diff} content differences{(firstDiff == "" ? "" : "; first: " + firstDiff)}; copy: {copyDiff ?? "equal"})");
+                    assert(back != null && diff == 0 && copyDiff == null, $"every v2 value lands in its typed column EXACTLY ({diff} content differences{(firstDiff == "" ? "" : "; first: " + firstDiff)}; copy: {copyDiff ?? "equal"})");
                     assert(os.Db.ExecScalar("SELECT count(*) FROM sqlite_master WHERE type='index' AND name='ix_content_key';") == "1", "the content-key index exists on the migrated table");
                 }
                 var backups = Directory.GetFiles(v2dir, "truedat.db.bak.v2.*");
@@ -3332,7 +3327,7 @@ namespace Truedat.Store
                 assert(SchemaV3Migration.LastCanonicalisationNote == null && SchemaV3Migration.LastRefusedValues == 0,
                     $"a v2 store whose values were already at their declared precision is migrated with NOTHING canonicalised ({SchemaV3Migration.LastCanonicalisationNote ?? "none"})");
 
-                // ---- (c) keeper (T04 preservation gate): a REAL v2 value with more digits than the writer renders — a scan's raw elapsed
+                // ---- (c) a REAL v2 value with more digits than the writer renders — a scan's raw elapsed
                 // seconds 1.23456 in analysisDuration (writer 1 dp), a tag's float32 97.65432 in smfmBpm (writer 3 dp) — SURVIVES the
                 // migration exactly, because the store holds those two fields at six places (FieldPrecision StoreDp). The fixture is
                 // written in the raw v2 representation (BindLegacyV2), never through ToRow, so nothing pre-rounds it.
@@ -3357,7 +3352,7 @@ namespace Truedat.Store
                     var copyBack = os.Dal.ReadCopyValues(8)!;
                     var ad = copyBack[TrackEntryMapper.CopyIndexOf("analysisDuration")]; var sb = copyBack[TrackEntryMapper.CopyIndexOf("smfmBpm")];
                     assert(SchemaMigrator.ReadVersion(os.Db) == StoreSchema.CurrentVersion && ad is double d1 && d1 == 1.23456 && sb is double d2 && d2 == 97.65432 && SchemaV3Migration.LastCanonicalisationNote == null,
-                        $"V15: the un-rounded v2 values SURVIVE the migration exactly (analysisDuration {ad}, smfmBpm {sb}; stored as {os.Db.ExecScalar("SELECT analysisDuration FROM track_copy;")} / {os.Db.ExecScalar("SELECT smfmBpm FROM track_copy;")} at six places; note {SchemaV3Migration.LastCanonicalisationNote ?? "none"})");
+                        $"the un-rounded v2 values SURVIVE the migration exactly (analysisDuration {ad}, smfmBpm {sb}; stored as {os.Db.ExecScalar("SELECT analysisDuration FROM track_copy;")} / {os.Db.ExecScalar("SELECT smfmBpm FROM track_copy;")} at six places; note {SchemaV3Migration.LastCanonicalisationNote ?? "none"})");
                     // and the writer still renders them at ITS precision, so the catalog bytes are unchanged by the finer store
                     var wEntry = new TrackEntry { AnalysisDurationSecs = 1.23456, LastModified = DateTime.UtcNow, Features = new TrackFeatures { Bpm = 120, Key = "C", Mode = "major", Mfcc = new double[13], SmfmBpm = 97.65432, SmfmScores = new[] { 1 }, SmfmChannel = 0 } };
                     string wj;
@@ -3386,7 +3381,7 @@ namespace Truedat.Store
                         $"a value the typed column cannot hold makes the migration REFUSE: still v2, float64 blob intact, message names the column (refused {refused}: {refusal}; v{SchemaMigrator.ReadVersion(db)})");
                 assert(Directory.GetFiles(v2ddir, "truedat.db.bak.v2.*").Length == 1, "the pre-migration backup is still there after a refusal");
 
-                // ---- (e) review finding 1: the gate must test REPRESENTABILITY at the store's scale, not double equality. A real v2
+                // ---- (e) the gate must test REPRESENTABILITY at the store's scale, not double equality. A real v2
                 // value is a shortest-text double (Sig6 -> decimal -> double): double.Parse("0.022454") is the double nearest 0.022454,
                 // and Math.Round(it, 6) is one ulp BELOW it — so `Canon(d) != d` would refuse a genuine store. The decimal 0.022454 IS
                 // representable (22454 at scale 1e6); the migration must proceed and the read-back must be the parser's form.
@@ -3417,7 +3412,7 @@ namespace Truedat.Store
                 catch (StoreException ex) { refusedE = true; refusalE = ex.Message; }
                 assert(!refusedE, $"the gate does NOT refuse a real v2 store whose values are shortest-text doubles of representable decimals ({refusalE})");
 
-                // ---- (f) review finding 2 (negative zero), MEASURED: the catalog writer's zero branch is sign-blind (-0.0 == 0.0), so a
+                // ---- (f) negative zero, MEASURED: the catalog writer's zero branch is sign-blind (-0.0 == 0.0), so a
                 // Math.Round(-tiny, dp) that lands on -0.0 is written "0" — the catalog never carries "-0", and the store's unsigned
                 // integer 0 exports the same bytes. Pinned here so the claim stays measured, not assumed.
                 var zcat = Path.Combine(dir, "zero-mbxmoods.json"); var zstore = Path.Combine(dir, "zero", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(zstore)!);
@@ -3431,7 +3426,7 @@ namespace Truedat.Store
                 assert(zr.Entries == zentries.Count && zrt.Equal && zrt.Different == 0,
                     $"a -0.0 feature round-trips through the store as EQUAL ({zrt.Same} same, {zrt.Different} different; first {zrt.FirstDifferentPath})");
 
-                // ---- (g) review finding 3: an out-of-range vector element (int32 ×10^4 holds ±214,748) fails THAT entry, recorded as a
+                // ---- (g) an out-of-range vector element (int32 ×10^4 holds ±214,748) fails THAT entry, recorded as a
                 // failed run; the rest of the batch is written and a re-run is not poisoned.
                 // Baseline first: the fixture has its own undescribed entries, so "everything else written" is measured, not assumed.
                 var bstore = Path.Combine(dir, "overflow-base", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(bstore)!);
@@ -3448,7 +3443,7 @@ namespace Truedat.Store
                     assert(brr.Ok && orr.Ok && orr.Failures == brr.Failures + 1 && os.Db.ExecScalar("SELECT count(*) FROM track_content;") == (int.Parse(baseline) - 1).ToString() && os.Db.ExecScalar("SELECT count(*) FROM run WHERE outcome = 'failed' AND error_text LIKE '%mfcc%';") == "1",
                         $"an unrepresentable vector element fails only its entry (ok {orr.Ok}, failures {orr.Failures} vs baseline {brr.Failures}, {os.Db.ExecScalar("SELECT count(*) FROM track_content;")} descriptions vs baseline {baseline}, failed run naming the column: {os.Db.ExecScalar("SELECT count(*) FROM run WHERE outcome = 'failed' AND error_text LIKE '%mfcc%';")})");
 
-                // ---- (h) review finding 4: a corrupt blob is refused loudly, never decoded into a plausible wrong vector.
+                // ---- (h) a corrupt blob is refused loudly, never decoded into a plausible wrong vector.
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                 {
                     os.Db.Exec("UPDATE track_content SET bpmHistogram = X'FA000300';");   // length 250, count 3, no pairs
@@ -3461,7 +3456,7 @@ namespace Truedat.Store
                     assert(threwH && msgH.Contains("mfcc"), $"an int32 blob of the wrong length throws a StoreException naming the column ({threwH}: {msgH})");
                 }
 
-                // ---- (i) the 1-ulp family re-scans as Unchanged (T01 exact comparison is a fixed point of bind -> read).
+                // ---- (i) the 1-ulp family re-scans as Unchanged (the exact comparison is a fixed point of bind -> read).
                 var ustore = Path.Combine(dir, "ulp", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(ustore)!);
                 var uentries = FixtureEntries(@"D:\Music");
                 uentries[@"D:\Music\Tool\a.flac"].Features!.SpectralRms = double.Parse("0.022454", System.Globalization.CultureInfo.InvariantCulture);
@@ -3471,7 +3466,7 @@ namespace Truedat.Store
                 var u2 = ScanSink.Flush(ustore, "output-x64.4", uentries.Keys);
                 assert(u1.Ok && u2.Ok && u2.Unchanged == 1 && u2.Remeasured == 0, $"a re-scan of a 1-ulp-family value is Unchanged, not a perpetual remeasure ({u2.Unchanged} unchanged, {u2.Remeasured} remeasured)");
 
-                // ---- (j) keeper partial-entry defect (executed on Release): a COPY value the store cannot hold, arriving AFTER a changed
+                // ---- (j) a COPY value the store cannot hold, arriving AFTER a changed
                 // content value, must not leave the new content committed with the old copy, an ok run and Ok=true. Every representation
                 // is validated BEFORE any entry mutation: the entry fails whole, as one recorded failed run, and nothing of it changes.
                 var pstore = Path.Combine(dir, "partial", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(pstore)!);
@@ -3494,8 +3489,8 @@ namespace Truedat.Store
                         && os.Db.ExecScalar("SELECT count(*) FROM run WHERE outcome = 'failed' AND error_text LIKE '%smfmBpm%';") == "1",
                         $"a rejected copy value after changed content leaves NOTHING of the entry changed: bpm {StoredText(os, @"D:\Music\Tool\a.flac", "bpm")} (120), smfmBpm {os.Db.ExecScalar("SELECT smfmBpm FROM track_copy;")} (100000000), ok runs {os.Db.ExecScalar("SELECT count(*) FROM run WHERE outcome = 'ok';")} (was {okRunsBefore}), content run {os.Db.ExecScalar("SELECT run_id FROM track_content;")} (was {contentRunBefore}), failed run naming smfmBpm {os.Db.ExecScalar("SELECT count(*) FROM run WHERE outcome = 'failed' AND error_text LIKE '%smfmBpm%';")}; flush ok {p2.Ok}, failures {p2.Failures}, remeasured {p2.Remeasured}");
 
-                // ---- (k) keeper's second repro: a StoreException AFTER a write (an artifact refusal on a bad producer build) must NOT be
-                // swallowed by the per-entry catch — the whole batch rolls back as before, and nothing of the entry (content, run) survives.
+                // ---- (k) a StoreException AFTER a write (an artifact refusal on a bad producer build) must NOT be
+                // swallowed by the per-entry catch — the whole batch rolls back, and nothing of the entry (content, run) survives.
                 var pe3 = FixtureEntries(@"D:\Music")[@"D:\Music\Tool\a.flac"]; pe3.Features!.Bpm = 150; pe3.Features.SmfmBpm = 100; pe3.Features.SmfmScores = new[] { 1, 2 }; pe3.Features.SmfmChannel = 0;
                 // Order matters: the stash only exists under a StoreDirectory, and Record ties a stash to the entry only when it is
                 // already there under the analysed path — stash first, then Record(path, entry, analysedPath).
@@ -3532,9 +3527,9 @@ namespace Truedat.Store
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>T04: the store path's one number rule is now the field's DECLARED precision (FieldPrecision), applied by ToRow; six
-        /// significant figures (the former CanonicalPrecision, DBA finding F1) is gone from the store path and from the exporter, so the
-        /// store reproduces the parsed decimal exactly and the export writes the same bytes the scan writer would.</summary>
+        /// <summary>The store path's one number rule is the field's DECLARED precision (FieldPrecision), applied by ToRow. Neither
+        /// the store path nor the exporter rounds to significant figures, so the store reproduces the parsed decimal exactly and
+        /// the export writes the same bytes the scan writer would.</summary>
         static void TestStorePrecision(Action<bool, string> assert)
         {
             var e = FixtureEntries(@"D:\Music")[@"D:\Music\Tool\a.flac"];
@@ -3628,9 +3623,8 @@ namespace Truedat.Store
 
         // ---------------------------------------------------------------- close checkpoint
         /// <summary>The hub opens the store read-only and a read-only connection can never checkpoint, so whatever truedat's closing
-        /// checkpoint leaves in the -wal stays there until truedat's next run (operator 2026-10-26: "i do find them often when hub is
-        /// not running"). An empty -wal is harmless; one holding pages means a copy of the .db alone is incomplete — so the close must
-        /// know which it left, and say so.</summary>
+        /// checkpoint leaves in the -wal stays there until truedat's next run. An empty -wal is harmless; one holding pages means a
+        /// copy of the .db alone is incomplete — so the close must know which it left, and say so.</summary>
         static void TestCloseCheckpoint(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "ckpt-" + Guid.NewGuid().ToString("N").Substring(0, 8));

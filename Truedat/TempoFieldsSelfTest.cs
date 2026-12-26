@@ -9,7 +9,7 @@ namespace Truedat
     /// <summary>
     /// <c>tempo</c> and <c>tempoAgreement</c>: TempoCNN's tempo (extractor output-x64.9 and later, keys
     /// <c>rhythm.bpm_tempocnn</c> / <c>rhythm.bpm_tempocnn_agreement</c>) kept BESIDE <c>bpm</c>, which stays the beat
-    /// tracker's value (operator, 2026-12-08: "make the new one a new field"). Absent means not measured: an older
+    /// tracker's value. Absent means not measured: an older
     /// extractor, a track under one TempoCNN patch (about 12 s), or no patch with any signal — never 0. The two fields go
     /// everywhere a value goes: the parser, the catalog, a cache hit, the store and the sidecar (v4, the hub boots from it).
     /// </summary>
@@ -25,9 +25,9 @@ namespace Truedat
             Relatives(assert);
         }
 
-        // The tempo's octave relatives (2026-12-09): what TempoCNN found at half and at double the reported tempo, each with the
+        // The tempo's octave relatives: what TempoCNN found at half and at double the reported tempo, each with the
         // evidence it holds against the tempo's own. The network is often right about the pulse and an octave out, and no rule
-        // over its output picks the octave (measured), so nothing is chosen: the facts are kept for a reader to compare across
+        // over its output picks the octave, so nothing is chosen: the facts are kept for a reader to compare across
         // the octave with. A pair is present together or not at all - absent when the extractor wrote none (an earlier build,
         // or the relative is off the 30-285 scale). They go where a value goes except the sidecar, which nothing reads them from.
         static TrackEntry WithRelatives(char sha)
@@ -133,8 +133,8 @@ namespace Truedat
             try
             {
                 Program._refreshChroma = true;
-                // An earlier binary of the same extractor build wrote the tempo without its half and double, under the same marker
-                // (review 2026-12-09): the marker alone took such a track for current. A tempo always has at least one of the two
+                // An earlier binary of the same extractor build wrote the tempo without its half and double, under the same marker,
+                // so the marker alone would take such a track for current. A tempo always has at least one of the two
                 // (the half is left out at 57 BPM and under, the double at 149 and over), so "a tempo and neither" is such a track.
                 Program._chromaFoldReachable = 5; Program._relativesReachable = true;
                 var noRelatives = new TrackFeatures { DynamicRange = 8, LoudnessMomentary = -14, ChromaFold = 5, Tempo = 120, TempoAgreement = 1 };

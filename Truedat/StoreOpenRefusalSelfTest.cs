@@ -30,10 +30,10 @@ namespace Truedat
         }
 
         // A view whose text changed in the current schema's script since a store was made. Every view is made with CREATE VIEW IF
-        // NOT EXISTS, which leaves an existing view as it is, so the store kept the older text for good: a reader asking for a
-        // column the view gained got "no such column" from a store at the right schema number (reader review 2026-12-08). A view
-        // holds no rows, so a store opened for writing has each such view dropped and made again from the script. Nothing the
-        // store holds changes: no copy is made, no line is printed, and no rescan is asked for.
+        // NOT EXISTS, which leaves an existing view as it is, so the store would keep the older text for good, and a reader asking
+        // for a column the view gained would get "no such column" from a store at the right schema number. A view holds no rows, so
+        // a store opened for writing has each such view dropped and made again from the script. Nothing the store holds changes: no
+        // copy is made, no line is printed, and no rescan is asked for.
         static void TestChangedViewReplaced(Action<bool, string> assert)
         {
             var dir = NewDir();
@@ -93,14 +93,14 @@ namespace Truedat
             }
         }
 
-        // Any SQLite error while a scan loads its store is a refusal, not an unhandled error. The earlier-preview case above is
-        // one shape with its own sentence; this is every other one (a table gone, a damaged page, a store another program left
-        // half written): the scan stops with one sentence naming the store and what SQLite said, and an ordinary exit code.
-        // Field report 2026-12-08: a build without the column check ended a library scan in an unhandled "no such column".
+        // Any SQLite error while a scan loads its store is a refusal, not an unhandled error. The case above, a store an earlier
+        // build made, is one shape with its own sentence; this is every other one (a table gone, a damaged page, a store another
+        // program left half written): the scan stops with one sentence naming the store and what SQLite said, and an ordinary exit
+        // code.
         static void TestStoreReadErrorIsRefusal(Action<bool, string> assert)
         {
             // Each table is removed from its own seeded store (one root, one track), so the failure falls wherever that table is
-            // first read: at open for some, in the load of the entries for others (track_location is the shape of the field report),
+            // first read: at open for some, in the load of the entries for others (track_location is one),
             // not at all for the last three. None may leave the scan as an exception, and a table the load reads refuses it.
             var thrown = new List<string>(); var notRefused = new List<string>(); var unnamed = new List<string>(); var untargeted = new List<string>();
             foreach (var table in new[] { "library_root", "track_location", "track_copy", "track_content", "file_entity", "identity_facet", "run" })
@@ -150,7 +150,7 @@ namespace Truedat
         }
 
         // An error nothing handles ends the run with the CLR's own text on the console, which scrolls away or closes with the
-        // window (operator 2026-12-08: "its kind of lost at the console"). Its message, stack, build and command line are also
+        // window. Its message, stack, build and command line are also
         // written to truedat.log beside the catalog, added to what the file holds.
         static void TestCrashReport(Action<bool, string> assert)
         {
@@ -187,13 +187,12 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // A store made by an earlier build of the CURRENT schema lacks the columns added to that schema's script since (tempo and
-        // tempoAgreement on 2026-12-08, the four tempo relatives on 2026-12-09): the migrator runs no script on a store already
-        // at its version. Operator 2026-12-09: "it should treat it as optional like no edges, no worse than before but once
-        // rescanned or migrated then its better" - so the store is not refused. The columns the script declares with ADD COLUMN
-        // are added, empty, when the store opens; everything in it is as it was, and a track gains the new values when it is
-        // analyzed again. Adding an empty column rewrites no row, so no backup is made. A column no ADD COLUMN line declares
-        // cannot be added, and such a store is still refused with the way to rebuild it.
+        // A store made by an earlier build of the CURRENT schema lacks the columns added to that schema's script since (tempo,
+        // tempoAgreement and the four tempo relatives): the migrator runs no script on a store already at its version. Such a store
+        // is not refused. The columns the script declares with ADD COLUMN are added, empty, when the store opens; everything in it
+        // is as it was, and a track gains the new values when it is analyzed again. Adding an empty column rewrites no row, so no
+        // backup is made. A column no ADD COLUMN line declares cannot be added, and such a store is still refused with the way to
+        // rebuild it.
         static void TestPreviewStoreCompleted(Action<bool, string> assert)
         {
             var dir = NewDir();
@@ -215,7 +214,7 @@ namespace Truedat
                 ImportCommand.ExecuteEntries(store, One(), @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
                 // ... and the per-copy columns the same script adds (when the tags were read, the change number), with the index and
                 // views built on them: the mapper never lists those three, so a check of the mapper's columns alone misses them and
-                // the store fails later on the first statement that names one (review 2026-12-09).
+                // the store fails later on the first statement that names one.
                 var copyLater = new[] { "tags_read_utc", "tags_read_run_id", "change_seq" };
                 using (var db = SqliteDb.Open(store, false))
                 {
@@ -259,7 +258,7 @@ namespace Truedat
                 var after = StoreScan.LoadAuthoritative(store, Path.Combine(dir, Program.MoodsFileName), new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
                 assert(!after.Refused && !after.RescanPending, "store-open: once a whole scan has cleared the mark, the next load does not ask again");
 
-                // The mark is lifted when nothing from before the upgrade is left, and only then (review 2026-12-09): not when a
+                // The mark is lifted when nothing from before the upgrade is left, and only then: not when a
                 // folder of the library has been scanned, and not when a scan ended with tracks that failed. So it is decided from
                 // the catalog a scan has just loaded, never from how a scan ended.
                 bool refreshWas = Program._refreshChroma, forcedWas = Program._rescanForced;
@@ -290,7 +289,7 @@ namespace Truedat
                     assert(string.IsNullOrEmpty(Mark()), $"store-open: and the mark is lifted then ({Mark()})");
 
                     // A scan that loaded one part of the library (the catalog of one mirror root) and finds nothing left in it says
-                    // nothing about the rest: the mark stays for the scans of the whole library (review 2026-12-09).
+                    // nothing about the rest: the mark stays for the scans of the whole library.
                     Pend();
                     w = new StringWriter(); Program._refreshChroma = false; Program._rescanForced = false;
                     Program.NoteRescanPending(true, new[] { E(5, 120, 60), E(5) }, w, store, wholeLibrary: false);

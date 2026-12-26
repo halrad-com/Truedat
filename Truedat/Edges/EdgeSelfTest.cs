@@ -4,46 +4,46 @@ using System.Linq;
 
 namespace Truedat.Edges
 {
-    /// <summary>Self-tests for the edges producer (S2 C4). Called from Program.RunSelfTest.</summary>
+    /// <summary>Self-tests for the edges producer. Called from Program.RunSelfTest.</summary>
     internal static class EdgeSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Edges self-test (S2 C4: per-edge key estimator ported from the extractor's Key algorithm)");
+            Console.WriteLine("Edges self-test (per-edge key estimator ported from the extractor's Key algorithm)");
             try { TestEdgeKey(assert); }
             catch (Exception ex) { assert(false, $"EdgeKey: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C4: ESPB binary frames reader, from essentia-build/FRAMES-BINARY-FORMAT.md)");
+            Console.WriteLine("Edges self-test (ESPB binary frames reader, from essentia-build/FRAMES-BINARY-FORMAT.md)");
             try { TestEspb(assert); }
             catch (Exception ex) { assert(false, $"Espb: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C4: the fold — frames file -> the ruled 6 KB row)");
+            Console.WriteLine("Edges self-test (the fold — frames file -> the 6 KB row)");
             try { TestFold(assert); }
             catch (Exception ex) { assert(false, $"Fold: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C4: the fold on real frames files from the .5 build spike)");
+            Console.WriteLine("Edges self-test (the fold on real frames files)");
             try { TestFoldReal(assert); }
             catch (Exception ex) { assert(false, $"FoldReal: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C4: the PCM pass — 100 ms slices to crest, transition and silence)");
+            Console.WriteLine("Edges self-test (the PCM pass — 100 ms slices to crest, transition and silence)");
             try { TestPcm(assert); }
             catch (Exception ex) { assert(false, $"Pcm: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C4: the ruled row in the store — segments, values, idempotent, versions coexist)");
+            Console.WriteLine("Edges self-test (the row in the store — segments, values, idempotent, versions coexist)");
             try { TestStore(assert); }
             catch (Exception ex) { assert(false, $"Store: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (store-v3 T05: a v3 store's packed edge rows move into the typed edge table on open, arrays kept)");
+            Console.WriteLine("Edges self-test (a v3 store's packed edge rows move into the typed edge table on open, arrays kept)");
             try { TestV4Migration(assert); }
             catch (Exception ex) { assert(false, $"V4Migration: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (store-v3 T05: sticky capture follows the MEDIA across a content-key move)");
+            Console.WriteLine("Edges self-test (sticky capture follows the MEDIA across a content-key move)");
             try { TestKeyMoveSticky(assert); }
             catch (Exception ex) { assert(false, $"KeyMoveSticky: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { EdgeStore.CaptureArraysDefault = false; Truedat.Store.ScanSink.Reset(); }
-            Console.WriteLine("Edges self-test (S2 C4: through the scan sink — stash by analysed path, tie at Record, write at the flush)");
+            Console.WriteLine("Edges self-test (through the scan sink — stash by analysed path, tie at Record, write at the flush)");
             try { TestSink(assert); }
             catch (Exception ex) { assert(false, $"Sink: threw {ex.GetType().Name}: {ex.Message}"); }
             Console.WriteLine("Edges self-test (the scan's periodic checkpoint flush files tied folds and leaves in-flight ones alone)");
             try { TestSinkCheckpoint(assert); }
             catch (Exception ex) { assert(false, $"SinkCheckpoint: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C7: mbxedges.v1.json from the store — the agreed hub shape, scalars only, keyed by sha)");
+            Console.WriteLine("Edges self-test (mbxedges.v1.json from the store — the hub shape, scalars only, keyed by sha)");
             try { TestCompanion(assert); }
             catch (Exception ex) { assert(false, $"Companion: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Edges self-test (S2 C4: the .5 extractor build is a known build)");
+            Console.WriteLine("Edges self-test (the .5 extractor build is a known build)");
             try { TestExtractorBuild(assert); }
             catch (Exception ex) { assert(false, $"ExtractorBuild: threw {ex.GetType().Name}: {ex.Message}"); }
             try { TestScanProfile(assert); }
@@ -53,9 +53,9 @@ namespace Truedat.Edges
         }
 
         /// <summary>Every committed extractor exe must resolve to its build name, not an MD5 stub: the store's run rows and the
-        /// extractor report both go through this table. The edges path needs the binary frames writer, which .5 introduced and .6
-        /// (decoder fix, 2026-10-25) carries unchanged — a SET of supported builds keyed on that capability, not one exact string
-        /// (plan B6 [c1]: registering .6 alone would have skipped default edges and refused --edges).</summary>
+        /// extractor report both go through this table. The edges path needs the binary frames writer, which every build from .5 on
+        /// carries — a SET of supported builds keyed on that capability, not one exact string: a new build registered in only one of
+        /// the two places would skip default edges and refuse --edges.</summary>
         static void TestExtractorBuild(Action<bool, string> assert)
         {
             foreach (var build in new[] { "output-x64.5", "output-x64.6", "output-x64.7", "output-x64.8", "output-x64.9", "output-x64.10" })
@@ -91,11 +91,10 @@ namespace Truedat.Edges
             }
         }
 
-        /// <summary>Extractor .6 drop 2 (02d1115 / 296f87d): the SCAN profile makes the extractor compute only what truedat reads. The
-        /// end-to-end gate the worker could not run: the committed .6 on a real clip, once with the full 2-arg call and once with the scan
-        /// profile truedat writes, both fed through ParseEssentiaOutput — the TrackFeatures must be identical while the raw output is the
-        /// smaller one. The capability is keyed on the exe's MD5 (a .5 or the drop-1 .6 refuses the merge), and the command line has
-        /// exactly three shapes.</summary>
+        /// <summary>The SCAN profile makes the extractor compute only what truedat reads. End to end: the committed extractor on a real
+        /// clip, once with the full 2-arg call and once with the scan profile truedat writes, both fed through ParseEssentiaOutput — the
+        /// TrackFeatures must be identical while the raw output is the smaller one. The capability is keyed on the exe's MD5 (a .5 or the
+        /// first .6 refuses the merge), and the command line has exactly three shapes.</summary>
         static void TestScanProfile(Action<bool, string> assert)
         {
             string q(string s) => PathHelper.QuoteArg(s);
@@ -112,12 +111,11 @@ namespace Truedat.Edges
             assert(EdgeProducer.ProfileTextFor(false, true, null, chroma: true) == "outputFrames: 1\noutputFormat: json\nframesInclude: [" + ChromaFrames + "]\n" + EdgeProducer.ScanProfileKeys
                    && EdgeProducer.ProfileTextFor(true, true, null, chroma: true) == EdgeProducer.ProfileText().Replace("]\n", ", " + ChromaFrames + "]\n") + EdgeProducer.ScanProfileKeys,
                 "profile text: the two chroma series alone with edges off, after the edges' own with edges on");
-            // The CURRENT extractor (.9) with exactly what truedat writes for it: the scan keys + the RAM spool cap (here 256 MiB, so the
+            // The CURRENT extractor with exactly what truedat writes for it: the scan keys + the RAM spool cap (here 256 MiB, so the
             // clip spools), parsed against the full 2-arg output of the same exe.
             var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "output-x64.10", "essentia_streaming_extractor_music.exe"));
-            // Committed fixture (350 KB of tests/edges/fixtures), not the 6.6 GB build spike it was cut
-            // from: the spike is archived off-box, and a test that only ran where the spike happened to
-            // survive is a test that silently stopped running everywhere else.
+            // A committed fixture, so the test runs on every checkout: one that needs files kept elsewhere silently stops
+            // running where they are missing.
             var clip = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("tests", "edges", "fixtures", "clip-44k-stereo-short.flac"));
             if (exe == null || clip == null) { Console.WriteLine("  NOT RUN  scan-profile end to end: needs the committed .9 exe and tests/edges/fixtures/clip-44k-stereo-short.flac, found upward from the test binary"); return; }
             assert(Program.ScanProfileCapable(exe) && Program.SpoolCapable(exe), "the committed .9 honours the scan profile AND the spool cap — its MD5 is in both sets");
@@ -219,17 +217,17 @@ namespace Truedat.Edges
 
                 // Write + read back.
                 int values;
-                // T05: the OPT-IN path — captureArrays: true writes the typed edge rows AND the full edge-row blob in `arrays`.
+                // The OPT-IN path — captureArrays: true writes the typed edge rows AND the full edge-row blob in `arrays`.
                 using (var tx = os.Db.BeginTransaction()) { values = EdgeStore.Write(dal, Sha1, ShaKind, null, r, captureArrays: true); tx.Complete(); }
                 long segs = dal.CountSegments(Sha1, r.ProducerVersion), vrows = dal.CountValues(Sha1, EdgeStore.ProducerKey, r.ProducerVersion);
                 long edgeRows = long.Parse(os.Db.ExecScalar("SELECT count(*) FROM edge WHERE content_hash = '" + Sha1 + "';") ?? "0");
                 long arrayBytes = long.Parse(os.Db.ExecScalar("SELECT coalesce(sum(length(arrays)), 0) FROM edge WHERE content_hash = '" + Sha1 + "';") ?? "0");
                 assert(segs == 2, $"2 segment rows: head and tail; the sub-windows ride inside the edge row ({segs})");
-                assert(values == 6 && vrows == 4 && edgeRows == 2, $"T05: two typed edge rows in `edge` plus four whole-track value rows (status, duration, extractor, head-tail divergence); no edge.row value rows ({edgeRows} edge rows, {vrows} value rows, {values} written)");
-                assert(os.Db.ExecScalar("SELECT count(*) FROM value WHERE field = 'edge.row';") == "0", "T05: the packed edge.row value rows are gone — the edge table holds the edge");
-                assert(arrayBytes >= 5000 && arrayBytes <= 7500, $"opt-in arrays are the plan's payload: per edge EBU pair 1.2 KB + beats 0.4 KB + four summaries 1.4 KB -> ~6 KB per track ({arrayBytes} bytes)");
+                assert(values == 6 && vrows == 4 && edgeRows == 2, $"two typed edge rows in `edge` plus four whole-track value rows (status, duration, extractor, head-tail divergence); no edge.row value rows ({edgeRows} edge rows, {vrows} value rows, {values} written)");
+                assert(os.Db.ExecScalar("SELECT count(*) FROM value WHERE field = 'edge.row';") == "0", "the packed edge.row value rows are gone — the edge table holds the edge");
+                assert(arrayBytes >= 5000 && arrayBytes <= 7500, $"opt-in arrays hold, per edge, EBU pair 1.2 KB + beats 0.4 KB + four summaries 1.4 KB -> ~6 KB per track ({arrayBytes} bytes)");
                 assert(os.Db.ExecScalar("SELECT typeof(bpm) || '/' || typeof(mean_lufs) || '/' || typeof(fade_ms) || '/' || length(hpcp) || '/' || arrays_dtype FROM edge WHERE content_hash = '" + Sha1 + "' AND kind = 'head';") == "real/real/integer/144/edge-row/1",
-                    $"T05 typed default row: bpm/mean_lufs REAL (the fold's float32, exact), fade_ms INTEGER, hpcp 36 × f32 = 144 bytes, arrays_dtype names the blob format ({os.Db.ExecScalar("SELECT typeof(bpm) || '/' || typeof(mean_lufs) || '/' || typeof(fade_ms) || '/' || length(hpcp) || '/' || coalesce(arrays_dtype, 'null') FROM edge WHERE content_hash = '" + Sha1 + "' AND kind = 'head';")})");
+                    $"typed default row: bpm/mean_lufs REAL (the fold's float32, exact), fade_ms INTEGER, hpcp 36 × f32 = 144 bytes, arrays_dtype names the blob format ({os.Db.ExecScalar("SELECT typeof(bpm) || '/' || typeof(mean_lufs) || '/' || typeof(fade_ms) || '/' || length(hpcp) || '/' || coalesce(arrays_dtype, 'null') FROM edge WHERE content_hash = '" + Sha1 + "' AND kind = 'head';")})");
                 var back = EdgeStore.Read(dal, Sha1, r.ProducerVersion);
                 assert(back != null && back.Status == "ok" && back.DurationMs == 240000 && back.ProducerVersion == r.ProducerVersion, $"read back: status, duration, version ({back?.Status}, {back?.DurationMs})");
                 assert(back != null && back.Head.StartMs == 0 && back.Head.EndMs == 30000 && back.Tail.StartMs == 210000 && back.Tail.EndMs == 240000 && back.Head.Status == "ok", "read back: the edge windows");
@@ -249,7 +247,7 @@ namespace Truedat.Edges
                     $"read back: loudness scalars, silence source, rms ({back?.Tail.Loudness?.SilenceMs} {back?.Tail.Loudness?.SilenceSource} fade {back?.Tail.Loudness?.FadeMs} vs {r.Tail.Loudness!.FadeMs}; mean {back?.Tail.Loudness?.MeanLufs} vs {r.Tail.Loudness.MeanLufs}; crest {back?.Tail.Rms?.CrestDb})");
                 assert(back != null && back.HeadTail != null && Math.Abs(back.HeadTail.Harmony!.Value - r.HeadTail!.Harmony!.Value) < 1e-5 && back.Head.Divergence != null && Math.Abs(back.Head.Divergence.Texture!.Value - r.Head.Divergence!.Texture!.Value) < 1e-5,
                     "read back: divergences");
-                // T02 review finding 5: an all-silent tail's NULL scalars survive pack (NaN f32) and unpack (null); the Loudness
+                // An all-silent tail's NULL scalars survive pack (NaN f32) and unpack (null); the Loudness
                 // object itself survives on silenceMs; the loudness divergences come back null, never 1.00.
                 EdgeFoldResult rs;
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, silentTailSec: 31))) rs = EdgeFold.Fold(f, 240, new EdgeSettings());
@@ -260,7 +258,7 @@ namespace Truedat.Edges
                     && backS.Tail.Loudness.SilenceMs == rs.Tail.Loudness!.SilenceMs && backS.HeadTail != null && backS.HeadTail.Loudness == null && backS.Tail.Divergence != null && backS.Tail.Divergence.Loudness == null,
                     $"read back: an all-silent tail keeps NULL loudness scalars, its silence run, and null loudness divergences (mean {backS?.Tail.Loudness?.MeanLufs}, silence {backS?.Tail.Loudness?.SilenceMs} vs {rs.Tail.Loudness?.SilenceMs}, head-tail {backS?.HeadTail?.Loudness}, edge {backS?.Tail.Divergence?.Loudness})");
 
-                // ---- T05 (A03): the DEFAULT path — captureArrays: false writes the typed edge rows (scalars, divergences, 36 × f32 HPCP) and
+                // ---- the DEFAULT path — captureArrays: false writes the typed edge rows (scalars, divergences, 36 × f32 HPCP) and
                 // NO arrays blob; Read gives back every scalar and the whole-edge HPCP, with empty series/beats/sub-windows.
                 const string ShaDefault = "3333333333333333333333333333333333333333333333333333333333333333";
                 using (var tx = os.Db.BeginTransaction()) { EdgeStore.Write(dal, ShaDefault, ShaKind, null, r, captureArrays: false); tx.Complete(); }
@@ -278,7 +276,7 @@ namespace Truedat.Edges
                 assert(hpcpOk && backD!.Tail.MomentaryCentiDb.Length == 0 && backD.Tail.BeatsMs.Length == 0 && backD.Tail.Sub.Length == 0 && backD.Tail.Whole!.MfccMean.All(double.IsNaN),
                     $"default row read back: the 36-bin HPCP is there (f32 exact), the series / beats / sub-windows / MFCC are not (hpcp {hpcpOk}, series {backD?.Tail.MomentaryCentiDb.Length}, beats {backD?.Tail.BeatsMs.Length}, subs {backD?.Tail.Sub.Length})");
 
-                // Sticky per track (operator: "keep what we captured"): once a track holds arrays, a flag-off re-write keeps and refreshes them.
+                // Sticky per track: once a track holds arrays, a flag-off re-write keeps and refreshes them.
                 long run77, run78;
                 using (var tx = os.Db.BeginTransaction())
                 {
@@ -292,9 +290,9 @@ namespace Truedat.Edges
                     $"sticky: a flag-off re-write of a track that holds arrays keeps the arrays and carries the new run ({os.Db.ExecScalar("SELECT count(arrays) || '/' || min(run_id) || '/' || max(run_id) FROM edge WHERE content_hash = '" + ShaDefault + "';")})");
                 assert(EdgeStore.ArraysCaptured(dal, ShaDefault, r.ProducerVersion) && !EdgeStore.ArraysCaptured(dal, ShaSilent, rs.ProducerVersion), "ArraysCaptured answers per track");
 
-                // Keeper 019 on 6721aa9: sticky is PER TRACK, not per producer version ("sticky per track. keep what we captured"). A track whose
-                // V1 row holds arrays, re-analysed under a NEW producer version with the flag off, must get its arrays at V2 — refreshed to V2's values,
-                // not V1's, and without the old row being discarded as a substitute.
+                // Sticky is PER TRACK, not per producer version. A track whose V1 row holds arrays, re-analyzed under a NEW
+                // producer version with the flag off, must get its arrays at V2 — refreshed to V2's values, not V1's, and
+                // without the old row being discarded as a substitute.
                 const string ShaVer = "4444444444444444444444444444444444444444444444444444444444444444";
                 using (var tx = os.Db.BeginTransaction()) { EdgeStore.Write(dal, ShaVer, ShaKind, null, r, captureArrays: true); tx.Complete(); }
                 var rV2 = SyntheticFold(dir); rV2.ProducerVersion = "edges@v4;e30;p10"; rV2.Head.MomentaryCentiDb[3] = -1234;   // a hypothetical NEXT fold rule (one past the current), new values
@@ -303,7 +301,7 @@ namespace Truedat.Edges
                 var backV1 = EdgeStore.Read(dal, ShaVer, r.ProducerVersion);
                 assert(EdgeStore.ArraysCaptured(dal, ShaVer, rV2.ProducerVersion) && backV2 != null && backV2.Head.MomentaryCentiDb.Length == 300 && backV2.Head.MomentaryCentiDb[3] == -1234,
                     $"sticky across a producer-version change: the V2 default write keeps capturing, with V2's values (V2 arrays {EdgeStore.ArraysCaptured(dal, ShaVer, rV2.ProducerVersion)}, series {backV2?.Head.MomentaryCentiDb.Length}, [3] {(backV2 != null && backV2.Head.MomentaryCentiDb.Length > 3 ? backV2.Head.MomentaryCentiDb[3] : 0)} (-1234))");
-                // Operator 2026-10-22 ("prune, we don't want to keep dead wood"): once the track holds the version just written, the rows at
+                // Once the track holds the version just written, the rows at
                 // every OTHER version are dead — no reader selects them — and the write removes them: edge, segment and value rows alike.
                 // The run rows stay (history). The sticky decision above was read BEFORE the prune, so the capture still carried.
                 assert(backV1 == null && dal.CountSegments(ShaVer, r.ProducerVersion) == 0 && dal.CountValues(ShaVer, EdgeStore.ProducerKey, r.ProducerVersion) == 0
@@ -336,10 +334,10 @@ namespace Truedat.Edges
                     $"a different producer version REPLACES the track's rows: its own 2 segments, the earlier version's edge/segment/value rows pruned and counted ({pruned} = 2 edges + 2 segments + {vrows} values), run rows untouched");
                 assert(EdgeStore.Read(dal, Sha1, "edges@v9;e30;p10") == null, "an unknown version reads as null");
 
-                // The store-wide sweep for stores that already carry superseded rows (every instance that ran the edges@v3 --refresh kept its
-                // edges@v2 set — 27% of MB3's file): a track that holds the CURRENT version loses its other versions; a track that holds only
-                // an old version keeps it (nothing current has replaced it yet; --refresh will). Legacy rows are planted by SQL at a version
-                // no fold writes any more.
+                // The store-wide sweep for stores that already carry superseded rows (a --refresh by an earlier build kept the set of
+                // the version before): a track that holds the CURRENT version loses its other versions; a track that holds only an old
+                // version keeps it (nothing current has replaced it yet; --refresh will). Legacy rows are planted by SQL at a version no
+                // fold writes.
                 const string ShaSweep = "5555555555555555555555555555555555555555555555555555555555555555";
                 const string ShaLegacyOnly = "6666666666666666666666666666666666666666666666666666666666666666";
                 const string Legacy = "edges@v2;e30;p10";
@@ -383,7 +381,7 @@ namespace Truedat.Edges
 
             // The real budget is file bytes per track, not vector bytes: every value row repeats the content hash, the field
             // name and the producer version in the row AND in its primary-key index. Measured over 20 distinct tracks in a
-            // fresh store (vacuumed), printed, and held to the plan's ceiling (the ruled row: ~6.6 KB/track at 72k = 0.48 GB).
+            // fresh store (vacuumed), printed, and held to a ceiling.
             var dir2 = System.IO.Path.Combine(System.IO.Path.GetTempPath(), ".truedat-selftest", "edgesize-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             System.IO.Directory.CreateDirectory(dir2);
             try
@@ -411,12 +409,12 @@ namespace Truedat.Edges
                 }
                 long perDefault = (mid - before) / 20, perOptIn = (after - mid) / 20;
                 Console.WriteLine($"        store bytes per track with edges: default row {perDefault:N0}, opt-in arrays {perOptIn:N0} (20 tracks each, vacuumed, page_count x page_size; opt-in arrays payload {payloadOptIn:N0}/track)");
-                assert(perDefault > 0 && perOptIn <= 12000 && perDefault < perOptIn, $"T05: the default row costs less than the opt-in capture, and the opt-in row stays under 12 KB/track ({perDefault:N0} vs {perOptIn:N0} bytes/track)");
+                assert(perDefault > 0 && perOptIn <= 12000 && perDefault < perOptIn, $"the default row costs less than the opt-in capture, and the opt-in row stays under 12 KB/track ({perDefault:N0} vs {perOptIn:N0} bytes/track)");
             }
             finally { try { System.IO.Directory.Delete(dir2, true); } catch { } }
         }
 
-        /// <summary>T05 / schema v4: a v3 store (built at v3 with the test seam, holding ONE track's packed edge.row value rows exactly as v3
+        /// <summary>Schema v4: a v3 store (built at v3 with the test seam, holding ONE track's packed edge.row value rows exactly as v3
         /// wrote them) opens as v4: each packed row is now a typed edge row WITH its blob as the arrays (sticky: v3 captured them), the packed
         /// value rows are gone, the head-tail vector row carries its dtype, the backup is the untouched v3 file, and the edge reads back whole.</summary>
         static void TestV4Migration(Action<bool, string> assert)
@@ -431,7 +429,7 @@ namespace Truedat.Edges
                 using (var db = Truedat.Store.SqliteDb.Open(store, create: true))
                 {
                     Truedat.Store.SchemaMigrator.Apply(db, "selftest-v3", targetVersion: 3);
-                    // v3's own rows for one track (S2 C4 shape): producer, 2 segments, 4 whole-track values, 2 packed edge.row values.
+                    // v3's own rows for one track: producer, 2 segments, 4 whole-track values, 2 packed edge.row values.
                     db.Exec("INSERT INTO producer(key, version, kind, needs_audio) VALUES ('edges', '" + r.ProducerVersion + "', 'analysis', 1);");
                     db.Exec("INSERT INTO segment(id, content_hash, content_hash_kind, set_key, kind, ordinal, start_ms, end_ms) VALUES (1, '" + Sha1 + "', '" + ShaKind + "', '" + r.ProducerVersion + "', 'head', 0, 0, 30000);");
                     db.Exec("INSERT INTO segment(id, content_hash, content_hash_kind, set_key, kind, ordinal, start_ms, end_ms) VALUES (2, '" + Sha1 + "', '" + ShaKind + "', '" + r.ProducerVersion + "', 'tail', 0, 210000, 240000);");
@@ -495,7 +493,7 @@ namespace Truedat.Edges
             finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>TDA F8 on 6721aa9 (a required test, not an operator question): "sticky per track" is per MEDIA. Capture arrays for a track at its
+        /// <summary>"Sticky per track" is per MEDIA. Capture arrays for a track at its
         /// content hash S1; the same media re-keys to S2 (a new hash at the same location — the store's same-entity key move); the next fold at S2
         /// is written with the flag OFF. The S2 edge must hold the arrays, with the new fold's values, and the companion must carry texture for it.</summary>
         static void TestKeyMoveSticky(Action<bool, string> assert)
@@ -574,14 +572,14 @@ namespace Truedat.Edges
                         tx.Complete();
                     }
                     System.IO.File.WriteAllText(path, "{\"stale\": true}");       // an older file is replaced atomically
-                    rep = EdgeCompanion.WriteFromStore(os.Dal, path, version, "essentia_streaming_extractor_music unknown");   // the rows record the build (review M4); the caller's fallback is overridden
-                    // Store-v3 T07: with a generation the root gains origin{generation} (in the head); without, the pre-T07 shape.
+                    rep = EdgeCompanion.WriteFromStore(os.Dal, path, version, "essentia_streaming_extractor_music unknown");   // the rows record the build; the caller's fallback is overridden
+                    // With a generation the root gains origin{generation} (in the head); without, there is no origin block.
                     var pathGen = System.IO.Path.Combine(dir, "with-generation.json");
                     EdgeCompanion.WriteFromStore(os.Dal, pathGen, version, "essentia_streaming_extractor_music unknown", 7);
                     assert(Truedat.Store.CatalogOrigin.TryReadHead(pathGen, EdgeCompanion.Contract, out var cg) && cg.Generation == 7,
                         "companion with a generation: origin.generation = 7 readable from the bounded head");
-                    assert(!Truedat.Store.CatalogOrigin.TryReadHead(path, EdgeCompanion.Contract, out _), "companion without a generation: no origin block (pre-T07 shape kept)");
-                    // Review I2: --store-info's coverage is the drain's gap — current version only, unavailable counted as captured.
+                    assert(!Truedat.Store.CatalogOrigin.TryReadHead(path, EdgeCompanion.Contract, out _), "companion without a generation: no origin block");
+                    // --store-info's coverage is the drain's gap — current version only, unavailable counted as captured.
                     var info = Truedat.Store.StoreInfoCommand.Collect(os.Path);
                     assert(info.EdgeTracks == 4 && info.EdgeUnavailable == 1 && info.EdgesVersion == version, $"store-info: captured 4 content keys at the current version (1 unavailable; the entity-keyed media counts, it is a description too) ({info.EdgeTracks}, {info.EdgeUnavailable}, {info.EdgesVersion})");
                 }
@@ -609,7 +607,7 @@ namespace Truedat.Edges
                 var bpm = head.GetProperty("bpm");
                 assert(Math.Abs(bpm.GetProperty("value").GetDouble() - 120) < 0.05 && bpm.GetProperty("beats").GetInt32() == 60 && bpm.GetProperty("regularity").GetDouble() > 0.99, "bpm: value, beats, regularity");
                 var loud = tail.GetProperty("loudness");
-                // T02: the tail's last second is digital silence, so endLufs is JSON null in the companion — the hub reads null as "no level".
+                // The tail's last second is digital silence, so endLufs is JSON null in the companion — the hub reads null as "no level".
                 assert(Math.Abs(loud.GetProperty("startLufs").GetDouble() - (-14)) < 0.1 && loud.GetProperty("endLufs").ValueKind == System.Text.Json.JsonValueKind.Null && loud.GetProperty("fadeMs").GetInt32() > 3000
                     && loud.GetProperty("silenceMs").GetInt32() == 1100 && loud.GetProperty("silenceSource").GetString() == "pcm", $"loudness: start, end NULL (silence), fade, silence, source (end kind {loud.GetProperty("endLufs").ValueKind})");
                 var tex = head.GetProperty("texture");
@@ -617,25 +615,25 @@ namespace Truedat.Edges
                     && tex.GetProperty("spectralMean").GetArrayLength() == 11 && Math.Abs(tex.GetProperty("spectralMean")[10].GetDouble() - 1100) < 0.1 && tex.GetProperty("spectralSpread").GetArrayLength() == 11,
                     "texture: mfccMean[13], mfccSpread[13], spectralMean[11], spectralSpread[11]");
                 assert(tail.GetProperty("rms").GetProperty("crestDb").GetDouble() == 3.61 && tail.GetProperty("rms").GetProperty("transitionMs").GetInt32() == 0, "rms: crestDb, transitionMs");
-                // T05 writer rule: a default-row track (no arrays) writes texture NULL — never a block of nulls the v1 reader would drop the track
-                // for (EdgeRow.cs:187 requires 13/11 when present; null is accepted, :179) — and still carries key, bpm and loudness.
+                // A default-row track (no arrays) writes texture NULL, never a block of nulls: the v1 reader drops the track for one (it
+                // requires 13/11 values when the block is present, and accepts null). The track still carries key, bpm and loudness.
                 var dHead = tracks.GetProperty(ShaB).GetProperty("head");
                 assert(dHead.GetProperty("texture").ValueKind == System.Text.Json.JsonValueKind.Null && dHead.GetProperty("key").ValueKind == System.Text.Json.JsonValueKind.Object
                        && dHead.GetProperty("bpm").ValueKind == System.Text.Json.JsonValueKind.Object && dHead.GetProperty("loudness").ValueKind == System.Text.Json.JsonValueKind.Object,
                     $"default-row companion: texture null, key/bpm/loudness present (texture {dHead.GetProperty("texture").ValueKind})");
-                // A04 (d), ruled by the operator 2026-10-16 ("yes to A04 (d)"): every folded edge window carries `centroid` and `dissonance` as DIRECT
+                // Every folded edge window carries `centroid` and `dissonance` as DIRECT
                 // keys — default and opt-in rows alike — so a hub gets the regional values without the texture block. Unknown keys are ignored by
                 // the v1 reader, so the file stays v1-valid. Same 4 dp as texture.spectralMean, from the same summary (SpectralMean[0] / [5]).
                 // ShaB's fold (no PCM pass) has the same frames as Sha1's, so its spectral means equal the opt-in track's texture.spectralMean.
                 var refMean = tex.GetProperty("spectralMean");
                 assert(dHead.TryGetProperty("centroid", out var dc) && dc.ValueKind == System.Text.Json.JsonValueKind.Number && dc.GetDouble() == refMean[0].GetDouble()
                        && dHead.TryGetProperty("dissonance", out var dd) && dd.GetDouble() == refMean[5].GetDouble(),
-                    $"A04 (d): the default-row window carries centroid / dissonance directly ({(dHead.TryGetProperty("centroid", out var dc2) ? dc2.ToString() : "absent")} / {(dHead.TryGetProperty("dissonance", out var dd2) ? dd2.ToString() : "absent")}; expected {refMean[0]} / {refMean[5]})");
+                    $"the default-row window carries centroid / dissonance directly ({(dHead.TryGetProperty("centroid", out var dc2) ? dc2.ToString() : "absent")} / {(dHead.TryGetProperty("dissonance", out var dd2) ? dd2.ToString() : "absent")}; expected {refMean[0]} / {refMean[5]})");
                 assert(head.GetProperty("centroid").GetDouble() == tex.GetProperty("spectralMean")[0].GetDouble() && head.GetProperty("dissonance").GetDouble() == tex.GetProperty("spectralMean")[5].GetDouble(),
-                    "A04 (d): an opt-in window carries the same two keys, equal to its texture.spectralMean[0] / [5]");
+                    "an opt-in window carries the same two keys, equal to its texture.spectralMean[0] / [5]");
                 var uHead = tracks.GetProperty(ShaC).GetProperty("head");
                 assert(uHead.TryGetProperty("centroid", out var uc) && uc.ValueKind == System.Text.Json.JsonValueKind.Null && uHead.GetProperty("dissonance").ValueKind == System.Text.Json.JsonValueKind.Null,
-                    "A04 (d): an edge that did not fold (unavailable) writes centroid / dissonance null, like its other blocks");
+                    "an edge that did not fold (unavailable) writes centroid / dissonance null, like its other blocks");
                 assert(head.GetProperty("divergence").GetProperty("texture").ValueKind == System.Text.Json.JsonValueKind.Number && t1.GetProperty("divergence").GetProperty("harmony").GetDouble() > 0.3,
                     "divergence: per edge (vs the whole) and per track (head vs tail)");
                 var tB = tracks.GetProperty(ShaB);
@@ -665,7 +663,7 @@ namespace Truedat.Edges
                 Truedat.Store.ScanSink.Reset();
                 Truedat.Store.ScanSink.StoreDirectory = dir;
                 // The spill is transient working data and belongs with truedat's other transient working data, not in
-                // an artifacts\ folder beside the operator's library (operator, 2026-10-18). A scan points WorkRoot at
+                // an artifacts\ folder beside the operator's library. A scan points WorkRoot at
                 // the stage dir; here a temp stand-in plays that part, and the store folder must stay clean of it.
                 var stage = System.IO.Path.Combine(dir, "stage");
                 Truedat.Store.ArtifactStore.WorkRoot = stage;
@@ -683,7 +681,7 @@ namespace Truedat.Edges
                 Truedat.Store.ScanSink.Record(@"D:\Music\Tool\b.mp3", entries[@"D:\Music\Tool\b.mp3"], @"C:\stage\def.mp3");
                 Truedat.Store.ScanSink.Record(@"D:\Music\odd\nosha.mp3", entries[@"D:\Music\odd\nosha.mp3"], @"C:\stage\nosha.mp3");
                 assert(Truedat.Store.ScanSink.PendingEdges == 2, $"two folds tied to their entries (the re-keyed one and the failed one), the discarded one gone ({Truedat.Store.ScanSink.PendingEdges})");
-                // Review I3: folds are spilled to disk, one packed file each, in the pending dir; nothing of them stays in memory.
+                // Folds are spilled to disk, one packed file each, in the pending dir; nothing of them stays in memory.
                 var pendingDir = Truedat.Store.ArtifactStore.PendingDir(dir);
                 int spilled = System.IO.Directory.Exists(pendingDir) ? System.IO.Directory.GetFiles(pendingDir, "*.edges").Length : 0;
                 assert(spilled == 2, $"the two tied folds are two .edges files in the pending dir, the discarded one deleted ({spilled})");
@@ -691,7 +689,7 @@ namespace Truedat.Edges
                     $"the spill goes under the working root, not the store ({pendingDir})");
                 assert(!System.IO.Directory.Exists(Truedat.Store.ArtifactStore.ArtifactsDir(dir)),
                     "the store folder gets no artifacts\\ directory from a scan that spills");
-                // Review #20: only a fold that can be written lets the rest of the run treat that audio's edges as done.
+                // Only a fold that can be written lets the rest of the run treat that audio's edges as done.
                 assert(Truedat.Store.ScanSink.HasUsableFold(@"C:\stage\abc.flac"), "a stashed ok fold (re-keyed) is usable");
                 assert(!Truedat.Store.ScanSink.HasUsableFold(@"C:\stage\def.mp3"), "a failed fold is not usable: an identical copy later in the run must not skip its edges");
                 assert(!Truedat.Store.ScanSink.HasUsableFold(@"C:\stage\nosha.mp3"), "a discarded fold is not usable");
@@ -719,7 +717,7 @@ namespace Truedat.Edges
                     assert(ms == ok.FoldMs + ok.PcmMs, $"the ok run row carries fold + PCM milliseconds ({ms} vs {ok.FoldMs + ok.PcmMs})");
                 }
                 assert(Truedat.Store.ScanSink.PendingEdges == 0, "the flush cleared the tied folds");
-                // The refresh gate's list (operator 2026-10-12: the backfill is the scan): sha-keyed media with a description and no edge
+                // The refresh gate's list (the backfill is the scan): sha-keyed media with a description and no edge
                 // row at the version. a.flac folded (not listed); b.mp3's fold failed (not listed: a recorded failure is not retried
                 // implicitly, the scan's errors-ledger rule; listed again under --retry-errors); the entity-keyed media never (no sha).
                 // legacy.flac is described by a second flush with no fold: the one track the list must name.
@@ -740,10 +738,10 @@ namespace Truedat.Edges
                     assert(newer.Contains(shaA) && newer.Contains(shaB), "a newer producer version lists everything again, the old version's rows and failures included");
                     bool anyEntity = false; foreach (var k in retry) if (k.StartsWith("entity:", StringComparison.Ordinal)) anyEntity = true;
                     assert(!anyEntity, "no entity-keyed content is ever listed");
-                    // TDA 040 (from the T14 plan check): the per-track failed-run test must find the TRACK's runs through
-                    // ix_run_entity. Without sqlite_stat1 the planner preferred ix_run_outcome (outcome='failed'), so every candidate
-                    // track walked every failed run in the store — tracks x failed runs on each --refresh. Pinned on truedat's own
-                    // SQLite (winsqlite3), the plan the scan actually gets.
+                    // The per-track failed-run test must find the TRACK's runs through ix_run_entity. Without sqlite_stat1 the
+                    // planner prefers ix_run_outcome (outcome='failed'), so every candidate track walks every failed run in the
+                    // store — tracks x failed runs on each --refresh. Pinned on truedat's own SQLite (winsqlite3), the plan the
+                    // scan actually gets.
                     var plan = new List<string>();
                     using (var ep = os.Dal.Db.Prepare("EXPLAIN QUERY PLAN " + Truedat.Store.StoreDal.LackingEdgesSql))
                     {
@@ -835,7 +833,7 @@ namespace Truedat.Edges
             assert(EdgePcm.FromSamples(new float[EdgePcm.SliceSamples * 9], false) == null, "under ten slices (1 s) is null");
             // Without ffmpeg: null, never a substitute.
             assert(EdgePcm.Analyze("nowhere.flac", null, 0, 30, false) == null, "no ffmpeg -> null");
-            // codex 2026-10-23 F7: a decode that failed, or stopped well short of the window, is not that window's measurement.
+            // A decode that failed, or stopped well short of the window, is not that window's measurement.
             int full = 30 * EdgePcm.SampleRate;
             assert(EdgePcm.Covers(0, full, 30) && EdgePcm.Covers(0, (int)(full * 0.85), 30),
                 "a clean decode of the window, or of most of it (a container overstating its length by seconds), is accepted");
@@ -863,7 +861,7 @@ namespace Truedat.Edges
                 Console.WriteLine($"        two 30 s windows through ffmpeg in {sw.ElapsedMilliseconds} ms");
                 assert(EdgePcm.Analyze(System.IO.Path.Combine(dir, "missing.wav"), ffmpeg, 0, 30, false) == null, "a file ffmpeg cannot decode -> null, no throw");
 
-                // Codex review 2026-10-20 #9: an ffmpeg that holds its stdout open without producing — staged here with a named pipe
+                // An ffmpeg that holds its stdout open without producing — staged here with a named pipe
                 // nothing ever writes to — must be killed at the deadline, never left to block the worker. Proven only when the stall
                 // actually stages (ffmpeg opens the pipe and blocks); otherwise reported as a skip, not a pass.
                 var pipeName = "truedat-stall-" + Guid.NewGuid().ToString("N");
@@ -896,18 +894,17 @@ namespace Truedat.Edges
         }
 
         // ---------------------------------------------------------------- the fold on real audio
-        /// <summary>Every full frames file the build spike left under essentia-build/spike-x5/real (MP3, M4A, WMA, two FLACs; found
+        /// <summary>Every full frames file under essentia-build/spike-x5/real (MP3, M4A, WMA, two FLACs; found
         /// upward, skipped when absent) folds to two ok edges whose TAIL series are fully defined — the tail is the splice point,
         /// and the EBU series are trailing windows that start late, so a fold that assumed frame i sits at 0.1·i would leave the
-        /// last bins of every real tail empty. Keys, bpm and loudness must be present and plausible; the rows are printed for review.</summary>
+        /// last bins of every real tail empty. Keys, bpm and loudness must be present and plausible; the rows are printed for reading.</summary>
         static void TestFoldReal(Action<bool, string> assert)
         {
             var realDir = FindUpwardDir(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "spike-x5", "real"));
-            // Extractor-regression data: 375 MB of whole-track frames dumps, archived off-box rather than
-            // committed. It is only meaningful when an extractor BUILD changes, so it is absent by default —
-            // and says so, because a quiet SKIP is how a suite keeps reporting green over coverage it no
-            // longer has. Unpack the .5 spike archive beside essentia-build to run it.
-            if (realDir == null) { Console.WriteLine("  NOT RUN  EdgeKey calibration over real frames: needs essentia-build/spike-x5/real (375 MB, in the build-spike archive)"); return; }
+            // Extractor-regression data: 375 MB of whole-track frames dumps, not in the repo. It is only meaningful
+            // when an extractor BUILD changes, so it is absent by default — and says so, because a quiet SKIP is how
+            // a suite keeps reporting green over coverage it does not have.
+            if (realDir == null) { Console.WriteLine("  NOT RUN  EdgeKey calibration over real frames: needs essentia-build/spike-x5/real (375 MB, not in the repo)"); return; }
             var settings = new EdgeSettings(); int files = 0;
             foreach (var bin in System.IO.Directory.GetFiles(realDir, "*.x5fb.bin"))
             {
@@ -954,7 +951,7 @@ namespace Truedat.Edges
             int ll = (int)Math.Round(durationSec / EdgeFold.LowLevelHop), tn = (int)Math.Round(durationSec / EdgeFold.TonalHop), eb = (int)Math.Round(durationSec / EdgeFold.EbuHop);
             // EBU series as the extractor emits them: trailing windows every 0.1 s, so momentary has eb-3 frames (400 ms window) and
             // short-term eb-29 (3 s window); frame i's value is the level at the time its window ENDS. (A 60 s track: 597 / 571.)
-            // silentTailSec > 1 stretches the trailing digital silence (T02: a whole edge of silence must fold to NULL loudness).
+            // silentTailSec > 1 stretches the trailing digital silence (a whole edge of silence must fold to NULL loudness).
             Func<double, double> lufsAt = t =>
             {
                 if (t < 6) return -40 + (26.0 * t / 6.0);                       // fade-in: -40 -> -14 over 6 s
@@ -1042,7 +1039,7 @@ namespace Truedat.Edges
                 // 239 s is the 11 windows ending in [239, 240].
                 assert(h.Loudness != null && h.Loudness.StartLufs < -35 && Math.Abs(h.Loudness.EndLufs!.Value - (-14)) < 0.01 && h.Loudness.FadeMs.HasValue && Math.Abs(h.Loudness.FadeMs.Value - 6000) <= 300 && h.Loudness.SilenceMs == 0 && h.Loudness.SilenceSource == "ebu",
                     $"head loudness: start ~-36, end -14, a ~6 s fade-in, no silence, source ebu ({h.Loudness?.StartLufs:F1}, {h.Loudness?.EndLufs:F1}, fade {h.Loudness?.FadeMs}, silence {h.Loudness?.SilenceMs})");
-                // T02 (F6.4, I03): the last second of the tail is digital silence — every window below the silence floor — so its
+                // The last second of the tail is digital silence — every window below the silence floor — so its
                 // loudness is NULL (no measurable level), never a sentinel like -90/-300 stored as if it were LUFS.
                 assert(t.Loudness != null && Math.Abs(t.Loudness.StartLufs!.Value - (-14)) < 0.01 && t.Loudness.EndLufs == null && t.Loudness.FadeMs.HasValue && Math.Abs(t.Loudness.FadeMs.Value - 4000) <= 300 && t.Loudness.SilenceMs >= 1000 && t.Loudness.SilenceMs <= 1100,
                     $"tail loudness: start -14, end NULL (digital silence), a ~4 s fade-out, ~1,000 ms of trailing silence ({t.Loudness?.StartLufs:F1}, {(t.Loudness?.EndLufs.HasValue == true ? t.Loudness.EndLufs.Value.ToString("F1") : "null")}, fade {t.Loudness?.FadeMs}, silence {t.Loudness?.SilenceMs})");
@@ -1051,7 +1048,7 @@ namespace Truedat.Edges
                     $"divergence per edge vs the whole and head vs tail (head-tail harmony {r.HeadTail?.Harmony:F2}, texture {r.HeadTail?.Texture:F2}, loudness {r.HeadTail?.Loudness:F2})");
                 assert(r.DurationMs == 240000 && r.ProducerVersion == "edges@v3;e30;p10", $"the result names the duration and the producer version ({r.ProducerVersion})");
 
-                // T02 (F6.4, I03): a tail edge that is ENTIRELY digital silence has no measurable loudness: every LUFS scalar is NULL,
+                // A tail edge that is ENTIRELY digital silence has no measurable loudness: every LUFS scalar is NULL,
                 // the loudness divergences are NULL (not 1.00 from a -300 sentinel), and the head is untouched. 240 s with a 31 s
                 // silent tail: the 30 s tail edge holds nothing but -90 windows.
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, silentTailSec: 31))) r = EdgeFold.Fold(f, 240, settings);
@@ -1082,7 +1079,7 @@ namespace Truedat.Edges
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, noiseFrom: 205))) r = EdgeFold.Fold(f, 240, settings);
                 assert(r.Status == "ok" && r.Tail.Whole!.SpectralMean[0] == 6000, $"an edge with no sound at all keeps the averages of what is there ({r.Tail.Whole?.SpectralMean[0]:F1})");
 
-                // T02 review finding 1: a QUIET tail (-65 LUFS, below the -60 silenceMs floor) is measurable — its scalars stay finite
+                // A QUIET tail (-65 LUFS, below the -60 silenceMs floor) is measurable — its scalars stay finite
                 // while silenceMs still reports the run. Nothing above the extractor's own silence floor (-300.691) is "no level";
                 // there is no gate on momentary loudness (the -70 figure is the INTEGRATED gate and does not apply here).
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, silentTailSec: 31, silentLevel: -65))) r = EdgeFold.Fold(f, 240, settings);
@@ -1093,7 +1090,7 @@ namespace Truedat.Edges
                     assert(r.HeadTail?.Loudness != null && r.HeadTail.Loudness == 1.0, $"its head-tail loudness divergence is a real 1.00 (-14 vs -65 clamps), not a null ({r.HeadTail?.Loudness:F2})");
                 }
 
-                // Keeper P2 on 24020d1: momentary loudness is NOT gated (loudnessebur128.cpp description), so a genuine -75 LUFS tail —
+                // Momentary loudness is NOT gated (loudnessebur128.cpp description), so a genuine -75 LUFS tail —
                 // below the -70 INTEGRATED-loudness gate — is a finite reading that must survive. Only the extractor's own silence floor
                 // (-300.691, power clipped to 1e-30) means "no level".
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, silentTailSec: 31, silentLevel: -75))) r = EdgeFold.Fold(f, 240, settings);
@@ -1103,13 +1100,13 @@ namespace Truedat.Edges
                         $"a genuine -75 LUFS tail (below the integrated gate, above the extractor floor) keeps finite scalars (mean {(t75.Loudness?.MeanLufs.HasValue == true ? t75.Loudness.MeanLufs.Value.ToString("F1") : "null")})");
                     assert(r.HeadTail?.Loudness == 1.0, $"and a real head-tail divergence ({(r.HeadTail?.Loudness.HasValue == true ? r.HeadTail.Loudness.Value.ToString("F2") : "null")})");
                 }
-                // Keeper probe on dbd20a0: a representable non-zero power (1e-22, well above the 1e-30 clip) reads -220.691 — a reading, not the floor.
-                // Only the clipped value itself (10*log10(1e-30) - 0.691) is "no level"; -200 was another blanket cutoff.
+                // A representable non-zero power (1e-22, well above the 1e-30 clip) reads -220.691 — a reading, not the floor.
+                // Only the clipped value itself (10*log10(1e-30) - 0.691) is "no level"; no blanket cutoff such as -200 may stand in for it.
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, silentTailSec: 31, silentLevel: 10 * -22 - 0.691))) r = EdgeFold.Fold(f, 240, settings);
                 assert(r!.Tail.Loudness?.MeanLufs != null && Math.Abs(r.Tail.Loudness.MeanLufs.Value - (-220.691)) < 0.01,
                     $"a -220.691 LUFS tail (representable non-zero power, above the clipped floor) keeps its finite value ({(r.Tail.Loudness?.MeanLufs.HasValue == true ? r.Tail.Loudness.MeanLufs.Value.ToString("F3") : "null")})");
                 assert(Math.Abs(EdgeFold.ExtractorSilenceLufs - (-300.691)) < 1e-9, $"the floor constant is derived from the source, 10*log10(1e-30) - 0.691 = -300.691 ({EdgeFold.ExtractorSilenceLufs:F6})");
-                // Digital silence exactly at the extractor floor (-300.691): no level, null — the sentinel case T02 exists for.
+                // Digital silence exactly at the extractor floor (-300.691): no level, null, never the sentinel.
                 using (var f = EspbFile.Open(BuildSyntheticFrames(dir, 240, silentTailSec: 31, silentLevel: ExtractorSilence))) r = EdgeFold.Fold(f, 240, settings);
                 assert(r!.Tail.Loudness?.MeanLufs == null && r.HeadTail?.Loudness == null, $"a tail at the extractor's silence floor is null, no divergence ({r.Tail.Loudness?.MeanLufs}, {r.HeadTail?.Loudness})");
 
@@ -1194,8 +1191,8 @@ namespace Truedat.Edges
                 refused = false; try { EspbFile.Open(WriteTemp(dir, badOff)).Dispose(); } catch (InvalidOperationException) { refused = true; }
                 assert(refused, "a table that does not end exactly at payloadOffset is refused");
 
-                // A real frames file the .5 build spike produced, kept as a committed fixture (337 KB) so this
-                // reads the same bytes on every checkout rather than only where the spike survives.
+                // A real frames file from the .5 extractor, a committed fixture (337 KB), so this
+                // reads the same bytes on every checkout.
                 var real = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("tests", "edges", "fixtures", "frames-x5-curated.bin"));
                 if (real == null) Console.WriteLine("  NOT RUN  ESPB real-file read: tests/edges/fixtures/frames-x5-curated.bin not found from the test binary");
                 if (real != null && System.IO.File.Exists(real))
@@ -1203,15 +1200,15 @@ namespace Truedat.Edges
                     {
                         bool ok = f.TryGetF32("lowlevel.mfcc", out var m, out var md);
                         assert(ok && f.Tag == "output-x64.5" && md == 13 && m.Length % 13 == 0 && m.Length / 13 > 1000,
-                            $"the .5 spike's curated frames file reads: tag {f.Tag}, mfcc {(ok ? m.Length / Math.Max(1, md) : 0)} frames x {md}");
+                            $"the curated .5 frames file reads: tag {f.Tag}, mfcc {(ok ? m.Length / Math.Max(1, md) : 0)} frames x {md}");
                     }
 
-                // CALIBRATION (the C4 gate): over a real track's whole-run HPCP mean, the ported estimator must reproduce the
+                // CALIBRATION: over a real track's whole-run HPCP mean, the ported estimator must reproduce the
                 // extractor's own tonal.key_<profile> for every profile the frames file carries. Runs on every full frames
-                // file the build spike left under essentia-build/spike-x5/real — 375 MB, archived off-box, so
-                // absent by default and SAID so rather than skipped quietly.
+                // file under essentia-build/spike-x5/real, which is not in the repo, so it is absent by default and SAID
+                // so rather than skipped quietly.
                 var realDir = FindUpwardDir(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "spike-x5", "real"));
-                if (realDir == null) Console.WriteLine("  NOT RUN  key-estimator calibration over real frames: needs essentia-build/spike-x5/real (375 MB, in the build-spike archive)");
+                if (realDir == null) Console.WriteLine("  NOT RUN  key-estimator calibration over real frames: needs essentia-build/spike-x5/real (375 MB, not in the repo)");
                 if (realDir != null)
                 {
                     int files = 0, agreed = 0, compared = 0; var mismatches = new System.Collections.Generic.List<string>();
@@ -1290,9 +1287,9 @@ namespace Truedat.Edges
             var ebEst = EdgeKey.Estimate(Chroma36(Eb, G, Bb), KeyProfile.Edma);
             assert(ebEst != null && ebEst.Key == "Eb", $"flats are spelled the extractor's way: Eb, not D# ({ebEst?.Key})");
 
-            // Codex review 2026-10-20 #10: the streaming Key the extractor votes with first normalises the mean HPCP, gates bins under
-            // 0.2 and rotates the peak onto a tempered bin (pcpThreshold 0.2, averageDetuningCorrection true — the defaults, which
-            // MusicTonalDescriptors leaves alone). Without that, a C-E-G triad a third of a semitone flat read as B major.
+            // The streaming Key the extractor votes with first normalizes the mean HPCP, gates bins under 0.2 and rotates
+            // the peak onto a tempered bin (pcpThreshold 0.2, averageDetuningCorrection true — the defaults, which
+            // MusicTonalDescriptors leaves alone). Without that, a C-E-G triad a third of a semitone flat reads as B major.
             var detuned = new double[36]; detuned[8] = 1.0; detuned[20] = 0.7; detuned[29] = 0.8;
             var dt = EdgeKey.Estimate(detuned, KeyProfile.Edma);
             assert(dt != null && dt.Key == "C" && dt.Scale == "major", $"a C-E-G triad one bin flat (36-bin 8/20/29) -> C major after the extractor's detuning correction ({dt?.Key} {dt?.Scale})");

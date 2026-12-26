@@ -78,9 +78,9 @@ namespace Truedat
             }
             finally { Remove(root); }
         }
-            /// <summary>The hub-side EV6.2 review: two self-test runs at once. The second's cleanup must never remove the first's live
-        /// fixtures - it used to decide once whether another truedat was running, then delete everything in the shared folder,
-        /// and a run that started in between had its fixtures removed.</summary>
+        /// <summary>Two self-test runs at once: the second's cleanup must never remove the first's live fixtures. Asking once
+        /// whether another truedat is running and then deleting everything in the shared folder would remove the fixtures of a
+        /// run that starts in between.</summary>
         static void TestLiveRunKept(Action<bool, string> assert)
         {
             var root = NewRoot();

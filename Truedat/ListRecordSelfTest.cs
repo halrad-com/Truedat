@@ -101,7 +101,7 @@ namespace Truedat
                     $"list-record: every listed path is in exactly one count (analyzed {l?.Analyzed}, current {l?.Current}, excluded {l?.Excluded}, skipped {l?.Skipped}, failed {l?.Failed}, notFound {l?.NotFound}, notExamined {l?.NotExamined})");
                 assert(l != null && l.Analyzed + l.Current + l.Excluded + l.Skipped + l.Failed + l.NotFound + l.NotExamined == l.Listed,
                     "list-record: and the counts add up to the number listed");
-                // Operator, 2026-12-15: a skip names itself as well, so a reader can tell a .asx from a file a
+                // A skip names itself as well, so a reader can tell a .asx from a file a
                 // review record holds. Both rows carry the word their count is named by.
                 assert(l != null && l.Outcomes.Count == 2
                        && l.Outcomes.Exists(o => o.Outcome == "failed" && o.Path == @"D:\Music\bad.mp3" && o.Reason.Contains("decode-12%"))
@@ -325,7 +325,7 @@ namespace Truedat
                     Check(l != null && l.Path == listFile && l.Listed == listed, $"list-record-cli: it names the list and counts each listed path once ({l?.Listed} of {listed})");
                     Check(l != null && l.NotFound == 2 && l.Skipped == 1 && l.Failed == 0 && l.Excluded == 0 && l.NotExamined == 0 && l.Analyzed == (haveTrack ? 1 : 0) && l.Current == 0,
                         $"list-record-cli: two files not there, one that is not audio{(haveTrack ? ", one analyzed" : "")} (analyzed {l?.Analyzed}, current {l?.Current}, notFound {l?.NotFound}, skipped {l?.Skipped}, failed {l?.Failed}, excluded {l?.Excluded}, notExamined {l?.NotExamined})");
-                    // The skip is named as well now (operator, 2026-12-15), so the record holds three rows: the two
+                    // The skip is named as well, so the record holds three rows: the two
                     // files that were not there and the one that is not audio, each under its count's own word.
                     Check(l != null && l.Outcomes.Count == 3
                           && l.Outcomes.Count(o => o.Outcome == "notFound") == 2

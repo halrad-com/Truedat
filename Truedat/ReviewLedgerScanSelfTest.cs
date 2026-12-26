@@ -9,10 +9,9 @@ namespace Truedat
     /// review ledger on disk.
     ///
     /// The ledger's own rules are pinned by unit asserts beside the other ledger tests. Those
-    /// cannot pin where the scan CONSULTS the ledger, and that is exactly where this defect lived:
-    /// the record check ran before the file-exists check, and nothing ever retired a record for a
-    /// path the library had stopped listing. A unit assert cannot see either, so this test runs
-    /// the verbs and reads the file they leave.
+    /// cannot pin where the scan CONSULTS the ledger: the file-exists check has to run before the
+    /// record check, and a record for a path the library no longer lists has to be retired. A unit
+    /// assert cannot see either, so this test runs the verbs and reads the file they leave.
     ///
     /// No audio is analyzed: the one listed track is missing on purpose. The scan still refuses to
     /// start without the extractor beside the binary, so without it the test says NOT RUN rather
@@ -69,8 +68,8 @@ namespace Truedat
                 // library, that stops nothing and whose rule is decided again every run. On a real
                 // instance these were all but three of the records.
                 seed.Upsert(new ReviewRecord { Path = legacySkip, Disposition = ReviewDisposition.Skipped, Reason = "video file", State = ReviewState.Auto, StateReason = "video file" }, t0, false);
-                // Seeded in the OLD home (the hub's review folder) so a real scan proves the upgrade move:
-                // the ledger now lives beside the catalog, and a run brings an earlier build's one across.
+                // Seeded in the older home (the hub's review folder) so a real scan proves the upgrade move:
+                // the ledger lives beside the catalog, and a run brings an earlier build's one across.
                 var legacyLedgerPath = Path.Combine(review, ReviewLedger.FileName);
                 var ledgerPath = Path.Combine(lib, ReviewLedger.FileName);
                 File.WriteAllText(legacyLedgerPath, seed.ToJson("selftest", t0).ToJsonString());

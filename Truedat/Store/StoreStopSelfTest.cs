@@ -32,7 +32,7 @@ namespace Truedat.Store
             catch (Exception ex) { assert(false, $"StoreStop.LateFinalException: threw {ex.GetType().Name}: {ex.Message}"); }
             // The exit code is frozen when the seal starts (ScanStop.Fire): a caller joining a held seal waits and is not recorded,
             // so a record never claims an exit the process may not end with. Pinned for a native stop (null: the OS decides) and
-            // the scan's own 130 in both orders, final-owned and after the final writes (codex stop-exit recheck 2026-10-24).
+            // the scan's own 130 in both orders, final-owned and after the final writes.
             foreach (bool afterFinal in new[] { false, true })
                 foreach (var (firstExit, secondExit) in new (int?, int?)[] { (130, 130), (null, 130), (130, null) })
                 {

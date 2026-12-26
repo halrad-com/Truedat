@@ -97,7 +97,7 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
 
             // --- the size cap: evict oldest first, never the newest line of a file and tool, never a failure, and never
-            // re-point a value at a surviving line (operator 2026-12-13: "im less concerned with count as i am with size").
+            // re-point a value at a surviving line.
             var qdir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "logquota-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(qdir);
             var qstore = Path.Combine(qdir, "truedat.db");

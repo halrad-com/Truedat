@@ -5,7 +5,7 @@ using System.IO;
 namespace Truedat.Store
 {
     /// <summary>
-    /// Self-tests for the publication generation (store-v3 T07; keeper 099 item 1): every production mutator advances
+    /// Self-tests for the publication generation: every production mutator advances
     /// <c>store_meta.generation</c> inside the transaction that commits a consumer-visible change, exactly once per such
     /// transaction, and never for a no-op, a bookkeeping-only write, a dry run or a rolled-back transaction. Called from
     /// Program.RunSelfTest. Every case drives the real producer entry point (the scan sink's ExecuteEntries, the
@@ -15,7 +15,7 @@ namespace Truedat.Store
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Generation self-test (T07: one advance per committed consumer-visible mutation; none for no-ops, failures-only, dry runs, rollbacks)");
+            Console.WriteLine("Generation self-test (one advance per committed consumer-visible mutation; none for no-ops, failures-only, dry runs, rollbacks)");
             Block(assert, "scan flush", () => TestScanFlush(assert));
             Block(assert, "edge-only change", () => TestEdgeOnly(assert));
             Block(assert, "store import", () => TestStoreImport(assert));
@@ -88,7 +88,7 @@ namespace Truedat.Store
             finally { ImportCommand.FailAfterEntriesForTest = 0; try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---- TDA 082: an EDGE-ONLY change — the --refresh edge backfill on a cached track: description and copy facts equal, new edge
+        // ---- an EDGE-ONLY change — the --refresh edge backfill on a cached track: description and copy facts equal, new edge
         // rows. Driven through the real sink: the fold is stashed and tied to the entry at Record, exactly as a scan does.
         static void TestEdgeOnly(Action<bool, string> assert)
         {
@@ -117,8 +117,8 @@ namespace Truedat.Store
             finally { ScanSink.Reset(); StoreResult.ResetScanForTest(); ScanSink.StoreDirectory = savedDir; try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---- keeper 104 / TDA 083: a --store-import that fails AFTER an earlier batch committed must record the generation the store is
-        // actually at, not the one read at open. The keeper's exact trigger: batches of 1, two changed entries, fail at the second.
+        // ---- a --store-import that fails AFTER an earlier batch committed must record the generation the store is actually at, not
+        // the one read at open. Batches of 1, two changed entries, fail at the second.
         static void TestFailedImportRecord(Action<bool, string> assert)
         {
             var dir = NewDir("failedimport"); var store = Path.Combine(dir, "truedat.db");
@@ -139,18 +139,17 @@ namespace Truedat.Store
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        // ---- keeper 106 / TDA 084 / keeper 107: a LEDGER (or scan-failure) path under a MIRROR root resolves across roots to an existing
-        // DESCRIBED entity and gets a new present location on it — with NO copy row (no catalog entry observed that file). The served-track
-        // contract both sides now hold is: present location JOIN content JOIN a copy ROW (its existence, not any non-null field). Such a
-        // location is in neither the export nor the served set, so it changes nothing a consumer sees and must NOT advance. (Before RBA's
-        // inner join the hub reader left-joined copy and served it — the defect is the reader's, not a missing advance.) A real copy row
-        // whose every optional value is null IS served, and a ledger path on a description-less entity is in neither set either.
+        // ---- a LEDGER (or scan-failure) path under a MIRROR root resolves across roots to an existing DESCRIBED entity and gets a new
+        // present location on it — with NO copy row (no catalog entry observed that file). A served track is: present location JOIN
+        // content JOIN a copy ROW (its existence, not any non-null field). Such a location is in neither the export nor the served
+        // set, so it changes nothing a consumer sees and must NOT advance. A real copy row whose every optional value is null IS
+        // served, and a ledger path on a description-less entity is in neither set either.
         static void TestLedgerMirrorLocation(Action<bool, string> assert)
         {
             var dir = NewDir("ledgermirror"); var store = Path.Combine(dir, "truedat.db");
             try
             {
-                // the served-track predicate for one root, decided by the copy ROW's existence (keeper 107)
+                // the served-track predicate for one root, decided by the copy ROW's existence
                 List<string> ServedPaths(string rootPath)
                 {
                     var paths = new List<string>();
@@ -181,7 +180,7 @@ namespace Truedat.Store
                     st.Bind(1, displayPath);
                     return st.Step() ? (st.GetInt64(0) == 1, st.GetInt64(1) == 1, st.GetInt64(2) == 1) : (false, false, false);
                 }
-                // which copy columns of a location's row hold a value (keeper 107: the served decision must not depend on any of them)
+                // which copy columns of a location's row hold a value (the served decision must not depend on any of them)
                 List<string> NonNullCopyColumns(string displayPath)
                 {
                     var cols = new List<string>();
@@ -215,12 +214,12 @@ namespace Truedat.Store
                 var bareFacts = Facts(BarePath);
                 assert(bareFacts.Present && bareFacts.Described && bareFacts.HasCopyRow, $"setup: the bare entry has a present, described location with a real copy row ({bareFacts})");
 
-                // the keeper's trigger: the SAME B catalog again, plus an errors ledger naming a B path absent as a B location
+                // the SAME B catalog again, plus an errors ledger naming a B path absent as a B location
                 File.WriteAllText(Path.Combine(dirB, "mbxmoods-errors.csv"), "FilePath,Error,FailedComponents\r\n" + LedgerPath + ",truncated,decode-12%\r\n");
                 ImportCommand.Execute(new ImportOptions { StorePath = store, CatalogPath = catB, LibraryRoot = Mirror, RootRole = "mirror" });
                 var ledgerFacts = Facts(LedgerPath);
                 assert(ledgerFacts.Present && ledgerFacts.Described && !ledgerFacts.HasCopyRow,
-                    $"setup: the ledger minted a present location on A's DESCRIBED entity with NO copy row — the keeper-106 shape ({ledgerFacts})");
+                    $"setup: the ledger minted a present location on A's DESCRIBED entity with NO copy row ({ledgerFacts})");
                 var served = ServedPaths(Mirror); var exported = ExportPaths(Mirror);
                 assert(string.Join("|", served) == string.Join("|", exported),
                     $"parity: the export's path set for the mirror root equals the served-track set (present + description + copy row) — export [{string.Join(", ", exported)}] vs served [{string.Join(", ", served)}]");
@@ -242,7 +241,7 @@ namespace Truedat.Store
                 assert(ServedPaths(Mirror).Count == n2 && !ExportPaths(Mirror).Contains(@"E:\mirror\elsewhere\nothing.mp3") && Gen(store) == g2,
                     $"a ledger path on a description-less entity is in neither set and does not advance (served {n2} -> {ServedPaths(Mirror).Count}; generation {g2} -> {Gen(store)})");
 
-                // LAST, after every import (a later import would rightly re-fill it): keeper 107's case — a copy row with EVERY value NULL must
+                // LAST, after every import (a later import would rightly re-fill it): a copy row with EVERY value NULL must
                 // still be served. No producer path writes one (the tags arrive as empty strings), so it is CONSTRUCTED: every copy column of
                 // the bare entry's row set to NULL, the row itself kept.
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))

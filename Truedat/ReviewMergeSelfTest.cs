@@ -118,7 +118,7 @@ namespace Truedat
                 sequence["decisions"]!.AsArray().Insert(0, earlier);
                 var upgraded = Load(sequence);
                 Check(!Conflict(upgraded) && upgraded.Decision(file)?.Action == "corrupt" && History(upgraded).Length == 2,
-                    "an EV4.4 list with an undo and a new decision keeps its sole active choice");
+                    "an earlier build's list with an undo and a new decision keeps its sole active choice");
                 var shortCopy = Load(single);
                 var upgradeReplay = Merge(legacy, shortCopy, upgraded);
                 Check(!Conflict(upgradeReplay) && History(upgradeReplay).Length == 2 &&

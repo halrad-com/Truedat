@@ -9,8 +9,8 @@ namespace Truedat
     /// <summary>
     /// <c>--fixup</c> with no store renames a codec an earlier build labeled <c>other</c> (.asf, AIFF and WavPack before
     /// chromaFold 4) from the type the entry already records, as the README promises. The fixup reads the catalog as a raw
-    /// document, which the catalog parser's relabel never sees, so until 2026-12-07 an entry with nothing else to fix stayed
-    /// <c>other</c> and the run said nothing needed changing. Drives the real exe for the CLI half.
+    /// document, which the catalog parser's relabel never sees, so an entry with nothing else to fix needs the rename here
+    /// too. Drives the real exe for the CLI half.
     /// </summary>
     internal static class FixupRelabelSelfTest
     {

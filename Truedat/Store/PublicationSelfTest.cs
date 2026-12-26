@@ -7,40 +7,40 @@ using System.Text.Json;
 namespace Truedat.Store
 {
     /// <summary>
-    /// Self-tests for the export-triple publication (store-v3 T07/T08). Called from
-    /// Program.RunSelfTest. Every row of the plan's failure-state table is driven here with real
+    /// Self-tests for the export-triple publication. Called from
+    /// Program.RunSelfTest. Every row of the failure-state table is driven here with real
     /// renames: observer after each step, abrupt stop before each step, same-count content change.
     /// </summary>
     internal static class PublicationSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Publication self-test (store-v3 T07: the ruled rename order, explicit mtimes, sidecar hash binding)");
+            Console.WriteLine("Publication self-test (the rename order, explicit mtimes, sidecar hash binding)");
             try { TestHashAndMtimes(assert); }
             catch (Exception ex) { assert(false, $"Publication.HashAndMtimes: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T07: every interruption state is one row of the failure table, and the recovery predicate sees it)");
+            Console.WriteLine("Publication self-test (every interruption state is one row of the failure table, and the recovery predicate sees it)");
             try { TestInterruptionTable(assert); }
             catch (Exception ex) { assert(false, $"Publication.InterruptionTable: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T07: re-publish after an interruption is idempotent; no-companion plan)");
+            Console.WriteLine("Publication self-test (re-publish after an interruption is idempotent; no-companion plan)");
             try { TestRepublishAndNoCompanion(assert); }
             catch (Exception ex) { assert(false, $"Publication.Republish: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T07: edges on -> off retires the old companion; keeper review of a98ded7, defect 2)");
+            Console.WriteLine("Publication self-test (edges on -> off retires the old companion)");
             try { TestEdgesOnToOff(assert); }
             catch (Exception ex) { assert(false, $"Publication.EdgesOnToOff: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T08: catalog origin header round-trips through the bounded head read; malformed origin is false, never a throw)");
+            Console.WriteLine("Publication self-test (catalog origin header round-trips through the bounded head read; malformed origin is false, never a throw)");
             try { TestOriginHeader(assert); }
             catch (Exception ex) { assert(false, $"Publication.OriginHeader: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T07: SaveResultsPublished writes the real catalog + sidecar through the publisher; the plain save stays v1)");
+            Console.WriteLine("Publication self-test (SaveResultsPublished writes the real catalog + sidecar through the publisher; the plain save stays v1)");
             try { TestSaveResultsPublished(assert); }
             catch (Exception ex) { assert(false, $"Publication.SaveResultsPublished: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T07: a catalog past the single-file limit publishes as parts through the publisher, never the plain split save; keeper review of c89d48a, P2)");
+            Console.WriteLine("Publication self-test (a catalog past the single-file limit publishes as parts through the publisher, never the plain split save)");
             try { TestOverflowPublishesParts(assert); }
             catch (Exception ex) { assert(false, $"Publication.Overflow: threw {ex.GetType().Name}: {ex.Message}"); }
-            Console.WriteLine("Publication self-test (store-v3 T07: --store-export reads generation, entries and edge rows from ONE store snapshot; keeper review of c89d48a, P1)");
+            Console.WriteLine("Publication self-test (--store-export reads generation, entries and edge rows from ONE store snapshot)");
             try { TestExportSnapshot(assert); }
             catch (Exception ex) { assert(false, $"Publication.ExportSnapshot: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ExportCommand.AfterEntriesRead = null; }
-            Console.WriteLine("Publication self-test (store-v3 T07 item 8: origin.rootPath/rootRole = the selected root's stored bytes + role, from the export's snapshot)");
+            Console.WriteLine("Publication self-test (origin.rootPath/rootRole = the selected root's stored bytes + role, from the export's snapshot)");
             try { TestOriginRoot(assert); }
             catch (Exception ex) { assert(false, $"Publication.OriginRoot: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { ExportCommand.BeforeRootPicked = null; }
@@ -50,9 +50,9 @@ namespace Truedat.Store
             finally { StoreScan.PublishOff = false; }
         }
 
-        // Operator 2026-10-25: "i just want the store, i dont want to keep the legacy mood files around". Off by default; with it set, a
-        // publication writes nothing and retires what was there into ONE .retired zip (never silently deleted); a store-backed verb's
-        // forced publish still writes its working copy; store-info says "off", not "behind".
+        // --no-publish keeps the store alone. Off by default; with it set, a publication writes nothing and retires what was there
+        // into ONE .retired zip (never silently deleted); a store-backed verb's forced publish still writes its working copy;
+        // store-info says "off", not "behind".
         static void TestPublicationOff(Action<bool, string> assert)
         {
             assert(!StoreScan.ResolvePublishOff(false, false, false) && StoreScan.ResolvePublishOff(false, false, true)
@@ -110,11 +110,11 @@ namespace Truedat.Store
             catch (StoreException ex) { why = ex.Message; return true; }
         }
 
-        /// <summary>store-intent.md item (8), agreed by RBA, the keeper and truedat:architect (2026-10-17): the export names the root it
-        /// published — <c>origin.rootPath</c> = <c>library_root.path</c> byte for byte as STORED (never the argument the operator typed,
-        /// never normalised) and <c>origin.rootRole</c> = that row's role — read inside the export's one snapshot. Keeper 122 / TDA 110:
-        /// the no/several-primary refusal is the DEFAULT selection's; an explicit <c>--export-root</c> must still select a named root, and
-        /// the two are tested separately. A catalog without the keys still reads (they are optional for the file binding).</summary>
+        /// <summary>The export names the root it published — <c>origin.rootPath</c> = <c>library_root.path</c> byte for byte as STORED
+        /// (never the argument the operator typed, never normalized) and <c>origin.rootRole</c> = that row's role — read inside the
+        /// export's one snapshot. The no/several-primary refusal is the DEFAULT selection's; an explicit <c>--export-root</c> must
+        /// still select a named root, and the two are tested separately. A catalog without the keys still reads (they are optional for
+        /// the file binding).</summary>
         static void TestOriginRoot(Action<bool, string> assert)
         {
             const string primary = @"D:\Müsic\Ä lib", mirror = @"E:\mirror";   // non-ASCII + a space: the JSON escape must round-trip the stored bytes
@@ -141,7 +141,7 @@ namespace Truedat.Store
                     $"explicit --export-root: origin names the selected mirror as STORED, not as typed ({(CatalogOrigin.TryRead(out2, out var x2) ? x2.RootPath + "/" + x2.RootRole : "unreadable")})");
 
                 // A scan that loads the mirror's catalog has loaded one part of the library, and says so: nothing it finds can end
-                // work that is pending for the whole of it (review 2026-12-09). The primary's catalog loads the library.
+                // work that is pending for the whole of it. The primary's catalog loads the library.
                 StoreScan.LoadResult lm, lp;
                 using (StoreLog.Quiet())
                 {
@@ -219,7 +219,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>Keeper review of c89d48a, P1: a commit by another connection between the export's reads must not
+        /// <summary>A commit by another connection between the export's reads must not
         /// produce a set whose entries are at N while the header claims N+1. The seam fires after the entries are
         /// read; the concurrent writer advances the generation AND changes an entry; the published set must be all-N.</summary>
         static void TestExportSnapshot(Action<bool, string> assert)
@@ -234,7 +234,7 @@ namespace Truedat.Store
                     [path] = new TrackEntry { Features = new TrackFeatures { Artist = "A", Title = "Snap", Bpm = 120, Mfcc = new[] { 1.5, -2.25 } }, LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = new string('a', 64) },
                 };
                 ImportCommand.ExecuteEntries(store, entries, @"D:\music", "primary", true, "import", "1", "fixture", null, null);
-                // T07: the import's own committed batch advanced the generation (it no longer needs a hand-advance here).
+                // The import's own committed batch advances the generation, so nothing is advanced by hand here.
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, now)) assert(os.Dal.Generation() == 1, $"snapshot setup: the import's commit put the store at generation 1 (got {os.Dal.Generation()})");
 
                 var outDir = d.P("out"); Directory.CreateDirectory(outDir);
@@ -248,7 +248,7 @@ namespace Truedat.Store
                     {
                         [path] = new TrackEntry { Features = new TrackFeatures { Artist = "A", Title = "Snap", Bpm = 150, Mfcc = new[] { 1.5, -2.25 } }, LastModified = new DateTime(2026, 5, 2, 0, 0, 0, DateTimeKind.Utc), AudioStreamSha256 = new string('a', 64) },
                     };
-                    ImportCommand.ExecuteEntries(store, changed, @"D:\music", "primary", true, "essentia", "x", "concurrent", null, null);   // its commit advances 1 -> 2 (T07)
+                    ImportCommand.ExecuteEntries(store, changed, @"D:\music", "primary", true, "essentia", "x", "concurrent", null, null);   // its commit advances 1 -> 2
                 };
                 var rep = ExportCommand.Execute(new ExportOptions { StorePath = store, OutPath = outPath });
                 ExportCommand.AfterEntriesRead = null;
@@ -262,10 +262,10 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>A catalog past the single-file limit is published as numbered PARTS through the publisher (the spec: one file OR the
-        /// parts), never by the plain split save — keeper review of c89d48a, P2: that save would leave the previous companion live beside
-        /// new parts. Every part carries the same origin; the set is whole by FilesBehind; split -> single and single -> split leave
-        /// exactly one form; a torn set (parts from different generations) reads as behind, so the next publication rewrites it.</summary>
+        /// <summary>A catalog past the single-file limit is published as numbered PARTS through the publisher (one file OR the
+        /// parts), never by the plain split save, which would leave the previous companion live beside new parts. Every part carries
+        /// the same origin; the set is whole by FilesBehind; split -> single and single -> split leave exactly one form; a torn set
+        /// (parts from different generations) reads as behind, so the next publication rewrites it.</summary>
         static void TestOverflowPublishesParts(Action<bool, string> assert)
         {
             var saved = Program.CatalogMaxBytes;
@@ -403,7 +403,7 @@ namespace Truedat.Store
             => "{\"version\":\"1.0\",\"trackCount\":1,\"contract\":\"" + CatalogOrigin.ContractV2 + "\",\"origin\":{\"kind\":\"scan\",\"machineId\":\"m\",\"storeSchema\":3,\"truedat\":\"t\",\"exportedAt\":\"x\",\"generation\":"
                + generation + ",\"sidecarSha256\":\"" + Publication.Sha256Hex(sidecarPath) + "\"},\"tracks\":{\"" + marker + "\":{}}}";
 
-        /// <summary>A companion body whose head carries origin.generation (the shape the writer gains in T07).</summary>
+        /// <summary>A companion body whose head carries origin.generation.</summary>
         static string CompanionText(long generation, string marker)
             => "{\"contract\":\"mbxedges.v1\",\"origin\":{\"generation\":" + generation + "},\"trackCount\":1,\"tracks\":{\"" + marker + "\":{}}}";
 
@@ -426,7 +426,7 @@ namespace Truedat.Store
             // by write order, so the stamp is load-bearing in every test below.
             Put(plan.CompanionTmp!, CompanionText(g + 1, "E" + (g + 1))); Put(plan.SidecarTmp, "S" + (g + 1)); Put(plan.CatalogTmp, CatalogText(g + 1, plan.SidecarTmp, "C" + (g + 1)));
             // Both temps OLDER than anything live, so an unstamped sidecar would fail the legacy
-            // predicate against the stamped catalog (mutation-checked 2026-10-15).
+            // predicate against the stamped catalog.
             File.SetLastWriteTimeUtc(plan.SidecarTmp, liveMtime.AddHours(-1));
             File.SetLastWriteTimeUtc(plan.CatalogTmp, liveMtime.AddHours(-1).AddSeconds(5));
             return plan;
@@ -494,10 +494,9 @@ namespace Truedat.Store
         }
 
         /// <summary>Drive the publisher to a stop before each step and check the visible files against
-        /// the plan's table. "C0 beside S1" must be unreachable at every stop, and the recovery
+        /// the failure-state table. "C0 beside S1" must be unreachable at every stop, and the recovery
         /// predicate (<see cref="Publication.FilesBehind"/>) must say "behind" at every stop short of
-        /// Done — including the ones where the catalog already carries the store's generation
-        /// (keeper review of a98ded7, defect 1).</summary>
+        /// Done — including the ones where the catalog already carries the store's generation.</summary>
         static void TestInterruptionTable(Action<bool, string> assert)
         {
             var live = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -558,7 +557,7 @@ namespace Truedat.Store
                 Put(plan.CompanionTmp!, CompanionText(4, "E4")); Put(plan.SidecarTmp, "S4"); Put(plan.CatalogTmp, CatalogText(4, plan.SidecarTmp, "C4"));
                 var r = Publication.Publish(plan, live.AddMinutes(2));
                 assert(r.Completed && Marker(plan.CatalogPath) == "C4" && Marker(plan.SidecarPath) == "S4" && Marker(plan.CompanionPath) == "E4",
-                    "republish: completes to C1 S1 E1 (idempotent; M8 recovery path)");
+                    "republish: completes to C1 S1 E1 (idempotent; the recovery path)");
                 assert(!Behind(plan, true, out var why) , "republish: recovery predicate satisfied afterwards (" + why + ")");
                 assert(File.GetLastWriteTimeUtc(plan.SidecarPath) >= File.GetLastWriteTimeUtc(plan.CatalogPath), "republish: pair satisfies the legacy predicate");
 
@@ -590,7 +589,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>Keeper review of a98ded7, defect 2: a generation that publishes NO companion must
+        /// <summary>A generation that publishes NO companion must
         /// still retire the previous live one, or a legacy hub keeps serving E0 beside C1/S1 forever.</summary>
         static void TestEdgesOnToOff(Action<bool, string> assert)
         {
@@ -665,11 +664,11 @@ namespace Truedat.Store
                     "TryRead: every origin field round-trips");
                 assert(back.SidecarSha256 == Publication.Sha256Hex(sidecar), "binding: the read hash matches the sidecar beside the catalog");
                 assert(!Publication.FilesBehind(catalog, sidecar, d.P("mbxedges.v1.json"), false, 9, out var w9), "FilesBehind: files at the store's generation, sidecar bound -> not behind (" + w9 + ")");
-                assert(Publication.FilesBehind(catalog, sidecar, d.P("mbxedges.v1.json"), false, 10, out var w10) && w10.Contains("10"), "FilesBehind: store one ahead -> behind (M8), reason names the generations (" + w10 + ")");
+                assert(Publication.FilesBehind(catalog, sidecar, d.P("mbxedges.v1.json"), false, 10, out var w10) && w10.Contains("10"), "FilesBehind: store one ahead -> behind, reason names the generations (" + w10 + ")");
                 Put(d.P("other.mbxs"), "different bytes");
                 assert(Publication.FilesBehind(catalog, d.P("other.mbxs"), d.P("mbxedges.v1.json"), false, 9, out var wS), "FilesBehind: sidecar not bound to the catalog -> behind (" + wS + ")");
 
-                // Legacy v1 catalog: no contract -> false (today's freshness pair applies, labelled unverified by the hub).
+                // Legacy v1 catalog: no contract -> false (the freshness pair applies, labelled unverified by the hub).
                 var legacy = d.P("legacy.json");
                 Put(legacy, "{\"version\":\"1.0\",\"generatedAt\":\"x\",\"trackCount\":1,\"tracks\":{\"p\":{\"bpm\":1}}}");
                 assert(!CatalogOrigin.TryRead(legacy, out _), "TryRead: legacy v1 catalog (no contract) -> false");
@@ -680,7 +679,7 @@ namespace Truedat.Store
                 // Missing file never throws.
                 assert(!CatalogOrigin.TryRead(d.P("nope.json"), out _), "TryRead: missing file -> false, no throw");
 
-                // Keeper review of a98ded7, defect 3: malformed origin values return false, never throw.
+                // Malformed origin values return false, never throw.
                 var badKind = d.P("bad-kind.json");
                 Put(badKind, "{\"trackCount\":1,\"contract\":\"mbxmoods.v2\",\"origin\":{\"kind\":123,\"generation\":4,\"sidecarSha256\":\"ff\"},\"tracks\":{}}");
                 bool ok; try { ok = !CatalogOrigin.TryRead(badKind, out _); } catch (Exception ex) { ok = false; assert(false, "TryRead: kind:123 threw " + ex.GetType().Name); }

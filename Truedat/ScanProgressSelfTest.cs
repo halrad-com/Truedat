@@ -203,8 +203,8 @@ namespace Truedat
             }
         }
 
-        // restfulbee 2026-12-12: the watcher starts after the catalog has loaded, which is long after the run did. A stop written in
-        // between was taken for an earlier run's and never acted on.
+        // The watcher starts after the catalog has loaded, which is long after the run did. A stop written in
+        // between belongs to this run and must be acted on, not taken for an earlier run's.
         static void TestControlWrittenWhileStarting(Action<bool, string> assert)
         {
             var path = Path.Combine(NewDir(), "control");
@@ -273,7 +273,7 @@ namespace Truedat
             assert(log.Count == 0, "gate: no word, no change");
         }
 
-        // Review 2026-12-12, TD-CONTROL-1: a worker past the door but not yet counted was cancelled mid-analysis. Many workers and
+        // A worker past the door but not yet counted must not be cancelled mid-analysis. Many workers and
         // many stops, with the word applied by the scan's own gate: nobody may be working when a pause reports paused or a stop cancels.
         static void TestAdmission(Action<bool, string> assert)
         {
@@ -318,7 +318,7 @@ namespace Truedat
             assert(stillInside == 0, $"admission: after a stop every worker leaves and the count is back to nothing ({stillInside})");
         }
 
-        // Review 2026-12-12, TD-PROGRESS-1: the file must not say finished for a run that could not save.
+        // The file must not say finished for a run that could not save.
         static void TestEnding(Action<bool, string> assert)
         {
             assert(ScanProgress.Ending(false, false, 0, false) == ScanProgress.State.Finished, "ending: everything done and saved is finished");
@@ -385,7 +385,7 @@ namespace Truedat
                         (exit, log) = RunScan();
                     assert(original.SequenceEqual(File.ReadAllBytes(catalog)), $"{label}: the original catalog survives the failed write");
                     var end = Read(progress);
-                    // A publication that cannot write ends with the code that says so (5), not a bare 1 (operator, 2026-12-15);
+                    // A publication that cannot write ends with the code that says so (5), not a bare 1;
                     // without a store a catalog that cannot be replaced ends with the same code.
                     bool ok = exit == Failure.ExitFor(Failure.Kind.CannotWrite)
                               && end.GetProperty("failed").GetInt64() == 0 && end.GetProperty("analyzed").GetInt64() == 1;

@@ -133,7 +133,7 @@ namespace Truedat
             assert(code == 0 && output.Contains("[updated]") && !output.Contains("[matched]"),
                 "quick: only exceptions are marked on duplicate console rows");
             assert(output.Contains("Files checked against the catalog"), "quick: the duplicate report says what its file counts are");
-            // S5: a row whose file could not be checked says why.
+            // A row whose file could not be checked says why.
             assert(Program.FileStateTag(QuickVerify.Matched, null) == "" && Program.FileStateTag(QuickVerify.Missing, null) == " [missing]"
                 && Program.FileStateTag(QuickVerify.Updated, "") == " [updated]",
                 "quick: a matched copy carries no mark, and a state with no reason is the state alone");

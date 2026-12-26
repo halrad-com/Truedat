@@ -20,7 +20,7 @@ namespace Truedat
             assert(nulls != null && errs.Count == 0 && nulls.Fields[0].Preferred == "isrc" && nulls.Spellings[0].Detail == null,
                 $"tag-map: an explicit null preferred name or detail means none ({string.Join("; ", errs)})");
 
-            // Code review 2026-12-08 TD-4: a wrong JSON kind was read as absent, so "enabled":"false" switched the field ON.
+            // A wrong JSON kind is refused, not read as absent: "enabled":"false" read as absent would switch the field ON.
             foreach (var (field, json) in new[]
             {
                 ("enabled", @"{""fields"":[{""key"":""isrc"",""type"":""code"",""level"":""track"",""enabled"":""false""}],""spellings"":[]}"),
@@ -34,7 +34,7 @@ namespace Truedat
                     $"tag-map: a wrong kind for {field} refuses the map and names it ({string.Join("; ", errs)})");
             }
 
-            // TD-5: a row that is not an object threw out of the parser instead of being reported with the others.
+            // A row that is not an object is reported with the others; it must not throw out of the parser.
             List<string> rowErrs = new List<string>();
             TagMap? rows = null; string? threw = null;
             try { rows = TagMap.Parse(@"{""fields"":[null,{""key"":""isrc"",""type"":""code"",""level"":""track""},3],""spellings"":[""TSRC"",{""item"":""TSRC"",""key"":""nope""}]}", out rowErrs); }

@@ -58,7 +58,7 @@ namespace Truedat
 
         static string Sha(string path) { using (var s = SHA256.Create()) return string.Concat(s.ComputeHash(File.ReadAllBytes(path)).Select(b => b.ToString("x2"))); }
 
-        /// <summary>A command answers from one state of the store (review 2026-12-10 F1): between the lookup of a name's string id and
+        /// <summary>A command answers from one state of the store: between the lookup of a name's string id and
         /// the read that uses it, another writer removes that tag, reclaims its string and stores a different one under the same id.
         /// The answer must still be about the name asked for.</summary>
         static void Snapshot(Action<bool, string> assert, string root)
@@ -138,7 +138,7 @@ namespace Truedat
 
             assert(Sha(store) == before, "browse: browsing changes nothing in the store");
 
-            // GO review F3: a raw name that differs from a declared one only by case is still found. One copy carries the declared
+            // A raw name that differs from a declared one only by case is still found. One copy carries the declared
             // musicbrainz_recordingid, another only an unmapped MUSICBRAINZ_RECORDINGID (Picard's map has no such Vorbis field).
             {
                 var caseStore = Path.Combine(root, "case", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(caseStore)!);
@@ -148,18 +148,18 @@ namespace Truedat
                 ce[raw].TagFacts!.Add(Fact("MUSICBRAINZ_RECORDINGID", "rec-raw", "Vorbis comment MUSICBRAINZ_RECORDINGID", mapped: false));
                 ImportCommand.ExecuteEntries(caseStore, ce, music, "primary", true, "essentia", "browse-selftest", "fixture", null, null);
                 string names = Session(caseStore, "names recording");
-                assert(names.Contains("musicbrainz_recordingid") && names.Contains("MUSICBRAINZ_RECORDINGID *"), $"browse F3: names lists both spellings, the raw one marked ({names})");
+                assert(names.Contains("musicbrainz_recordingid") && names.Contains("MUSICBRAINZ_RECORDINGID *"), $"browse: names lists both spellings, the raw one marked ({names})");
                 foreach (var typed in new[] { "MUSICBRAINZ_RECORDINGID", "musicbrainz_recordingid" })
                 {
                     string vals = Session(caseStore, "values " + typed), where = Session(caseStore, "where " + typed);
                     string whereRaw = Session(caseStore, "where " + typed + " = rec-raw"), whereDecl = Session(caseStore, "where " + typed + " = rec-declared");
-                    assert(vals.Contains("rec-raw") && vals.Contains("rec-declared"), $"browse F3: values {typed} shows the raw and the declared facts ({vals})");
-                    assert(where.Contains("raw.flac") && where.Contains("declared.flac"), $"browse F3: where {typed} lists both files ({where})");
+                    assert(vals.Contains("rec-raw") && vals.Contains("rec-declared"), $"browse: values {typed} shows the raw and the declared facts ({vals})");
+                    assert(where.Contains("raw.flac") && where.Contains("declared.flac"), $"browse: where {typed} lists both files ({where})");
                     assert(whereRaw.Contains("raw.flac") && !whereRaw.Contains("declared.flac") && whereDecl.Contains("declared.flac") && !whereDecl.Contains("raw.flac"),
-                        $"browse F3: where {typed} = <value> finds the one file with that value ({whereRaw} / {whereDecl})");
+                        $"browse: where {typed} = <value> finds the one file with that value ({whereRaw} / {whereDecl})");
                 }
                 string none = Session(caseStore, "values nosuchname", "where nosuchname");
-                assert(none.Contains("No file carries \"nosuchname\""), $"browse F3: a name nothing carries says so ({none})");
+                assert(none.Contains("No file carries \"nosuchname\""), $"browse: a name nothing carries says so ({none})");
             }
 
             using (var db = SqliteDb.Open(store, create: false)) db.Exec($"DELETE FROM schema_version WHERE version = {StoreSchema.CurrentVersion};");

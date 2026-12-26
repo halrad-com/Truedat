@@ -42,14 +42,12 @@ namespace Truedat.Store
         /// the unit tests above cannot reach:
         ///
         /// <para>The WIRING. <see cref="StoreSummaryCommand.Run"/> is what turns the flag into the field, and the
-        /// tests above set the field themselves, so a Run that ignored its argument passed the whole suite (mutation
-        /// check, 2026-11-12: <c>Explanations = true</c> in Run left min printing the full block and nothing went
-        /// red). Driving Run is the only thing that catches it.</para>
+        /// tests above set the field themselves, so a Run that ignored its argument would pass all of them. Driving Run
+        /// is the only thing that catches it.</para>
         ///
         /// <para>The shapes that COMPUTE NOTHING — a store too old to read, one with no typed edge table, one with no
         /// tracks. Those are the stores most likely to be posted by someone asking why their block is empty, and in
-        /// min the reason is the only thing left, so it has to survive the strip. They were verified by hand on
-        /// copies of a real store and nothing held them.</para></summary>
+        /// min the reason is the only thing left, so it has to survive the strip.</para></summary>
         static void TestModesEndToEnd(Action<bool, string> assert)
         {
             var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "truedat-summin-" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -128,8 +126,8 @@ namespace Truedat.Store
                 assert(min.Count == full.Count, $"End to end ({what}): nothing to drop, so the two are identical ({min.Count} vs {full.Count} lines)");
 
             // The width is the reason the block is wrapped at all: several of these posted one under another only
-            // line up if every line fits. Two shipped lines did not, and composed their overflow from store state
-            // (a shortfall sentence in the header, a long list of absent features), so only a real store shows it.
+            // line up if every line fits. A line can compose its overflow from store state (a shortfall sentence in the
+            // header, a long list of absent features), so only a real store shows it.
             var wide = full.Concat(min).Where(l => l.Length > StoreSummaryCommand.BlockWidth).ToList();
             assert(wide.Count == 0, $"End to end ({what}): every line fits the {StoreSummaryCommand.BlockWidth}-column block"
                                     + (wide.Count > 0 ? $" ({wide.Count} over, first {wide[0].Length}: \"{wide[0]}\")" : ""));
@@ -656,9 +654,9 @@ namespace Truedat.Store
             assert(double.IsNaN(StoreSummary.Auc(new double[] { 1 }, new double[0])),
                    "AUC: an empty high side is NaN too");
 
-            // A class of more than 46,340 pairs: n * (n + 1) no longer fits a 32-bit integer. The report samples
+            // A class of more than 46,340 pairs: n * (n + 1) does not fit a 32-bit integer. The report samples
             // 200,000 pairs, so any library where more than about 23% of them fall in one class reaches this, and
-            // the figure came out below 0.5 for a verdict whose two means were plainly the right way round.
+            // an overflow would give a figure below 0.5 for a verdict whose two means are plainly the right way round.
             var big = Enumerable.Repeat(1.0, 50000).ToArray();
             double aucBig = StoreSummary.Auc(big, new double[] { 2.0, 3.0 });
             assert(Near(aucBig, 1.0), $"AUC: 50,000 low values all under the high ones is still 1.0 (got {aucBig})");

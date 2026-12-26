@@ -4,8 +4,7 @@ using System.IO;
 
 namespace Truedat
 {
-    /// <summary>The failure contract: one code and one id per kind, and no two kinds sharing either. The operator's
-    /// words, 2026-12-15: "1 is dumb", "i dont want to do this 1 at a time".</summary>
+    /// <summary>The failure contract: one code and one id per kind, and no two kinds sharing either.</summary>
     internal static class FailureSelfTest
     {
         internal static void Run(Action<bool, string> assert)
@@ -56,9 +55,9 @@ namespace Truedat
             assert(Failure.KindOf(new InvalidOperationException("nothing to go on")) == null && Failure.KindOf(null) == null,
                 "failure: a cause that says nothing is not guessed at");
 
-            // The two paths that used to end a long run with a bare 1.
+            // The two paths that end a long run must not end it with a bare 1.
             assert(Program.ExitAfterFailedTracks(0, sourceLost: false) == Failure.ExitFor(Failure.Kind.TracksFailed),
-                "failure: tracks that did not analyse no longer end the run as a bug in truedat");
+                "failure: tracks that did not analyse do not end the run as a bug in truedat");
             assert(Program.ExitAfterFailedTracks(3, sourceLost: true) == 3,
                 "failure: a run whose source went away keeps the code that says so");
             var ranOut = new Program.FinalWrites { Catalog = Program.FinalWrite.Failed, Store = Program.FinalWrite.Written, CatalogError = new IOException("no room", unchecked((int)0x80070070)) };
@@ -69,8 +68,8 @@ namespace Truedat
                 "failure: a final write says why it could not write — and a cause it cannot read is still a write that failed, not a bug");
 
             // A run that could not save must not claim the rest was saved, whatever its tracks did: a full disk with
-            // one failed track used to end 6 beside "Everything else was saved" (MBXGO review, 2026-12-14). The save
-            // is asked first now, by the one function that knows both halves.
+            // one failed track must not end 6 beside "Everything else was saved". The save is asked first, by the one
+            // function that knows both halves.
             assert(Program.TracksFailedSentence(1, saveFailed: false).Contains("Everything else was saved")
                    && !Program.TracksFailedSentence(1, saveFailed: true).Contains("Everything else was saved")
                    && Program.TracksFailedSentence(1, saveFailed: true).Contains("could not save"),

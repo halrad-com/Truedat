@@ -8,9 +8,8 @@ namespace Truedat
 {
     /// <summary>
     /// A library XML can hold a character XML itself does not allow (a control character pasted
-    /// into a tag). The reader removes it and carries on. The scan used to print a bare
-    /// "WARNING: Stripped 1 invalid XML character(s)" on every run: it read as a fault, named
-    /// nothing, and there was nothing to do about it.
+    /// into a tag). The reader removes it and carries on. A bare warning that a character was
+    /// stripped would read as a fault on every run, name nothing, and leave nothing to do about it.
     ///
     /// What matters is where the character was. In a title or a comment, nothing is affected. In
     /// a file path, that track may not be found — which is worth one line naming the track.

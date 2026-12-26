@@ -11,12 +11,10 @@ namespace Truedat
     /// <c>chromaFold</c>: which way a track's 12 chroma values (<c>hpcp12</c>, <c>thpcp12</c>) were
     /// grouped from the extractor's 36.
     ///
-    /// The grouping was corrected once. A track analyzed before that holds values grouped the old
-    /// way, one analyzed after holds the corrected ones, and nothing in an entry said which — so a
-    /// library scanned across both could not be told apart and no scan had a reason to redo the
-    /// older tracks. The marker says which, per track; <c>--refresh-chroma</c> re-analyzes the tracks
-    /// that do not carry the current one. It is written for every analyzed track, chroma or not, so
-    /// a silent track is not re-analyzed forever.
+    /// A catalog can hold tracks grouped two ways, the older way and the current one, and the values
+    /// alone do not tell which. The marker says which, per track; <c>--refresh-chroma</c> re-analyzes
+    /// the tracks that do not carry the current one. It is written for every analyzed track, chroma or
+    /// not, so a silent track is not re-analyzed forever.
     /// </summary>
     internal static class ChromaMarkerSelfTest
     {

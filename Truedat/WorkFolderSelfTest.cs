@@ -7,7 +7,7 @@ using System.Linq;
 namespace Truedat
 {
     /// <summary>
-    /// Working files beside the catalog (<see cref="WorkFolder"/>), and the move back from the folder the EV6.2 build put them
+    /// Working files beside the catalog (<see cref="WorkFolder"/>), and the move back from the folder an earlier build put them
     /// in: which files are working files, that a reading run finds them in the old folder and moves nothing, that a writing run
     /// brings them home without writing over anything, and that a folder another library owns is never read or emptied.
     /// Plus the config file across <c>--clear</c>, <c>--reset</c> and <c>--restore</c>.
@@ -16,7 +16,7 @@ namespace Truedat
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Work folder self-test (working files beside the catalog; the move back from the EV6.2 folder)");
+            Console.WriteLine("Work folder self-test (working files beside the catalog; the move back from an earlier build's folder)");
             var hook = WorkFolder.BeginOnFirstUse;
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "workfolder-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
@@ -67,7 +67,7 @@ namespace Truedat
             assert(!Directory.Exists(Path.Combine(exe, WorkFolder.LegacyLibrariesDir)), "work beside: nothing is created under the exe");
         }
 
-        /// <summary>The usual install: truedat in Library\truedat, where the EV6.2 build put the working files in the exe's folder.</summary>
+        /// <summary>The usual install: truedat in Library\truedat, where an earlier build put the working files in the exe's folder.</summary>
         static void ExeInLibrary(Action<bool, string> assert, string root)
         {
             var lib = Path.Combine(root, "Library");
@@ -86,7 +86,7 @@ namespace Truedat
 
             // A reading run: finds the old files where they are and moves nothing.
             assert(WorkFolder.Read(lib, "mbxmoods-errors.csv") == Path.Combine(Path.GetFullPath(exe), "mbxmoods-errors.csv"),
-                "work exe: a reading run reads the error list where the EV6.2 build put it");
+                "work exe: a reading run reads the error list where an earlier build put it");
             assert(WorkFolder.Folders(lib).Count == 2 && WorkFolder.Files(lib, "mbxmoods-scan-*.txt").Count == 1,
                 "work exe: the old folder is a second place to look, and its summaries are counted");
             assert(File.Exists(Path.Combine(exe, "mbxmoods-errors.csv")) && !File.Exists(Path.Combine(lib, "mbxmoods-errors.csv")),
@@ -109,7 +109,7 @@ namespace Truedat
                 "work exe: a store keyed on the old ledger path still recognises it this run");
         }
 
-        /// <summary>truedat installed elsewhere: the EV6.2 build used &lt;exe&gt;\libraries\&lt;id&gt;. Emptied, the folder goes.</summary>
+        /// <summary>truedat installed elsewhere: an earlier build used &lt;exe&gt;\libraries\&lt;id&gt;. Emptied, the folder goes.</summary>
         static void LibrariesById(Action<bool, string> assert, string root)
         {
             var lib = Path.Combine(root, "Library");
@@ -240,7 +240,7 @@ namespace Truedat
                 "mbxmoods-review.host7.json",
                 // A --chunk shard's catalog and sidecar: --merge-moods sources, never another run's working files.
                 "mbxmoods.host7.json", "mbxmoods.host7.mbxs",
-                // A verify shard's receipt (review #16): --verify-coverage on any host reads it beside the shared catalog.
+                // A verify shard's receipt: --verify-coverage on any host reads it beside the shared catalog.
                 "mbxmoods-verify.receipt.json", "mbxmoods-verify.host7.1of2.receipt.json",
                 // A write in progress belongs to the run writing it: a --restore's staged catalog, a save's temp file.
                 "mbxmoods.json.restore.tmp", "mbxmoods.json.tmp", "mbxmoods-errors.csv.tmp",

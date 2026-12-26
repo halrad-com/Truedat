@@ -31,8 +31,8 @@ namespace Truedat
         }
 
         // A stored text value comes back whole: SQLite keeps what was bound by its byte count, and the read must use that count too, not
-        // stop at the first NUL. A tag value holding U+0000 read back cut short compared unequal to the same value read again, so an
-        // unchanged copy took a new change number on every scan (MBXGO review DB1).
+        // stop at the first NUL. A tag value holding U+0000 that reads back cut short compares unequal to the same value read again, so
+        // an unchanged copy would take a new change number on every scan.
         static void EmbeddedNul(Action<bool, string> assert, string root)
         {
             string music = Path.Combine(root, "m5"); Directory.CreateDirectory(music);
@@ -81,7 +81,7 @@ namespace Truedat
 
         static string Seq(string store, string path) => Q(store, $"SELECT coalesce(c.change_seq, 'NULL') FROM track_copy c JOIN track_location l ON l.id = c.location_id WHERE l.display_path = '{path}';");
 
-        // C1: a change to where a copy sits is a change. A root folded into the one around it, and a root moved to a new path, give
+        // A change to where a copy sits is a change. A root folded into the one around it, and a root moved to a new path, give
         // the copies they touch new numbers, so a reader asking for changes after N sees the new path.
         static void Locations(Action<bool, string> assert, string root)
         {
@@ -115,7 +115,7 @@ namespace Truedat
             assert(pc.StartsWith(moved + "|", StringComparison.OrdinalIgnoreCase), $"copy-change: present_copy shows the moved path ({pc})");
         }
 
-        // D4 (2026-12-07): a root's role or owner is part of what present_copy shows for every copy under it (root_role, machine_id,
+        // A root's role or owner is part of what present_copy shows for every copy under it (root_role, machine_id,
         // hostname). A mirror root promoted to primary by a later import, and the library's folders handed to the computer that adopts
         // the store, change that for copies the write never touches, so those copies must take a new number too.
         static void RootOwner(Action<bool, string> assert, string root)
@@ -183,8 +183,8 @@ namespace Truedat
                 $"codec: written under its name, read as stored, and a stored 'other' renamed by the next write with a change number ({first}, read {read}, then {after})");
         }
 
-        // S7-4 coverage: present_copy gives exactly one audio hash per copy, ranked as the resolver ranks kinds (FacetKinds.Rank):
-        // the current hash, then the whole-file fallback, then the pre-2026-07-21 FLAC region hash, then the lowest facet id.
+        // present_copy gives exactly one audio hash per copy, ranked as the resolver ranks kinds (FacetKinds.Rank):
+        // the current hash, then the whole-file fallback, then the older FLAC region hash, then the lowest facet id.
         static void Hashes(Action<bool, string> assert, string root)
         {
             string music = Path.Combine(root, "m5"); Directory.CreateDirectory(music);
@@ -243,7 +243,7 @@ namespace Truedat
             string since = Q(store, $"SELECT group_concat(location_id) FROM (SELECT location_id FROM track_copy WHERE change_seq > {s2} ORDER BY location_id);");
             assert(since.Split(',').Length == 2, $"copy-change: 'changed since N' finds exactly the copies changed after N ({since})");
 
-            // S7-2: the first read of a copy's tags is a change, even when it finds none ("not known" became "known").
+            // The first read of a copy's tags is a change, even when it finds none ("not known" became "known").
             long before = long.Parse(Seq(store, b));
             Scan(store, music, b, Entry('b', 0.7), producer: "import");
             long firstRead = long.Parse(Seq(store, b));
@@ -251,7 +251,7 @@ namespace Truedat
             Scan(store, music, b, Entry('b', 0.7), producer: "import");
             assert(long.Parse(Seq(store, b)) == firstRead, "copy-change: reading the same tags again is no change");
 
-            // S7-2: leaving the disk is a change; the copy row stays and track_location says retired.
+            // Leaving the disk is a change; the copy row stays and track_location says retired.
             string retired;
             using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
             using (var tx = os.Db.BeginTransaction())
@@ -263,7 +263,7 @@ namespace Truedat
             }
             assert(retired == "retired:1", $"copy-change: a retired copy gets the next change number and leaves present_copy ({retired})");
 
-            // S7-3: the numbers belong to an epoch; a restored store starts a new one.
+            // The numbers belong to an epoch; a restored store starts a new one.
             string epoch = Q(store, "SELECT value FROM store_meta WHERE key = 'change_epoch';");
             assert(epoch.Length == 32, $"copy-change: the store names the epoch of its change numbers ({epoch})");
             var restored = Path.Combine(root, "restored", "truedat.db"); Directory.CreateDirectory(Path.GetDirectoryName(restored)!);
@@ -271,7 +271,7 @@ namespace Truedat
             string epoch2 = Q(restored, "SELECT value FROM store_meta WHERE key = 'change_epoch';");
             assert(epoch2.Length == 32 && epoch2 != epoch, $"copy-change: a restored store starts a new epoch, so a reader's kept number is not reused ({epoch} -> {epoch2})");
 
-            // S7-4: exactly one hash per copy, with its kind; a whole-file fallback hash is not left blank.
+            // Exactly one hash per copy, with its kind; a whole-file fallback hash is not left blank.
             string w = Path.Combine(music, "w.flac");
             var whole = Entry('e', 0.5); whole.AudioStreamSha256Source = "whole-file";
             Scan(store, music, w, whole);

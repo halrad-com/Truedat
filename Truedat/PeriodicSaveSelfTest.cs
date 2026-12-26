@@ -6,15 +6,15 @@ using System.Threading.Tasks;
 
 namespace Truedat
 {
-    /// <summary>Self-tests for <see cref="PeriodicSave"/> — the existing rescan rule's checkpoint, shared by the library scan and
-    /// <c>--file-list</c> / <c>--folder</c> (T18 defect 1), and its failure handling (keeper 131 / TDA 119-120): durable only when both
-    /// halves succeed, the cause classified and logged, ONE retry for a named retryable class, anything else or a second failure
-    /// persistent (no further attempts). A short period stands in for 300 s; the CLI receipts measure the real route.</summary>
+    /// <summary>Self-tests for <see cref="PeriodicSave"/> — the rescan rule's checkpoint, shared by the library scan and
+    /// <c>--file-list</c> / <c>--folder</c>, and its failure handling: durable only when both halves succeed, the cause
+    /// classified and logged, ONE retry for a named retryable class, anything else or a second failure persistent (no
+    /// further attempts). A short period stands in for 300 s.</summary>
     internal static class PeriodicSaveSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Periodic-save self-test (T18 defect 1: the rescan rule — once per period, TryEnter + skip; durable = both halves; one retry for a named cause, else persistent)");
+            Console.WriteLine("Periodic-save self-test (the rescan rule — once per period, TryEnter + skip; durable = both halves; one retry for a named cause, else persistent)");
             try
             {
                 TestPeriod(assert); TestSkipWhileSaving(assert); TestClassification(assert);
@@ -65,9 +65,9 @@ namespace Truedat
             assert(p.AfterAnalysis(save) && n == 2 && p.Saves == 2, "one more period later, the next completion saves again");
         }
 
-        /// <summary>Operator 2026-10-23: "a pause and exit, even a terminate, still writes what it has — never lose more than 5 minutes".
-        /// A stop (second Ctrl+C, console closed, logoff, shutdown) saves NOW: the period does not apply, a save already running is
-        /// waited for rather than skipped, nothing is written twice, and a stage that failed persistently is not tried again.</summary>
+        /// <summary>A stop (second Ctrl+C, console closed, logoff, shutdown) saves NOW, so no more than one period of work can be
+        /// lost: the period does not apply, a save already running is waited for rather than skipped, nothing is written twice, and
+        /// a stage that failed persistently is not tried again.</summary>
         static void TestSaveNowOnStop(Action<bool, string> assert)
         {
             var clock = Stopwatch.StartNew();
@@ -116,24 +116,24 @@ namespace Truedat
             assert(ScanStop.Fire(null) != null && n == 1, "after the final writes settled, a stop signal saves nothing more (the final writes owned the rest) and still gets an answer");
         }
 
-        // codex rescan 2026-10-23 R6: the stop decided "nothing to save" from the fresh-analysis counter, so a cache-only pass (tag
-        // refreshes, moved files) with zero analyses lost its pending changes at a stop. A stop FORCES one checkpoint; a persistent
-        // failure still blocks it (no retry loop).
+        // A cache-only pass (tag refreshes, moved files) has pending changes and zero fresh analyses, so a stop cannot decide "nothing
+        // to save" from the fresh-analysis counter. A stop FORCES one checkpoint; a persistent failure still blocks it (no retry
+        // loop).
         static void TestForcedSaveWithNothingPending(Action<bool, string> assert)
         {
             var p = new PeriodicSave(Stopwatch.StartNew(), 3600, _ => { });
             int n = 0;
             var o = p.SaveNow(() => { n++; return CheckpointOutcome.Durable; }, force: true);
-            assert(n == 1 && o != null && o.IsDurable && p.Saves == 1, $"R6: a forced stop checkpoint runs with no analysis pending — the cache-only updates are what it saves (ran {n})");
+            assert(n == 1 && o != null && o.IsDurable && p.Saves == 1, $"a forced stop checkpoint runs with no analysis pending — the cache-only updates are what it saves (ran {n})");
             var p2 = new PeriodicSave(Stopwatch.StartNew(), 0, _ => { }, retryDelaySecs: 0);
             p2.AfterAnalysis(() => CheckpointOutcome.Failed("catalog", new IOException("disk full", unchecked((int)0x80070070))));
             int k = 0;
-            assert(p2.SaveNow(() => { k++; return CheckpointOutcome.Durable; }, force: true) == null && k == 0, $"R6: force never retries a persistently failed stage (ran {k})");
+            assert(p2.SaveNow(() => { k++; return CheckpointOutcome.Durable; }, force: true) == null && k == 0, $"force never retries a persistently failed stage (ran {k})");
         }
 
-        // codex rescan 2026-10-23 R4: a second terminating signal returned at once while the first was still saving — Ctrl+C passed
-        // on to termination, close/shutdown returned "handled" — so the process could end under the save. Every stop caller waits
-        // for the one save and gets its result.
+        // A second terminating signal while the first is still saving must not return at once: Ctrl+C would go on to termination and
+        // close/shutdown would answer "handled", so the process could end under the save. Every stop caller waits for the one save and
+        // gets its result.
         static void TestStopJoinsRunningStop(Action<bool, string> assert)
         {
             int n = 0;
@@ -148,13 +148,13 @@ namespace Truedat
                 release.Set();
                 first.Wait(5000); second.Wait(5000);
                 assert(secondWaited && first.Result == "saved 7" && second.Result == "saved 7" && n == 1,
-                    $"R4: a second stop during the first's save WAITS for it and returns its result; one save (waited {secondWaited}, second '{second.Result}', saves {n})");
+                    $"a second stop during the first's save WAITS for it and returns its result; one save (waited {secondWaited}, second '{second.Result}', saves {n})");
                 ScanStop.EndFinal();
             }
         }
 
-        // codex rescan 2026-10-23 R5: the loop's end disarmed the hook and started the final writes while a stop callback could still
-        // be saving — two writers on the same temp paths. The final writes WAIT for a running stop and then skip (the stop saved).
+        // The loop's end can start the final writes while a stop callback is still saving: two writers on the same temp paths. The
+        // final writes WAIT for a running stop and then skip (the stop saved).
         static void TestFinalWaitsForRunningStop(Action<bool, string> assert)
         {
             int n = 0;
@@ -169,12 +169,12 @@ namespace Truedat
                 release.Set();
                 stop.Wait(5000); final.Wait(5000);
                 assert(finalWaited && final.Result == false && n == 1,
-                    $"R5: the final writes arriving during a stop's save wait for it and do NOT run (the stop owned persistence) (waited {finalWaited}, final owned {final.Result}, saves {n})");
+                    $"the final writes arriving during a stop's save wait for it and do NOT run (the stop owned persistence) (waited {finalWaited}, final owned {final.Result}, saves {n})");
                 ScanStop.EndFinal();
             }
         }
 
-        // R5 the other way: a stop (console closed) during the final writes waits for them — the window stays open until they settle —
+        // The other way around: a stop (console closed) during the final writes waits for them — the window stays open until they settle —
         // and starts no checkpoint of its own.
         static void TestStopDuringFinalWaits(Action<bool, string> assert)
         {
@@ -186,7 +186,7 @@ namespace Truedat
             ScanStop.EndFinal();
             stop.Wait(5000);
             assert(stopWaited && stop.Result != null && n == 0,
-                $"R5: a stop during the final writes waits for them and runs no checkpoint of its own (waited {stopWaited}, answer '{stop.Result}', saves {n})");
+                $"a stop during the final writes waits for them and runs no checkpoint of its own (waited {stopWaited}, answer '{stop.Result}', saves {n})");
         }
 
         static void TestNothingRestartsAfterSettled(Action<bool, string> assert)
@@ -201,8 +201,8 @@ namespace Truedat
             ScanStop.EndFinal();
         }
 
-        // codex recheck 2026-10-24 C3: EndFinal decided "no stop joined, nothing to seal" under its first gate hold, released the gate while
-        // still FinalOwned, and a stop arriving in that window registered, waited, and was released by the settle WITHOUT a sealed record.
+        // EndFinal decides "no stop joined, nothing to seal" under its first gate hold and releases the gate while still FinalOwned. A
+        // stop arriving in that window registers and waits, and the settle must not release it WITHOUT a sealed record.
         static void TestStopJoiningBetweenEndFinalLocksIsSealed(Action<bool, string> assert)
         {
             var previous = ScanStop.BetweenFinalLocksForTest;
@@ -221,14 +221,14 @@ namespace Truedat
                 ScanStop.EndFinal();
                 bool returned = joinerReturned.Wait(5000);
                 assert(returned && ScanStop.SealsForTest == sealsBefore + 1 && joinerResult != null,
-                    $"C3: a stop that joins between EndFinal's gate holds is sealed before it is released (returned {returned}, seals {ScanStop.SealsForTest - sealsBefore}, answer '{joinerResult}')");
+                    $"a stop that joins between EndFinal's gate holds is sealed before it is released (returned {returned}, seals {ScanStop.SealsForTest - sealsBefore}, answer '{joinerResult}')");
             }
             finally { ScanStop.BetweenFinalLocksForTest = previous; ScanStop.EndFinal(); if (joiner == null || joiner.Join(5000)) joinerReturned.Dispose(); }
         }
 
-        // labs code review 2026-10-24 finding 3: the stop sampled the pending count BEFORE taking the save lock, so a stop that waited
-        // behind a running checkpoint read 0 afterwards and printed "not saved: checkpoints stopped on an earlier failure" — no such
-        // failure, and the work WAS saved. The message comes from what the stop's own save did.
+        // A stop that waits behind a running checkpoint finds a pending count of 0 afterwards, because the checkpoint saved the work. Its
+        // message must come from what the stop's own save did, never "not saved: checkpoints stopped on an earlier failure" when no
+        // checkpoint failed.
         static void TestStopMessageNeverInventsAFailure(Action<bool, string> assert)
         {
             var p = new PeriodicSave(Stopwatch.StartNew(), 0, _ => { });
@@ -244,7 +244,7 @@ namespace Truedat
                 saver.Wait(5000); stop.Wait(5000);
                 var what = stop.Result ?? "(null)";
                 assert(waited && !what.Contains("not saved") && what.StartsWith("saved") && p.PersistentFailure == null,
-                    $"labs 3: a stop that waited behind a checkpoint reports what IT saved, never a failure that did not happen ('{what}')");
+                    $"a stop that waited behind a checkpoint reports what IT saved, never a failure that did not happen ('{what}')");
             }
         }
 
@@ -273,15 +273,15 @@ namespace Truedat
             assert(CheckpointCause.IsRetryable(new Store.SqliteException(5, "database is locked")) && CheckpointCause.IsRetryable(new Store.SqliteException(6, "locked"))
                    && CheckpointCause.IsRetryable(new Store.SqliteException(517, "busy snapshot (extended 5)")),
                 "retryable: SQLite BUSY 5 / LOCKED 6 (extended codes by their primary)");
-            // Operator's NAS run 2026-10-22 (scan-1(10-19)_out.txt): WinRAR held truedat.db open over the share while the last checkpoint ran; SQLite's
-            // Windows layer fell back to a read-only handle and the write said "attempt to write a readonly database" (rc 8). The checkpoint
-            // classed it permanent and dropped 505 analyses. A READONLY from another process holding the file is as transient as a
-            // sharing violation — the zipper finishes — so it gets the same one retry.
+            // Another program can hold truedat.db open over a share while a checkpoint runs (an archiver, for example). SQLite's
+            // Windows layer then falls back to a read-only handle and the write says "attempt to write a readonly database" (rc 8).
+            // A READONLY from another process holding the file is as transient as a sharing violation — the other program finishes —
+            // so it gets the same one retry.
             assert(CheckpointCause.IsRetryable(new Store.SqliteException(8, "attempt to write a readonly database"))
                    && CheckpointCause.IsRetryable(new Store.SqliteException(1032, "readonly dbmoved (extended 8)"))
                    && CheckpointCause.IsRetryable(new InvalidOperationException("wrapper", new Store.SqliteException(8, "readonly"))),
                 "retryable: SQLite READONLY 8 (another process holding the store open — a zipper, a copy, a backup — made this open read-only), also when wrapped");
-            // Review 2026-10-22 F3: the hint names the cause the code actually means — a moved store is not "another process holding it".
+            // The hint names the cause the code actually means — a moved store is not "another process holding it".
             var hint8 = CheckpointCause.Hint(new Store.SqliteException(8, "readonly")) ?? "";
             var hintMoved = CheckpointCause.Hint(new Store.SqliteException(1032, "readonly dbmoved")) ?? "";
             var hintDir = CheckpointCause.Hint(new Store.SqliteException(1544, "readonly directory")) ?? "";
@@ -345,9 +345,9 @@ namespace Truedat
                 "the catalog half succeeded but the store half failed: NOT durable, not counted, the completion stays at risk (no exception = not a retryable class)");
         }
 
-        /// <summary>REAL failure, not simulated (TDA 121: before any retry, prove the failed attempt left no partial result): another
-        /// handle holds the live catalog exclusively while the checkpoint's catalog half runs. The live bytes must be unchanged and no
-        /// temp file left; the actual exception, HResult and its classification are reported as observed, not assumed.</summary>
+        /// <summary>REAL failure, not simulated: another handle holds the live catalog exclusively while the checkpoint's catalog half
+        /// runs. The failed attempt must leave no partial result before any retry: the live bytes unchanged and no temp file left. The
+        /// actual exception, HResult and its classification are reported, not assumed.</summary>
         static void TestCatalogFailureLeavesLiveIntact(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), "truedat-periodic-selftest-" + Guid.NewGuid().ToString("N"));
@@ -381,9 +381,9 @@ namespace Truedat
             finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>Keeper 134 / TDA 122: the end-of-scan survivor facts come from what the final writes ACTUALLY did, never from the
-        /// stage that failed first; keeper 132: the persistently failed stage is never invoked again. Simulated halves (delegates), not a
-        /// process run — the CLI receipts carry the real-route cases.</summary>
+        /// <summary>The end-of-scan survivor facts come from what the final writes ACTUALLY did, never from the
+        /// stage that failed first. The persistently failed stage is never invoked again. Simulated halves (delegates), not a
+        /// process run.</summary>
         static void TestFinalWritesFromActualOutcomes(Action<bool, string> assert)
         {
             var savedErr = Console.Error; Console.SetError(new StringWriter());
@@ -396,7 +396,7 @@ namespace Truedat
                 Action save = () => catalogCalls++;
                 Action saveThrows = () => { catalogCalls++; throw Win32(112, "There is not enough space on the disk."); };
 
-                // Catalog failed persistently, THEN the final store flush fails too: nothing survives — the old code said "the store was written".
+                // Catalog failed persistently, THEN the final store flush fails too: nothing survives, and the text must not say the store was written.
                 var w1 = Program.RunFinalWrites(catalogFailed, true, save, () => { storeCalls++; return bad; });
                 var s1 = Program.SurvivorFacts(w1, 7, 7);
                 assert(catalogCalls == 0 && storeCalls == 1 && w1.Catalog == Program.FinalWrite.Skipped && w1.Store == Program.FinalWrite.Failed && s1.Contains("in NEITHER (lost): 7"),
@@ -433,7 +433,7 @@ namespace Truedat
             finally { Console.SetError(savedErr); }
         }
 
-        /// <summary>TDA 123: the ONE retry is the first completion at least the retry delay after the failure — completions inside the delay
+        /// <summary>The ONE retry is the first completion at least the retry delay after the failure — completions inside the delay
         /// make no attempt (simulated clock: a 0.3 s delay stands in for 30 s).</summary>
         static void TestRetryWaitsForTheDelay(Action<bool, string> assert)
         {
@@ -450,7 +450,7 @@ namespace Truedat
             assert(PeriodicSave.DefaultRetryDelaySecs == 30, "the production retry delay is 30 s");
         }
 
-        /// <summary>REAL held file (TDA 123's fixture): another handle holds the live catalog, the holder lets go after 0.4 s. With the retry
+        /// <summary>REAL held file: another handle holds the live catalog, the holder lets go after 0.4 s. With the retry
         /// delay (0.6 s) the one retry lands after the release and succeeds; with no delay the retry fires while the file is still held and the
         /// checkpoint goes persistent — the reason the delay exists.</summary>
         static void TestHeldCatalogReleasedBeforeTheRetry(Action<bool, string> assert)
@@ -485,10 +485,10 @@ namespace Truedat
             }
         }
 
-        /// <summary>Keeper 136's trigger, REAL catalog file (the store half is simulated): checkpoint 1 writes the catalog and its store flush
-        /// fails BUSY; the one retry writes the catalog again (now with c) and the store fails again -> persistent. Then a completion re-analyses
+        /// <summary>REAL catalog file (the store half is simulated): checkpoint 1 writes the catalog and its store flush
+        /// fails BUSY; the one retry writes the catalog again (now with c) and the store fails again -> persistent. Then a completion re-analyzes
         /// a.flac with a NEW value and adds d; at the end the catalog swap fails on a held file and the store is skipped. The catalog file holds
-        /// a(old), b, c; the survivor text must say so (in neither: the 2 analyses after the last catalog half), not 4 as 3178448 would.</summary>
+        /// a(old), b, c; the survivor text must say so (in neither: the 2 analyses after the last catalog half), not count all 4.</summary>
         static void TestPriorCatalogHalfSurvives(Action<bool, string> assert)
         {
             var dir = Path.Combine(Path.GetTempPath(), "truedat-periodic-selftest-" + Guid.NewGuid().ToString("N"));
@@ -531,7 +531,7 @@ namespace Truedat
             finally { Console.SetError(savedErr); try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>Keeper 139's interleaving, executed with a deterministic gate (REAL catalog file; store half simulated, failing SQLITE_FULL
+        /// <summary>An interleaving executed with a deterministic gate (REAL catalog file; store half simulated, failing SQLITE_FULL
         /// so it is persistent at once): the checkpoint's counters are read, the save is held at a gate BEFORE its snapshot, a second worker
         /// adds e.flac and completes, the gate opens, the snapshot (and the file) include e. Store fails; the final catalog swap fails on a held
         /// file. The counter still says 1 unsaved (it was read before the snapshot); the exact shortfall from the file is 0, and that is what
@@ -578,7 +578,7 @@ namespace Truedat
             finally { Console.SetError(savedErr); try { Directory.Delete(dir, true); } catch { } }
         }
 
-        /// <summary>TDA 129: an entry changed IN PLACE after its catalog half was written (same instance, new value) must count as not in the
+        /// <summary>An entry changed IN PLACE after its catalog half was written (same instance, new value) must count as not in the
         /// catalog. Compared by the bytes the writer emits against the file on disk, so instance identity cannot hide it.</summary>
         static void TestInPlaceChangeIsCaught(Action<bool, string> assert)
         {

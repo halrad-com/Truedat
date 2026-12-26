@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 namespace Truedat
 {
-    /// <summary>The catalog read one entry at a time (<see cref="Program.StreamCatalog"/>, 2026-12-06) reads exactly what the
+    /// <summary>The catalog read one entry at a time (<see cref="Program.StreamCatalog"/>) reads exactly what the
     /// whole-document read did, at any buffer size, and stays all-or-nothing per file: a damaged file or part adds no entry.</summary>
     internal static class StreamCatalogSelfTest
     {
@@ -75,7 +75,7 @@ namespace Truedat
                 string cut = Throws(bytes.Take(bytes.Length / 2).ToArray()), trailing = Throws(bytes.Concat(Encoding.UTF8.GetBytes(" {}")).ToArray());
                 assert(cut == "refused" && trailing == "refused", $"stream-catalog: a file cut short ({cut}) and content after the catalog ({trailing}) are refused");
 
-                // GO review F1: a root name given twice counts as the last one, as the document read took it. Each case is read both ways:
+                // A root name given twice counts as the last one, as the whole-document read takes it. Each case is read both ways:
                 // the whole document (TryGetProperty takes the last "tracks") and the stream, and the outcomes must be the same.
                 const string Ok = "{\"lastModified\": \"2026-01-01T00:00:00Z\", \"bpm\": 120}", Bad = "{\"lastModified\": \"2026-01-01T00:00:00Z\", \"mfcc\": [\"x\"]}";
                 string ByDocument(string json)
@@ -114,11 +114,11 @@ namespace Truedat
                 foreach (var (name, json) in f1)
                 {
                     string d = ByDocument(json), st = ByStream(json);
-                    assert(d == st, $"stream-catalog F1: {name} reads as the document read it (document: {d}; stream: {st})");
+                    assert(d == st, $"stream-catalog: {name} reads as the document read it (document: {d}; stream: {st})");
                 }
-                assert(ByDocument(f1[6].Json).StartsWith("threw"), $"stream-catalog F1: (fixture) the unusable entry is one the document read refuses ({ByDocument(f1[6].Json)})");
+                assert(ByDocument(f1[6].Json).StartsWith("threw"), $"stream-catalog: (fixture) the unusable entry is one the document read refuses ({ByDocument(f1[6].Json)})");
 
-                // GO review F2: a root count as the document read converted its last occurrence — none for a null or a string, a failure
+                // A root count reads as the whole-document read converts its last occurrence — none for a null or a string, a failure
                 // for a number that is not a whole 64-bit value.
                 string CountByDocument(string json)
                 {
@@ -137,7 +137,7 @@ namespace Truedat
                 {
                     var json = "{\"trackCount\": " + count + ", \"tracks\": {}}";
                     string d = CountByDocument(json), st = CountByStream(json);
-                    assert(d == st, $"stream-catalog F2: trackCount {count} reads as the document read it (document: {d}; stream: {st})");
+                    assert(d == st, $"stream-catalog: trackCount {count} reads as the document read it (document: {d}; stream: {st})");
                 }
                 {
                     var fp = Path.Combine(dir, "fracparts"); Directory.CreateDirectory(fp);
@@ -148,7 +148,7 @@ namespace Truedat
                     var quiet2 = Console.Out; Console.SetOut(TextWriter.Null);
                     bool fpRefused = false;
                     try { Program.LoadExistingMoodsForStore(fpCat, fl); } catch (CatalogUnreadableException) { fpRefused = true; } finally { Console.SetOut(quiet2); }
-                    assert(fpRefused && fl.Count == 1 && fl.ContainsKey(@"D:\one.flac"), $"stream-catalog F2: a part whose count is not a whole number loads none of its entries and the set is refused ({(fpRefused ? "refused" : "ACCEPTED")}, {string.Join(",", fl.Keys)})");
+                    assert(fpRefused && fl.Count == 1 && fl.ContainsKey(@"D:\one.flac"), $"stream-catalog: a part whose count is not a whole number loads none of its entries and the set is refused ({(fpRefused ? "refused" : "ACCEPTED")}, {string.Join(",", fl.Keys)})");
                 }
 
                 // All or nothing per part: part 2 cut short adds none of its entries; part 1 loads whole.

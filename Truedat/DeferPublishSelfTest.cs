@@ -7,7 +7,7 @@ using Truedat.Store;
 namespace Truedat
 {
     /// <summary>--defer-publish, through the real command line and the installed extractor: a one-file run that saves to the store and
-    /// leaves the published files as they are, for the next run to bring level (operator 2026-12-12, at MBXGO's ask).</summary>
+    /// leaves the published files as they are, for the next run to bring level.</summary>
     internal static class DeferPublishSelfTest
     {
         internal static void Tone(string path, double hz)
@@ -98,7 +98,7 @@ namespace Truedat
                 var after = One(a, "");
                 Check(after == "0 cached", $"so the next run is not refused ({after})");
 
-                // Review TD-DEFER-1: a catalog and store at one generation that do not list the same files. The deferred run moves the store
+                // A catalog and store at one generation that do not list the same files. The deferred run moves the store
                 // on, so the next run must still make the comparison this one skipped, or it would publish over a track only the catalog has.
                 string renamed = Path.Combine(music, "renamed.wav"); File.Move(c, renamed);
                 var move = One(renamed, "--defer-publish"); var afterMove = One(a, "");
@@ -119,7 +119,7 @@ namespace Truedat
                     Check(repaired == "0 cached", $"and not once the catalog is right ({repaired})");
                 }
 
-                // Review TD-DEFER-2: a store upgraded from an earlier build analyzes its old tracks again; a copy of one is not filled from it.
+                // A store upgraded from an earlier build analyzes its old tracks again; a copy of one is not filled from it.
                 using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                 { os.Dal.MetaSet(StoreScan.RescanPendingKey, "selftest"); os.Db.Exec("UPDATE track_content SET chromaFold = 4;"); }
                 string second = Path.Combine(music, "second.wav"); File.Copy(a, second);

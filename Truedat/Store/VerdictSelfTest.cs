@@ -5,14 +5,14 @@ using System.Text.Json;
 
 namespace Truedat.Store
 {
-    /// <summary>Self-tests for the store's verdict projection (store-v3 T19, schema v4): keyed per LOCATION (two copies of one audio keep
+    /// <summary>Self-tests for the store's verdict projection (schema v4): keyed per LOCATION (two copies of one audio keep
     /// distinct verdicts), a row iff the catalog writes the truedat block, export parity by construction, both algorithm tags stored, and
     /// re-derivation when either tag changes.</summary>
     internal static class VerdictSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Verdict self-test (store-v3 T19: per-location verdicts, row iff block, export parity, both tags, re-derive on a tag change)");
+            Console.WriteLine("Verdict self-test (per-location verdicts, row iff block, export parity, both tags, re-derive on a tag change)");
             try { TestVerdicts(assert); }
             catch (Exception ex) { assert(false, $"Verdict: threw {ex.GetType().Name}: {ex.Message}"); }
             finally { VerdictStore.MethodOverrideForTest = null; VerdictStore.SpeechMethodOverrideForTest = null; }
@@ -103,7 +103,7 @@ namespace Truedat.Store
                 assert(compared == 3 && mismatches == 0, $"export parity: every exported truedat block equals its verdict row, absent == absent ({compared} paths, {mismatches} mismatches, first {firstMismatch})");
                 assert(absentBoth >= 1 && !rows.ContainsKey(PathC), $"row iff block: the copy that decides no axis has no block AND no row ({absentBoth} absent-both; C row {rows.ContainsKey(PathC)})");
 
-                // TDA F3: an equal re-import writes NO verdict row — updated_utc is "last change", and a no-op import must not look like a mutation.
+                // An equal re-import writes NO verdict row — updated_utc is "last change", and a no-op import must not look like a mutation.
                 string StampsOf()
                 {
                     using var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
@@ -131,7 +131,7 @@ namespace Truedat.Store
                         $"DeriveForEntity re-derives every copy of the media ({os.Dal.ScalarLong("SELECT count(*) FROM verdict WHERE updated_utc = 'fresh';")} of {before})");
                 }
 
-                // Through the import itself (GO review gap: the gate was only exercised by calling DeriveForEntity directly).
+                // Through the import itself, not only by calling DeriveForEntity directly.
                 // Its own store, so the checks after this one see the fixture as it was. B's row is marked so a re-derive of it would
                 // show; A's copy facts change and nothing else does.
                 var store2 = Path.Combine(dir, "truedat-import-gate.db");

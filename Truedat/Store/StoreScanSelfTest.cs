@@ -6,14 +6,14 @@ using System.Linq;
 
 namespace Truedat.Store
 {
-    /// <summary>Self-tests for the store-authoritative scan (store-v3 T18): the load precondition table (TDA 106 / keeper 129), cache-hit
+    /// <summary>Self-tests for the store-authoritative scan: the load precondition table, cache-hit
     /// refreshes written as copy facts (never an Essentia run), a moved file's old location retired in the flush's own transaction and gone
     /// from the export, and publication of the triple from the store. No extractor needed; the CLI receipts carry the real scans.</summary>
     internal static class StoreScanSelfTest
     {
         internal static void Run(Action<bool, string> assert)
         {
-            Console.WriteLine("Store-scan self-test (T18i: the scan loads from the store after the provenance precondition; T18: cache hits as copy facts, moves retired, publish from the store)");
+            Console.WriteLine("Store-scan self-test (the scan loads from the store after the provenance precondition; cache hits as copy facts, moves retired, publish from the store)");
             try { TestPreconditionTable(assert); }
             catch (Exception ex) { assert(false, $"StoreScan.Precondition: threw {ex.GetType().Name}: {ex.Message}"); }
             try { TestCacheHitAndRetire(assert); }
@@ -74,7 +74,7 @@ namespace Truedat.Store
                 var r = Load(d.P("truedat.db"), d.P("mbxmoods.json"), out var t);
                 assert(!r.Refused && r.Case == "fresh" && t.Count == 0 && !File.Exists(d.P("truedat.db")), "fresh: no store, no catalog -> loads nothing, creates nothing");
             }
-            // no store yet + a catalog with entries -> refuse naming --store-import (I3)
+            // no store yet + a catalog with entries -> refuse naming --store-import
             using (var d = new Dir())
             {
                 StoreSelfTest.WriteCatalog(d.P("mbxmoods.json"), two);
@@ -103,7 +103,7 @@ namespace Truedat.Store
                 File.WriteAllText(cat, cut);
                 var r2 = Load(store, cat, out _);
                 var egLedger = File.ReadAllText(LedgerBeside(cat));
-                // Operator 2026-10-26: "less is more" — headline, one line per action, the ledger. Renames name the file by its FULL
+                // The refusal is short: a headline, one line per action, the ledger. Renames name the file by its FULL
                 // path: the operator runs truedat from the exe folder, not the catalog's.
                 assert(r2.Refused && r2.Case == "equal-generation-disagree"
                        && egLedger.Contains("only-in-catalog,D:\\music\\zz-renamed.flac") && egLedger.Contains("only-in-store,D:\\music\\b.flac")
@@ -122,8 +122,8 @@ namespace Truedat.Store
                 assert(!r.Refused && r.Case == "store-ahead" && t.Count == 3 && t.ContainsKey(@"D:\music\c.flac"), $"store ahead of the files -> the store wins, 3 entries ({r.Case}, {t.Count})");
             }
             // catalog ahead: the catalog came from another store state -> refused. The remedy store-info names is --store-import; after
-            // it the store must be AHEAD of the catalog it absorbed, or the next scan refuses again (rescan-3 R5: an import that changes
-            // nothing visible advances nothing, so the generation stayed below the catalog's).
+            // it the store must be AHEAD of the catalog it absorbed, or the next scan refuses again: an import that changes nothing
+            // visible would otherwise advance nothing, and the generation would stay below the catalog's.
             using (var d = new Dir())
             {
                 var store = d.P("truedat.db"); var cat = d.P("mbxmoods.json");
@@ -139,7 +139,7 @@ namespace Truedat.Store
                 assert(!after.Refused && after.Case == "store-ahead" && after.Generation > origin.Generation && t2.Count == 2,
                     $"after --store-import of a catalog that was ahead, the store supersedes it: the scan loads store-ahead (case {after.Case}, store generation {after.Generation} vs catalog {origin.Generation}, import generation {imp.Generation})");
             }
-            // no origin (a v1 catalog) that agrees exactly -> proceed; one that holds a NEWER value at a same path -> refuse (the I3 / same-path case)
+            // no origin (a v1 catalog) that agrees exactly -> proceed; one that holds a NEWER value at a same path -> refuse
             using (var d = new Dir())
             {
                 var store = d.P("truedat.db"); var cat = d.P("mbxmoods.json");
@@ -155,10 +155,9 @@ namespace Truedat.Store
                 newer[@"D:\music\a.flac"] = E("a.flac", 200, 'a');                      // re-analysed: reached the catalog, not the store
                 StoreSelfTest.WriteCatalog(cat, newer);
                 var r2 = Load(store, cat, out _);
-                // Operator, 2026-10-26: this assertion used to require "--store-import" in the text, which is exactly the closed
-                // loop it caused on a 72,447-track library — nothing was only in the catalog, so the import ran, succeeded and
-                // changed nothing, three times. A values-only disagreement must name the two renames that terminate it and must
-                // NOT name the import. The paths go to the ledger, not the message.
+                // A values-only disagreement must NOT name --store-import: nothing is only in the catalog, so the import runs,
+                // succeeds, changes nothing, and the next scan refuses again. It must name the two renames that end it. The paths
+                // go to the ledger, not the message.
                 // Full paths (a network library's store is in %LOCALAPPDATA%, nowhere near the catalog), and the store rename says to
                 // scan WITH --store: the store is off by default, so an adopted store renamed away leaves a scan with no store at all.
                 assert(r2.Refused && r2.Case == "no-origin-disagree" && r2.Refusal!.Contains("1 value")
@@ -180,7 +179,7 @@ namespace Truedat.Store
                     $"no origin, a path only in the catalog -> the import CAN add it, so it alone is named ({r3.Refusal})");
 
                 // a READ caller (store-info asks the same precondition) never writes the ledger — the default is off — and gets the
-                // paths inline instead (operator 2026-10-26, "danger": a read verb writing a file)
+                // paths inline instead: a read verb writes no file
                 File.Delete(ledger);
                 StoreSelfTest.WriteCatalog(cat, newer);
                 StoreScan.LoadResult ro; using (StoreLog.Quiet()) ro = StoreScan.LoadAuthoritative(store, cat, new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance));
@@ -201,9 +200,9 @@ namespace Truedat.Store
                 var ok = Load(store, cat, out _);
                 assert(!ok.Refused && !File.Exists(ledger), $"the catalog agrees again -> the stale ledger is removed ({ok.Case})");
             }
-            // The operator's sequence on a real library (MB3, 2026-10-18): a catalog the SCAN wrote, then `--store-import` of it, then a
-            // plain scan. The test above writes its catalog FROM the store, so it never met the two differences an import makes by
-            // design, and the scan refused 140 of 7,641 entries naming a remedy (--store-import) that cannot clear them.
+            // A catalog the SCAN wrote, then `--store-import` of it, then a plain scan. The test above writes its catalog FROM the
+            // store, so it never meets the two differences an import makes by design. The scan must not refuse over them: the
+            // remedy it would name (--store-import) cannot clear them.
             using (var d = new Dir())
             {
                 var store = d.P("truedat.db"); var cat = d.P("mbxmoods.json");
@@ -279,7 +278,7 @@ namespace Truedat.Store
         }
 
         // Synthetic machine rows exercise the real import write path locally. They do not simulate a second OS host,
-        // network delivery, concurrent two-box writes, or decide R1b/D3's same-host mirror-to-primary policy.
+        // network delivery, concurrent two-box writes, or decide the same-host mirror-to-primary policy.
         static void TestMirrorWritesStayOnWriter(Action<bool, string> assert, bool foreignFirst)
         {
             using var d = new Dir();
@@ -372,7 +371,7 @@ namespace Truedat.Store
                 $"{label}: repeating the mirror update does not advance generation, retire again, or duplicate the failure");
         }
 
-        // R1b/D3 decides refusal versus in-place promotion. Either policy must treat equivalent Windows paths alike;
+        // Refusal or in-place promotion: either policy must treat equivalent Windows paths alike;
         // use the exact-spelling outcome as the control, without choosing that policy in this regression.
         static void TestEquivalentMirrorRoleCollision(Action<bool, string> assert)
         {
@@ -408,7 +407,7 @@ namespace Truedat.Store
             }
         }
 
-        /// <summary>The repair half of the spelling fix (8884c86 prevents; this heals): a store an earlier build left with one path as two
+        /// <summary>The repair half of the spelling fix: a store an earlier build left with one path as two
         /// roots on one machine — a mirror and a primary in two spellings, child rows under both — opens as one root. The PRIMARY row
         /// survives whichever is older (nothing published may vanish), the mirror's locations move under it, a path recorded under both
         /// keeps the newer copy unchanged, run and check history move, another machine's mirror

@@ -128,7 +128,7 @@ namespace Truedat
                 Near("momentary loudness of a steady tone", F("ebu1").LoudnessMomentary, -23, 0.1);
                 Near("short-term loudness of a steady tone", F("ebu1").LoudnessShortTerm, -23, 0.1);
                 // The windows at each end hold only part of the tone, and the last holds only the filter's tail, at -68, just over the
-                // gate. Both answers are from a separate BS.1770 calculation in double precision (2026-12-11).
+                // gate. Both answers are from a separate BS.1770 calculation in double precision.
                 Near("momentary loudness of a tone between silences", F("quiet").LoudnessMomentary, -23.31, 0.05);
                 Near("short-term loudness of a tone between silences", F("quiet").LoudnessShortTerm, -24.03, 0.05);
                 Near("replay gain of a tone 10 dB quieter, less the louder one's", F("ebu2").ReplayGain - F("ebu1").ReplayGain, 10, 0.02);

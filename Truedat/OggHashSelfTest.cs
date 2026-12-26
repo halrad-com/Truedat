@@ -198,7 +198,7 @@ namespace Truedat
             Child(scan, out int first);
             assert(first == 0 && Entry("tone.ogg")?.AudioStreamSha256 == packets && Entry("tone.ogg")?.AudioStreamSha256Source == null, $"ogg hash: a scan saves the hash of the packets (exit {first})");
 
-            // The edit that used to cost an analysis: tags that fill more pages.
+            // An edit that must not cost an analysis: tags that fill more pages.
             Tag(song, "Tagged after the scan", 60000, art: 90000);
             var output = Child(scan, out int afterTag);
             assert(afterTag == 0 && output.Contains("1 cached, 0 analyzed") && Entry("tone.ogg")?.AudioStreamSha256 == packets, $"ogg hash: a file whose tags grew onto more pages after its scan is not analyzed again (exit {afterTag})");

@@ -60,11 +60,11 @@ namespace Truedat
                 Item("ASF", "Title", "content description", "e"), Item("APE", "Title", "", "f"),
             }));
             // The ID3v1 title ("b") is not among them: the old block cuts text at 30 letters, so where another block says the same
-            // thing its value is the inventory's, not a fact (2026-12-14).
+            // thing its value is the inventory's, not a fact.
             assert(titles == "title=a | title=c | title=d | title=e | title=f", $"tag-fact: one name for a fact whatever the container spells it ({titles})");
             // MusicBee's display fields are a way of showing several names as one line, while the artist and composer fields keep the
             // split values. So each is its own fact and never joins the artist's or the composer's: a reader that wants what a person
-            // sees asks for it by name, and one that wants the names gets the names (MusicBee's wiki, 2026-12-14).
+            // sees asks for it by name, and one that wants the names gets the names (MusicBee's wiki).
             string display = Plain(TagFacts.FromItems(new[]
             {
                 Item("ID3v2.3", "TPE1", "", "Justin Timberlake"), Item("ID3v2.3", "TXXX", "DISPLAY ARTIST", "Justin Timberlake ft. Ciara"),
@@ -87,7 +87,7 @@ namespace Truedat
             assert(rater.Source == "ID3v2.3 POPM:MusicBee", $"tag-fact: and the source still says who rated it ({rater.Source})");
 
             // One selector must not name two fields: the first spelling would win and the second would be unreachable, which is how
-            // WCOP came to be bound twice (2026-12-14). The shipped list repeats the table, so its equality test cannot see this.
+            // WCOP came to be bound twice. The shipped list repeats the table, so its equality test cannot see this.
             var bySelector = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var twice = new List<string>();
             foreach (var sp in TagFacts.Spellings)
@@ -120,7 +120,7 @@ namespace Truedat
                 Item("MP4", "trkn", "", "3/12"), Item("MP4", "tmpo", "", "120"), Item("MP4", "cpil", "", "1"), Item("MP4", "pgap", "", "1"), Item("ID3v2.3", "TIPL", "", "producer / Someone"),
             }));
             assert(published == "grouping=g | remixer=r | originaldate=1969-09-26 | work=w | replaygain_track_gain=-6.5 dB | tracknumber=3/12 | discnumber=1/2 | totaltracks=12 | tracknumber=3/12 | bpm=120 | compilation=1 | gapless=1 | involvedpeople=producer / Someone",
-                // A people list has had its own fact since 2026-12-14, under the name Mp3tag's mapping gives it. The roles stay in the
+                // A people list has its own fact, under the name Mp3tag's mapping gives it. The roles stay in the
                 // value as the file wrote them, since a reader of that field expects "Role:Person; Role:Person".
                 $"tag-fact: the spellings are the published ones; a number with its total is the number's fact, an MP4 number atom has its name, and a people list is read under its own name ({published})");
 
@@ -135,8 +135,8 @@ namespace Truedat
             string empty = Plain(TagFacts.FromItems(new[] { Item("ID3v2.3", "TIT2", "", ""), Item("Vorbis comment", "MY_FIELD", "", "") }));
             assert(empty == "title= | ~MY_FIELD=", $"tag-fact: an item that is present and empty is a fact with an empty value ({empty})");
 
-            // A NUL-terminated value: measured on thousands of M4A files (restfulbee, 2026-12-14), where MusicBee writes the string
-            // with its terminator and the Apple data box's text carries it through. A terminator is not part of the value.
+            // A NUL-terminated value: MusicBee writes an M4A string with its terminator, and the Apple data box's text
+            // carries it through. A terminator is not part of the value.
             var nul = new[] {
                 Item("MP4", "\u00a9nam", "", "Title\0"),
                 Item("MP4", "\u00a9ART", "", "\0Artist\0"),

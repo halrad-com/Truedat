@@ -8,11 +8,10 @@ namespace Truedat
     /// <summary>
     /// A library carried to another computer becomes that computer's, once.
     ///
-    /// A store records the computer that created it. Opened on another computer it used to stay the first one's for
-    /// good: a scan wrote to it anyway, but <c>--fixup --remap</c> and <c>--store-import</c> refused without
-    /// <c>--machine-adopt</c> every time they were run, and the store went on saying it was created elsewhere with
-    /// its library folders recorded under the old computer. Now the first adoption — the flag, or a scan — makes the
-    /// store this computer's: it is asked at most once, and the record says where the library lives.
+    /// A store records the computer that created it. Opened on another computer, its first adoption (the flag, or a
+    /// scan) makes the store that computer's, with its library folders recorded under it. So <c>--fixup --remap</c>
+    /// and <c>--store-import</c> ask for <c>--machine-adopt</c> at most once, and the record says where the library
+    /// lives.
     /// </summary>
     internal static class MachineHomeSelfTest
     {

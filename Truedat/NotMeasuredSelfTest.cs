@@ -88,7 +88,7 @@ namespace Truedat
             Scan(store, music, a, Entry('a', "", dance: 1.4));
             assert(Held(store, a) == "", $"not-measured: a new analysis replaces the list with its own ({Held(store, a)})");
 
-            // S7-1, a store-backed verb's exact write: no catalog carries the list, so it stays while the eleven values do.
+            // A store-backed verb's exact write: no catalog carries the list, so it stays while the eleven values do.
             Scan(store, music, b, Entry('b', "bpm"));
             ImportCommand.ExactArrival = true;
             try
@@ -101,7 +101,7 @@ namespace Truedat
             }
             finally { ImportCommand.ExactArrival = false; }
 
-            // S7-1, a merge: the winner takes a source's list only when it carries the same eleven values.
+            // A merge: the winner takes a source's list only when it carries the same eleven values.
             var winner = TrackEntryMapper.ToRow(Entry('d', null, dance: 0.9));
             var sameValues = TrackEntryMapper.ToRow(Entry('d', "spectralRms", dance: 0.9));
             var otherValues = TrackEntryMapper.ToRow(Entry('d', "spectralRms", dance: 0.5));
@@ -110,7 +110,7 @@ namespace Truedat
             var merged = TrackEntryMapper.WithContentWhereUnobservedFrom(Entry('d', null, dance: 0.9), null, Entry('d', "onsetRate", dance: 0.5), null);
             assert(merged.Features?.NotMeasured == null, $"not-measured: the merge fill never pairs new values with an old list ({merged.Features?.NotMeasured ?? "null"})");
 
-            // C2: a rejected (older) arrival fills a NULL list. Stored: danceability 0.9, list unknown. Arrival: 0.5, "danceability".
+            // A rejected (older) arrival fills a NULL list. Stored: danceability 0.9, list unknown. Arrival: 0.5, "danceability".
             // The stored 0.9 is kept, so the arrival's list must not be attached to it.
             var storedRow = TrackEntryMapper.ToRow(Entry('e', null, dance: 0.9));
             var storedContent = TrackEntryMapper.ContentOfRowForTest(storedRow);

@@ -76,9 +76,9 @@ namespace Truedat
             finally { Program.LibraryXmlWrittenUtc = saved; }
         }
 
-        /// <summary>A track is recorded under its full path. A path typed relative to the working folder used to go in as
-        /// typed: a bare file name then failed its identity check (the name the fingerprint records needs a folder), and
-        /// a relative folder wrote relative keys into the catalog.</summary>
+        /// <summary>A track is recorded under its full path. A path typed relative to the working folder is made full
+        /// first: a bare file name would fail its identity check (the name the fingerprint records needs a folder), and
+        /// a relative folder would write relative keys into the catalog.</summary>
         static void TestAbsolute(Action<bool, string> assert)
         {
             string cwd = Path.Combine("D:" + Path.DirectorySeparatorChar, "work");

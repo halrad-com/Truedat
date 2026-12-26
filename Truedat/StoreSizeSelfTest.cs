@@ -55,7 +55,7 @@ namespace Truedat
 
         /// <summary>The bytes are the ENCODED bytes and the record header is measured, not assumed: a three-character
         /// non-ASCII string is six bytes, and a value past 57 bytes takes a second byte of header for its serial type
-        /// (review 2026-12-13, P2 — counting characters undercounts a library of non-ASCII titles, and calling the
+        /// (counting characters undercounts a library of non-ASCII titles, and calling the
         /// difference "indexes and page slack" would hide the error in the one line meant to account for it).</summary>
         static void TestExactBytes(Action<bool, string> assert)
         {

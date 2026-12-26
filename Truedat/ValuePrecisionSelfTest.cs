@@ -75,8 +75,8 @@ namespace Truedat
             // The measurement keeps its digits...
             var kept = Program.HfNoValidWindowsOutcome(7e-7, 1.0, "m");
             assert(Eq(kept.Ratio, 0.0000007), $"precision: a high-frequency share of 0.0000007 is kept, not rounded up to 0.000001 ({R(kept.Ratio)})");
-            // ...and the test decides exactly as it always has. At six places it could only pass on a value rounded to zero,
-            // which is every share under half a millionth; it now says so.
+            // ...and the test for a fake hi-res file calls only a share under half a millionth upsampled. A value saved at six
+            // places passes it when it rounded to zero, which is the same cut.
             assert(Program.IsFakeHires(Hires(4e-7)), "hi-res test: a share under half a millionth is still called upsampled");
             assert(!Program.IsFakeHires(Hires(7e-7)), "hi-res test: a share between half a millionth and a millionth is still not, as before");
             assert(Program.IsFakeHires(Hires(0)) && !Program.IsFakeHires(Hires(0.000001)), "hi-res test: values saved by earlier builds (0 and 0.000001) are judged as they were");

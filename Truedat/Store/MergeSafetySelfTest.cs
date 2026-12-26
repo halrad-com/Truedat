@@ -226,10 +226,9 @@ namespace Truedat.Store
                 "MergeSafety legacy alias: merge also preserves the existing legacy-alias contract");
         }
 
-        // NULL is not present (operator 2026-10-25, the rule that holds for EVERY arrival): a scan's NULL copy fact never clears a stored
-        // observation — a scan without --file-md5 did not look at the MD5, a scan with the SMFM reader off did not look at SMFM. The
-        // one case where the scan KNOWS a stored fact is wrong (the whole-file MD5 after a tag-only edit) is an explicit removal,
-        // CopyCleared, not a NULL. 5b9b8f3 made every scan NULL clear to get that one case; this replaces it.
+        // NULL is not present, for EVERY arrival: a scan's NULL copy fact never clears a stored observation — a scan without
+        // --file-md5 did not look at the MD5, a scan with the SMFM reader off did not look at SMFM. The one case where the scan
+        // KNOWS a stored fact is wrong (the whole-file MD5 after a tag-only edit) is an explicit removal, CopyCleared, not a NULL.
         static void FreshScanNull(Action<bool, string> assert)
         {
             using (var f = new Fixture())
@@ -276,7 +275,7 @@ namespace Truedat.Store
         // The library scan's cache-hit tiers rebuild the catalog entry WITHOUT analysing (Program.cs quick-head tier: a tag-only edit
         // keeps the analysis, sets FileMd5 = null because the whole-file digest is stale AND marks it CopyCleared) and hand it to
         // ScanSink.RecordCacheHit, which flushes under the import producer. The explicit clear is what removes the stale digest, so
-        // the next publish cannot write it back (codex 2026-10-24 P2); a rebuilt entry carrying a plain NULL keeps the stored MD5.
+        // the next publish cannot write it back; a rebuilt entry carrying a plain NULL keeps the stored MD5.
         static void LibraryCacheHitNull(Action<bool, string> assert)
         {
             using var f = new Fixture();
@@ -354,13 +353,11 @@ namespace Truedat.Store
             finally { Program._fileMd5Enabled = wasMd5; ScanSink.Reset(); ScanSink.StoreDirectory = previousDir; }
         }
 
-        /// <summary>The recency guard exists so an OLDER CATALOG cannot roll a newer store backward. It read file
-        /// mtimes on EVERY arrival, so a SCAN's fresh measurement was refused too: a location whose stored mtime had
-        /// run ahead of its file was permanently unanalyzable — the extractor ran on every scan and the store dropped
-        /// the result, so the chromaFold marker never landed and --refresh-chroma selected the track again, forever
-        /// (field report 2026-11-30: four 'ok' essentia runs recorded, every description discarded, the content row
-        /// still pointing at the original seed). A measurement cannot be stale: the audio was just read. The guard
-        /// belongs to the catalog-import path alone.</summary>
+        /// <summary>The recency guard exists so an OLDER CATALOG cannot roll a newer store backward, and it belongs to the
+        /// catalog-import path alone. A measurement cannot be stale: the audio was just read. If the guard compared file mtimes on
+        /// every arrival, a location whose stored mtime has run ahead of its file would be permanently unanalyzable: the extractor
+        /// would run on every scan, the store would drop the result, the chromaFold marker would never land and --refresh-chroma
+        /// would select the track again forever.</summary>
         static void MeasurementOverNewerStoredMtime(Action<bool, string> assert)
         {
             const string label = "MergeSafety measurement over a newer stored mtime";
@@ -389,9 +386,9 @@ namespace Truedat.Store
             assert(f.Cell("c.chromaFold", PathA) == Program.ChromaFoldCurrent.ToString(),
                 label + $": and the marker lands, so the next --refresh-chroma leaves the track alone (chromaFold {f.Cell("c.chromaFold", PathA)})");
 
-            // And when the store genuinely cannot keep a measurement, the scan's record says so — the summary's
-            // WARNING is one read of this. Nothing said it before: the buckets were in store-result.json and in a
-            // console line printed before the summary tee opened, so no saved summary ever carried them.
+            // And when the store genuinely cannot keep a measurement, the scan's record says so, and the summary's
+            // WARNING is one read of this. A saved summary carries it, unlike a console line printed before the
+            // summary tee opens.
             StoreResult.ResetScanForTest();
             try
             {
