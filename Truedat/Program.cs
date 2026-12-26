@@ -67,7 +67,7 @@ namespace Truedat
         public double? LoudnessShortTerm { get; set; }        // lowlevel.loudness_ebu128.short_term.mean
         public double? ReplayGain { get; set; }               // metadata.audio_properties.replay_gain
 
-        // TRANSIENT (2026-07-30): decoded audio length Essentia actually analysed
+        // TRANSIENT: decoded audio length Essentia actually analysed
         // (metadata.audio_properties.length). Feeds the scan-health decode gate and
         // the duration-throughput numerator. NEVER persisted — do not add to
         // WriteTrackEntry / ParseTrackFeaturesFromJson / RebuildCacheEntryCore.
@@ -123,7 +123,7 @@ namespace Truedat
         public double? HpcpCrest { get; set; }                // tonal.hpcp_crest.mean
         public double? HpcpEntropy { get; set; }              // tonal.hpcp_entropy.mean
 
-        // 2026-07-22 tonal/rhythm extension wave — key confidence, tempo ambiguity,
+        // Tonal and rhythm extension fields: key confidence, tempo ambiguity,
         // chord tonality, tuning, simple loudness. All nullable ride-alongs:
         // populated on fresh analysis only, NOT in the re-extract canary, not
         // backfillable (Essentia-derived) — legacy entries lack them until a
@@ -149,14 +149,12 @@ namespace Truedat
         public double? TuningNontemperedEnergyRatio { get; set; } // tonal.tuning_nontempered_energy_ratio
         public double? AverageLoudness { get; set; }          // lowlevel.average_loudness (0..1)
 
-        // 2026-08-09 harmonic-texture + capture-once wave (v0.5.4.7). All Essentia-derived,
-        // nullable/omit-when-null, and NOT in the BASE re-extract canary (a normal scan
-        // never force-re-analyzes for them). dynamicComplexity is the --refresh-features
-        // staleness marker for this wave, so one refresh pass populates the whole set in a
-        // single catalog re-read ("capture once"). Consumers: MBXHub AutoQ harmonic-texture
-        // continuity (hpcp12 cosine) + dynamics (dynamicComplexity); thpcp12/beats/frame
-        // stdevs are captured now, wired into picking later (.8+ hub-side); mfccStdev +
-        // zeroCrossingRateStdev + the frame stdevs also feed speech/transcription work.
+        // Harmonic-texture fields. All Essentia-derived, nullable/omit-when-null, and NOT
+        // in the BASE re-extract canary (a normal scan never force-re-analyzes for them).
+        // dynamicComplexity is the --refresh-features staleness marker for the group, so one
+        // refresh pass populates the whole set in a single catalog re-read. Consumers: MBXHub
+        // AutoQ harmonic-texture continuity (hpcp12 cosine) + dynamics (dynamicComplexity);
+        // mfccStdev, zeroCrossingRateStdev and the frame stdevs also serve speech work.
         public double[]? Hpcp12 { get; set; }                 // tonal.hpcp.mean folded 36->12 semitones, unit-max, 4dp
         public double? DynamicComplexity { get; set; }        // lowlevel.dynamic_complexity, 4dp
         public double[]? Thpcp12 { get; set; }                // tonal.thpcp folded 36->12 (key-invariant), unit-max, 4dp
@@ -174,31 +172,30 @@ namespace Truedat
         public double? ZeroCrossingRateStdev { get; set; }    // lowlevel.zerocrossingrate.stdev (speech discriminator)
         public double[]? MfccStdev { get; set; }              // sqrt(diag(lowlevel.mfcc.cov)) — MFCC variability (speech/ASR)
 
-        // 2026-08-10 capture batch 2 (labs ESSENTIA-DROP-SURVEY audit). All Essentia-derived,
-        // nullable/omit-when-null, computed by the current extractor (no rebuild) and dropped at
-        // parse until now. Consumers (hub-side, .8+): AutoQ timbre / EQ-pocket + drop/segue continuity.
+        // Timbre and segue fields. All Essentia-derived, nullable/omit-when-null.
+        // Consumers (hub-side): AutoQ timbre / EQ-pocket + drop/segue continuity.
         public double[]? SpectralContrastCoeffs { get; set; } // lowlevel.spectral_contrast_coeffs.mean (timbre texture)
         public double[]? SpectralContrastValleys { get; set; }// lowlevel.spectral_contrast_valleys.mean
         public double[]? BeatsLoudnessBandRatio { get; set; } // rhythm.beats_loudness_band_ratio.mean (per-beat band placement)
         public double[]? BpmHistogram { get; set; }           // rhythm.bpm_histogram (half/double/triple-time resolution)
         public double[]? Gfcc { get; set; }                   // lowlevel.gfcc.mean (MFCC complement)
 
-        // Phase 2.5 — bottom-bit analysis. Populated during fresh analysis via ffmpeg
+        // Bottom-bit analysis. Populated during fresh analysis via ffmpeg
         // PCM walk; null on legacy entries / ffmpeg-absent installs / non-decodable files.
         // Detects bit-depth fakery (16-bit content padded to 24-bit container).
         public BitUsageSummary? BitUsage { get; set; }
 
-        // Phase 3 — spectral fake-hi-res signal. Fraction of audio energy above 22.05 kHz,
+        // Spectral fake-hi-res signal. Fraction of audio energy above 22.05 kHz,
         // measured at native sample rate. Only populated when sourceSampleRate > 44100
         // (no Nyquist headroom otherwise). Pairs with BitUsage as the second independent
-        // signal for the Phase 4 verdict's hires_genuine question — an upsampled CD with
+        // signal for the verdict's hires_genuine question — an upsampled CD with
         // added dither can fool BitUsage but can't fabricate HF content above the original
         // Nyquist. Genuine hi-res content typically lands in 0.001–0.05; upsampled content
         // lands at 0 or essentially-zero.
         public double? HfEnergyRatio { get; set; }
-        public string? HfEnergyMethod { get; set; }   // frozen tag: "managed-fft-radix2-30s-mid-native" (Phase 5); legacy: "ffmpeg-rms-hp22050-30s-mid" (Phase 3)
+        public string? HfEnergyMethod { get; set; }   // frozen tag: "managed-fft-radix2-30s-mid-native"; legacy: "ffmpeg-rms-hp22050-30s-mid"
 
-        // Phase 5 — FFT-derived spectral-structure for the HF band. Distinguishes
+        // FFT-derived spectral-structure for the HF band. Distinguishes
         // genuine broadband hi-res content (high flatness, low symmetry) from
         // ffmpeg-upsampled fakes whose energy is concentrated in narrow mirror
         // spikes (low flatness, high peak-to-mean, high symmetry). Same gating
@@ -206,7 +203,7 @@ namespace Truedat
         public HfSpectralStructure? HfSpectralStructure { get; set; }
 
         // Sony SMFM (12-TONE). Read fresh on a cache MISS (from the staged copy); on a cache
-        // HIT it is carried forward by RebuildCacheEntryCore (2026-08-04) rather than re-read,
+        // HIT it is carried forward by RebuildCacheEntryCore rather than re-read,
         // since an unchanged mtime means the SMFM tag is unchanged too — saves a per-file
         // network header open. --refresh-smfm forces a re-read on hits to backfill.
         public int[]?   SmfmScores;         // raw STMO slot scores 0-255, null when no MC analysis
@@ -235,7 +232,7 @@ namespace Truedat
         public double Strength;
     }
 
-    /// <summary>Phase 2.5 bit-depth-substance measurement. After ffmpeg's int24->int32
+    /// <summary>Bit-depth-substance measurement. After ffmpeg's int24->int32
     /// shift, real 24-bit content lands at LowestNonZeroBit ~7-8 and 16-bit content
     /// padded into a 24-bit container lands at ~16 — the canonical fake-hi-res signature.
     /// The hi-res voter (ComputeTruedatVerdict) reads it with margins <=10 -> real,
@@ -250,7 +247,7 @@ namespace Truedat
         public string Method = "";        // "ffmpeg-s32le-30s-mid-native" — frozen tag for future-method tracking
     }
 
-    /// <summary>Phase 4 — the multi-signal-voted authenticity verdict per track.
+    /// <summary>The multi-signal-voted authenticity verdict per track.
     /// Four-string enum (yes/no/unknown/n/a) for each question; confidence is only
     /// populated for yes/no. Computed inline at write time via ComputeTruedatVerdict
     /// (NOT persisted in TrackEntry — recomputed on every save so threshold changes
@@ -263,16 +260,16 @@ namespace Truedat
         public double? HiresConfidence;
         public string LossyTranscodeLikely = "n/a";      // "yes" | "no" | "unknown" | "n/a"
         public double? LossyTranscodeConfidence;
-        public string Method = "truedat-v1-fft-rategate-2026-08-28";  // the VERDICT algorithm/threshold generation: Phase 5 corpus1 thresholds + the 2026-08-28 rate gate (hiresGenuine requires sampleRate > 44100 — a 24/44.1 file makes no hi-res claim). Its OWN tag, not the HF measurement tag (HfStructureMethodCurrent): a measurement-method bump re-tags no verdict, and a verdict retune marks no structure stale for --refresh-authenticity (review 2026-10-24 #2; d772e71 had tied the two)
+        public string Method = "truedat-v1-fft-rategate-2026-08-28";  // the VERDICT algorithm/threshold generation, rate gate included (hiresGenuine requires sampleRate > 44100 — a 24/44.1 file makes no hi-res claim). Its OWN tag, not the HF measurement tag (HfStructureMethodCurrent): a measurement-method bump re-tags no verdict, and a verdict retune marks no structure stale for --refresh-authenticity
         public string SpeechLikely = "n/a";               // "yes" | "no" | "unknown" | "n/a" — talk content vs music
         public double? SpeechConfidence;
         public string SpeechMethod = "truedat-speech-v1.3-untuned-2026-08-13";
-        // Compact defect / content codes per the 2026-08-12 detection review. Both
+        // Compact defect / content codes. Both
         // ABSENT (empty) on a clean ordinary-music track, so the common case costs zero
         // bytes. A "?" suffix marks low confidence. Multiple prov codes join with '+',
         // dominant (confident) first, "?"-suffixed ones last.
         public string Prov = "";      // provenance defect: "pad16" | "tc" | "up44"/"lossy" (Tier 1) — joined with '+'
-        public string Content = "";   // content class other than music: "speech" | "silence"  // rev-1.3: silence vote replaced its silenceRate30dB gate (essentia units bug: effective −15 dBFS, fired on ~the whole catalog) with silenceRate60dB thresholds derived from the live-catalog distribution; still untuned — calibrate against a labeled talk corpus before tightening further
+        public string Content = "";   // content class other than music: "speech" | "silence"  // the silence vote reads silenceRate60dB, not silenceRate30dB: Essentia's 30 dB rate is an effective −15 dBFS, which ordinary music meets. Untuned — calibrate against a labeled talk corpus before tightening
     }
 
     class TrackEntry
@@ -283,19 +280,18 @@ namespace Truedat
         internal long ReportFileSize;
         public double? AnalysisDurationSecs;
         public string? FileMd5;
-        // Identity fields — already computed in the parallel scan task block but
-        // historically dropped on the moods-file write path. Persisting them here
+        // Identity fields, computed in the parallel scan task block. Persisting them here
         // means every scanned track lands in mbxmoods.json with the full identity
         // signal set, no separate hash backfill needed.
         public string? AudioStreamSha256;
         public string? AudioStreamSha256Source;   // "whole-file" (invariant bounds unavailable) | "flac-frames" (frame-anchored FLAC) | null = invariant
         public Program.FingerprintV1? FingerprintV1;
-        // Transient, never written (keeper 067): which copy facts the catalog entry actually carried, as a TrackEntryMapper copy-column
+        // Transient, never written: which copy facts the catalog entry actually carried, as a TrackEntryMapper copy-column
         // bitmask — set only when a catalog is read for the store (LoadExistingMoodsForStore). Null = every column observed (a scan).
         public ulong? CopyObserved;
         // Transient, never written: copy facts the scan KNOWS are no longer true of the file and removes on purpose (today only the
-        // whole-file MD5 a tag-only edit made stale, at the quick-head cache tier). NULL is not present and never clears a stored value
-        // (operator 2026-10-25); this mask is the explicit removal that does. TrackEntryMapper copy-column bits, like CopyObserved.
+        // whole-file MD5 a tag-only edit made stale, at the quick-head cache tier). NULL is not present and never clears a stored
+        // value; this mask is the explicit removal that does. TrackEntryMapper copy-column bits, like CopyObserved.
         public ulong? CopyCleared;
         // Likewise for the CONTENT columns (TrackEntryMapper.ObservedContentMask, ContentIdx order): set beside CopyObserved when a catalog
         // is read for the store, so a merge can tell an omitted field from a supplied zero or empty string. Null = not recorded.
@@ -438,9 +434,9 @@ namespace Truedat
     /// Tee writer — sends all Console.WriteLine output to both console and a log file.
     /// Thread-safe via lock on the file writer. AutoFlush keeps tail -f live — the
     /// flushed bytes land in the OS cache, which is what a reader sees, so live
-    /// tailing never needed the durability of WriteThrough. The log is deliberately
-    /// NOT WriteThrough: forcing a durable device write on every line turned a
-    /// 72k-entry --audit save into ~11 min (71.5k synchronous flushes). Thread-safety
+    /// tailing does not need the durability of WriteThrough. The log is deliberately
+    /// NOT WriteThrough: that forces a durable device write on every line, which
+    /// makes an --audit save of a large catalog take minutes. Thread-safety
     /// lives in the lock + FileOnly's one-block-per-lock, not in the flush mode.
     /// </summary>
     class TeeWriter : TextWriter
@@ -535,11 +531,10 @@ namespace Truedat
         static readonly AnalysisStageTiming _stageEdges = new AnalysisStageTiming("edge fold/PCM", "calls");
         static readonly AnalysisStageTiming _stageEdgeStash = new AnalysisStageTiming("edge write", "calls");
         static readonly AnalysisStageTiming _stageCleanup = new AnalysisStageTiming("extractor cleanup", "calls");
-        // The fan-out's companion tasks, each timed on its own (2026-10-26). They run CONCURRENTLY with the extractor
+        // The fan-out's companion tasks, each timed on its own. They run CONCURRENTLY with the extractor
         // (RunSourceWorkers: Task.WaitAll), so only the one that finishes last costs the track any wall-clock — every other
-        // task is free. These rows say how long each took; _longPole counts which one finished last. Before this only the
-        // fingerprint and sha tasks were timed, and only to --audit stderr, so nothing could say whether a slow link had
-        // pushed the full-file sha read past the extractor. A task that did not RUN (skipped by a flag, or its digest reused
+        // task is free. These rows say how long each took; _longPole counts which one finished last, so a full-file sha read
+        // that a slow link pushed past the extractor shows. A task that did not RUN (skipped by a flag, or its digest reused
         // from the cache-tier walk) records nothing: a zero would be a fabricated measurement that drags the average down.
         static readonly AnalysisStageTiming _stageFingerprint = new AnalysisStageTiming("fingerprint", "tasks");
         static readonly AnalysisStageTiming _stageAudioSha = new AnalysisStageTiming("audio sha256", "tasks");
@@ -549,9 +544,8 @@ namespace Truedat
         static readonly AnalysisStageTiming _stageTags = new AnalysisStageTiming("tag read", "tasks");
         static readonly AnalysisStageTiming _stageFileMd5 = new AnalysisStageTiming("file MD5", "tasks");   // --file-md5 only: a whole-file read
         /// <summary>The resample-once ffmpeg conversion (hi-res -> 44.1 kHz). It runs INSIDE the Essentia task — AnalyzeWithEssentia
-        /// calls ResampleTo44k before starting the extractor — so without this row its time was charged to Essentia, in the stage
-        /// block and in the long pole alike. Measured 2026-10-26 on a 96 kHz/24-bit FLAC: Essentia task 2.899 s, of which the
-        /// extractor was 1.761 s; the rest was this. Nested inside the Essentia task, never alongside it.</summary>
+        /// calls ResampleTo44k before starting the extractor — so without this row its time would be charged to Essentia, in the stage
+        /// block and in the long pole alike. Nested inside the Essentia task, never alongside it.</summary>
         static readonly AnalysisStageTiming _stageResample = new AnalysisStageTiming("  of which resample", "ffmpeg runs");
         /// <summary>The staging copy per track. Serial — it happens BEFORE the fan-out, so it is not in the long-pole race and is
         /// never counted there. Its link rate is reported separately by <see cref="StagingSummaryLines"/>.</summary>
@@ -581,9 +575,9 @@ namespace Truedat
             return best;
         }
 
-        /// <summary>The long-pole block of a scan summary: per task, the tracks it finished last on, most first. A fact, not a
-        /// verdict — the operator ruled out an "X-bound" claim (2026-10-26: at cores-2 with balanced threads the CPU is never
-        /// pegged, so a utilisation-based label would be fiction). Empty when no track ran the fan-out.</summary>
+        /// <summary>The long-pole block of a scan summary: per task, the tracks it finished last on, most first. A fact, not an
+        /// "X-bound" verdict: at cores-2 with balanced threads the CPU is never pegged, so a utilization-based label would be
+        /// fiction. Empty when no track ran the fan-out.</summary>
         internal static string BuildLongPoleReport(IReadOnlyDictionary<string, long> counts, long resampleRuns = 0, double resampleTotalSecs = 0)
         {
             long total = counts.Values.Sum();
@@ -604,13 +598,12 @@ namespace Truedat
             return sb.ToString();
         }
         /// <summary>
-        /// Where a scan's wall clock actually went, as ratios the summary already had the parts
-        /// for but made the operator work out by hand (2026-10-26: every number in a hand-written
-        /// read of a 3-day run came from this block's own inputs plus a calculator).
+        /// Where a scan's wall clock actually went, as ratios of parts the summary already
+        /// has, so nobody works them out by hand.
         ///
-        /// Facts with their arithmetic shown, never a label. The operator ruled out an "X-bound"
-        /// verdict (2026-10-26) because at cores-2 the CPU is never pegged, so a utilisation
-        /// claim would be fiction — same rule as <see cref="BuildLongPoleReport"/>: state the
+        /// Facts with their arithmetic shown, never an "X-bound" label: at cores-2 the CPU is
+        /// never pegged, so a utilization claim would be fiction — same rule as
+        /// <see cref="BuildLongPoleReport"/>: state the
         /// measurement, let the reader conclude.
         ///
         /// Three questions it answers that no other line does: were the workers ever idle (if
@@ -631,7 +624,7 @@ namespace Truedat
             // The one number that says whether anything was waiting on the source: thread-time
             // spread over the workers, against the clock it had to fill.
             // Every outcome occupies a worker — cached hits, failures and skips too — so the numerator is all of them;
-            // counting only the analyzed class read a fully busy pool as idle (pre-tag review 2026-10-31, finding 6).
+            // counting only the analyzed class would read a fully busy pool as idle.
             double busy = 100.0 * (Math.Max(workerThreadSecs, analyzedThreadSecs) / workers) / wallSecs;
             double avgPerTrack = analyzedThreadSecs / analyzedTracks;
             sb.AppendLine($"    Workers busy   {busy.ToString("F1", inv),6}% of the wall clock"
@@ -645,7 +638,7 @@ namespace Truedat
 
             // Sustained demand against what the link delivered while copies were running: the headroom the scan had,
             // in two numbers that were already measured. The second is bytes over the copy window — an aggregate across
-            // parallel copies, not a per-copy rate (pre-tag review 2026-10-31, finding 5).
+            // parallel copies, not a per-copy rate.
             if (stagedFromNetwork > 0 && stagedBytes > 0)
             {
                 double mb = stagedBytes / (1024.0 * 1024.0);
@@ -763,7 +756,7 @@ namespace Truedat
         static long _etaNewBytesTotal;
         static long _etaNewBytesDone;
         static int _scanParallelism;
-        // Periodic incremental save: TIME-based (2026-07-28) — fires on the first
+        // Periodic incremental save: TIME-based — fires on the first
         // analysis completion >= SavePeriodSecs after the previous save. A count
         // interval bounds work-at-risk in TRACKS, which on a slow machine could mean
         // hours between saves; a time period bounds it in MINUTES on any machine.
@@ -771,8 +764,8 @@ namespace Truedat
         // additionally always flushes via the unconditional final SaveResults.
         const double SavePeriodSecs = 300;
         // Measured periodic-save cost (Stopwatch ticks + count), fed to the ETA:
-        // the analysis-only model couldn't see the save tax at all, which is why
-        // resume/rescan estimates read far low on large catalogs (2026-07-28).
+        // an analysis-only model cannot see the save tax, and its resume/rescan
+        // estimates read far low on large catalogs.
         static long _saveTicksTotal;
         static int _saveCount;
         // Duration-based ETA model: Essentia cost scales with AUDIO DURATION, not
@@ -789,9 +782,8 @@ namespace Truedat
 
         /// <summary>The default --help front page. The full flag listing lives in
         /// PrintHelpAll (truedat --help all) — most flags are single-purpose
-        /// maintenance verbs the everyday scan never needs, and burying the
-        /// canonical zero-arg run under 140 lines of them was the complaint that
-        /// produced this split.</summary>
+        /// maintenance verbs the everyday scan never needs, and listing them here would
+        /// bury the canonical zero-arg run.</summary>
         static void PrintHelp()
         {
             Console.WriteLine("Usage: truedat.exe [<path-to-iTunes-Music-Library.xml>] [options]");
@@ -1255,10 +1247,10 @@ namespace Truedat
             // catalog would put SQLite on SMB).
             "store", "store-import", "library-root", "root-role", "machine-adopt",
             "store-export", "export-root", "store-roundtrip", "store-info", "browse", "tag-matrix", "store-summary", "store-summary-min", "store-vacuum", "page-size", "store-dir", "inspect-full",
-            // v2 S2: the edges producer rides on a scan; opt-in, store-only output. --edges-export writes the companion file; --budget caps a library scan.
+            // The edges producer rides on a scan; opt-in, store-only output. --edges-export writes the companion file; --budget caps a library scan.
             // --no-store / --no-edges are the one-run overrides of the config keys `store` / `edges`.
             "edges", "budget", "edges-export", "no-store", "no-edges",
-            // store-v3 T05: the opt-in edge-array capture (config key `edge-arrays`, default off) and its explicit discard verb.
+            // The opt-in edge-array capture (config key `edge-arrays`, default off) and its explicit discard verb.
             "edge-arrays", "edge-arrays-drop", "no-edge-arrays",
             // the one way a capture's stored rows leave the store (PurgeCommand); --edge-arrays-drop is its published alias
             "purge",
@@ -1297,7 +1289,7 @@ namespace Truedat
             "output", "chunk", "apply-exclusions", "long-track-mins",
             "exclusions", "exclude-playlist", "stage-dir", "max-duration", "cpu-limit",
             "restore", "keep-backups", "keep-runs", "log-max-mb", "prune-entry",
-            // "store" is deliberately absent: its value is optional (bare --store = the default location, S2 C0).
+            // "store" is deliberately absent: its value is optional (bare --store = the default location).
             "library-root", "root-role", "store-export", "export-root", "store-roundtrip", "page-size", "store-dir",
             "budget",   // "edges-export" is deliberately absent: its value is optional (bare = beside the catalog).
             "split-mb", "lyrics-files", "tag-matrix",
@@ -1629,8 +1621,7 @@ namespace Truedat
                 // Duration model (preferred): Essentia cost scales with audio length,
                 // so the measured real-time-factor is meaningful from the very first
                 // completion — a byte rate learned from small files wildly misprices
-                // long low-bitrate audio (observed: 3h podcast queue costed at a rate
-                // learned from two tiny samples → 10h ETA spike).
+                // long low-bitrate audio.
                 double rtf = (double)Interlocked.Read(ref _rtfAnalyzeTicks) / Stopwatch.Frequency / (rtfAudioMs / 1000.0);
                 newSecs = newAudioMsRemaining / 1000.0 * rtf / _scanParallelism;
             }
@@ -1654,8 +1645,8 @@ namespace Truedat
         /// savePeriodSecs of scan time while work remains, and costs the measured
         /// average. Each save rewrites the WHOLE catalog, so on a big-library rescan
         /// this cost is proportional to the catalog rather than the remaining work —
-        /// the analysis-only ETA couldn't see it, which is why resume/rescan estimates
-        /// read far low (2026-07-28). Returns 0 until a save has actually been
+        /// an analysis-only ETA cannot see it, and its resume/rescan estimates
+        /// read far low. Returns 0 until a save has actually been
         /// measured — never guessed.</summary>
         internal static double SaveOverheadSecs(double baseRemainingSecs, double savePeriodSecs, int saveCount, long saveTicksTotal)
         {
@@ -1664,7 +1655,7 @@ namespace Truedat
             return baseRemainingSecs / savePeriodSecs * avgSecs;
         }
         static readonly Lazy<string?> _ffmpegPath = new Lazy<string?>(FindFfmpeg);
-        /// <summary>S2 C4: the edges producer's settings for this run (edge length, pool rate); they ride on the producer version.</summary>
+        /// <summary>The edges producer's settings for this run (edge length, pool rate); they ride on the producer version.</summary>
         static readonly global::Truedat.Edges.EdgeSettings _edgeSettings = new global::Truedat.Edges.EdgeSettings();
         static readonly Lazy<string?> _ffprobePath = new Lazy<string?>(FindFfprobe);
 
@@ -1675,7 +1666,7 @@ namespace Truedat
         static string? _storeExportRoot;
         /// <summary>Every path the running scan will consider, captured once before analysis starts: the root hint for its store
         /// flushes, beside the catalog's keys. The catalog alone is not enough on a FRESH scan — at the first checkpoint it holds only
-        /// the few tracks analysed by then, so the root was inferred from whichever sub-folder those shared (MTest, 2026-10-18).</summary>
+        /// the few tracks analyzed by then, and the root would be inferred from whichever sub-folder those share.</summary>
         static string[]? _scanWorkPaths;
         /// <summary>What the library states as each listed file's length, in milliseconds (0 = it states none) — a library scan's
         /// input to the store's lengths table (store schema v7). Null in a run with no library.</summary>
@@ -1685,9 +1676,8 @@ namespace Truedat
         internal static IEnumerable<string> ScanRootHints(IEnumerable<string> catalogKeys, IReadOnlyCollection<string>? workPaths)
             => workPaths == null || workPaths.Count == 0 ? catalogKeys : catalogKeys.Concat(workPaths);
 
-        /// <summary>What a store-authoritative scan's publications actually did. The end-of-run summary reports THIS — the 2026-10-18
-        /// MTest summary said "3439 tracks in moods file" and listed four files as written while every publication after the first had
-        /// refused and the file on disk held 154.</summary>
+        /// <summary>What a store-authoritative scan's publications actually did. The end-of-run summary reports THIS, so it never
+        /// lists a file as written, or a track count as published, when the publication was refused and the file on disk is older.</summary>
         internal sealed class PublishState
         {
             internal bool Ok;
@@ -1704,8 +1694,7 @@ namespace Truedat
 
         /// <summary>--audit-verdicts: also emit the per-signal verdict vote trace.
         /// OFF even under --audit, because the trace is recomputed for EVERY catalog entry
-        /// on EVERY periodic save — measured at 17,116 blocks (~137,000 lines) in an 11 MB
-        /// log whose run spent 95% of its time in one operation the log said nothing about.
+        /// on EVERY periodic save, and would bury everything else in the log.
         /// Diagnostic detail that buries the diagnosis is not diagnostic.</summary>
         static bool _auditVerdicts;
 
@@ -1721,10 +1710,9 @@ namespace Truedat
 
         /// <summary>A note for the LOG, never the console: something that happened, was handled, and leaves the operator nothing
         /// to do — a sweep skipped, a cache file that could not be deleted, work the next run retries by itself. Under
-        /// <c>--audit</c> it lands in truedat.log; with no tee installed it is dropped. Operator, 2026-11-22: "let's not show
-        /// things that are not clear and especially if they are not at all actionable and have no purpose — other than for
-        /// logging". Anything the operator can act on stays on the console; anything that costs the run a fact worth seeing
-        /// gets a COUNT in the summary rather than a line per occurrence.</summary>
+        /// <c>--audit</c> it lands in truedat.log; with no tee installed it is dropped. Anything the operator can act on stays on
+        /// the console; anything that costs the run a fact worth seeing gets a COUNT in the summary rather than a line per
+        /// occurrence.</summary>
         internal static void LogNote(string line) => _tee?.FileOnly(line);
 
         internal static StageOptions _stageOpts = new StageOptions();
@@ -1749,7 +1737,7 @@ namespace Truedat
         // --exclusions overrides it, --no-exclusions ignores it for one run.
         internal static string? _exclusionsPath;
         internal static bool _noExclusions;
-        // Exclusion playlist (2026-07-30): explicit path via --exclude-playlist, or
+        // Exclusion playlist: explicit path via --exclude-playlist, or
         // discovered by convention (mbxmoods-exclude.m3u8/.m3u beside the XML/moods
         // file or in its Playlists\ subfolder). Layered onto the exclusion set per
         // run — the playlist itself is the durable artifact, maintained in MusicBee.
@@ -1761,11 +1749,11 @@ namespace Truedat
         internal static ExclusionSet _exclusions = ExclusionSet.Empty;
 
         // --refresh-features: widen the re-extract canary so entries missing the
-        // 2026-07-22 tonal/rhythm wave (keyVotes / bpm peaks / chords / tuning /
+        // tonal/rhythm fields (keyVotes / bpm peaks / chords / tuning /
         // averageLoudness) re-analyze during a normal cache-aware scan. Off by
-        // default — the wave is deliberately NOT in the base canary so existing
+        // default — these fields are deliberately NOT in the base canary so existing
         // caches stay valid. Opt in per session to chew through coverage
-        // incrementally (resumable: progress saves every 25 analyzed tracks).
+        // incrementally (resumable: progress is saved as the scan goes).
         internal static bool _refreshFeatures;
 
         // Diagnostic error log (mbxmoods-errors.<host>.log): human-readable, always-on
@@ -1780,16 +1768,13 @@ namespace Truedat
         // 2.1 GB of file — JsonDocument.Parse(Stream) in LoadExistingMoods, ReadAllBytes in
         // --compact/--prettify, and LoadCatalogRoot for every other verb.
         //
-        // This constant is deliberately not "2 GB". The original note here said the loaders
-        // "materialize the whole file into one string / byte[], which caps at Int32.MaxValue
-        // (~2.1 GB)" — true of a byte[] and WRONG of a string, because a .NET string is UTF-16 and
-        // an ASCII catalog costs 2 bytes per character, hitting the same object limit at about
-        // HALF the file size. Measured on this runtime (4.0.30319.42000, no gcAllowVeryLargeObjects):
-        // File.ReadAllText took 1,000,000,000 bytes fine and threw OutOfMemoryException at
-        // 1,150,000,000. Eight verbs read that way, so catalogs between ~1.07 GB and the old
-        // 1.9 GB threshold were legal to WRITE and impossible to fixup/migrate/remap/merge —
-        // the one thing a part-roll threshold exists to prevent. LoadCatalogRoot now parses
-        // straight from the stream and the doubling is gone, so the margin below is real again.
+        // This constant is deliberately not "2 GB", and no loader may read the catalog as one
+        // string: a .NET string is UTF-16, so an ASCII catalog costs 2 bytes per character and
+        // hits the same object limit at about HALF the file size. On this runtime (no
+        // gcAllowVeryLargeObjects) File.ReadAllText takes 1,000,000,000 bytes and throws
+        // OutOfMemoryException at 1,150,000,000. A verb that read that way could not
+        // fixup/migrate/remap/merge a catalog truedat had itself written — the one thing a
+        // part-roll threshold exists to prevent. LoadCatalogRoot parses straight from the stream.
         internal const long CatalogLoadMaxBytes = 2_100_000_000L;
 
         // Catalog part-roll threshold. SaveResults SPLITS an over-limit catalog into numbered parts
@@ -1798,7 +1783,7 @@ namespace Truedat
         // CatalogLoadMaxBytes, so what truedat writes is always something truedat can read.
         // A catalog is EITHER a single mbxmoods.json OR the numbered parts, never both. Static
         // (not const) so the self-test can lower it to force a split over a handful of tracks.
-        internal static long CatalogMaxBytes = SplitMbDefault * BytesPerMb;   // config `split-mb` / --split-mb; operator 2026-10-25: the current 1.9 GB
+        internal static long CatalogMaxBytes = SplitMbDefault * BytesPerMb;   // config `split-mb` / --split-mb; 1.9 GB by default
         internal const int SplitMbDefault = 1900, SplitMbMin = 16, SplitMbMax = 1900;   // 1900 MB = the 1,900,000,000-byte limit truedat always had
         internal const long BytesPerMb = 1_000_000L;   // decimal MB, so the default is the old byte limit exactly
 
@@ -1812,7 +1797,7 @@ namespace Truedat
         // that are gone. Runs as a child process (see RunPostScanFixup).
         internal static bool _fixupAfterScan;
 
-        // --refresh-smfm: force SMFM to be re-read on cache hits (the pre-2026-08-04 behavior).
+        // --refresh-smfm: force SMFM to be re-read on cache hits.
         // Default off — cache hits carry the stored SMFM forward (RebuildCacheEntryCore) instead
         // of a per-file network header open. Use once after upgrading the SMFM reader or
         // bulk-tagging files, to backfill SMFM onto unchanged entries.
@@ -1841,7 +1826,7 @@ namespace Truedat
         static bool _noConfigGiven;
 
         /// <summary>Whether this run reads the config file. Not with --no-config (or --self-test), and not with --reset: a reset
-        /// takes the config file with everything else (operator 2026-11-22: "reset is reset"), so the scan that follows it runs
+        /// takes the config file with everything else, so the scan that follows it runs
         /// on the defaults, as every later run will. --clear keeps the config, and its scan uses it.</summary>
         internal static bool ConfigApplies(bool noConfig, bool resetVerb) => !noConfig && !resetVerb;
         static string? _resetSummary;
@@ -1862,20 +1847,19 @@ namespace Truedat
         // Nothing consumes fileMd5 (MBXHub indexes audioStreamSha256 only);
         // --file-md5 restores full maintenance for external-interop use.
         internal static bool _fileMd5Enabled = false;
-        internal static bool _storeMachineAdopt = false;   // --machine-adopt: every path that writes a store reads this — the import AND the store-backed verbs (review 2026-10-24 #3: --fixup --remap had adoption hard-coded on)
+        internal static bool _storeMachineAdopt = false;   // --machine-adopt: every path that writes a store reads this — the import AND the store-backed verbs
 
         /// <summary>--scan-summary / --no-scan-summary: whether THIS run saves its end-of-scan summary beside the catalog. Null = not
         /// typed, so the config key <c>scan-summary</c> decides. Neither spelling is a config key itself - the shape --store /
-        /// --no-store has. Until 2026-12-13 only the config could turn it off, while a typed --scan-summary was accepted and ignored,
-        /// which reads like a switch and is not one.</summary>
+        /// --no-store has.</summary>
         internal static bool? _scanSummaryTyped;
 
         /// <summary>Whether this run writes a scan summary: what was typed, else what the config says, else yes.</summary>
         internal static bool ScanSummaryWanted() => _scanSummaryTyped ?? !ConfigSaysOff("scan-summary");
 
         // --keep-backups N: how many timestamped backups to keep of the catalog (after --fixup / --remap / --merge-moods / --migrate)
-        // and of the store (before a schema update, a --purge, a --remap, a repair, a restore), and how many saved scan summaries.
-        // Rotation, never truncation — 0 keeps everything. Default 1 (operator 2026-12-13: "stop keeping everything by default").
+        // and of the store (before a schema update, a --purge, a --remap, a repair, a restore). Saved scan summaries are all kept.
+        // Rotation, never truncation — 0 keeps everything. Default 1.
         internal static int _keepBackups = 1;
 
         /// <summary>--log-max-mb N / config log-max-mb: the size the store's log may take, in MB, 0 = no cap. Enforced at the end of a
@@ -1913,7 +1897,7 @@ namespace Truedat
         internal static int _stageSuccessCount;
         // Of the successful stages, those copied FROM THE NETWORK (UNC / mapped drive). The rest are local non-ASCII paths
         // (staged-fallback): a local disk copy so every tool reads an ASCII name, with no link involved — reporting those as
-        // "pulled over the source link" told an all-local scan it had a 1.1 MB/s network (MTest, 2026-10-18).
+        // "pulled over the source link" would tell an all-local scan it had a slow network.
         internal static int _stageNetworkCount;
         internal static int _stageFallbackCount;
         // Staged copies that hit a sharing violation and opened on a later attempt.
@@ -1927,11 +1911,10 @@ namespace Truedat
 
 
         // Essentia streaming ChordsDetection buffer limit caps analyzable track length.
-        // Patched extractor (output-x64.2/.3, forLargeAudioStream = 1048576 elements):
+        // Patched extractor (output-x64.2 and later, forLargeAudioStream = 1048576 elements):
         // ceiling ~48695s -> default 48000s (800 min) leaves margin. This default pairs
-        // with dist shipping a .2-lineage extractor (operator flipped it 2026-07-29 with
-        // the .3 rollout).
-        // Old unpatched extractor (essentia-build/output-x64.1): 262144-element buffer
+        // with the patched extractor dist ships.
+        // Unpatched extractor (essentia-build/output-x64.1): 262144-element buffer
         // (forMultipleFrames) -> at 44100 Hz / 2048 hop = ~21.53 frames/sec the buffer
         // overflows at ~12172s; pass --max-duration 12000 if running against that build
         // (over-limit tracks otherwise fail per-track and the scan continues).
@@ -1947,7 +1930,7 @@ namespace Truedat
         internal static int _longTrackMins = 30;
 
         // --preview's review-candidate cap. No flag for this deliberately — the review page
-        // (Phase 2b) pages client-side, so there's no operator-facing reason to raise it.
+        // pages client-side, so there's no operator-facing reason to raise it.
         const int PreviewReviewCap = 500;
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -2261,8 +2244,7 @@ namespace Truedat
             => nowUtc - lastWriteUtc >= OrphanMinAge;
 
         /// <summary>
-        /// Whether the startup sweep may run at all. Truedat is single-instance BY DESIGN
-        /// (CLAUDE.md), but nothing enforced it and nothing warned: the sweep cannot tell a live
+        /// Whether the startup sweep may run at all. The sweep cannot tell a live
         /// sibling's staged files from a dead run's, so with a sibling running the only correct
         /// action is not to sweep. Orphans are not urgent — they are collected by the next run
         /// that has the place to itself.
@@ -2296,7 +2278,7 @@ namespace Truedat
             {
                 // The lock is held until the sweep has finished: every worker passes through here before it makes a link, so
                 // none can put a link in the folder while it is being listed. A link shares its source's time, and one made
-                // mid-sweep to an old file would pass the age test and be removed under the worker using it (review 2026-12-10).
+                // mid-sweep to an old file would pass the age test and be removed under the worker using it.
                 lock (_linkFoldersSwept)
                 {
                     if (!_linkFoldersSwept.Add(linkFolder)) return;
@@ -2339,7 +2321,7 @@ namespace Truedat
         /// kept — something may still be using it.</summary>
         /// <summary>The names of the links this process has made. A link's name is a new GUID, so the name alone identifies it under any
         /// spelling of its folder: two drive letters for one share, or a letter and its UNC path, reach the same folder as different
-        /// strings, and the once-per-folder guard cannot see that they are one (review 2026-12-10 F3). A link takes its source's time,
+        /// strings, and the once-per-folder guard cannot see that they are one. A link takes its source's time,
         /// so the age test cannot protect it either; the name is recorded before the link is made, so a sweep that lists it sees it.</summary>
         static readonly ConcurrentDictionary<string, byte> _linksThisRun = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
 
@@ -2425,14 +2407,14 @@ namespace Truedat
             catch { }
 
             // Staged copies, downmix WAVs and the Essentia extractor's per-track output JSON all
-            // live under the stage dir now, so one sweep covers all three and --stage-dir isolates
-            // all three. (The extractor JSON used to be Path.GetTempFileName, i.e. loose in %TEMP%
-            // where nothing ever swept it — a killed scan leaked one file per analyzed track.)
+            // live under the stage dir, so one sweep covers all three and --stage-dir isolates
+            // all three. (Loose in %TEMP% nothing would ever sweep the extractor JSON, and a
+            // killed scan would leak one file per analyzed track.)
             try
             {
                 var stageDir = _stageOpts.StageDir;
                 if (Directory.Exists(stageDir)) SweepStageFolder(stageDir, "staged/downmix/extractor file(s)");
-                // The default stage dir is CreateExtractorOutputPath's fallback when --stage-dir is unusable (review M5): sweep it too.
+                // The default stage dir is CreateExtractorOutputPath's fallback when --stage-dir is unusable: sweep it too.
                 if (!string.Equals(stageDir, DefaultStageDir, StringComparison.OrdinalIgnoreCase) && Directory.Exists(DefaultStageDir))
                     SweepStageFolder(DefaultStageDir, "fallback extractor file(s)");
             }
@@ -2557,9 +2539,8 @@ namespace Truedat
                         // disposition of its own, and this upsert must be the one that wins.
                         // Excluded is its OWN disposition, not a skip wearing a reason string
                         // — a rule is operator policy, a structural skip is a fact about the
-                        // file, and only one of them is undoable. RuleId stays null until
-                        // rules carry identity; the reason text is renderable but not
-                        // actionable, which is the gap RBA named.
+                        // file, and only one of them is undoable. RuleId stays null: the
+                        // reason text is renderable but not actionable.
                         RecordReviewSkip(t.Location!, ReviewDisposition.Excluded, reason, exclRuleId, "scan");
                         if (_audit)
                             Console.WriteLine($"  [skipped excluded: {reason}] {t.Artist} - {t.Name} :: {t.Location}");
@@ -2574,7 +2555,7 @@ namespace Truedat
                     + (_audit ? "" : " (--audit lists each)"));
             // Per-rule hit counts, always when rules exist: a rule matching zero tracks is
             // how a renamed folder or retagged genre announces itself instead of quietly
-            // doing nothing. This is the diagnostic the previous heuristics never had.
+            // doing nothing.
             foreach (var rule in _exclusions.Rules)
                 Console.WriteLine($"    {rule.Describe()}: {rule.MatchCount} matched"
                     + (rule.MatchCount == 0 ? "   (stale rule?)" : ""));
@@ -2667,7 +2648,7 @@ namespace Truedat
             return true;
         }
 
-        /// <summary>Exclude-playlist overlay (2026-07-30). Resolves the playlist —
+        /// <summary>Exclude-playlist overlay. Resolves the playlist —
         /// explicit --exclude-playlist path first, else convention discovery
         /// (mbxmoods-exclude.m3u8/.m3u in <paramref name="baseDir"/> or its
         /// Playlists\ subfolder) — parses it, and returns the combined set.
@@ -2737,9 +2718,9 @@ namespace Truedat
 
         /// <summary>Re-extract canary, single source of truth for every cache tier.
         /// Base: DynamicRange + LoudnessMomentary present (pre-LRA / pre-extended
-        /// builds re-analyze). Under --refresh-features, entries lacking a later
-        /// wave also count as stale: averageLoudness marks the 2026-07-22 tonal wave,
-        /// dynamicComplexity marks the 2026-08-09 harmonic-texture wave. Both are
+        /// builds re-analyze). Under --refresh-features, entries lacking a later group
+        /// also count as stale: averageLoudness marks the tonal/rhythm fields,
+        /// dynamicComplexity marks the harmonic-texture fields. Both are
         /// markers because the extractor emits them unconditionally for any decodable
         /// track (unlike hpcp12, which is null on silence and would loop forever).</summary>
         internal static bool HasCurrentFeatures(TrackFeatures? f)
@@ -2751,7 +2732,7 @@ namespace Truedat
                && (!_refreshChroma || !BehindThisBuild(f, Math.Min(_chromaFoldReachable, _refreshMarkerCap), _relativesReachable));
 
         /// <summary>What --refresh-chroma analyzes again: a track below the marker, or one an earlier binary of the same extractor
-        /// build analyzed - it has a tempo and neither its half nor its double, under the same marker (review 2026-12-09). A tempo
+        /// build analyzed - it has a tempo and neither its half nor its double, under the same marker. A tempo
         /// always has at least one of the two (the half is left out at 57 BPM and under, the double at 149 and over), so a track
         /// analyzed by a binary that writes them never reads as behind, and one with no tempo at all (too short) never does either.
         /// <paramref name="marker"/> and <paramref name="relatives"/> say what the extractor in use can give: nothing it cannot
@@ -2787,9 +2768,8 @@ namespace Truedat
         /// <summary>A list scan's failures are recorded in the review list; only a library scan writes mbxmoods-errors.csv.</summary>
         internal static string ListFailedReason(int failed) => $"{failed} file(s) failed analysis — see truedat --list-review";
 
-        /// <summary>What a run says about tracks that did not analyse. The first form claims the rest was saved, so
-        /// only a run whose saving WORKED may say it: a failed write used to leave "Everything else was saved" beside
-        /// a full disk (MBXGO review, 2026-12-14).</summary>
+        /// <summary>What a run says about tracks that did not analyze. The first form claims the rest was saved, so
+        /// only a run whose saving WORKED may say it: after a failed write "Everything else was saved" would be false.</summary>
         internal static string TracksFailedSentence(int failed, bool saveFailed)
             => saveFailed
                 ? $"{failed} track" + (failed == 1 ? "" : "s") + " did not analyse, and this run could not save what it did produce."
@@ -2803,7 +2783,7 @@ namespace Truedat
         static Func<string, bool>? _edgesStaleOne;
         static bool EdgesListedStale(string sha) => _edgesStale != null && _edgesStale.Contains(sha) || _edgesStaleOne != null && _edgesStaleOne(sha);
         /// <summary>Every hashed content key the store holds, loaded beside <see cref="_edgesStale"/> (null otherwise): the partial-store
-        /// half of keeper 083's N1 — catalog entries outside it are never on the lacking-edges list.</summary>
+        /// case — catalog entries outside it are never on the lacking-edges list.</summary>
         static HashSet<string>? _edgesHeld;
         /// <summary>Set by <see cref="LoadEdgesStale"/>: --refresh + a store path + edges, and the store file does not exist yet.</summary>
         static bool _edgesStoreAbsent;
@@ -2818,8 +2798,8 @@ namespace Truedat
         /// an earlier build's shape is marked (<see cref="global::Truedat.Store.StoreScan.RescanPendingKey"/>). While any track from
         /// before the upgrade is left the scan runs as --refresh-chroma does, and one line says how many are left. When none is
         /// left the mark is lifted and the scan is an ordinary one.
-        /// Decided from the catalog, never from how a scan ended (review 2026-12-09): a scan of one folder, a scan stopped by a
-        /// budget and a scan with tracks that failed all leave tracks behind, and each of them used to end the work for the whole
+        /// Decided from the catalog, never from how a scan ended: a scan of one folder, a scan stopped by a
+        /// budget and a scan with tracks that failed all leave tracks behind, and none of them may end the work for the whole
         /// library. Counted against what the current extractor gives, so an older extractor beside this build never ends it.
         /// <paramref name="wholeLibrary"/> is false when the load covered one root only (<c>LoadResult.PartOfLibrary</c>).</summary>
         internal static void NoteRescanPending(bool pending, IEnumerable<TrackEntry> catalog, TextWriter w, string? storePath = null, bool wholeLibrary = true)
@@ -2831,7 +2811,7 @@ namespace Truedat
             if (left == 0)
             {
                 // Only a scan that loaded the library can say nothing is left in it. One that loaded a single mirror root's
-                // catalog has seen a part: it leaves the mark for the scans of the whole (review 2026-12-09).
+                // catalog has seen a part: it leaves the mark for the scans of the whole.
                 if (wholeLibrary && (storePath ?? _storePath) is string sp) global::Truedat.Store.StoreScan.ClearRescanPending(sp);
                 return;
             }
@@ -2843,12 +2823,12 @@ namespace Truedat
                 : $"  Store:      updated for this version; {tracks} from before it {verb} analyzed again once the current extractor is beside truedat (--budget limits a scan)");
         }
 
-        /// <summary>The import that repairs THIS run's catalog/store pair — explicit, quoted paths (keeper 084: a bare --store-import can
+        /// <summary>The import that repairs THIS run's catalog/store pair — explicit, quoted paths (a bare --store-import can
         /// resolve a different catalog beside the exe or in the cwd).</summary>
         internal static string StoreImportCommandFor(string catalogPath, string storePath)
             => $"truedat --store-import --moods \"{Path.GetFullPath(catalogPath)}\" --store \"{Path.GetFullPath(storePath)}\"";
 
-        /// <summary>N1 (keeper 083/084, TDA 062/063): the sentence for --refresh + a store path + edges when the store file does not exist
+        /// <summary>The sentence for --refresh + a store path + edges when the store file does not exist
         /// yet — null in every other case, so the other early returns of <see cref="LoadEdgesStale"/> stay silent. It promises nothing
         /// about other analysis: a track re-analysed for another reason (a missing feature wave) still gets its edge rows.</summary>
         internal static string? AbsentStoreEdgesNotice(bool refresh, string? storePath, bool edges, bool storeExists, string catalogPath)
@@ -2856,7 +2836,7 @@ namespace Truedat
                 ? $"  Edges:      no store at \"{Path.GetFullPath(storePath)}\" yet, so --refresh selects no track for re-analysis to add edge rows (a track analysed for another reason still gets them). Run {StoreImportCommandFor(catalogPath, storePath)}, then this command again."
                 : null;
 
-        /// <summary>N1, the partial store: the number of catalog ENTRIES that have a content hash the store does not hold — so --refresh
+        /// <summary>The partial store: the number of catalog ENTRIES that have a content hash the store does not hold — so --refresh
         /// cannot select them for edge rows — as the sentence to print, or null when none, or when no store was read (<paramref name="held"/>
         /// null). Counted per entry, not per unique hash; an entry whose hash IS held never counts (with or without edge rows or a failed
         /// fold — those are the lacking-edges list's business); an entry with no hash is outside the count.</summary>
@@ -2872,8 +2852,8 @@ namespace Truedat
                 : $"  Edges:      {n:N0} catalog entries have a content hash the store does not hold, so --refresh cannot select them for edge rows. Run {cmd} first to include them.";
         }
 
-        /// <summary>N1, printed once the scan has loaded its catalog (both --refresh call sites): the absent-store sentence, else the
-        /// partial-store count. Changes nothing the scan does — exit code, result record and track selection are as before.</summary>
+        /// <summary>Printed once the scan has loaded its catalog (both --refresh call sites): the absent-store sentence, else the
+        /// partial-store count. Changes nothing the scan does — not the exit code, the result record or the track selection.</summary>
         static void ReportEdgesRefreshPrerequisites(string? catalogPath, IEnumerable<TrackEntry> catalog)
         {
             if (catalogPath == null || _storePath == null) return;
@@ -2883,29 +2863,29 @@ namespace Truedat
             if (notice != null) Console.WriteLine(notice);
         }
 
-        /// <summary>The bitUsage method this build measures with. Bumped from "ffmpeg-s32le-30s-mid-native" by F5 (2026-10-24): a full-scale
-        /// negative clip no longer zeroes the trailing-zero count, so a clipped master's stored LowestNonZeroBit from the old method is not
-        /// this method's answer. The HF tags did not move — F4 changed only when a decode counts as a measurement, not the measurement.</summary>
+        /// <summary>The bitUsage method this build measures with. Under "ffmpeg-s32le-30s-mid-native", the earlier tag, a full-scale
+        /// negative clip zeroed the trailing-zero count, so a clipped master's stored LowestNonZeroBit from that method is not
+        /// this method's answer.</summary>
         internal const string BitUsageMethodCurrent = "ffmpeg-s32le-30s-mid-native-v2";
-        /// <summary>The HF method tags this build writes. Bumped from "managed-fft-radix2-30s-mid-native" / "truedat-v1-fft-rategate-2026-08-28"
-        /// by F4 (labs 2026-10-24, 026): before it the HF path judged whatever PCM arrived, so a short or partial decode could store a ratio
+        /// <summary>The HF method tags this build writes. Under the earlier tags, "managed-fft-radix2-30s-mid-native" and
+        /// "truedat-v1-fft-rategate-2026-08-28", the HF path judged whatever PCM arrived, so a short or partial decode could store a ratio
         /// and a structure that look valid — values this build would not produce. Same thresholds, same maths; the tag names what counts as a
         /// measurement, which is what the opt-in route keys on.</summary>
         internal const string HfEnergyMethodCurrent = "managed-fft-radix2-30s-mid-native-v2";
         internal const string HfStructureMethodCurrent = "truedat-v1-fft-rategate-2026-08-28-v2";
 
-        /// <summary>codex x6 plan review 5 / plan Part A row R: the opt-in remeasurement route. Nothing compared the stored authenticity
-        /// method tags to this build's, so a corrected measurement reached only new or changed tracks — "a --refresh recomputes them" was
-        /// false. Stale = a STORED bitUsage whose method is not this build's; an entry with no bitUsage was not applicable and is not
-        /// stale. Read only under <c>--refresh-authenticity</c> — never by --refresh, never automatically (the plan's single refresh decision).</summary>
-        /// <summary>The HF structure as the producer builds it: it carries the STRUCTURE tag (codex recheck 2026-10-24 C1 — the producer wrote
-        /// the energy tag into it, so every fresh analysis read as stale and --refresh-authenticity re-analysed the library on every run).</summary>
+        /// <summary>The opt-in remeasurement route: it compares the stored authenticity method tags to this build's, so a corrected
+        /// measurement reaches unchanged tracks too. Stale = a STORED bitUsage whose method is not this build's; an entry with no
+        /// bitUsage was not applicable and is not stale. Read only under <c>--refresh-authenticity</c> — never by --refresh, never
+        /// automatically.</summary>
+        /// <summary>The HF structure as the producer builds it: it carries the STRUCTURE tag. With the energy tag in it every fresh
+        /// analysis would read as stale, and --refresh-authenticity would re-analyze the library on every run.</summary>
         internal static HfSpectralStructure HfStructureOf(double flatness, double peakToMean, double imagingSymmetry)
             => new HfSpectralStructure { Flatness = flatness, PeakToMean = peakToMean, ImagingSymmetry = imagingSymmetry, Method = HfStructureMethodCurrent };
 
         /// <summary>The bitUsage probe window: the start offset (25 % in when the track is longer than a minute) and the seconds available
-        /// after it, from the FILE's own duration when TagLib has it, else the caller's claim (codex recheck 2026-10-24 C2: a valid 5 s
-        /// file with a stale 20 s XML duration was judged against 16 s of coverage and failed). The window is what the coverage floor is
+        /// after it, from the FILE's own duration when TagLib has it, else the caller's claim (a stale 20 s XML duration would
+        /// judge a valid 5 s file against 16 s of coverage and fail it). The window is what the coverage floor is
         /// measured against, so it must describe the file, not the library's note about it.</summary>
         internal static (double StartSec, double AvailableSec) BitUsageWindow(double fileDurationSec, double suppliedDurationSec)
         {
@@ -2927,12 +2907,12 @@ namespace Truedat
         /// add a second marker beside it. It is what lets a library say which of its tracks were analyzed before such a change,
         /// and what <c>--refresh-chroma</c> compares against.
         ///   1 = the first chroma grouping (a note's energy split across two cells)
-        ///   2 = the corrected chroma grouping (2026-11-13)
+        ///   2 = the corrected chroma grouping
         ///   3 = beat energy, the chord-number rate, the zero-crossing spread, the energy fields and the HF energy share kept at
         ///       their full places (FieldPrecision; store schema v6). Until then beat energy kept one digit.
-        ///   4 = .asf audio, AIFF and WavPack get their codec name (wma, aiff, wavpack) instead of 'other' (2026-12-06). An entry
+        ///   4 = .asf audio, AIFF and WavPack get their codec name (wma, aiff, wavpack) instead of 'other'. An entry
         ///       written earlier is relabeled when the catalog is read (RelabelCodec), so it needs no new analysis for this.
-        ///   5 = tempo / tempoAgreement: TempoCNN's tempo beside bpm (extractor output-x64.9, 2026-12-08). Unlike the others this
+        ///   5 = tempo / tempoAgreement: TempoCNN's tempo beside bpm (extractor output-x64.9). Unlike the others this
         ///       one depends on the extractor, not only on truedat: the marker is read from the output's own build id
         ///       (<see cref="ChromaFoldForBuild"/>), so an analysis by an older extractor carries 4 and a later refresh can fill it.
         ///   6 = the spectral averages leave out frames with no sound, the momentary and short-term loudness averages leave out
@@ -3099,7 +3079,7 @@ namespace Truedat
         /// distinct "unsupported format" bucket by --check-filenames so users can
         /// see them up-front rather than discovering analysis failures one-by-one.
         /// Also filtered out during --folder enumeration and skipped at scan entry
-        /// by --analyze-file, --file-list, and MoodsMode (Phase 5.1) — rows land
+        /// by --analyze-file, --file-list, and MoodsMode — rows land
         /// in mbxmoods-skipped.csv with reason "unsupported codec: DSD".
         /// </summary>
         static readonly HashSet<string> UnsupportedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -3169,11 +3149,11 @@ namespace Truedat
                 // else is unexpected and keeps the runtime's own ending, whose code the scan's record must carry rather than
                 // "completed" or the provisional "interrupted".
                 bool storeError = ex is global::Truedat.Store.SqliteException || ex is global::Truedat.Store.StoreException;
-                // No room to write is not "an unexpected error" and is not the generic 1 — the operator saw four runs
-                // end "exited with code 1" and had to ask what it meant (his ruling, 2026-12-15). Whatever ran out,
+                // No room to write is not "an unexpected error" and is not the generic 1: it has its own exit code, so
+                // whoever started the run can tell what happened. Whatever ran out,
                 // the catalog write or the store, it is the same condition and the same answer.
                 bool diskFull = DiskFull.Is(ex);
-                // 1 is left for a bug in truedat (operator, 2026-12-15), so a store that cannot be used has its own
+                // 1 is left for a bug in truedat, so a store that cannot be used has its own
                 // code; an unexpected error keeps the runtime's own ending, whose code the record must carry.
                 int code = diskFull ? DiskFull.Exit
                     : storeError ? Failure.ExitFor(Failure.Kind.StoreUnusable)
@@ -3185,7 +3165,7 @@ namespace Truedat
                     diskFull ? DiskFull.Summary(diskPlaces) + " (" + ex.Message + ")"
                     : (storeError ? "the store could not be used: " : "truedat stopped on an unexpected error: ") + ex.Message);
                 // The id is the hub's: a rendered message saying the disk is full, instead of its fallback "the last
-                // scan stopped" (restfulbee, 2026-12-15). Before FinishScan, which writes the record.
+                // scan stopped". Before FinishScan, which writes the record.
                 if (diskFull) Failure.Note(Failure.Kind.OutOfSpace, DiskFull.Summary(diskPlaces));
                 else if (storeError) Failure.Note(Failure.Kind.StoreUnusable, "truedat could not use this library's store: " + ex.Message,
                     global::Truedat.Store.StoreScan.RebuildAdvice(_storePath, _storeCatalogPath, always: false));
@@ -3223,9 +3203,9 @@ namespace Truedat
             }
             finally
             {
-                // store-v3 T11: the scan's store-result.json gets its FINAL outcome here, against the exit code the launcher
+                // The scan's store-result.json gets its FINAL outcome here, against the exit code the launcher
                 // sees — persistence succeeded at the flush, but source loss, analysis failures and Ctrl+C are decided after
-                // it (keeper review of 9706c5b, P1). No-op when no scan with a store ran.
+                // it. No-op when no scan with a store ran.
                 global::Truedat.Store.StoreResult.FinishScan(Environment.ExitCode);
                 ReleaseLibrary();   // after the record: the next writer may start from here
                 // Idempotent — a mode that never asserted (read-only) or already released
@@ -3260,10 +3240,9 @@ namespace Truedat
             //
             // Two escapes are read from the RAW args first, because both must work even when
             // the config file is the thing that is broken.
-            // --self-test verifies BUILT-IN behaviour, so it must never inherit the operator's
-            // settings — a suite whose results depend on a config file is not a self-test. Found
-            // by the suite itself: a machine config carrying "no-smfm": true turned the
-            // ApplySmfmInPlace default assertion red on an unmodified binary.
+            // --self-test verifies BUILT-IN behavior, so it must never inherit the operator's
+            // settings — a suite whose results depend on a config file is not a self-test
+            // ("no-smfm": true in a config would fail the ApplySmfmInPlace default assertion).
             // Each is looked for in a flag's place only: the value of another flag (a folder named config, a catalog named
             // reset) is not one of them.
             bool noConfig = FlagPositionHas(args, "no-config") || FlagPositionHas(args, "self-test");
@@ -3279,8 +3258,8 @@ namespace Truedat
                 if (cfg.Errors.Count > 0)
                 {
                     // Refuse. Running with settings the operator believes are in force but
-                    // are not is the silent-wrong failure this file exists to prevent — the
-                    // same ruling mbxmoods-exclude.json already carries. Nothing is written
+                    // are not is the silent-wrong failure this file exists to prevent —
+                    // mbxmoods-exclude.json follows the same rule. Nothing is written
                     // and nothing is "repaired": their file is left exactly as it is.
                     Console.Error.WriteLine("Error: truedat configuration is not usable.");
                     foreach (var e in cfg.Errors) Console.Error.WriteLine("  " + e);
@@ -3315,7 +3294,7 @@ namespace Truedat
             bool statsMode = false;   // --stats: read-only catalog summary over mbxmoods.json
             // The store. --store <db> names the store explicitly; --store-import loads the catalog
             // resolved like --stats (positional / --moods / discovery) plus its ledgers into it.
-            string? storePath = null;             // --store [path]: null = not asked; "" = asked, use the default location (S2 C0)
+            string? storePath = null;             // --store [path]: null = not asked; "" = asked, use the default location
             string? storeDir = null;              // --store-dir <dir>: relocates the per-library default (<dir>\<library-id>\truedat.db)
             bool storeImportMode = false;
             string? storeLibraryRoot = null;
@@ -3330,14 +3309,14 @@ namespace Truedat
             bool storeSummaryMinimal = false;     // --store-summary-min: the same rows without the sentences that explain them
             bool storeVacuumMode = false;         // --store-vacuum: repack the store (page size tuning; 4 KB pages held one ~2 KB row each)
             string? storePageSizeText = null;     // --page-size N: page size for --store-vacuum (default SqliteDb.DefaultPageSize)
-            // v2 S2 (C7): the companion export; --budget caps the library scan.
+            // The companion export; --budget caps the library scan.
             string? workBudgetText = null;        // --budget <time>: 90s | 30m | 2h | 1h30m; the library scan saves and exits once it has run this long
             bool edgesExportMode = false;         // --edges-export [path]: mbxedges.v1.json from the store (default: beside the catalog)
-            bool edgeArrays = false;              // T05 --edge-arrays / config edge-arrays: keep the edge arrays (opt-in capture); default = the scalar row
-            bool edgeArraysDropMode = false;      // T05 --edge-arrays-drop [--dry-run]: the explicit discard of captured arrays
+            bool edgeArrays = false;              // --edge-arrays / config edge-arrays: keep the edge arrays (opt-in capture); default = the scalar row
+            bool edgeArraysDropMode = false;      // --edge-arrays-drop [--dry-run]: the explicit discard of captured arrays
             string? adoptStoreSource = null;      // --adopt-store <their store> [--remap old=new] [--dry-run]: take another computer's finished store
             string? purgeCapture = null;          // --purge <capture> [--dry-run]: the explicit discard of any opt-in capture
-            bool noEdgeArrays = false;            // TDA F5: the one-run override of config edge-arrays = true (sticky tracks still keep theirs)
+            bool noEdgeArrays = false;            // The one-run override of config edge-arrays = true (sticky tracks still keep theirs)
             string? edgesExportPath = null;
             bool noStore = false, noEdges = false; // --no-store / --no-edges: one-run overrides of the config keys `store` / `edges`
             bool chromaprintAsked = false, noChromaprint = false;   // --chromaprint / config chromaprint: keep the Chromaprint fingerprint in the store (off by default)
@@ -3362,7 +3341,7 @@ namespace Truedat
             bool listSmfmMissingMode = false;  // --list-missing-smfm: read-only list of entries with no Sony 12-TONE data
             bool listSmfmMode = false;         // --list-smfm: read-only list of entries that HAVE Sony 12-TONE data, with the decoded values
             bool listFormatsMode = false;      // --list-formats: read-only breakdown by codec/container + where each format lives
-            bool previewMode = false;          // --preview: work plan + review candidates. Read-only over the CATALOG (analyzes nothing, writes no mbxmoods.json, never touches the exclusion file) — but it DOES write preview.json + the page into the review folder (I-6).
+            bool previewMode = false;          // --preview: work plan + review candidates. Read-only over the CATALOG (analyzes nothing, writes no mbxmoods.json, never touches the exclusion file) — but it DOES write preview.json + the page into the review folder.
             string? previewOutPath = null;     // optional explicit destination for preview.json
             bool applyExclusionsMode = false;   // --apply-exclusions <path>: merge a decisions delta into mbxmoods-exclude.json
             string? applyExclusionsPath = null;
@@ -3471,8 +3450,8 @@ namespace Truedat
             int chunkTotal = 0;
 
             // Say what is missing BEFORE anything is parsed. A flag that needs a value and did not get
-            // one used to fall through its own arm and be dropped in silence, so the run went on to do
-            // something else entirely — `--analyze-file` with no path scanned the whole library.
+            // one would fall through its own arm and be dropped in silence, and the run would go on to do
+            // something else entirely — `--analyze-file` with no path would scan the whole library.
             if (!TryValidateArgValues(args, _argsFromConfig.Length, out var argValueError))
             {
                 Console.Error.WriteLine(argValueError);
@@ -3740,7 +3719,7 @@ namespace Truedat
                 else if (canonical == "enableshortfiles") _enableShortFiles = true;
                 else if (canonical == "refresh-smfm") _refreshSmfm = true;
                 else if (canonical == "refresh-chroma") _refreshChroma = true;
-                else if (canonical == "refresh-authenticity") _refreshAuthenticity = true;   // plan row R: opt-in remeasure of an older bitUsage method
+                else if (canonical == "refresh-authenticity") _refreshAuthenticity = true;   // opt-in remeasure of an older bitUsage method
                 else if (canonical == "stage-dir" && i + 1 < args.Length) { _stageOpts.StageDir = args[++i]; }
                 else if (canonical == "progress" && i + 1 < args.Length) { _progressPath = args[++i]; }
                 else if (canonical == "control" && i + 1 < args.Length) { _controlPath = args[++i]; }
@@ -3779,9 +3758,8 @@ namespace Truedat
                 else if (!arg.StartsWith("-") && !arg.StartsWith("/") && xmlPath == null) xmlPath = args[i];
                 else if ((arg.StartsWith("-") || arg.StartsWith("/")) && arg.Length > 1)
                 {
-                    // Previously an unrecognized flag was silently IGNORED — a typo'd
-                    // --refresh-featuers ran a plain full scan with no warning, which is
-                    // the silent-wrong failure mode this repo keeps paying for. Fail loud.
+                    // An unrecognized flag is an error, never ignored: a typo'd
+                    // --refresh-featuers would run a plain full scan with no warning.
                     // A known value-taking flag reaching here means its value was either missing
                     // (its clause requires i+1 < args.Length) or present but invalid (the flag's
                     // own clause rejected it, e.g. --cpu-limit 150 or --stats-detail -1) — the
@@ -3874,10 +3852,10 @@ namespace Truedat
                 return;
             }
             _audit = auditLog;
-            // The store's log follows --audit for every verb, not only those that set it themselves: under --verify --backfill
-            // and a scan's tag read its lines were never written.
+            // The store's log follows --audit for every verb, not only those that set it themselves, so its lines under
+            // --verify --backfill and a scan's tag read are written too.
             global::Truedat.Store.StoreLog.SetVerbose(auditLog);
-            // S2 C0: the store location is resolved ONCE, here, for every verb that touches a store — the
+            // The store location is resolved ONCE, here, for every verb that touches a store — the
             // store-only verbs always, --stats/--duplicates only when --store was given (they stay JSON-backed
             // otherwise). Default = beside the catalog when local, a local per-library path when the catalog
             // folder is a share, --store-dir relocating that layout; explicit --store <path> always wins.
@@ -3893,7 +3871,7 @@ namespace Truedat
                 return;
             }
             _storeDirOpt = storeDir;
-            // Working files live beside the catalog. A writing run's first use of a library moves back what the EV6.2 build put in a
+            // Working files live beside the catalog. A writing run's first use of a library moves back what an earlier build put in a
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
             WorkFolder.Configure(AppDomain.CurrentDomain.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
@@ -3903,13 +3881,13 @@ namespace Truedat
                 // The first working-file path a writing verb asks for settles that library's folder and moves what is beside the
                 // catalog — keyed on the folder the verb actually touches, never on a guess. The library scan settles its own
                 // explicitly (BeginWork at its entry) and says so in its tool-check block; every other verb says it here, on stderr.
-                // The catalog is the one this run SELECTED (review #2): rebuilding the default name made a --moods mbxmoods-alt.json look
-                // like one of truedat's mbxmoods-* reports, and --list-formats moved the catalog it had just read. Read at call time, so a
-                // --moods value resolved below (--moods library) counts.
+                // The catalog is the one this run SELECTED: rebuilding the default name would make a --moods mbxmoods-alt.json look
+                // like one of truedat's mbxmoods-* reports, and --list-formats would move the catalog it had just read. Read at call
+                // time, so a --moods value resolved below (--moods library) counts.
                 WorkFolder.BeginOnFirstUse = dir => { BeginWork(SelectedCatalogIn(dir, analyzeFileMoods)); ShowWork(Console.Error); };
             bool edgesAsked = _stageOpts.Edges;   // a typed --edges or the install's config, before --no-edges and before a store brings them
             if (noEdges) { _stageOpts.Edges = false; _edgesFromConfig = false; }
-            global::Truedat.Edges.EdgeStore.CaptureArraysDefault = edgeArrays && !noEdgeArrays;   // the persistence gate only — the fold is unchanged (DBA review F6)
+            global::Truedat.Edges.EdgeStore.CaptureArraysDefault = edgeArrays && !noEdgeArrays;   // the persistence gate only — the fold is unchanged
             _chromaprintOn = ResolveOptIn(chromaprintAsked, noChromaprint); _chromaprintRefused = noChromaprint;
             _tagCaptureOn = ResolveOptIn(tagCaptureAsked, noTagCapture); _tagCaptureRefused = noTagCapture;
             if (workBudgetText != null && ParseBudget(workBudgetText) == null) { Console.Error.WriteLine($"Error: --budget takes a duration like 90s, 30m, 2h or 1h30m (got '{workBudgetText}')."); Environment.ExitCode = Failure.RefusedExit; return; }
@@ -3985,7 +3963,7 @@ namespace Truedat
             // and run record, named for the machine. --verify --chunk slices the walk over the library's own catalog and store.
             global::Truedat.Store.StoreLocation.ShardSuffix = ShardSuffixFor(chunkTotal > 0, verifyMode, Environment.MachineName);
             bool storeVerb = storeImportMode || storeExportPath != null || storeRoundtripCatalog != null || storeInfoMode || browseMode || tagMatrixPath != null || storeSummaryMode || storeVacuumMode || edgesExportMode;
-            // Store and edges are ON by default (operator 2026-10-18), but this block only RESOLVES a store the command line or the
+            // This block only RESOLVES a store the command line or the
             // config file asked for, or adopts one that exists. Making one when there is none happens at each scan's entry
             // (EnsureDefaultStore), so no read or maintenance verb that passes through here can create a store.
             // A store that already exists is adopted even though nothing on this command line asked for
@@ -4005,8 +3983,8 @@ namespace Truedat
                         storePath = "";
                         if (ShouldAdoptEdgesWithStore(true, noEdges, ConfigSaysOff("edges"))) _stageOpts.Edges = true;
                         // A per-file run that adopts the store records into the catalog that store serves. Without this, --folder run from
-                        // the library folder adopted the store, then refused its edges for want of --moods and aimed its ledgers (and the
-                        // record's workFolder) at the scanned folder (field report 2026-12-07).
+                        // the library folder would adopt the store, then refuse its edges for want of --moods and aim its ledgers (and the
+                        // record's workFolder) at the scanned folder.
                         if (AdoptsStoreCatalog(analyzeFileMode || fileListMode || folderMode, analyzeFileMoods, hashOnlyMode))
                         {
                             analyzeFileMoods = probeCatalog;
@@ -4015,14 +3993,14 @@ namespace Truedat
                     }
                 }
             }
-            // --help resolves nothing: the store block printed its resolution line and the adoption banner above the usage text (MB3 EV3 pass).
+            // --help resolves nothing: no store resolution line or adoption banner goes above the usage text.
             if (!showHelp && (storeVerb || storePath != null))
             {
                 string? storeCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var storeRefusal, includeMarkerScan: byMarker);
                 if (storeRefusal != null) { Console.Error.WriteLine(storeRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
                 bool storeExplicit = !string.IsNullOrEmpty(storePath);
-                // `--store true` is `--config store true` typed on a scan's command line: it made a store file named "true"
-                // in the current folder. A setting word after --store is refused before anything is resolved or made.
+                // `--store true` is `--config store true` typed on a scan's command line: taken as a path it would make a store file
+                // named "true" in the current folder. A setting word after --store is refused before anything is resolved or made.
                 if (storeExplicit && StoreValueIsSettingWord(storePath!))
                 {
                     Console.Error.WriteLine($"Error: --store takes the path of a store file, and \"{storePath}\" is a setting, not a path.");
@@ -4035,8 +4013,8 @@ namespace Truedat
                 _storeExplicit = storeExplicit;
                 storePath = global::Truedat.Store.StoreLocation.Resolve(storeExplicit ? storePath : null, storeDir, storeCatalog!, out var storeWhy);
                 // A path of the wrong KIND is refused here, before anything tries to open it, and the
-                // file is named for what it actually is. Field report 2026-11-12: this is where the
-                // iTunes library XML went through as a store and crashed on PRAGMA page_count.
+                // file is named for what it actually is. An iTunes library XML opened as a store
+                // would crash on PRAGMA page_count.
                 var notStore = NotAStoreReason(storePath);
                 // --restore replaces the store. One whose first bytes are blank is a damaged store, which the restore keeps aside.
                 if (restoreMode && notStore == StoreHoldsNoDocument) notStore = null;
@@ -4069,12 +4047,12 @@ namespace Truedat
                 if (storeSummaryMode) global::Truedat.Store.StoreLog.Debug($"store: {storePath} ({storeWhy})");
                 else global::Truedat.Store.StoreLog.Info($"store: {storePath} ({storeWhy})");
                 // A store that was found prints no line of its own here: the scan's header names the store, and a second
-                // Store line above the header said the same thing twice.
+                // Store line above the header would say the same thing twice.
                 if (storePath != null) ApplyStoreLocation(storePath, storeCatalog);
                 // Nothing named and nothing discovered: the resolved catalog is the cwd GUESS. With the store named explicitly, --store-info
-                // must not report (or recommend publishing) against a catalog nobody named — it reads beside the store, as it did before
-                // codex #8 (EV3 pre-tag review, M1). A store whose location was DERIVED from that catalog (--store-dir, a network library's
-                // local store) keeps it: the catalog is what selected the database (rescan-2 R6).
+                // must not report (or recommend publishing) against a catalog nobody named — it reads beside the store.
+                // A store whose location was DERIVED from that catalog (--store-dir, a network library's
+                // local store) keeps it: the catalog is what selected the database.
                 if (StoreInfoDropsGuessedCatalog(storeExplicit, catalogNamed: !string.IsNullOrEmpty(analyzeFileMoods) || !string.IsNullOrEmpty(xmlPath)))
                     _storeCatalogPath = null;
             }
@@ -4119,8 +4097,8 @@ namespace Truedat
             }
 
             // --refresh-smfm forces an SMFM re-read on cache hits; --no-smfm suppresses
-            // every SMFM read. Together the refresh silently does nothing, which is the
-            // failure mode this repo keeps paying for — refuse rather than no-op.
+            // every SMFM read. Together the refresh would silently do
+            // nothing — refuse rather than no-op.
             if (_refreshSmfm && _noSmfm)
             {
                 Console.Error.WriteLine("Error: --refresh-smfm cannot be combined with --no-smfm —");
@@ -4394,7 +4372,7 @@ namespace Truedat
                     ContinueForBackfill(_storePath);
                     int walkExit = 0;
                     Environment.ExitCode = RunStoreBackedVerb("backfill", "--verify --backfill", verifyPath!,
-                        () => walkExit = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));   // store-v3 T06
+                        () => walkExit = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));
                     Environment.ExitCode = ExitAfterBackfill(Environment.ExitCode, FinishChromaprintBackfill(walkExit));   // after the verb has closed the store
                 }
                 else
@@ -4423,13 +4401,13 @@ namespace Truedat
                 string? located;
                 try
                 {
-                    // Review #8: the archive is resolved ONCE, to a full path, before the work folder is settled, and that path is the one
-                    // checked and the one opened. Settling used to move an archive handed in from beside the catalog into the work folder,
-                    // after which the path the run was given no longer existed (exit 2); a bare-name lookup after the move could also
+                    // The archive is resolved ONCE, to a full path, before the work folder is settled, and that path is the one
+                    // checked and the one opened. Settling must not move an archive handed in from beside the catalog, or the path the
+                    // run was given no longer exists; a bare-name lookup after a move could also
                     // switch archives between the conflict check and the restore.
                     located = FindArchiveByName(restoreArchivePath, restoreCatalogGuess);
                     if (!string.IsNullOrEmpty(located) && File.Exists(located!)) located = Path.GetFullPath(located!);
-                    // Review #4: an entry whose name is not a plain file name (a backslash, a "..", a drive, a root) could steer a write
+                    // An entry whose name is not a plain file name (a backslash, a "..", a drive, a root) could steer a write
                     // out of the folder the restore writes into. truedat's own archives never hold one, so the WHOLE archive is refused
                     // here, before any catalog, store or rule file is touched.
                     var unsafeNames = !string.IsNullOrEmpty(located) && File.Exists(located!) ? ResetCommand.UnsafeEntries(located!) : new List<string>();
@@ -4452,8 +4430,8 @@ namespace Truedat
                         Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
-                    // Review #11: a destination a rule file cannot be written to (a folder at its name) is found here, before the first
-                    // write — it used to be found after the store and the catalog were restored, and the record still said completed, exit 0.
+                    // A destination a rule file cannot be written to (a folder at its name) is found here, before the first
+                    // write: found after the store and the catalog are restored, it would leave the restore half done.
                     var blocked = ruleEntries.Count > 0 && ruleDir != null ? ResetCommand.RuleDestinationsBlocked(ruleEntries, ruleDir) : new List<string>();
                     if (blocked.Count > 0)
                     {
@@ -4474,7 +4452,7 @@ namespace Truedat
                 finally { WorkFolder.BeginOnFirstUse = firstUse; }
                 // Now a writing run: settle the library's work folder (moving an earlier build's working files) BEFORE anything is
                 // staged — the restore's own temp file must not appear beside the catalog first. The archive this run was handed is kept
-                // where it is (review #8), and is the one restored: no second lookup by name.
+                // where it is, and is the one restored: no second lookup by name.
                 if (!string.IsNullOrEmpty(located) && File.Exists(located!)) WorkFolder.Keep(located!);
                 if (firstUse != null && restoreCatalogGuess != null) { BeginWork(restoreCatalogGuess); ShowWork(Console.Error); }
                 restoreArchivePath = !string.IsNullOrEmpty(located) && File.Exists(located!) ? located : FindArchiveByName(restoreArchivePath, restoreCatalogGuess);
@@ -4503,7 +4481,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                // store-v3 T09/T06: a snapshot that carries the store restores the STORE and republishes the files from
+                // A snapshot that carries the store restores the STORE and republishes the files from
                 // it; a catalog-only archive still refuses, because restoring the derived files alone would leave the
                 // authority holding something else.
                 if (_storePath != null && !string.IsNullOrEmpty(restoreArchivePath) && File.Exists(restoreArchivePath!)
@@ -4516,12 +4494,12 @@ namespace Truedat
                         Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
-                    // Review #11: the rule files go back INSIDE the store restore, before its record is written, so the record says
+                    // The rule files go back INSIDE the store restore, before its record is written, so the record says
                     // what happened to every step this run was asked to do.
                     Environment.ExitCode = RunStoreRestore(restoreArchivePath!, _storePath!, storeDest!, finish: () => RestoreRulesAfter(0, storeDest!));
                     return;
                 }
-                if (RefuseCatalogVerbWithStore(_storePath, "--restore", "restore")) return;   // store-v3 T06 Step 0
+                if (RefuseCatalogVerbWithStore(_storePath, "--restore", "restore")) return;
                 string? destCatalog = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var restoreRefusal,
                     includeMarkerScan: false);   // must match the anchor ladder guarded on above
                 if (restoreRefusal != null)
@@ -4650,9 +4628,9 @@ namespace Truedat
                             sb.Append(",\"note\":").Append(JsonSerializer.Serialize(e.Note));
                         sb.Append('}');
                     }
-                    // What truedat can never analyse, from the same lists the scan refuses by (operator, 2026-12-15,
-                    // at the hub's ask): a caller that reads this stops offering them instead of guessing at our
-                    // capabilities, and a run of one .asx or 34 .dsf is never started.
+                    // What truedat can never analyze, from the same lists the scan refuses by: a caller that reads this
+                    // stops offering them instead of guessing at truedat's capabilities, and a run of one .asx or
+                    // a folder of .dsf is never started.
                     sb.Append("},\"analysis\":{\"neverAnalyzed\":[");
                     var never = NeverAnalyzedExtensions();
                     for (int i = 0; i < never.Count; i++)
@@ -4816,7 +4794,7 @@ namespace Truedat
                     return;
                 }
                 // With --store the catalog path only anchors the report's outputs and exclusion file; the
-                // entries come from the store (v2 S1, C7). Without it, today's path, unchanged.
+                // entries come from the store. Without it, they come from the catalog.
                 if (!File.Exists(statsPath) && storePath == null)
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {statsPath}");
@@ -5060,7 +5038,7 @@ namespace Truedat
                     return;
                 }
                 if (!dryRun && !TakeLibrary("--strip-smfm", stripPath, _storePath)) return;
-                if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("strip", "--strip-smfm", stripPath!, () => { RunStripSmfm(stripPath!, dryRun); return Environment.ExitCode; });   // store-v3 T06
+                if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("strip", "--strip-smfm", stripPath!, () => { RunStripSmfm(stripPath!, dryRun); return Environment.ExitCode; });
                 else RunStripSmfm(stripPath!, dryRun);
                 return;
             }
@@ -5086,7 +5064,7 @@ namespace Truedat
                     return;
                 }
                 if (!dryRun && !TakeLibrary("--prune-entry", peCatalog, _storePath)) return;
-                if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("prune", "--prune-entry", peCatalog!, () => { RunPruneEntry(peCatalog!, pruneEntryPaths, dryRun); return Environment.ExitCode; });   // store-v3 T06
+                if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("prune", "--prune-entry", peCatalog!, () => { RunPruneEntry(peCatalog!, pruneEntryPaths, dryRun); return Environment.ExitCode; });
                 else RunPruneEntry(peCatalog!, pruneEntryPaths, dryRun);
                 return;
             }
@@ -5115,7 +5093,7 @@ namespace Truedat
                     return;
                 }
                 if (!dryRun && !TakeLibrary("--prune-excluded", prunePath, _storePath)) return;
-                if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("prune", "--prune-excluded", prunePath!, () => { RunPruneExcluded(prunePath!, dryRun); return Environment.ExitCode; });   // store-v3 T06
+                if (_storePath != null && !dryRun) Environment.ExitCode = RunStoreBackedVerb("prune", "--prune-excluded", prunePath!, () => { RunPruneExcluded(prunePath!, dryRun); return Environment.ExitCode; });
                 else RunPruneExcluded(prunePath!, dryRun);
                 return;
             }
@@ -5130,12 +5108,11 @@ namespace Truedat
                 string? moodsForExcl = analyzeFileMoods ?? xmlPath;
                 if (string.IsNullOrEmpty(moodsForExcl))
                 {
-                    // Auto-discover the library exactly as --preview and the scan do. The old
-                    // behaviour defaulted to the CURRENT DIRECTORY, which made the README's own
-                    // documented invocation (`truedat --apply-exclusions decisions.json`) create a
-                    // BRAND-NEW exclusion file wherever the operator happened to be standing,
-                    // print "Added: N" and exit 0 — while --preview and the scan read the
-                    // library's file and excluded nothing, with no error anywhere to explain it.
+                    // Auto-discover the library exactly as --preview and the scan do, never the
+                    // CURRENT DIRECTORY: defaulting to it would make
+                    // `truedat --apply-exclusions decisions.json` create a BRAND-NEW exclusion file
+                    // wherever the operator happened to be standing, print "Added: N" and exit 0,
+                    // while --preview and the scan read the library's file and exclude nothing.
                     // All three modes must agree on which file they mean.
                     var discoveredXml = ResolveITunesXml(null);
                     if (File.Exists(discoveredXml))
@@ -5149,7 +5126,7 @@ namespace Truedat
                     // Refuse rather than fall back to the CWD. CREATING an exclusion file is
                     // legitimate — first use has none, and Merge creates it — but creating it in
                     // an arbitrary directory is indistinguishable from success while achieving
-                    // nothing, which is the whole defect. Make the operator name the target.
+                    // nothing. Make the operator name the target.
                     Console.Error.WriteLine("Error: cannot tell which library to apply exclusions to — no iTunes Music Library.xml found.");
                     Console.Error.WriteLine("  Pass the library (or the folder holding it) as a positional argument, or name the exclusion file directly with --exclusions <path>.");
                     Environment.ExitCode = Failure.RefusedExit;
@@ -5173,7 +5150,7 @@ namespace Truedat
                 string decisionsJson;
                 if (PlaylistReader.IsPlaylistPath(applyExclusionsPath))
                 {
-                    // Playlist → permanent rules (2026-07-30): entries become file/exclude
+                    // Playlist → permanent rules: entries become file/exclude
                     // rules through the SAME merge machinery (lock, backup, atomic write,
                     // apply-result on every path) — no second merge implementation.
                     var plRead = PlaylistReader.Read(applyExclusionsPath!);
@@ -5233,9 +5210,8 @@ namespace Truedat
             }
 
             // --preview: builds the scan work plan and the review-candidate list. Analyzes
-            // nothing, writes no mbxmoods.json, and never touches the exclusion file — those
-            // are the guarantees, and they are what "read-only" used to be shorthand for.
-            // It is NOT read-only over the filesystem (I-6): with no explicit path it creates
+            // nothing, writes no mbxmoods.json, and never touches the exclusion file.
+            // It is NOT read-only over the filesystem: with no explicit path it creates
             // <library root>\AppData\MBXHub\review\ and writes preview.json + the review page
             // there, i.e. into a running application's data directory. Anchored to the SCANNED
             // library via ResolveReviewDir — the same resolver the duplicates manifest uses —
@@ -5244,7 +5220,7 @@ namespace Truedat
             {
                 // Same auto-discovery the default scan path uses (exe-dir parent, exe-dir,
                 // cwd) — without this, --preview run from inside the library directory with
-                // no positional arg (the operator's habitual invocation) would reject a
+                // no positional arg would reject a
                 // perfectly resolvable XML with a message that lies about "run from the
                 // library directory" already having been tried.
                 xmlPath = ResolveITunesXml(xmlPath);
@@ -5333,7 +5309,7 @@ namespace Truedat
                     Parallelism = Math.Max(1, parallelism),
                     FileExists = File.Exists,
                     // Share the scan's own cache-hit classifier so --preview counts new work
-                    // the same way the pre-flight and the scan do (I1): a legacy entry with
+                    // the same way the pre-flight and the scan do: a legacy entry with
                     // features but not the re-extract canary re-analyzes, so it is NOT
                     // "already analyzed" — Features != null would have hidden it.
                     IsAnalyzed = e => HasCurrentEntry(e),
@@ -5347,12 +5323,12 @@ namespace Truedat
                         : ComputeTruedatVerdict(e.Features.FilePath ?? "", e).SpeechLikely,
                 });
 
-                // The preview goes with the catalog it was made from. It used to go with the library XML's folder even when
-                // --moods named a catalog elsewhere, so it reported on one library and was written into another's folder.
+                // The preview goes with the catalog it was made from, not with the library XML's folder: --moods can name a
+                // catalog elsewhere, and a report on one library must not be written into another's folder.
                 var pvDest = previewOutPath ?? PreviewWriter.ResolveDest(PreviewWriter.FolderFor(pvOutputDir, pvMoodsPath));
                 // Co-emit the review page BEFORE the manifest, and name it in the manifest only
-                // if it actually landed. Writing the manifest first meant a page-write failure
-                // left source.reviewHtml pointing at a file that does not exist — and MBXHub
+                // if it actually landed. With the manifest first, a page-write failure would
+                // leave source.reviewHtml pointing at a file that does not exist — and MBXHub
                 // follows that pointer to serve the page, so the broken link would surface on
                 // the hub rather than here. A page-write failure is still a warning, not a mode
                 // failure: the JSON is the machine contract and stays valid without the pointer.
@@ -5411,7 +5387,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                // store-v3 T10/T06: with a store in force the merge goes through the one write path — the store's state
+                // With a store in force the merge goes through the one write path — the store's state
                 // is published first, the merge runs unchanged, and its result is written into the store exactly, then
                 // republished. The merge output must therefore BE the catalog the store publishes; merging into some
                 // other file would leave the store holding one thing and that file another.
@@ -5462,7 +5438,7 @@ namespace Truedat
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = Failure.ExitFor(Failure.Kind.CannotWrite); return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
-                global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
+                global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // A scan with a store is known from here
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
                 if (deferPublish && _storePath == null)
                 {
@@ -5500,10 +5476,9 @@ namespace Truedat
                         Environment.ExitCode = Failure.ExitFor(Failure.Kind.SourceUnreachable);
                         return;
                     }
-                    // Missing is a structural skip, not an analysis failure — the same call the
-                    // M6 fix made for --file-list, which the very same plugin workflow invokes.
-                    // CLAUDE.md:98 requires the skipped.csv row on ALL scan modes, and a piped
-                    // path that no longer exists is not a scan failure, so exit 0.
+                    // Missing is a structural skip, not an analysis failure — the same rule as
+                    // --file-list. The skipped.csv row is required on ALL scan modes, and a piped
+                    // path that does not exist is not a scan failure, so exit 0.
                     var afMissReason = MissingFileSkipReason(analyzeFilePath!);
                     var afMissDir = !string.IsNullOrEmpty(analyzeFileMoods)
                         ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods)) ?? ".")
@@ -5517,7 +5492,7 @@ namespace Truedat
                     return;
                 }
 
-                // Phase 5.1 — structural skip (DSD, video, playlist/redirector):
+                // Structural skip (DSD, video, playlist/redirector):
                 // bail before invoking TagLib / Essentia / fingerprint helpers.
                 var afStructReason = StructuralSkipReason(analyzeFilePath);
                 if (afStructReason != null)
@@ -5628,7 +5603,7 @@ namespace Truedat
                     // A run that publishes nothing needs this file's track only; one that publishes writes every track, so it loads them.
                     var afLoad = deferPublish ? global::Truedat.Store.StoreScan.LoadOne(_storePath, analyzeFileMoods!, afKey, afMoodsTracks) : null;
                     afOneTrack = afLoad != null;
-                    afLoad ??= global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);   // T18i
+                    afLoad ??= global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, afMoodsTracks, writeLedger: true);
                     if (afLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, afLoad.Refusal!, 2); return; }
                     afRescanPending = afLoad.RescanPending;
                     NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary); _loadedPartOnly = afLoad.PartOfLibrary;
@@ -5664,13 +5639,13 @@ namespace Truedat
                 // over the staged copy. Lazy — tier-1 hits never read the body.
                 // leg = legacy TagLib-region sha (FLAC transition compare).
                 // src rides along so a cache MISS can hand the already-computed
-                // hashes to RunSourceWorkers instead of re-reading the file (T2).
+                // hashes to RunSourceWorkers instead of re-reading the file.
                 (string? md5, string? sha, string? leg, string? prev, string src)? afBodyHashes = null;
                 (string? md5, string? sha, string? leg, string? prev, string src) EnsureBodyHashes()
                 {
                     if (afBodyHashes != null) return afBodyHashes.Value;
                     var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), afFileSize, _fileMd5Enabled, out _, out var leg, out var prev);
-                    if (BodyHashesUsable(s)) afBodyHashes = (m, s, leg, prev, srcTag);   // F6: a failed read is not memoised; the worker's resilient hasher gets its turn
+                    if (BodyHashesUsable(s)) afBodyHashes = (m, s, leg, prev, srcTag);   // a failed read is not memoised; the worker's resilient hasher gets its turn
                     return (m, s, leg, prev, srcTag);
                 }
                 try
@@ -5784,7 +5759,7 @@ namespace Truedat
                                     freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp, localSha, "flac-frames")
                                 : RebuildCacheEntryFromTags(xs.Entry, freshTags.Artist, freshTags.Title,
                                     freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp);
-                            // Another path's entry: its library number and SMFM block are that file's (review #5).
+                            // Another path's entry: its library number and SMFM block are that file's.
                             trackEntry.Features.TrackId = 0;
                             TakeOwnSmfm(trackEntry.Features, null);
                             ReadSmfmOnHit(trackEntry, analyzeFilePath!, null);   // this copy's own, read once for the values and the store's blocks
@@ -5805,7 +5780,7 @@ namespace Truedat
                     var afResults = RunSourceWorkers(
                         afEssentiaExe, afStagedSrc!, afFileSize, analyzeFilePath!, knownDurationSec: 0,
                         extractTags: true, _stageOpts, CancellationToken.None,
-                        precomputedHashes: afBodyHashes);   // T2: reuse the tier walk's body read, if it happened
+                        precomputedHashes: afBodyHashes);   // reuse the tier walk's body read, if it happened
 
                     var features = afResults.Features;
                     var afFileMd5 = afResults.FileMd5;
@@ -5824,7 +5799,7 @@ namespace Truedat
                         return;
                     }
 
-                    // Scan-health gate (2026-07-30) — same rule as MoodsMode/--file-list:
+                    // Scan-health gate — same rule as MoodsMode/--file-list:
                     // analyzed but unidentifiable/short-decoded is a FAIL; do not write
                     // the entry. tagsOk via DurationMs (TagLib refusal => empty FileTags).
                     {
@@ -5866,7 +5841,7 @@ namespace Truedat
                         features.SmfmBpm           = Math.Round(afSmfmResult.Value.Bpm, FieldPrecision.Dp("smfmBpm"));
                     }
 
-                    // Carry forward any block this analysis did not observe (2026-10-26). Only
+                    // Carry forward any block this analysis did not observe. Only
                     // reachable with --moods, which is the only case where a prior entry exists.
                     if (afMoodsTracks != null && afMoodsTracks.TryGetValue(Path.GetFullPath(analyzeFilePath!), out var afPriorEntry))
                         CarryUnobservedBlocksForward(features, PriorFeaturesForCarry(afPriorEntry, afAudioStreamSha256, afAudioStreamSha256Source));
@@ -5884,7 +5859,7 @@ namespace Truedat
                     {
                         Features = features,
                         LastModified = afLastMod,
-                        AnalysisDurationSecs = Math.Round(afSw.Elapsed.TotalSeconds, FieldPrecision.StoreDp("analysisDuration")),   // at the STORE's 6 places (not the writer's 1), so the scan's 1-dp text and the export's Round(stored, 1) agree on every tie (review finding 5)
+                        AnalysisDurationSecs = Math.Round(afSw.Elapsed.TotalSeconds, FieldPrecision.StoreDp("analysisDuration")),   // at the STORE's 6 places (not the writer's 1), so the scan's 1-dp text and the export's Round(stored, 1) agree on every tie
                         FileMd5 = afFileMd5,
                         AudioStreamSha256 = string.IsNullOrEmpty(afAudioStreamSha256) ? null : afAudioStreamSha256,
                         AudioStreamSha256Source = afAudioStreamSha256Source,
@@ -5928,7 +5903,7 @@ namespace Truedat
                     bool afDeferred = false;
                     if (_storePath != null)
                     {
-                        // T18: store-authoritative — a cache hit is recorded as copy facts, a fresh analysis as a measurement; commit, then publish.
+                        // Store-authoritative — a cache hit is recorded as copy facts, a fresh analysis as a measurement; commit, then publish.
                         if (afHitTag == "analyzed") RecordPerFileScanEntry(afKey, trackEntry, afStagedSrc?.Path); else RecordPerFileCacheHit(afKey, trackEntry);
                         // --defer-publish: only over a catalog that names the store state it came from. The next run compares any other
                         // catalog with the store value by value and refuses on a difference, so that one is published now.
@@ -5965,8 +5940,8 @@ namespace Truedat
 
                 foreach (var line in ThisCommand()) Console.Error.WriteLine(line);
                 Console.Error.WriteLine($"Done ({afHitTag}) in {afSw.Elapsed.TotalSeconds:F1}s");
-                if (_storePath != null) global::Truedat.Store.ScanSink.DropUntied();   // S2: an analysed file that recorded no entry (no --moods) leaves no stash behind
-                // No reset to 0 here: it used to follow the final-write check above and undo it (codex review #3).
+                if (_storePath != null) global::Truedat.Store.ScanSink.DropUntied();   // an analyzed file that recorded no entry (no --moods) leaves no stash behind
+                // No reset to 0 here: it would undo the final-write check above.
                 }
                 finally { afStagedSrc?.Dispose(); KeepAwakeRelease(); }
                 return;
@@ -6155,11 +6130,11 @@ namespace Truedat
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = Failure.ExitFor(Failure.Kind.CannotWrite); return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
-                global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // T11: a scan with a store is known from here (TDA review P2b)
+                global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);   // A scan with a store is known from here
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
                 List<string> filePaths;
 
-                // Phase 5.1 — skipped-CSV resolves like errors.csv would: next to the
+                // Skipped-CSV resolves like errors.csv would: next to the
                 // moods file if --moods is set, else under the first folder walked,
                 // else current dir. Folder walk and worker both append rows here.
                 string flSkippedDir = !string.IsNullOrEmpty(analyzeFileMoods)
@@ -6226,7 +6201,7 @@ namespace Truedat
                                 if (AudioExtensions.Contains(ext)) { walked.Add(p); continue; }
                                 // Non-audio: ledger the recognized structural types (DSD / video /
                                 // playlist-redirector) so a .mp4 / .m3u in the tree is visible rather
-                                // than silently dropped (M7). Genuinely irrelevant files (art, text,
+                                // than silently dropped. Genuinely irrelevant files (art, text,
                                 // logs) are ignored without a row so the ledger is not flooded.
                                 var folderSkip = StructuralSkipReason(p);
                                 if (folderSkip != null)
@@ -6255,8 +6230,8 @@ namespace Truedat
                 }
                 else if (fileListPaths.Count > 1)
                 {
-                    // Several lists on one command line are one work list. Giving --file-list twice used to keep the last
-                    // and drop the rest without a word.
+                    // Several lists on one command line are one work list: keeping only the last --file-list
+                    // would drop the rest without a word.
                     filePaths = new List<string>();
                     bool stdinTaken = false;
                     foreach (var one in fileListPaths)
@@ -6390,10 +6365,9 @@ namespace Truedat
                 }
                 if (EdgesPreflight(flEssentiaExe, analyzeFileMoods != null) is string flEdgesRefusal) { Console.Error.WriteLine(flEdgesRefusal); global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, flEdgesRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
 
-                // Review ledger for the per-file modes. The old error-list skip existed only
-                // on the XML scan path, which is exactly why backfill re-attempted two
-                // permanently-corrupt MP3s on every single run. Every path that can fail a
-                // file records it, or the ledger is a partial truth and the skip is a lie.
+                // Review ledger for the per-file modes. Every path that can fail a
+                // file records it, or the ledger is a partial truth and a later run
+                // attempts a permanently corrupt file again every time.
                 var flLedgerDir = !string.IsNullOrEmpty(analyzeFileMoods)
                     ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods!)) ?? ".")
                     : Directory.GetCurrentDirectory();
@@ -6410,8 +6384,8 @@ namespace Truedat
                 }
                 CleanupOrphanedFilesToStdErr();   // a crashed earlier run's staged copies / extractor output (same guards as the library scan)
                 var flSw = System.Diagnostics.Stopwatch.StartNew();
-                // T18 defect 1 (TDA 112): the same rescan rule as the library scan — without it a long --folder / --file-list run
-                // saved only at the end and a crash cost the whole run.
+                // The same rescan rule as the library scan — without it a long --folder / --file-list run
+                // would save only at the end and a crash would cost the whole run.
                 var flPeriodicSave = new PeriodicSave(flSw, SavePeriodSecs);
                 int flNotStartedAfterCheckpointFailure = 0;
 
@@ -6419,14 +6393,14 @@ namespace Truedat
                 var flMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                 if (_storePath != null && !string.IsNullOrEmpty(analyzeFileMoods))
                 {
-                    var flLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, flMoodsTracks, writeLedger: true);   // T18i
+                    var flLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, analyzeFileMoods!, flMoodsTracks, writeLedger: true);
                     if (flLoad.Refused) { Environment.ExitCode = RefuseScan(_storePath, flLoad.Refusal!, 2); return; }
                     NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error, wholeLibrary: !flLoad.PartOfLibrary); _loadedPartOnly = flLoad.PartOfLibrary;
                     if (flLoad.Note != null) Console.Error.WriteLine($"  store: {flLoad.Note}");
                 }
                 else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
                     LoadExistingMoods(analyzeFileMoods!, flMoodsTracks);
-                ReportEdgesRefreshPrerequisites(analyzeFileMoods, flMoodsTracks.Values);   // keeper 083/084 N1, after the catalog load
+                ReportEdgesRefreshPrerequisites(analyzeFileMoods, flMoodsTracks.Values);   // after the catalog load
 
                 // Cross-index for cache reuse — same shape as MoodsMode. Built once
                 // before the worker pool spins up. Plugin-driven workflows where this
@@ -6436,7 +6410,7 @@ namespace Truedat
                     BuildHashIndex(flMoodsTracks, e => e.AudioStreamSha256);
                 if (flMoodsTracks.Count > 0)
                     Console.Error.WriteLine($"  Loaded {flMoodsTracks.Count} existing entries (sha={flMoodShaIndex?.Count ?? 0})");
-                // Review #17: audio analyzed in this run, by hash - so two new copies of one audio in a list or folder are analyzed once.
+                // Audio analyzed in this run, by hash - so two new copies of one audio in a list or folder are analyzed once.
                 var flSameAudio = new SameAudio<TrackEntry>();
 
                 // Source-loss latch for the per-file modes. This is the autoscan path (the
@@ -6469,7 +6443,7 @@ namespace Truedat
                     var saveSw = System.Diagnostics.Stopwatch.StartNew();
                     if (_storePath != null)
                     {
-                        var authFailure = AuthoritativeCheckpoint(analyzeFileMoods!, flMoodsTracks.Keys);   // T18
+                        var authFailure = AuthoritativeCheckpoint(analyzeFileMoods!, flMoodsTracks.Keys);
                         if (authFailure != null) return authFailure;
                     }
                     else
@@ -6546,10 +6520,10 @@ namespace Truedat
                 // cache hits catch up fast while the slow analyses spread evenly across threads.
                 Action<string> processAdmitted = filePath =>
                 {
-                    string? flClaimedSha = null;   // review #17: set when this file claimed its audio; published in the finally
+                    string? flClaimedSha = null;   // Set when this file claimed its audio; published in the finally
                     if (Volatile.Read(ref flStopRequested) != 0) return;       // --control stop: and none after it either
                     if (Volatile.Read(ref flSourceLost) != 0) return;
-                    // T18 (TDA 120 / keeper 132): no new file starts once checkpoints have failed persistently.
+                    // No new file starts once checkpoints have failed persistently.
                     if (flPeriodicSave.PersistentFailure != null) { Interlocked.Increment(ref flNotStartedAfterCheckpointFailure); return; }
                     long startedAt = Stopwatch.GetTimestamp();
                     void Cached()
@@ -6560,13 +6534,12 @@ namespace Truedat
                     }
 
                     // ONE metadata round trip for all three facts this path needs — exists,
-                    // mtime, size — where it previously made three separate syscalls spread
-                    // across eighty lines. Free on local NTFS out of the OS metadata cache,
-                    // three network round trips per file over SMB. This is the autoscan /
-                    // playlist path, so it is exactly where a "scan just these few tracks"
-                    // run pays it. try because the FileInfo ctor throws on invalid path
-                    // characters where File.Exists swallowed to false.
-                    // Now served from the folder's one enumeration when a sibling already paid
+                    // mtime, size — not three separate syscalls. Free on local NTFS out of the
+                    // OS metadata cache, three network round trips per file over SMB. This is
+                    // the autoscan / playlist path, so it is exactly where a "scan just these
+                    // few tracks" run pays it. try because the FileInfo ctor throws on invalid
+                    // path characters where File.Exists swallows to false.
+                    // Served from the folder's one enumeration when a sibling already paid
                     // for it (DirStatCache) — an album piped in by the plugin costs ~one round
                     // trip, not one per file — with a direct FileInfo as the fallback. The
                     // folder walk does not seed it: a file removed after the walk is found missing
@@ -6583,11 +6556,11 @@ namespace Truedat
                             LoseListSource(filePath, flWhyDown);
                             return;
                         }
-                        // Missing is a structural skip, not an analysis failure (M6): ledger it
+                        // Missing is a structural skip, not an analysis failure: ledger it
                         // to mbxmoods-skipped.csv like MoodsMode does, count it as a skip (reuse
                         // the counter fl already reports), and DON'T trip exit 1 — a piped path
-                        // that no longer exists is not a scan failure. CLAUDE.md:98 requires the
-                        // skipped.csv row on all scan modes.
+                        // that does not exist is not a scan failure. The
+                        // skipped.csv row is required on all scan modes.
                         if (ConfirmedRemoval(filePath))
                         {
                             AppendSkipped(flSkippedPath, filePath, GetExtensionSafe(filePath), "intentionally removed");
@@ -6602,7 +6575,7 @@ namespace Truedat
                         return;
                     }
 
-                    // Phase 5.1 — structural skip (DSD, video, playlist/redirector):
+                    // Structural skip (DSD, video, playlist/redirector):
                     // bail before any TagLib / Essentia / fingerprint work. (--folder
                     // mode already filters video/DSD/non-audio at walk time via its
                     // AudioExtensions allowlist; this catches --file-list and stdin
@@ -6675,13 +6648,13 @@ namespace Truedat
                         // One body read serves tiers 2/3/4: both digests come from a single pass
                         // over the staged copy. Lazy — tier-1 hits never read the body.
                         // src rides along so a cache MISS can hand the already-computed
-                        // hashes to RunSourceWorkers instead of re-reading the file (T2).
+                        // hashes to RunSourceWorkers instead of re-reading the file.
                         (string? md5, string? sha, string? leg, string? prev, string src)? flBodyHashes = null;
                         (string? md5, string? sha, string? leg, string? prev, string src) EnsureBodyHashes()
                         {
                             if (flBodyHashes != null) return flBodyHashes.Value;
                             var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), flFileSize, _fileMd5Enabled, out _, out var leg, out var prev);
-                            if (BodyHashesUsable(s)) flBodyHashes = (m, s, leg, prev, srcTag);   // F6
+                            if (BodyHashesUsable(s)) flBodyHashes = (m, s, leg, prev, srcTag);   // a failed read is not memoised
                             return (m, s, leg, prev, srcTag);
                         }
                         // Same contract as the library scan's: the retry re-acquires the handle and
@@ -6716,7 +6689,7 @@ namespace Truedat
                                     var flMtimeSmfmTag = _refreshSmfm && ReadSmfmOnHit(flMtimeEntry, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                     if (flMtimeSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                     flMoodsTracks[fullPath] = flMtimeEntry;
-                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flMtimeEntry, unchanged: true);   // T18
+                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flMtimeEntry, unchanged: true);
                                     ClearReviewRecord(filePath);
                                     Cached();
                                     Interlocked.Increment(ref flCachedByMtime);
@@ -6746,7 +6719,7 @@ namespace Truedat
                                         var flHeadSmfmTag = ReadSmfmOnHit(flHeadEntry, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                         if (flHeadSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                         flMoodsTracks[fullPath] = flHeadEntry;
-                                        if (_storePath != null) RecordPerFileCacheHit(fullPath, flHeadEntry);   // T18
+                                        if (_storePath != null) RecordPerFileCacheHit(fullPath, flHeadEntry);
                                         ClearReviewRecord(filePath);
                                         Cached();
                                         Interlocked.Increment(ref flCachedByHeadPath);
@@ -6781,7 +6754,7 @@ namespace Truedat
                                         var flShaPathSmfmTag = ReadSmfmOnHit(flShaPathEntry, filePath, fEx.Features.SmfmScores) ? " +smfm" : "";
                                         if (flShaPathSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                         flMoodsTracks[fullPath] = flShaPathEntry;
-                                        if (_storePath != null) RecordPerFileCacheHit(fullPath, flShaPathEntry);   // T18
+                                        if (_storePath != null) RecordPerFileCacheHit(fullPath, flShaPathEntry);
                                         ClearReviewRecord(filePath);
                                         Cached();
                                         Interlocked.Increment(ref flCachedByShaPath);
@@ -6791,7 +6764,7 @@ namespace Truedat
                                 }
                             }
 
-                            // Tier 4: cross-SHA hit (file moved AND tag-edited), or the same audio analyzed earlier in this run (review #17).
+                            // Tier 4: cross-SHA hit (file moved AND tag-edited), or the same audio analyzed earlier in this run.
                             // Only with a catalog to write: without --moods nothing is kept, so there is nothing to reuse.
                             if (flMoodShaIndex != null || !string.IsNullOrEmpty(analyzeFileMoods))
                             {
@@ -6821,7 +6794,7 @@ namespace Truedat
                                         : RebuildCacheEntryFromTags(
                                             xs.Entry, freshTags.Artist, freshTags.Title, freshTags.Album,
                                             freshTags.Genre, fullPath, currentLastMod, refreshedMd5, refreshedFp);
-                                    // Another path's entry: its library number and SMFM block are that file's (review #5).
+                                    // Another path's entry: its library number and SMFM block are that file's.
                                     flCrossShaEntry.Features.TrackId = 0;
                                     TakeOwnSmfm(flCrossShaEntry.Features, null);
                                     ReadSmfmOnHit(flCrossShaEntry, filePath, null);   // this copy's own, read once for the values and the store's blocks
@@ -6829,7 +6802,7 @@ namespace Truedat
                                     var flCrossShaSmfmTag = _refreshSmfm && flCrossShaEntry.Features.HasSmfm && !xs.Entry.Features.HasSmfm ? " +smfm" : "";
                                     if (flCrossShaSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                     flMoodsTracks[fullPath] = flCrossShaEntry;
-                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flCrossShaEntry);   // T18
+                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flCrossShaEntry);
                                     ClearReviewRecord(filePath);
                                     RemoveIfMoved(flMoodsTracks, xs.OldKey!);
                                     Cached();
@@ -6862,7 +6835,7 @@ namespace Truedat
                             () => RunSourceWorkers(
                                 flEssentiaExe, flStagedSrc!, flFileSize, filePath, knownDurationSec: 0,
                                 extractTags: true, _stageOpts, CancellationToken.None,
-                                precomputedHashes: flBodyHashes),   // T2: reuse the tier walk's body read, if it happened
+                                precomputedHashes: flBodyHashes),   // reuse the tier walk's body read, if it happened
                             r => FlGate(r).Failed,
                             () => false,
                             beforeRetry: ReacquireSource);
@@ -6897,7 +6870,7 @@ namespace Truedat
                             return;
                         }
 
-                        // Scan-health gate (2026-07-30) — same rule as MoodsMode: analyzed
+                        // Scan-health gate — same rule as MoodsMode: analyzed
                         // but unidentifiable/short-decoded is a FAIL, no phantom entry.
                         {
                             var (healthPass, healthFailed) = FlGate(flResults);
@@ -6932,7 +6905,7 @@ namespace Truedat
                             if (flSmfmWasAbsent) { flOkSmfmTag = " +smfm"; Interlocked.Increment(ref flSmfmAdded); }
                         }
 
-                        // Carry forward any block this analysis did not observe (2026-10-26) —
+                        // Carry forward any block this analysis did not observe —
                         // same rule as the library scan: the entry below replaces the stored one.
                         flMoodsTracks.TryGetValue(fullPath, out var flPriorEntry);
                         CarryUnobservedBlocksForward(features, PriorFeaturesForCarry(flPriorEntry, audioStreamSha256, audioStreamSha256Source));
@@ -6958,11 +6931,11 @@ namespace Truedat
                         {
                             var flKey = Path.GetFullPath(filePath);
                             flMoodsTracks[flKey] = trackEntry;
-                            if (_storePath != null) RecordPerFileScanEntry(flKey, trackEntry, flStagedSrc?.Path);   // S2 C3/C-A
+                            if (_storePath != null) RecordPerFileScanEntry(flKey, trackEntry, flStagedSrc?.Path);
                             ClearReviewRecord(filePath);
                             NoteFreshAnalysis(flKey);
                             NoteFreshContent(audioStreamSha256);
-                            if (flStagedSrc != null && global::Truedat.Store.ScanSink.HasUsableFold(flStagedSrc.Path)) NoteFreshEdges(audioStreamSha256);   // review #20
+                            if (flStagedSrc != null && global::Truedat.Store.ScanSink.HasUsableFold(flStagedSrc.Path)) NoteFreshEdges(audioStreamSha256);
                         }
 
                         Interlocked.Increment(ref flProcessed); global::Truedat.Store.StoreResult.List?.Analyzed();
@@ -6986,7 +6959,7 @@ namespace Truedat
                     }
                     finally
                     {
-                        // Review #17: what this file's analysis made, for a copy of its audio met later or waiting now.
+                        // What this file's analysis made, for a copy of its audio met later or waiting now.
                         if (flClaimedSha != null)
                         {
                             string flPublishKey = Path.GetFullPath(filePath);
@@ -7046,8 +7019,8 @@ namespace Truedat
                     });
 
                 flSw.Stop();
-                // codex rescan R5: the final writes OWN persistence from here, or stand down when a stop already saved (BeginFinal waits for a
-                // stop in progress; it used to disarm the hook and start writing while a close handler could still be saving).
+                // The final writes OWN persistence from here, or stand down when a stop already saved (BeginFinal waits for a
+                // stop in progress, so the final writes never start while a close handler is still saving).
                 bool flFinalOwned = ScanStop.BeginFinal();
                 if (!flFinalOwned) Console.Error.WriteLine("  stop: the completed work was saved by the stop; the final writes stand down");
 
@@ -7058,18 +7031,18 @@ namespace Truedat
                 {
                 if (flFinalOwned && !string.IsNullOrEmpty(analyzeFileMoods) && flMoodsTracks.Count > 0)
                 {
-                    // Keeper 132: a persistently failed stage is not attempted again here; the other half still writes.
+                    // A persistently failed stage is not attempted again here; the other half still writes.
                     flFinal = _storePath != null
-                        ? RunAuthoritativeFinal(flCheckpointFailure, analyzeFileMoods!, flMoodsTracks.Keys, compactAfter: folderMode)   // T18
+                        ? RunAuthoritativeFinal(flCheckpointFailure, analyzeFileMoods!, flMoodsTracks.Keys, compactAfter: folderMode)
                         : RunFinalWrites(flCheckpointFailure, true, () =>
                         {
                             SaveResults(analyzeFileMoods!, flMoodsTracks, lastSave: true);
                             Console.Error.WriteLine($"Saved {flMoodsTracks.Count} entries to: {analyzeFileMoods}");
-                        }, () => FlushStoreSink(flMoodsTracks.Keys), analyzeFileMoods);   // S2 C3
+                        }, () => FlushStoreSink(flMoodsTracks.Keys), analyzeFileMoods);
                 }
                 else if (flFinalOwned && string.IsNullOrEmpty(analyzeFileMoods) && flProcessed > 0)
                 {
-                    if (_storePath != null) global::Truedat.Store.ScanSink.DropUntied();   // S2: analysed-and-discarded leaves no artifact stash behind
+                    if (_storePath != null) global::Truedat.Store.ScanSink.DropUntied();   // analyzed-and-discarded leaves no artifact stash behind
                     // Without --moods this mode analyzes and DISCARDS. That is legitimate for a
                     // one-off inspection run, but it is indistinguishable on the console from a
                     // successful incremental scan — the per-file lines look identical — so an
@@ -7079,13 +7052,12 @@ namespace Truedat
                     // and the exclusion loader already follow.
                     Console.Error.WriteLine();
                     // "Nothing was written" would be FALSE — the review ledger and the skipped
-                    // CSV are still written. Name the artefact that was not written, which is
-                    // the same correction already applied to the exclusion-merge failure text.
+                    // CSV are still written. Name the artifact that was not written.
                     Console.Error.WriteLine($"WARNING: no --moods given — {flProcessed} file(s) were analyzed but NO CATALOG was written.");
                     Console.Error.WriteLine("         Add --moods <path-to-mbxmoods.json> to record the results in a catalog.");
                 }
                 }
-                catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure (codex Cli.Exception)
+                catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure
                 NoteFinalOutcomeForStop(flCheckpointFailure, flFinal);
                 // A stop waiting on a last save that did not happen is told so, and leaves the progress file saying failed.
                 ScanStop.EndFinal(flFinal.CatalogSentence == null ? null : flFinal.CatalogError, SaveFailed(flFinal, flCheckpointFailure));
@@ -7163,7 +7135,7 @@ namespace Truedat
                     return;
                 }
                 // The SAVE decides before the track count does: a run that could not write what it produced is not
-                // "the rest was saved", whatever its tracks did (MBXGO review, 2026-12-14). The write handlers set
+                // "the rest was saved", whatever its tracks did. The write handlers set
                 // their own code; the track count takes the run only when the saving worked.
                 if (flFailed == 0) Environment.ExitCode = 0;
                 ExitOnFinalWriteFailure(flFinal);
@@ -7174,8 +7146,8 @@ namespace Truedat
                 {
                     bool flSaveFailed = SaveFailed(flFinal, flCheckpointFailure);
                     // The track count never takes the record's reason from the write that failed: a later note
-                    // REPLACES an earlier one, and the write's detail is the part a person needs (MBXGO recheck of
-                    // dc964c6). The count is in the list tally either way, and in the kind's own message.
+                    // REPLACES an earlier one, and the write's detail is the part a person needs.
+                    // The count is in the list tally either way, and in the kind's own message.
                     if (!flSaveFailed)
                         global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, ListFailedReason(flFailed));
                     Failure.Note(Failure.Kind.TracksFailed, TracksFailedSentence(flFailed, flSaveFailed), "truedat --list-review");
@@ -7209,9 +7181,9 @@ namespace Truedat
                     return;
                 }
                 (parts[0], parts[1]) = RemapEndsAgree(parts[0], parts[1]);
-                // D1 (execution review 2026-10-21): this read the positional only — `--moods` was ignored and, with neither, the catalog
-                // was whatever sat in the current directory (the store's state was published THERE, twice, and the named catalog left
-                // behind the store). Same precedence and the same bare-cwd refusal as the other rewriting verbs.
+                // `--moods` counts as well as the positional, and a catalog that merely sits in the current directory is refused:
+                // the store's state would be published THERE and the named catalog left
+                // behind the store. Same precedence and the same bare-cwd refusal as the other rewriting verbs.
                 var moodsForRemap = CatalogForVerb(analyzeFileMoods, xmlPath, DiscoverAnchorCatalog());
                 if (moodsForRemap == null)
                 {
@@ -7225,14 +7197,14 @@ namespace Truedat
                     var remapSources = new Dictionary<string, string>(PathComparer.Instance);
                     Environment.ExitCode = RunStoreBackedVerb("remap", "--fixup --remap", moodsForRemap,
                         () => { RunFixupRemap(moodsForRemap, parts[0], parts[1], remapSources); return Environment.ExitCode; },
-                        remapOld: parts[0], remapNew: parts[1], remapSources: remapSources);   // store-v3 T06
+                        remapOld: parts[0], remapNew: parts[1], remapSources: remapSources);
                 }
                 else RunFixupRemap(moodsForRemap, parts[0], parts[1]);
                 return;
             }
 
-            // T11: from here on this is the library scan unless one of the four XML-using verbs below takes over — the scan's provisional
-            // store-result.json begins now, so an XML / extractor refusal cannot leave the PREVIOUS verb's record in place (TDA review P2b).
+            // From here on this is the library scan unless one of the four XML-using verbs below takes over — the scan's provisional
+            // store-result.json begins now, so an XML / extractor refusal cannot leave the PREVIOUS verb's record in place.
             bool libraryScan = !checkFilenames && !duplicatesMode && !migrateMode && !fixupMode;
             bool xmlExplicit = !string.IsNullOrEmpty(xmlPath);
             // Under --reset the record begins after the reset (EnsureDefaultStore / EdgesPreflight below): the previous run's
@@ -7250,9 +7222,9 @@ namespace Truedat
 
             if (!File.Exists(xmlPath))
             {
-                // Keeper P2-d on b4622f7: this returned with exit 0 and (since the record now begins first) a scan record saying completed —
-                // a false success. A refusal is a refusal: exit 2 like the other not-found cases whenever the operator NAMED the library or a
-                // store is in force; only the bare "truedat" with nothing found and no store keeps the help page + exit 0 (a separate call).
+                // A refusal is a refusal: exit 2 like the other not-found cases whenever the operator NAMED the library or a
+                // store is in force, so the run record never says completed. Only the bare "truedat" with nothing found and no store
+                // keeps the help page + exit 0.
                 // --reset names what it wants as plainly as a typed library does: with none found it is a refusal, never the help
                 // page and exit 0, which a script would record as a reset that happened.
                 if (XmlNotFoundRefuses(libraryScan, migrateMode || fixupMode, xmlExplicit || StartOverRequested, _storePath != null, !string.IsNullOrEmpty(analyzeFileMoods), duplicatesMode))
@@ -7266,7 +7238,7 @@ namespace Truedat
                     else if (libraryScan) Environment.ExitCode = RefuseScan(_storePath, $"Error: iTunes library not found: {xmlPath} (run --paths to see what resolved)", 2);
                     else
                     {
-                        // D7: --migrate / --fixup given --moods but no positional printed the help page and exited 0 — a launcher read success.
+                        // --migrate / --fixup given --moods but no positional: the help page and exit 0 would read as success to a launcher.
                         Console.Error.WriteLine($"Error: iTunes library not found: {xmlPath} (run --paths to see what resolved). " +
                                                 $"{(migrateMode ? "--migrate" : "--fixup")} takes the library — its iTunes XML, or the folder holding it — as the positional argument; --moods does not select it.");
                         Environment.ExitCode = 2;
@@ -7280,17 +7252,16 @@ namespace Truedat
                 Console.WriteLine("Run --paths to see exactly what resolved.");
                 var xmlHint = PathCodepageHint(xmlPath, File.Exists);
                 if (xmlHint != null) Console.WriteLine(xmlHint);
-                // Front page here is deliberate (changed from the full listing 2026-07-29,
-                // reviewer-flagged and ruled intended) — the front page points at
-                // --help all for the rest. Do not "fix" this back to PrintHelpAll().
+                // The front page here is deliberate: it points at --help all for the rest.
+                // Do not "fix" this to PrintHelpAll().
                 PrintHelp();
                 return;
             }
 
             // It exists — but is it a library? Any non-flag token becomes the positional library
-            // path and ResolveITunesXml returns an explicit one verbatim, so File.Exists was the
-            // whole gate. Field report 2026-10-26: a stray `.\truedat.db` passed it and a
-            // SQLite store went into the XML reader. Refuse here, naming what it actually is, so
+            // path and ResolveITunesXml returns an explicit one verbatim, so File.Exists alone
+            // would pass a stray `.\truedat.db` and put a
+            // SQLite store into the XML reader. Refuse here, naming what it actually is, so
             // the operator is sent to the wrong ARGUMENT rather than to a parser error.
             var notLibrary = ITunesParser.NotALibraryReason(xmlPath);
             if (notLibrary != null)
@@ -7306,7 +7277,7 @@ namespace Truedat
             var moodsPath = LibraryCatalogPath(xmlPath, chunkTotal, out string? chunkHostSuffix);
             // The work folder: settled, and the working files already beside the catalog moved into it, before the reset collects
             // them and before the errors list is read. Said in the tool-check block below, where the --audit log sees it.
-            // Not before a --clear / --reset (review #9): a refused one must move nothing, so the reset settles the folder itself once it
+            // Not before a --clear / --reset: a refused one must move nothing, so the reset settles the folder itself once it
             // is confirmed. A reset with nothing to archive returns before that, and the call below settles it then.
             if (!StartOverRequested) BeginWork(moodsPath);
             // --clear / --reset: before the store is settled and before anything is loaded, so the scan below starts from nothing.
@@ -7318,8 +7289,8 @@ namespace Truedat
             }
             // No store yet: the library scan makes one now that its catalog path is known, and then begins the run record
             // for it (BeginScan above ran with no store and recorded nothing). A --chunk shard never does.
-            // The log is opened before the store is made or seeded, so what that step says is in the file too (review 2026-12-09:
-            // the store's own lines go to stderr, and reach truedat.log only through this tee — StoreLog.LogFile).
+            // The log is opened before the store is made or seeded, so what that step says is in the file too
+            // (the store's own lines go to stderr, and reach truedat.log only through this tee — StoreLog.LogFile).
             var logPath = WorkFolder.Write(outputDir, "truedat.log");
             TeeWriter? tee = null;
             if (auditLog)
@@ -7353,13 +7324,13 @@ namespace Truedat
             if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, "mbxmoods.json"), provisionalRank); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
             if (migrateMode)
             {
-                if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("migrate", "--migrate", moodsPath, () => { RunMigrate(moodsPath); return Environment.ExitCode; });   // store-v3 T06
+                if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("migrate", "--migrate", moodsPath, () => { RunMigrate(moodsPath); return Environment.ExitCode; });
                 else RunMigrate(moodsPath);
                 if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return;
             }
             if (fixupMode)
             {
-                if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("fixup", "--fixup", moodsPath, () => { RunFixup(xmlPath, moodsPath); return Environment.ExitCode; });   // store-v3 T06
+                if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("fixup", "--fixup", moodsPath, () => { RunFixup(xmlPath, moodsPath); return Environment.ExitCode; });
                 else RunFixup(xmlPath, moodsPath);
                 // The ledger half, against the REAL catalog path (under a store the verb above ran on a
                 // working copy). Only after a fixup that was not refused: a run that declined to judge
@@ -7377,9 +7348,8 @@ namespace Truedat
             Console.WriteLine($"  App dir:    {baseDir}");
             Console.WriteLine($"  Output dir: {outputDir}");
             // The store is resolved in the arg block, which runs BEFORE the log tee is attached — so what it prints reaches the
-            // console and not truedat.log (until 2026-12-09 the scan's own store step ran before the tee too). A field report's
-            // log (2026-10-26) therefore carried no store line at all while the run paired one library's catalog with another
-            // library's store. Name it here, beside the two paths it has to agree with, where the tee can see it.
+            // console and not truedat.log. Without a store line the log could not show a run that paired one library's catalog
+            // with another library's store. Name it here, beside the two paths it has to agree with, where the tee can see it.
             Console.WriteLine($"  Store:      {_storePath ?? "none — this scan writes the catalog only"}");
             Console.WriteLine($"  Essentia:   {essentiaExe ?? "NOT FOUND"}");
             Console.WriteLine($"  ffmpeg:     {_ffmpegPath.Value ?? "not found (multi-channel files will fail)"}");
@@ -7423,7 +7393,7 @@ namespace Truedat
             // where they looked when they need one and find none).
             if (catalogPath != null) Console.WriteLine($"  Catalog:    {catalogPath}");
             if (essentiaExe != null) ReportExtractorBuild(essentiaExe);
-            string? edgesRefusal = essentiaExe != null ? EdgesPreflight(essentiaExe) : null;   // S2 C3/C4: the run rows' producer version; the --edges gate
+            string? edgesRefusal = essentiaExe != null ? EdgesPreflight(essentiaExe) : null;   // the run rows' producer version; the --edges gate
             Console.WriteLine();
 
             if (essentiaExe == null)
@@ -7450,7 +7420,7 @@ namespace Truedat
             var errorsPath = ScanLedgerPath("mbxmoods-errors.csv");
             // Human-readable diagnostic log, same stem/suffix as the CSV (…-errors.<host>.log).
             var errorsLogPath = ScanLedgerPath("mbxmoods-errors.log");
-            // Phase 5.1 — DSD/DSF skip ledger. Same dir / chunk-suffix convention
+            // DSD/DSF skip ledger. Same dir / chunk-suffix convention
             // as errors.csv so two-machine scans don't stomp each other.
             var skippedPath = ScanLedgerPath("mbxmoods-skipped.csv");
 
@@ -7547,23 +7517,19 @@ namespace Truedat
             // rather than starting empty is the point — the operator's states and the
             // original firstSeen live in that file and a scan must not discard them.
             //
-            // Initialised HERE, before the pre-scan filters, and that ordering is
-            // load-bearing. It used to sit further down beside the error list, which meant
-            // every PRE-scan skip (video, remote URL, exclusion rule) hit a null ledger and
-            // was silently dropped while mid-scan skips (short file, DSD) recorded fine.
-            // Measured on a 72k library: the run appended 226 rows to the skipped CSV and
-            // wrote only 79 records — the missing 147 were exactly the video files. Caught
-            // by diffing the ledger against the CSV it is meant to replace, which is the
-            // whole reason that diff runs before anything is cut.
+            // Initialized HERE, before the pre-scan filters, and that ordering is
+            // load-bearing: with a null ledger every PRE-scan skip (video, remote URL,
+            // exclusion rule) would be silently dropped while mid-scan skips (short file,
+            // DSD) record fine.
             _retryErrorsRun = retryErrors;
             LoadEdgesStale(retryErrors);   // --refresh: tracks lacking edges are stale to the scan's own gate (no second pipeline); before the ETA pre-flight, which counts them as work
             var runLedgerPath = ResolveReviewLedgerPath(outputDir);
             if (chunkHostSuffix != null)
             {
                 // Same chunk-suffix convention as the catalog, errors.csv and skipped.csv.
-                // Without it every shard wrote the SAME mbxmoods-review.json holding only its
-                // own ChunkOwns slice — and worse than last-writer-wins, each shard LOADED
-                // that file at start, inherited a foreign shard's records, and wrote them back
+                // Without it every shard would write the SAME mbxmoods-review.json holding only its
+                // own ChunkOwns slice — and worse than last-writer-wins, each shard would LOAD
+                // that file at start, inherit a foreign shard's records, and write them back
                 // mixed with its own, so an operator state from another slice could be
                 // overwritten. Shards keep separate ledgers and `--merge-moods` folds them.
                 runLedgerPath = InsertFilenameSuffix(runLedgerPath, chunkHostSuffix);
@@ -7639,7 +7605,7 @@ namespace Truedat
             int existingCount;
             if (_storePath != null)
             {
-                // T18i: a store in force makes the scan STORE-AUTHORITATIVE — it loads from the store, after the provenance precondition.
+                // A store in force makes the scan STORE-AUTHORITATIVE — it loads from the store, after the provenance precondition.
                 var storeLoad = global::Truedat.Store.StoreScan.LoadAuthoritative(_storePath, moodsPath, allTracks, writeLedger: true);
                 if (storeLoad.Refused)
                 {
@@ -7652,7 +7618,7 @@ namespace Truedat
                 NoteRescanPending(storeLoad.RescanPending, allTracks.Values, Console.Out, wholeLibrary: !storeLoad.PartOfLibrary); _loadedPartOnly = storeLoad.PartOfLibrary;
             }
             else existingCount = LoadExistingMoods(moodsPath, allTracks);
-            ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // keeper 083/084 N1, after the catalog load
+            ReportEdgesRefreshPrerequisites(moodsPath, allTracks.Values);   // after the catalog load
             Console.WriteLine($"Existing moods: {existingCount}");
             AuditMemory("after the catalog load");
 
@@ -7660,7 +7626,7 @@ namespace Truedat
             // across tag edits. Catches "audio bytes unchanged but tags/path drifted",
             // including clean moves and cross-machine matching.
             Dictionary<string, (TrackEntry Entry, string OldKey)>? moodShaIndex = BuildHashIndex(allTracks, e => e.AudioStreamSha256);
-            // Review #17: audio analyzed in this run, by hash - one analysis per audio, a copy met later reuses it, one met meanwhile waits.
+            // Audio analyzed in this run, by hash - one analysis per audio, a copy met later reuses it, one met meanwhile waits.
             var sameAudio = new SameAudio<TrackEntry>();
             if (moodShaIndex != null)
                 Console.WriteLine($"  SHA index:  {moodShaIndex.Count} entries available for tag-edit / cross-machine matching");
@@ -7676,7 +7642,7 @@ namespace Truedat
                     if (string.IsNullOrEmpty(tt.Location)) continue;
                     allAudioMs += tt.TotalTimeMs;   // whole work list — the duration-progress denominator
                     // Count only what the scan will actually analyze, so this estimate does not
-                    // diverge from the loop the way it used to (I1): a current-features entry is
+                    // diverge from the loop: a current-features entry is
                     // a cache hit, and a structural skip (DSD) or over-max-duration track is
                     // dropped in the loop, so neither is new work here either. Refresh-stale
                     // entries (see HasCurrentFeatures) DO re-analyze, so they stay in the pool.
@@ -7695,7 +7661,7 @@ namespace Truedat
                     var newMb = etaNewBytes / (1024.0 * 1024.0);
                     var newSizeTag = etaNewBytes <= 0 ? "" : newMb >= 1024 ? $" / {newMb / 1024.0:F1} GB" : $" / {newMb:F0} MB";
                     Console.WriteLine($"  New to catalog: up to {etaNew} track(s){newSizeTag} — full analysis expected (estimate; cache tiers may reduce this at scan time)");
-                    // Duration-based pre-flight ETA (I2): bytes under-cost long low-bitrate
+                    // Duration-based pre-flight ETA: bytes under-cost long low-bitrate
                     // speech by ~10x, so cost new work by audio duration × the catalog's
                     // measured RTF / parallelism — the model --preview already uses. The byte
                     // figure above stays as a secondary signal; this is the honest time.
@@ -7706,15 +7672,15 @@ namespace Truedat
                     else
                         Console.WriteLine("  Estimated time: not estimable yet (no analyzed history to learn a rate from)");
                 }
-                // No "N entries without the latest features — run: truedat --refresh" line here any more. It counted every such
-                // entry and sent all of them to --refresh, including the ones a refresh can never reach (on the error list,
-                // skipped as too short, no longer listed). The end-of-scan summary sorts them and names the command for each.
+                // Entries without the latest features get no line here: sending them all to --refresh would include the ones a
+                // refresh can never reach (on the error list, skipped as too short, no longer listed). The end-of-scan summary
+                // sorts them and names the command for each.
             }
             int flacRekeyed = 0;       // tier 2.5: FLAC transition rescue (pre-flac-frames sha + tag rewrite; props-gated re-key)
             int cachedByHeadPath = 0;  // tier 1.5: same path, mtime drifted, head-64k evidence says tags-only
             int cachedByShaPath = 0;   // tier A: same path, mtime drifted, audio bytes unchanged
             int cachedByShaCross = 0;  // tier B: different path, audio bytes unchanged
-            int sameAudioReused = 0;   // cross-path hits whose analysis was made in THIS run, not an entry the catalog already held (review #22)
+            int sameAudioReused = 0;   // cross-path hits whose analysis was made in THIS run, not an entry the catalog already held
             int shaBackfilled = 0;     // tier 0 cache hits that gained audioStreamSha256 (legacy entries)
             int smfmAdded = 0;         // tracks that gained SMFM data this scan (file newly carries 12-TONE)
 
@@ -7751,10 +7717,9 @@ namespace Truedat
             int retryRecovered = 0;     // failed the first attempt, succeeded on the in-scan retry
             int processed = 0;
             int total = tracks.Count;
-            // T1 (2026-07-30): errors-CSV appends get their own lock. They used to share
-            // the save lock, so a worker logging a failure blocked for the full multi-second
-            // catalog serialization of any in-flight periodic save. Different files,
-            // no shared state — sharing was incidental.
+            // Errors-CSV appends get their own lock, not the save lock: a worker logging
+            // a failure would block for the full catalog serialization of any in-flight
+            // periodic save. Different files, no shared state.
             var errorsCsvLock = new object();
 
             var startTime = DateTime.Now;
@@ -7765,14 +7730,14 @@ namespace Truedat
             var reportState = ScanProgress.State.Running;
             ScanProgress? progress = null;
             var periodicSave = new PeriodicSave(sw, SavePeriodSecs);   // the existing rescan rule (configured period; the bound is measured)
-            int notStartedAfterCheckpointFailure = 0;   // tracks not started once checkpoints failed persistently (TDA 120 / keeper 132)
+            int notStartedAfterCheckpointFailure = 0;   // tracks not started once checkpoints failed persistently
             // ONE checkpoint for the periodic save and for a stop (ScanStop): the same writes, so a stop saves exactly what a checkpoint would.
             Func<CheckpointOutcome> saveNow = () =>
             {
                 var saveSw = Stopwatch.StartNew();
                 if (_storePath != null)
                 {
-                    // T18: store-authoritative — commit the store, then publish the files derived from it (no JSON-first sink).
+                    // Store-authoritative — commit the store, then publish the files derived from it (no JSON-first sink).
                     var authFailure = AuthoritativeCheckpoint(moodsPath, allTracks.Keys);
                     if (authFailure != null) return authFailure;
                 }
@@ -7903,7 +7868,7 @@ namespace Truedat
                             Console.WriteLine("Stopping now - saving what has completed...");
                             var what = ScanStop.Fire(130);
                             if (what != null) Console.WriteLine($"  {what}");
-                            Environment.Exit(130);   // 2nd Ctrl+C -> stop now; the drained analyses are saved first (operator 2026-10-23)
+                            Environment.Exit(130);   // 2nd Ctrl+C -> stop now; the drained analyses are saved first
                         }
                         if (k.Key == ConsoleKey.E)
                         {
@@ -7926,7 +7891,7 @@ namespace Truedat
                     _admission.Open();   // Continue resumes; Exit unblocks parked workers to see the cancel
                 }
             };
-            // Console closed / logoff / shutdown, and the stop paths above: save the completed analyses now (operator 2026-10-23).
+            // Console closed / logoff / shutdown, and the stop paths above: save the completed analyses now.
             ScanStop.Arm(code => ScanStop.SaveNow(periodicSave, checkpoint, code, SealStoppedScan), handleCtrlC: false);
 
             // --progress / --control: the same three things the console gives a person — what it is doing, how far along it is,
@@ -8023,7 +7988,7 @@ namespace Truedat
                 {
                     if (cts.IsCancellationRequested) return;
                     if (Volatile.Read(ref budgetStop) != 0) { Interlocked.Increment(ref budgetLeft); return; }   // --budget: no new tracks once the time is up
-                    // T18 (TDA 120 / keeper 132): once a checkpoint has failed persistently nothing new can be made durable, so every
+                    // Once a checkpoint has failed persistently nothing new can be made durable, so every
                     // further analysis would only grow what a crash costs — no new track starts; in-flight ones finish.
                     if (periodicSave.PersistentFailure != null) { Interlocked.Increment(ref notStartedAfterCheckpointFailure); return; }
                     var current = Interlocked.Increment(ref processed);
@@ -8031,7 +7996,7 @@ namespace Truedat
                     // finally below. Default "failed" covers exception paths.
                     var trackSw = Stopwatch.StartNew();
                     var trackClass = "failed";
-                    string? msClaimedSha = null;   // review #17: set when this track claimed its audio; published in the finally
+                    string? msClaimedSha = null;   // Set when this track claimed its audio; published in the finally
                     // "Known" for ETA purposes = present AND feature-complete; a
                     // refresh-stale entry analyzes, so it lives in the new-work pool.
                     bool wasKnown = allTracks.TryGetValue(t.Location, out var wkEntry) && HasCurrentEntry(wkEntry);
@@ -8078,7 +8043,7 @@ namespace Truedat
                     // leg = legacy TagLib-region sha (FLAC only) — recognizes stored
                     // pre-flac-frames values so the transition costs zero re-analysis.
                     // src rides along so a cache MISS can hand the already-computed
-                    // hashes to RunSourceWorkers instead of re-reading the file (T2).
+                    // hashes to RunSourceWorkers instead of re-reading the file.
                     (string? md5, string? sha, string? leg, string? prev, string src)? msBodyHashes = null;
                     (string? md5, string? sha, string? leg, string? prev, string src) EnsureBodyHashes()
                     {
@@ -8086,7 +8051,7 @@ namespace Truedat
                         if (msSourceSize == 0)
                             try { msSourceSize = new FileInfo(scanPath).Length; } catch { }
                         var (m, s, srcTag) = ComputeFileMd5AndAudioSha(EnsureStagedSrc(), msSourceSize, _fileMd5Enabled, out _, out var leg, out var prev);
-                        if (BodyHashesUsable(s)) msBodyHashes = (m, s, leg, prev, srcTag);   // F6: a failed read is not memoised; the worker's resilient hasher gets its turn
+                        if (BodyHashesUsable(s)) msBodyHashes = (m, s, leg, prev, srcTag);   // a failed read is not memoised; the worker's resilient hasher gets its turn
                         return (m, s, leg, prev, srcTag);
                     }
                     // Re-acquire between the retry's attempts. The handle is opened once per track
@@ -8117,7 +8082,7 @@ namespace Truedat
                             : (current * 100) / total;
                         var eta = FormatEta(sw.Elapsed, current, total);
 
-                        // Phase 5.1 — structural skip (DSD, video, playlist/redirector):
+                        // Structural skip (DSD, video, playlist/redirector):
                         // bail before any cache lookup, TagLib, Essentia, or
                         // fingerprint helper. Belt-and-braces here — MoodsMode's list
                         // filters (FilterVideoFiles / FilterNonAudio) already remove
@@ -8152,13 +8117,12 @@ namespace Truedat
                         // once per ALREADY-CACHED track, which is the dominant cost of an
                         // incremental scan against a NAS and invisible on a local disk.
                         // Snapshotting both from one instant is also the more correct
-                        // reading: the pair can no longer disagree about the same file.
+                        // reading: the pair cannot disagree about the same file.
                         // The try is not decoration: File.Exists SWALLOWS a bad path to false,
                         // where the FileInfo ctor THROWS on invalid path characters. Without
-                        // this, a pathological XML entry would stop reading as "[skipped
-                        // missing]" and start reading as an analysis failure — a behaviour
-                        // change smuggled in by what is meant to be a pure IO refactor.
-                        // Now ONE enumeration per FOLDER rather than one round trip per file:
+                        // this, a pathological XML entry would read as an analysis failure
+                        // instead of "[skipped missing]".
+                        // ONE enumeration per FOLDER rather than one round trip per file:
                         // DirStatCache lists the directory the first time any track in it is
                         // reached and serves every sibling from that listing (albums are
                         // contiguous in the XML). A folder that cannot be listed falls back to
@@ -8201,10 +8165,10 @@ namespace Truedat
                         // A recorded FAILURE (or the operator's ignore) stops the attempt. Nothing is
                         // retried implicitly: --retry-errors is the operator saying so out loud.
                         //
-                        // AFTER the existence check, and that order is the fix: these two checks used
-                        // to run first, so a file that had been deleted but was still listed by the
-                        // library printed its old reason on every run and never reached "file not
-                        // found". The file is now looked at before its history is.
+                        // AFTER the existence check, and that order matters: a file that has been
+                        // deleted but is still listed by the library must reach "file not found",
+                        // not print its old reason on every run. The file is looked at before its
+                        // history is.
                         var reviewRec = ReviewSkipReason(t.Location, out bool reconsiderFile);
                         if (reviewRec != null)
                         {
@@ -8236,7 +8200,7 @@ namespace Truedat
                                 {
                                     // Re-extract when the canary says the entry is stale (pre-LRA /
                                     // pre-extended builds; with --refresh-features also entries
-                                    // missing the 2026-07-22 tonal/rhythm wave).
+                                    // missing the tonal/rhythm fields).
                                     if (!HasCurrentEntry(existing))
                                     {
                                         if (_audit) Console.WriteLine($"  DEBUG cache: re-extracting (DR / extended missing)");
@@ -8249,7 +8213,7 @@ namespace Truedat
                                         // path (the wave that follows a retag scan's tier-1.5 clears).
                                         var refreshedMd5 = existing.FileMd5 ?? (_fileMd5Enabled ? ComputeFileMd5(t.Location) : null);
                                         // Backfill canonical audioStreamSha256 if missing — legacy entries
-                                        // from before the Phase 2 identity layer lack it, which silently
+                                        // from before the identity layer lack it, which silently
                                         // weakens the cross-SHA cache tier on future runs. Cheap (~50ms).
                                         string? backfilledSha = null;
                                         string? backfilledShaSource = null;
@@ -8274,10 +8238,9 @@ namespace Truedat
                                         var mtimeSmfmTag = _refreshSmfm && ReadSmfmOnHit(mtimeEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                         if (mtimeSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                         allTracks[t.Location] = mtimeEntry;
-                                        // T18: the store holds every catalog change. Same path, same time: the tags have not moved, so they are
-                                        // not read again (null = not read; the store keeps the copy's facts). Reading them here made every cached
-                                        // track a full tag read and held its tags until the store write (field 2026-12-07: 25-37 ms per cached
-                                        // track, a 6 GB heap and a 15.8 GB peak on an unchanged library). Read only where the store lacks
+                                        // The store holds every catalog change. Same path, same time: the tags have not moved, so they are
+                                        // not read again (null = not read; the store keeps the copy's facts). Reading them here would make every
+                                        // cached track a full tag read and hold its tags in memory until the store write. Read only where the store lacks
                                         // them: tags never read, or a lyrics file beside it written since (TagsReadIndex).
                                         if (_storePath != null)
                                         {
@@ -8324,7 +8287,7 @@ namespace Truedat
                                                 var headSmfmTag = ReadSmfmOnHit(headEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (headSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = headEntry;
-                                                if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, headEntry);   // T18: the store holds every catalog change
+                                                if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, headEntry);   // The store holds every catalog change
                                                 ClearReviewRecord(t.Location);
                                                 Interlocked.Increment(ref cachedCount);
                                                 Interlocked.Increment(ref cachedByHeadPath);
@@ -8369,7 +8332,7 @@ namespace Truedat
                                                 var shaPathSmfmTag = ReadSmfmOnHit(shaPathEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                 if (shaPathSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                 allTracks[t.Location] = shaPathEntry;
-                                                if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, shaPathEntry);   // T18: the store holds every catalog change
+                                                if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, shaPathEntry);   // The store holds every catalog change
                                                 ClearReviewRecord(t.Location);
                                                 Interlocked.Increment(ref cachedCount);
                                                 Interlocked.Increment(ref cachedByShaPath);
@@ -8408,7 +8371,7 @@ namespace Truedat
                                                     var rekeySmfmTag = ReadSmfmOnHit(rekeyEntry, scanPath, existing.Features.SmfmScores) ? " +smfm" : "";
                                                     if (rekeySmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                                     allTracks[t.Location] = rekeyEntry;
-                                                    if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, rekeyEntry);   // T18: the store holds every catalog change
+                                                    if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, rekeyEntry);   // The store holds every catalog change
                                                     ClearReviewRecord(t.Location);
                                                     Interlocked.Increment(ref cachedCount);
                                                     Interlocked.Increment(ref flacRekeyed);
@@ -8428,9 +8391,9 @@ namespace Truedat
 
                         // Cross-machine SHA fallback \u2014 same audio bytes (invariant region)
                         // at a different path. Catches clean moves and "moved + tag-edited"
-                        // alike. Body read goes through the staged copy (FIX 4).
+                        // alike. Body read goes through the staged copy.
                         // Every track to be analyzed is hashed here, catalog or not: the hash is what lets a copy met later in this run
-                        // reuse its analysis (review #17). The analysis reads the same memoised hashes, so nothing is read twice.
+                        // reuse its analysis. The analysis reads the same memoised hashes, so nothing is read twice.
                         // A track the catalog does not hold, and that its length rules out below, is not staged or hashed on the
                         // way to that skip: both checks need only the length the library gives, and a skipped track gets no entry,
                         // so the copy would be made again on every scan.
@@ -8474,7 +8437,7 @@ namespace Truedat
                                         var refreshedFp = ComputeFingerprintV1(msStagedPath, msSourceSize, t.Location, out _);
                                         var currentLastMod = DateTime.MinValue;
                                         try { currentLastMod = File.GetLastWriteTimeUtc(scanPath); } catch { }
-                                        // Another path's entry: reuse its analysis; the text, number and SMFM are this copy's own (review #5).
+                                        // Another path's entry: reuse its analysis; the text, number and SMFM are this copy's own.
                                         var crossShaEntry = RebuildFromAnotherCopy(xs.Entry, t, currentLastMod,
                                             null, refreshedMd5, refreshedFp,
                                             crossLegacyHit ? localSha : null, crossLegacyHit ? "flac-frames" : null);
@@ -8483,7 +8446,7 @@ namespace Truedat
                                         var crossShaSmfmTag = _refreshSmfm && crossShaEntry.Features.HasSmfm && !xs.Entry.Features.HasSmfm ? " +smfm" : "";
                                         if (crossShaSmfmTag.Length > 0) Interlocked.Increment(ref smfmAdded);
                                         allTracks[t.Location] = crossShaEntry;
-                                        if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, crossShaEntry);   // T18: the store holds every catalog change
+                                        if (_storePath != null) RecordLibraryCacheHit(scanPath, t.Location, crossShaEntry);   // The store holds every catalog change
                                         ClearReviewRecord(t.Location);
                                         RemoveIfMoved(allTracks, xs.OldKey!);
                                         Interlocked.Increment(ref cachedByShaCross);
@@ -8509,7 +8472,7 @@ namespace Truedat
                         // STRUCTURAL skip, not a failure — a scan cannot analyze it at this
                         // ceiling. Ledger it to mbxmoods-skipped.csv and keep it OUT of
                         // mbxmoods-errors.csv, so raising --max-duration re-evaluates it rather
-                        // than it being remembered as a prior-run error and skipped forever (I4).
+                        // than it being remembered as a prior-run error and skipped forever.
                         var trackDurationSecs = t.TotalTimeMs / 1000;
                         var overReason = OverLengthSkipReason(trackDurationSecs, _maxEssentiaDurationSecs);
                         if (overReason != null)
@@ -8557,7 +8520,7 @@ namespace Truedat
                                 essentiaExe, msStagedSrc!, fileSizeBytes, t.Location,
                                 knownDurationSec: trackDurationSecs,
                                 extractTags: false, _stageOpts, cts.Token,
-                                precomputedHashes: msBodyHashes),   // T2: reuse the tier walk's body read, if it happened
+                                precomputedHashes: msBodyHashes),   // reuse the tier walk's body read, if it happened
                             r => MsGate(r).Failed,
                             () => cts.IsCancellationRequested || Volatile.Read(ref budgetStop) != 0,
                             beforeRetry: ReacquireSource);
@@ -8611,10 +8574,10 @@ namespace Truedat
                             return;
                         }
 
-                        // Scan-health gate (2026-07-30): Essentia decoded the file, but a
+                        // Scan-health gate: Essentia decoded the file, but a
                         // file we cannot hash/identify — or one decoded far short of its
-                        // claimed length (corrupt MP3 claiming 224s decoded 62s; its
-                        // features describe the first minute) — is not a success. Note
+                        // claimed length (a corrupt MP3 that decodes only its first part; its
+                        // features describe that part) — is not a success. Note
                         // exactly what failed and write NO phantom entry: an identity-less
                         // entry is what MBXHub can't index and re-queues forever, and the
                         // error list is what stops truedat re-analyzing it every scan
@@ -8633,7 +8596,7 @@ namespace Truedat
                                 Console.WriteLine($"  FAILED: {t.Artist} - {t.Name}: {comps}  [{Path.GetFileName(t.Location)}]");   // parallel workers: name the track on the line itself
                                 Interlocked.Increment(ref failed);
                                 trackClass = "skip·failed";
-                                if (_storePath != null) global::Truedat.Store.ScanSink.Discard(msStagedSrc!.Path);   // S2: no entry, so no aggregate artifact either
+                                if (_storePath != null) global::Truedat.Store.ScanSink.Discard(msStagedSrc!.Path);   // no entry, so no aggregate artifact either
                                 return;
                             }
                         }
@@ -8665,7 +8628,7 @@ namespace Truedat
                         // the entry below replaces the stored one wholesale, so without this a
                         // --refresh with SMFM off (the default) or without ffmpeg silently drops
                         // what an earlier scan measured. The store already keeps an unobserved
-                        // column; this is the catalog's half of the same rule (2026-10-26).
+                        // column; this is the catalog's half of the same rule.
                         allTracks.TryGetValue(t.Location, out var msPriorEntry);
                         CarryUnobservedBlocksForward(feat, PriorFeaturesForCarry(msPriorEntry, audioStreamSha256, audioStreamSha256Source));
 
@@ -8679,7 +8642,7 @@ namespace Truedat
                         ClearReviewRecord(t.Location);
                         NoteFreshAnalysis(t.Location);
                         NoteFreshContent(audioStreamSha256);
-                        // Its edges count as done for the rest of the run only when the fold can be written (review #20).
+                        // Its edges count as done for the rest of the run only when the fold can be written.
                         if (global::Truedat.Store.ScanSink.HasUsableFold(msStagedSrc!.Path)) NoteFreshEdges(audioStreamSha256);
                         allTracks[t.Location] = new TrackEntry
                         {
@@ -8694,7 +8657,7 @@ namespace Truedat
                         if (_storePath != null)
                         {
                             AttachStoreFacts(allTracks[t.Location], msStagedSrc!.Path, scanPath);
-                            global::Truedat.Store.ScanSink.Record(t.Location, allTracks[t.Location], msStagedSrc!.Path);   // S2 C3/C-A: analysed this run, with its stashed aggregate
+                            global::Truedat.Store.ScanSink.Record(t.Location, allTracks[t.Location], msStagedSrc!.Path);   // analyzed this run, with its stashed aggregate
                         }
                         // Duration throughput: numerator is what was ACTUALLY decoded
                         // (Essentia's reported length), falling back to the claimed
@@ -8708,8 +8671,8 @@ namespace Truedat
                         // analysis-completion path, so the "and something new was
                         // actually analyzed since the last save" condition is implicit —
                         // a pure cache-hit stretch never rewrites the catalog.
-                        // T1 (2026-07-30): TryEnter + skip, not lock — the rule and its reasons live in PeriodicSave, now shared
-                        // with --file-list / --folder (T18 defect 1).
+                        // TryEnter + skip, not lock — the rule and its reasons live in PeriodicSave, shared
+                        // with --file-list / --folder.
                         periodicSave.AfterAnalysis(checkpoint);
                     }
                     catch (Exception) when (NotTheTracksFault(t.Location) is string ended)
@@ -8729,7 +8692,7 @@ namespace Truedat
                     }
                     finally
                     {
-                        // Review #17: what this track's analysis made, for a copy of its audio met later or waiting now; nothing usable
+                        // What this track's analysis made, for a copy of its audio met later or waiting now; nothing usable
                         // (a failure, a stop, edges not written under --refresh) releases the audio for the next copy to analyze.
                         if (msClaimedSha != null)
                             sameAudio.Publish(msClaimedSha,
@@ -8789,7 +8752,7 @@ namespace Truedat
                     // Two passes, so the same audio is not analyzed twice: a track the same exact length as one before it waits
                     // until the first pass is done, then is checked against what that pass analyzed (ScanOrder).
                     ScanOrder.SplitRepeatedLengths(msLikelyWork, t => t.TotalTimeMs, out var firstPass, out var secondPass);
-                    // One feed, no barrier between the passes (review #17): the second pass's tracks follow the first's at once, and a
+                    // One feed, no barrier between the passes: the second pass's tracks follow the first's at once, and a
                     // copy whose audio is still being analyzed waits for that analysis (SameAudio) instead of every worker waiting
                     // for the slowest first-pass track.
                     var firstOrder = new LongFirstQueue<ITunesTrack>(firstPass, t => t.TotalTimeMs / 1000.0, parallelism, orderBudget);
@@ -8813,8 +8776,8 @@ namespace Truedat
             }
             catch (OperationCanceledException) { }
             budgetTimer?.Dispose();   // also keeps the timer reachable until here (a local-only Timer can be collected before it fires)
-            // codex rescan R5: the final writes OWN persistence from here, or stand down when a stop already saved (BeginFinal waits for a
-            // stop in progress; it used to disarm the hook and start writing while a close handler could still be saving).
+            // The final writes OWN persistence from here, or stand down when a stop already saved (BeginFinal waits for a
+            // stop in progress, so the final writes never start while a close handler is still saving).
             bool finalOwned = ScanStop.BeginFinal();
 
             sw.Stop();   // the SCAN clock, and the divisor for every rate below — it stops with the analysis
@@ -8825,8 +8788,7 @@ namespace Truedat
             scanPhase = "publishing";
             var finalSaveSw = Stopwatch.StartNew();
             var checkpointFailure = periodicSave.PersistentFailure;
-            // Keeper 132: a persistently failed operation is not tried again at the end — only the half that did NOT fail is written.
-            // S2 C3: the store is a second sink, written after the catalog, never instead of it (until T18's final order).
+            // A persistently failed operation is not tried again at the end — only the half that did NOT fail is written.
             FinalWrites finalWrites;
             try
             {
@@ -8835,15 +8797,15 @@ namespace Truedat
                     ? RunAuthoritativeFinal(checkpointFailure, moodsPath, allTracks.Keys, compactAfter: true)
                     : RunFinalWrites(checkpointFailure, true, () => SaveResults(moodsPath, allTracks, lastSave: true), () => FlushStoreSink(allTracks.Keys), moodsPath);
             }
-            catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure, never left hanging (codex Cli.Exception)
+            catch (Exception ex) { ScanStop.EndFinal(ex); throw; }   // a stop waiting on these writes is released with the failure, never left hanging
             finalSaveSw.Stop();   // the WHOLE final-write phase: catalog, store flush, sidecar, companion
             NoteFinalOutcomeForStop(checkpointFailure, finalWrites);
             // A stop waiting on a last save that did not happen is told so, and leaves the progress file saying failed.
             ScanStop.EndFinal(finalWrites.CatalogSentence == null ? null : finalWrites.CatalogError, SaveFailed(finalWrites, checkpointFailure));
-            // Operator 2026-10-23: the summary from here to the Output lines is SAVED beside the catalog (config `scan-summary`, default
+            // The summary from here to the Output lines is SAVED beside the catalog (config `scan-summary`, default
             // true) — teed, so the file is exactly what the console shows. A failure to open it costs a note, never the summary.
-            // Started HERE, above the outcome banners, not below them: below, a stopped or source-lost run's saved summary began at
-            // "Command:" and read as a completed scan.
+            // Started HERE, above the outcome banners, not below them: below, a stopped or source-lost run's saved summary would
+            // begin at "Command:" and read as a completed scan.
             TeeWriter? summaryTee = null; string? summaryFile = null; var summaryPrevOut = Console.Out;
             if (ScanSummaryWanted())
             {
@@ -8858,9 +8820,9 @@ namespace Truedat
                 catch (Exception ex) { summaryTee = null; summaryFile = null; Console.Error.WriteLine($"  note: the scan summary is not being saved ({ex.Message})"); }
             }
             if (!finalOwned) Console.WriteLine("  stop: the completed work was saved by the stop; the final writes stand down");
-            // Stamped after the writes, not at sw.Stop(). It used to be taken before them, so a run that
-            // spent four seconds writing the catalog, the store and the companion printed "Elapsed 1.8s"
-            // and a Finished time from before those files existed (operator, 2026-10-18).
+            // Stamped after the writes, not at sw.Stop(): stamped before them, "Elapsed" would leave out the time
+            // spent writing the catalog, the store and the companion, and the Finished time would be
+            // from before those files existed.
             var endTime = DateTime.Now;
             KeepAwakeRelease();   // scan phase (incl. final save) is over; nothing left to hold awake for
 
@@ -8897,9 +8859,9 @@ namespace Truedat
             Console.WriteLine($"Started:    {startTime:yyyy-MM-dd HH:mm:ss}");
             Console.WriteLine($"Finished:   {endTime:yyyy-MM-dd HH:mm:ss}");
             Console.WriteLine($"Elapsed:    {FormatTimeSpan(sw.Elapsed + finalSaveSw.Elapsed)}  (scan {FormatTimeSpan(sw.Elapsed)}, write {finalSaveSw.Elapsed.TotalSeconds:F1}s)");
-            // The header names the build, but a 14-hour run's header is tens of thousands of lines up the
-            // scrollback and what the operator saves is the TAIL. Two scans compared side by side could not
-            // say which truedat or which extractor produced either one (operator, 2026-10-20).
+            // The header names the build, but a long run's header is far up the
+            // scrollback and what the operator saves is the TAIL. Without this, two scans compared side by side
+            // could not say which truedat or which extractor produced either one.
             Console.WriteLine(ThisBuild(essentiaExe));
             Console.WriteLine(WorkersSummaryLine(parallelism, Environment.GetCommandLineArgs(), _argsFromConfig));
             Console.WriteLine();
@@ -8912,7 +8874,7 @@ namespace Truedat
                 Console.WriteLine($"  Cross-SHA:  {cachedByShaPath + cachedByShaCross:N0}  (of {cachedCount:N0} cached: {cachedByShaPath:N0} same-path tag-edits, {cachedByShaCross:N0} cross-path)");
             if (sameAudioReused > 0)
                 Console.WriteLine($"  Same audio: {sameAudioReused:N0} track(s) reused the analysis of an identical track in this scan instead of being analyzed again");
-                if (Volatile.Read(ref _movedKeptUnreachable) > 0)   // F3: an offline volume is not a deletion; those old paths stay until it answers
+                if (Volatile.Read(ref _movedKeptUnreachable) > 0)   // an offline volume is not a deletion; those old paths stay until it answers
                     Console.WriteLine($"              {_movedKeptUnreachable:N0} old path(s) kept, not retired: their volume did not answer ({_movedUnreachableRoot})");
             if (shaBackfilled > 0)
                 Console.WriteLine($"  SHA backfill: {shaBackfilled:N0}  (legacy cache hits gained audioStreamSha256)");
@@ -8924,7 +8886,7 @@ namespace Truedat
             if (skipped > 0)
                 Console.WriteLine($"  Skipped:    {skipped:N0}  (failed in an earlier scan — truedat --list-review)");
             // Skipped on purpose, every run: nobody needs to act on them, so they go to the log (--audit) and the
-            // skipped list, not the console (operator, 2026-12-04). Processed below adds up only the rows printed.
+            // skipped list, not the console. Processed below adds up only the rows printed.
             if (dsdSkipped > 0)
                 LogNote($"  Skipped (structural): {dsdSkipped:N0}  (DSD / video / playlist — see mbxmoods-skipped.csv)");
             if (overLengthSkipped > 0)
@@ -9013,7 +8975,7 @@ namespace Truedat
             EmitDirStatSummary();
             // The ratios the block above has the parts for: worker occupancy, the extractor's
             // share of a worker-second, and link demand against the measured copy-window rate. Printed
-            // last because it reads the same counters those lines did (2026-10-26).
+            // last because it reads the same counters those lines did.
             if (_classStats.TryGetValue("analyzed", out var budgetClass) && budgetClass[0] > 0)
             {
                 var budgetCpu = _stageNativeCpu.Snapshot();
@@ -9060,14 +9022,13 @@ namespace Truedat
             FlushRunLedger(runLedgerPath);
             PruneErrorsCsv(errorsPath);
             ReportPhantomKeys(_analyzeCount, _audit);   // surface any wrong/absent extractor key this scan
-            // What the scan measured and the store did not keep. The buckets have always been in store-result.json
+            // What the scan measured and the store did not keep. The buckets are in store-result.json
             // and in the live "store:" line, but that line prints during the final writes, before the summary tee
-            // opens, so no saved summary ever carried it — and a run that analysed a track, had the description
-            // dropped and printed only "Analyzed: 1" is how a permanently-unanalyzable track hid for six weeks.
+            // opens, so without this no saved summary carries it — and a run that analyzed a track, had the description
+            // dropped and printed only "Analyzed: 1" would hide a track that can never be analyzed.
             if (global::Truedat.Store.StoreResult.ScanNotKept is string notKept)
                 Console.WriteLine($"  WARNING:    {notKept}");
-            // (the final-write time is in Elapsed above, where it belongs — it was a line of its own that
-            //  reported more seconds than the run it sat inside)
+            // (the final-write time is in Elapsed above, where it belongs, not on a line of its own)
             try
             {
                 using var currentProcess = Process.GetCurrentProcess();
@@ -9097,8 +9058,8 @@ namespace Truedat
             Console.WriteLine();
             if (_publish != null && !_publish.Ok)
             {
-                // The store is the only file this run brought current. Listing the catalog, sidecar and companion here because they
-                // EXIST is how the 2026-10-18 MTest summary named three files last written 90 minutes before the run ended.
+                // The store is the only file this run brought current. The catalog, sidecar and companion are not listed just because
+                // they EXIST: they were last written before this run.
                 Console.WriteLine($"Output: {_storePath}");
                 Console.WriteLine($"        not published: {Path.GetFileName(moodsPath)}, {Path.GetFileName(Path.ChangeExtension(moodsPath, ".mbxs"))}, " +
                                   $"{(global::Truedat.Edges.EdgeCompanion.FileName)}. {PublicationRecovery}");
@@ -9106,8 +9067,8 @@ namespace Truedat
             else
             {
                 Console.WriteLine($"Output: {moodsPath}");
-                // ...and the rest of what the run wrote. "Output" named one file of four, which is how a scan
-                // that published 7.8 MB of edges could look like it had written only the catalog.
+                // ...and the rest of what the run wrote: naming one file of four would make a scan
+                // that published edges look like it had written only the catalog.
                 var alsoWrote = new List<string>();
                 var sidecarOut = Path.ChangeExtension(moodsPath, ".mbxs");
                 if (File.Exists(sidecarOut)) alsoWrote.Add(Path.GetFileName(sidecarOut));
@@ -9120,21 +9081,20 @@ namespace Truedat
             {
                 Console.SetOut(summaryPrevOut); summaryTee.Dispose();
                 Console.WriteLine($"Summary:    {summaryFile}");
-                // Every summary is kept: a few KB each, and the record of a scan that happened (operator 2026-12-13: "i like those
-                // as a marker. like a tag. cheap"). They rode --keep-backups until then, which at its default left exactly one.
+                // Every summary is kept: a few KB each, and the record of a scan that happened. --keep-backups does not rotate them.
             }
             tee?.Dispose();
 
-            // The SAVE decides before the track count does. A failed write used to be reported after the count had
-            // already taken the run, and the write handlers only fill a zero code — so a full disk with one failed
-            // track ended as 6 beside "Everything else was saved", which was not true (MBXGO review, 2026-12-14).
+            // The SAVE decides before the track count does. The write handlers only fill a zero code, so with the count
+            // first a full disk with one failed track would end as 6 beside "Everything else was saved",
+            // which would not be true.
             ExitOnFinalWriteFailure(finalWrites);
             if (checkpointFailure != null) ReportPersistentCheckpointFailure(checkpointFailure, periodicSave, Volatile.Read(ref notStartedAfterCheckpointFailure), finalWrites,
                 _storePath != null ? global::Truedat.Store.ScanSink.PendingEntries + finalWrites.StoreLost : finalWrites.Catalog == FinalWrite.Written ? 0 : NotInCatalogFile(moodsPath, allTracks).Count);
             if (failed > 0)
             {
                 // Source loss (exit 3, noted above) and Ctrl+C outrank a failure count: those notes stay, and source loss keeps its exit
-                // code (review 2026-10-25 R6 — it dropped to 1 here, so a launcher read an ordinary failure where the library had gone).
+                // code, so a launcher never reads an ordinary failure where the library has gone.
                 // The count keeps its record either way; only a run that SAVED may say the rest was saved and end as 6.
                 bool saveFailed = SaveFailed(finalWrites, checkpointFailure);
                 if (Volatile.Read(ref scanSourceLost) == 0 && !wasCancelled && !budgetCut)
@@ -9171,11 +9131,9 @@ namespace Truedat
         /// <summary>
         /// Run --fixup as a CHILD PROCESS after a scan, not inline.
         ///
-        /// The reason is memory, and it is not theoretical. RunFixup builds a JsonNode DOM
+        /// The reason is memory. RunFixup builds a JsonNode DOM
         /// over the whole catalog — an object per value, several times the file's size in
-        /// managed heap. (The intermediate ~1.17 GB UTF-16 string this comment used to cite
-        /// is gone: loads parse from the stream, and the write goes through WriteCatalogDom.
-        /// The DOM itself was always the larger half.) Standalone that is fine: it is the only thing in
+        /// managed heap. Standalone that is fine: it is the only thing in
         /// the process. Inline after a scan it lands on top of a live allTracks dictionary,
         /// the parsed library, and whatever the GC has not returned, at the exact moment
         /// the process is already at its peak. The libraries most in need of reconciling
@@ -9718,11 +9676,11 @@ namespace Truedat
         /// File.Exists lets legitimate duplicates coexist as two stable entries. Surface
         /// them with --duplicates.</summary>
         internal enum MovedOutcome { Retired, KeptDuplicate, KeptUnreachable }
-        /// <summary>Old copies NOT retired this scan because their volume did not answer (F3) — the summary names them, and the last root.</summary>
+        /// <summary>Old copies NOT retired this scan because their volume did not answer — the summary names them, and the last root.</summary>
         static int _movedKeptUnreachable; static string? _movedUnreachableRoot;
 
-        /// <summary>codex perf review 2026-10-23 F3: File.Exists == false is also what an OFFLINE share answers, so a reachable duplicate
-        /// of a track whose old copy sits on an unmounted volume retired that old location although its file was never deleted. The
+        /// <summary>File.Exists == false is also what an OFFLINE share answers, so taken alone it would let a reachable duplicate of a
+        /// track whose old copy sits on an unmounted volume retire that old location although its file was never deleted. The
         /// old path's ROOT is probed FRESH at every retirement decision (the --fixup rule — a volume that drops mid-scan is caught at the
         /// next decision, not only at start); unreachable = keep the entry and count it; only a reachable root with the file absent is a
         /// move. The probes are parameters so the rule is pinned without an offline share.</summary>
@@ -9733,7 +9691,7 @@ namespace Truedat
             catch { stillThere = false; }
             if (stillThere) return MovedOutcome.KeptDuplicate;
             // Absent — or the share dropped DURING that existence request, which also answers false. The root is probed AFTER it, fresh
-            // (codex recheck 2026-10-24 C5: probed before, a disconnect discovered by a slow File.Exists was read as a confirmed move).
+            // (probed before, a disconnect discovered by a slow File.Exists would be read as a confirmed move).
             var root = ReachabilityRoot(oldKey);
             bool reachable;
             try { reachable = rootReachable != null ? rootReachable(root) : ProbeRootReachable(root, out _); }
@@ -9745,7 +9703,7 @@ namespace Truedat
             }
             if (dict.TryRemove(oldKey, out _))
             {
-                if (_storePath != null) global::Truedat.Store.ScanSink.RecordRetire(oldKey);   // T18: the store retires the old location in the same flush
+                if (_storePath != null) global::Truedat.Store.ScanSink.RecordRetire(oldKey);   // The store retires the old location in the same flush
                 return MovedOutcome.Retired;
             }
             return MovedOutcome.KeptDuplicate;
@@ -9757,8 +9715,8 @@ namespace Truedat
             // identity — catches same audio even when tags/path differ). Thin wrapper:
             // resolve the moods file next to the output dir and hand off to the
             // shared reporter.
-            // With --store the entries come from the store and moodsPath only anchors the outputs
-            // (v2 S1, C7). Without it, today's path, unchanged.
+            // With --store the entries come from the store and moodsPath only anchors the outputs.
+            // Without it, they come from the catalog.
             if (_storePath != null)
             {
                 try
@@ -9819,7 +9777,7 @@ namespace Truedat
         /// <summary>What <c>--folder</c> names. The word <c>music</c> (or <c>MyMusic</c>, the name Windows gives it) is the
         /// user's Music folder, so a launcher that passes fixed arguments with no shell to expand a profile path can still
         /// name it. A folder that exists under that name is the folder meant: the word is read as the Music folder only when
-        /// it is not an existing folder, which was the not-found error before. Everything else is returned as typed.
+        /// it is not an existing folder, which would otherwise be a not-found error. Everything else is returned as typed.
         /// <paramref name="note"/> is the line to print when the word was resolved, so the run shows which folder it scanned.</summary>
         internal static string ResolveFolderArgument(string value, Func<string, bool> directoryExists, Func<Environment.SpecialFolder, string> specialFolder, out string? note)
         {
@@ -10010,21 +9968,15 @@ namespace Truedat
 
         // -- Root latency profile ---------------------------------------------
         //
-        // Measured 2026-08-23 on one catalog (~72k entries) across three paths to the
-        // SAME files, fixup's existence sweep:
-        //
-        //   local D:                  ~10s      ~7,200/s    0.14 ms/call
-        //   gigabit  -> a NAS        1m  0s    ~1,200/s    0.83 ms/call
-        //   802.11n  -> same NAS    13m  9s        91/s   10.90 ms/call
-        //
-        // The two remote rows are a controlled experiment — same server, same files,
-        // only the link changed — so the 13x is the WIRE, not the NAS and not SMB. The
-        // sweep moves ZERO bytes, so none of it is bandwidth: it is 10.9 ms of round-trip
-        // paid 72,144 times in series, on a link that sat ~0% utilized for 13 minutes.
+        // The cost of one existence check, to the same files: about 0.14 ms on a local
+        // disk, about 0.8 ms over gigabit to a NAS, about 11 ms over 802.11n to the same
+        // NAS. With the same server and the same files the difference is the WIRE, not the
+        // NAS and not SMB. The sweep moves ZERO bytes, so none of it is bandwidth: it is
+        // round-trip time paid once per entry, on a link that sits idle meanwhile.
         //
         // We deliberately do NOT identify the transport. The SMB dialect would need
-        // Get-SmbConnection, which is WMI and DENIED unelevated (verified) — and it only
-        // ever was a proxy for "what does a call cost", which is measurable directly and
+        // Get-SmbConnection, which is WMI and DENIED unelevated — and it is only
+        // a proxy for "what does a call cost", which is measurable directly and
         // stays true across protocol, firmware and NAS age. Report what comes through,
         // not what kind of wire carries it.
 
@@ -10044,7 +9996,7 @@ namespace Truedat
         }
 
         /// <summary>Median of the samples, in ms. Median not mean: one 400 ms outlier on a
-        /// contended link should not decide the concurrency for 72,000 calls.</summary>
+        /// contended link should not decide the concurrency for the whole sweep.</summary>
         internal static double MedianMs(IReadOnlyList<double> samples)
         {
             if (samples == null || samples.Count == 0) return 0.0;
@@ -10067,9 +10019,8 @@ namespace Truedat
         /// Capped at <see cref="SweepConcurrencyMax"/> deliberately. The arithmetic keeps
         /// climbing past it, but SMB credits and a modest NAS CPU flatten the curve, and
         /// the same share is usually streaming audio to MusicBee while this runs — a
-        /// stuttering player is a worse failure than a slow fixup. 8 already takes the
-        /// 802.11n case from 13m 9s to ~1m 39s, which is 87% of the distance to the
-        /// theoretical floor.
+        /// stuttering player is a worse failure than a slow fixup. At 8 a sweep is already
+        /// most of the way to the theoretical floor.
         ///
         /// A local root returns 1: at 0.14 ms there is no wait to hide, and concurrency
         /// there buys contention instead of overlap.
@@ -10149,23 +10100,19 @@ namespace Truedat
         /// <summary>
         /// Load a catalog's root object WITHOUT materializing the file as a string.
         ///
-        /// This exists because File.ReadAllText has a ceiling half as high as the one the
-        /// part-roll threshold was set against. A .NET string is UTF-16, so an ASCII catalog
+        /// File.ReadAllText has a ceiling half as high as the one the part-roll threshold is
+        /// set against. A .NET string is UTF-16, so an ASCII catalog
         /// costs 2 bytes per character and hits the 2 GB single-object limit at roughly
-        /// 1.07 GB of FILE. Measured on this runtime (4.0.30319.42000, no
-        /// gcAllowVeryLargeObjects): 1,000,000,000 bytes reads fine, 1,150,000,000 bytes
-        /// throws OutOfMemoryException. A byte[] has no such doubling, which is why the
-        /// original note ("one string / byte[], which caps at Int32.MaxValue") was right
-        /// about --compact's ReadAllBytes and wrong about the other eight loaders.
+        /// 1.07 GB of FILE (no gcAllowVeryLargeObjects). A byte[] has no such doubling.
         ///
         /// Parsing straight from the stream never builds the intermediate string at all, so
-        /// every catalog verb now shares the same ~2 GB byte ceiling as the scan's own
-        /// LoadExistingMoods, and CatalogMaxBytes is once again a threshold that guarantees
+        /// every catalog verb shares the same ~2 GB byte ceiling as the scan's own
+        /// LoadExistingMoods, and CatalogMaxBytes is a threshold that guarantees
         /// what truedat writes is something truedat can read.
         ///
-        /// Throws exactly what the string form threw — JsonException on malformed content,
-        /// IO exceptions on a missing or unreadable file — so existing callers' catch blocks
-        /// are unchanged. UTF-8 only (with or without BOM), which is what SaveResults writes.
+        /// Throws JsonException on malformed content and
+        /// IO exceptions on a missing or unreadable file, which is what the callers' catch blocks
+        /// expect. UTF-8 only (with or without BOM), which is what SaveResults writes.
         /// </summary>
         internal static JsonObject? LoadCatalogRoot(string path, JsonDocumentOptions docOptions)
         {
@@ -10176,15 +10123,15 @@ namespace Truedat
         /// <summary>
         /// Phase timer + stat collector for the catalog verbs (--fixup / --remap / --migrate /
         /// --merge-moods / --strip-smfm / --prune-*). The point is diagnosis, not decoration:
-        /// these verbs print a result count and nothing about the run that produced it, so
-        /// "why did that take twenty minutes" had no answer but guesswork. A fixup over a
+        /// a result count alone says nothing about the run that produced it, so
+        /// "why did that take twenty minutes" would have no answer but guesswork. A fixup over a
         /// network library spends nearly all its wall-clock in ONE place — the per-entry
         /// filesystem check — while a local one spends it compressing the backup and rebuilding
         /// the sidecar, and the two look identical from outside.
         ///
         /// Every phase reports its own elapsed time; per-entry loops report a rate (the number
         /// that separates a slow link from a slow disk); and Note() carries the sizes, because
-        /// "3.2 GB catalog" explains a slow run that a duration alone only describes.
+        /// a catalog's size explains a slow run that a duration alone only describes.
         ///
         /// Reported on EVERY exit that did work, refusals included: a refusal after a full
         /// sweep is exactly when an operator needs to know where the time went.
@@ -10345,7 +10292,7 @@ namespace Truedat
             // gutted catalog — the pre-write .bak survives, but only if you notice
             // before a second run backs the gutted file up over it.
             //
-            // So probe each distinct library root ONCE, up front (before the 168k
+            // So probe each distinct library root ONCE, up front (before the per-entry
             // File.Exists calls below, so a downed share refuses instantly instead of
             // grinding through SMB timeouts). ProbeRootReachable forces a call that
             // SURFACES the OS error: a healthy root returns its attributes, an offline
@@ -10371,10 +10318,7 @@ namespace Truedat
 
             // Per-root latency profile. ~20 timed metadata calls per reachable root
             // (~200 ms on 802.11n, unmeasurable locally) buys the one number that explains
-            // an entire run: this catalog's sweep is 13m 9s over WiFi and ~10s on local
-            // disk, and NOTHING in the previous output said why. Advisory for now — the
-            // sweep below is still serial; parallelizing it is a separate decision, and
-            // this measurement is what should size it when that happens.
+            // an entire run, and it sizes the concurrency of the sweep below.
             int sweepConcurrency = 1;
             foreach (var pr in probedRoots)
             {
@@ -10430,8 +10374,8 @@ namespace Truedat
             }
 
             // ONE existence sweep, not two. Two consumers need "does this path still exist":
-            // the content-hash index just below, and the reconcile loop's Unchanged test. They
-            // used to ask the filesystem separately, so every catalog entry cost two identical
+            // the content-hash index just below, and the reconcile loop's Unchanged test. Asking
+            // the filesystem separately would cost every catalog entry two identical
             // File.Exists calls for one piece of information — invisible on a local disk, and
             // minutes of pure waiting on a large library over SMB, where each call is a
             // network round-trip. The sweep records the answer once and both consumers read it.
@@ -10569,8 +10513,8 @@ namespace Truedat
                 // probe above, so a path that reads present here was simply mid-blip during the
                 // sweep. Everything below this line DROPS or RE-KEYS the entry, which is not a
                 // thing to do on a stale reading. Only apparently-gone entries reach here, so
-                // this restores the old code's two-readings-before-dropping without restoring
-                // its second full sweep.
+                // every drop rests on two readings without the cost of a
+                // second full sweep.
                 if (TrackFileExists(normalizedOldPath)) { newTracks[normalizedOldPath] = trackData; unchanged++; continue; }
 
                 var filename = Path.GetFileName(normalizedOldPath);
@@ -10704,7 +10648,7 @@ namespace Truedat
             if (remapped > 0 || orphaned > 0 || resolvedByHash > 0 || superseded > 0 || strippedEntries > 0 || reflattened > 0 || retailed > 0 || relabeled > 0)
             {
                 // The write tail is timed separately from the reconcile because they fail and
-                // slow down for unrelated reasons: compressing ~900 MB is CPU, the swap and the
+                // slow down for unrelated reasons: compressing the catalog is CPU, the swap and the
                 // sidecar are disk. A run that is slow at the tail is not a run that is slow
                 // per entry, and the summary should not make an operator guess which.
                 phase.Restart();
@@ -10951,7 +10895,7 @@ namespace Truedat
         /// FNV-1a over the SAME normalization <see cref="ChunkOwns"/> hashes (separator-folded,
         /// case-folded), so a shard's digest cannot disagree with its own ownership decision
         /// because of a path dialect. 64-bit rather than reusing PathComparer's 32-bit hash:
-        /// these get XOR-folded over ~150k entries and then compared for EQUALITY, so a
+        /// these get XOR-folded over every entry and then compared for EQUALITY, so a
         /// collision is a false "covered" — the one wrong answer this must not give.
         /// </summary>
         internal static ulong PathDigest64(string? path)
@@ -11010,7 +10954,7 @@ namespace Truedat
 
             var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
             var stem = Path.GetFileNameWithoutExtension(moodsPath);
-            // Receipts live beside the catalog (review #16), where every host's shard writes them. A receipt an EV6.2 build moved into a
+            // Receipts live beside the catalog, where every host's shard writes them. A receipt an earlier build moved into a
             // work folder is still read — but the catalog folder's copy of a name wins, so an older moved one never shadows a fresh one.
             var lookIn = new List<string> { dir };
             foreach (var d in WorkFolder.Folders(dir)) if (!lookIn.Contains(d, StringComparer.OrdinalIgnoreCase)) lookIn.Add(d);
@@ -11239,7 +11183,7 @@ namespace Truedat
 
         /// <summary>The --stats Recommended line for an unusable sidecar, or null when it is
         /// healthy. Null on healthy is the point: the advisor only ever names a gap a command
-        /// can close (the d146a04 rule), and a good sidecar says its piece in the Catalog block
+        /// can close, and a good sidecar says its piece in the Catalog block
         /// instead of nagging. Shares SidecarStateNote's precedence by construction.</summary>
         internal static string? SidecarAdvice(SidecarReadout sc, int currentVersion)
         {
@@ -11353,7 +11297,7 @@ namespace Truedat
 
             // --chunk: verify a deterministic hash-mod slice so an interrupted pass costs one
             // slice instead of the whole run. A large library over WiFi is a many-hour
-            // walk; a storm blips the NAS and, one-shot, all of it is lost. Each completed shard
+            // walk; one network drop would lose all of a one-shot run. Each completed shard
             // writes its own CSV and is durably done, so the operator runs the pass in
             // restartable windows. Same ChunkOwns split the scan uses, so the shards partition
             // the catalog exactly — no gaps, no double-verifies.
@@ -11458,9 +11402,9 @@ namespace Truedat
             // Verify walks the whole catalog recomputing hashes (full audio reads) even
             // without --backfill, so it counts as work-bearing — not merely read-only-fast.
             KeepAwakePump(workMode: true);
-            // Biggest file first, one at a time (field report 2026-12-07: "slow at the end"). A List hands each worker a fixed
-            // contiguous slice in library order, so the worker whose slice was a run of large files finished long after the rest
-            // sat idle. The hash reads the whole file, so its size is the cost; the CSV is sorted on write and the receipt's fold
+            // Biggest file first, one at a time. A List hands each worker a fixed
+            // contiguous slice in library order, so the worker whose slice is a run of large files finishes long after the rest
+            // sit idle. The hash reads the whole file, so its size is the cost; the CSV is sorted on write and the receipt's fold
             // does not depend on order.
             Parallel.ForEach(Partitioner.Create(VerifyOrder(workList), EnumerablePartitionerOptions.NoBuffering),
                 new ParallelOptions { MaxDegreeOfParallelism = parallelism }, (kvp, loopState) =>
@@ -11511,11 +11455,10 @@ namespace Truedat
                 {
                     // Consulted BEFORE any read, and only under --backfill.
                     //
-                    // This placement is the one that actually closes the loop I set out to fix.
-                    // The file that re-attempts forever is one TagLib refuses outright, and that
+                    // The placement matters. A file that TagLib refuses outright
                     // fails at the SHA read above — status ERROR, a full file read spent, before
                     // the backfill gate inside ApplyBackfill is ever reached. Gating only the
-                    // backfill work would have left the re-read in place and looked fixed.
+                    // backfill work would leave that re-read in place on every run.
                     //
                     // Read-only --verify deliberately does NOT consult the ledger: it recomputes
                     // a hash to answer "did the bytes change", which is the integrity question
@@ -11741,7 +11684,7 @@ namespace Truedat
             // Per-shard CSV: a completed shard must be durably done and must not be overwritten
             // by the next one. Host too, matching the scan's convention, so two machines sharding
             // the same library directory don't collide.
-            // A working file: the work folder. The receipt below does NOT ride beside it: it goes beside the catalog (review #16).
+            // A working file: the work folder. The receipt below does NOT ride beside it: it goes beside the catalog.
             var verifyCatDir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
             var csvPath = WorkFolder.Write(verifyCatDir, chunkTotal > 0
                 ? InsertFilenameSuffix("mbxmoods-verify.csv", $"{SanitizeForFilename(Environment.MachineName)}.{chunkIndex}of{chunkTotal}")
@@ -11766,7 +11709,7 @@ namespace Truedat
             // It attests to the RUN (was this verify complete and sound?), not to the library —
             // audio integrity is what the CSV says. Written only on a run that was not cut short,
             // so a receipt existing is itself evidence the source stayed up throughout.
-            // Beside the CATALOG, not the CSV (review #16): the CSV is this host's working file, the receipt is what --verify-coverage on
+            // Beside the CATALOG, not the CSV: the CSV is this host's working file, the receipt is what --verify-coverage on
             // any host combines, and with one shared catalog and a truedat per host only the catalog folder is common to them all.
             var receiptPath = Path.Combine(verifyCatDir, Path.GetFileName(Path.ChangeExtension(csvPath, ".receipt.json")));
             if (csvPath != "(not written)")
@@ -11944,15 +11887,14 @@ namespace Truedat
         ///
         /// A re-analysis builds a fresh <see cref="TrackFeatures"/> and the scan then replaces the
         /// catalog entry wholesale, so every block whose producer did not run this time reads as
-        /// absent and is lost: SMFM when the reader is off (the default since 2026-10-14), bitUsage
+        /// absent and would be lost: SMFM when the reader is off (the default), bitUsage
         /// and the HF pair when ffmpeg is missing or <c>--no-bitusage</c> / <c>--no-hf-analysis</c>
-        /// is passed. Field report 2026-10-26: a 3-day <c>--refresh</c> dropped the SMFM block from
-        /// nearly every entry that had one this way, and <c>--smfm</c>'s own help text promises the opposite
-        /// ("blocks already in the catalog are kept either way").
+        /// is passed. <c>--smfm</c>'s help text promises that blocks already in the catalog are
+        /// kept either way.
         ///
         /// This is the catalog-side twin of the store's rule — <c>TrackEntryMapper
         /// .WithStoredContentWhereUnobserved</c>, "not observed this time: never a change, never a
-        /// wipe" — so memory and store now agree by construction, which is also what makes the
+        /// wipe" — so memory and store agree by construction, which is also what makes the
         /// end-of-scan catalog summary (built from the in-memory entries) describe what was
         /// published.
         ///
@@ -11995,7 +11937,7 @@ namespace Truedat
         /// <summary>The prior entry's features, as the carry source — or null when the prior entry provably describes OTHER
         /// audio. The catalog is keyed by path, so a file replaced at the same path finds the old file's entry; carrying its
         /// SMFM / bitUsage / HF onto the new audio would publish them, and write them into the store, as a measurement of
-        /// content they were never measured on (pre-tag review 2026-10-31, finding 3). The store's own rule is keyed by
+        /// content they were never measured on. The store's own rule is keyed by
         /// content (one description per entity), so this is what makes the catalog half agree with it.
         ///
         /// "Provably" means both hashes are present, under the same scheme, and differ. A missing hash or a scheme change
@@ -12061,10 +12003,8 @@ namespace Truedat
         ///
         /// The ledger check is INSIDE here, not at the three call sites, for the same reason
         /// --no-smfm is guarded inside ApplySmfmInPlace: a call site added later cannot forget
-        /// it. 461b905 made a review record stop the attempt in every SCAN mode and I claimed
-        /// "every mode" — backfill was never wired, and backfill is the exact case I cited as
-        /// motivating it, because Tier B re-attempts a TagLib read on a file TagLib already
-        /// refused, every single run, forever.
+        /// it. Backfill needs the check most: Tier B would otherwise re-attempt a TagLib read
+        /// on a file TagLib already refused, every single run, forever.
         /// </summary>
         static string? ApplyBackfill(string path, long fileSize, TrackEntry entry, BackfillLevel level, List<string> filled)
         {
@@ -12095,8 +12035,7 @@ namespace Truedat
         /// carries the results to the store.</summary>
         internal static void AttachStoreFacts(TrackEntry entry, string? file, string fallback) => AttachStoreFacts(entry, file, fallback, _storePath != null);
 
-        /// <summary>What a store keeps beyond the analysis is asked for (operator 2026-12-10: "the default is just get the mood
-        /// data. the other things are options"; "we cant blow out someones db for features they dont use"). Two captures, each
+        /// <summary>What a store keeps beyond the analysis is asked for: by default it keeps the mood data only. Two captures, each
         /// off unless its flag or config key turns it on: the Chromaprint fingerprint (--chromaprint), and what the files' tags
         /// declare with the inventory of their items (--tag-capture). Off stops the capture and the work it costs; it never
         /// removes what a store already holds.</summary>
@@ -12166,8 +12105,8 @@ namespace Truedat
             entry.TagFound = read?.Found;
         }
 
-        /// <summary>The SMFM payload, kept whole in the store when SMFM is read (--smfm / config smfm) and a store is in force
-        /// (operator 2026-12-11: "keep the blocks… so we can use it for analysis later without reading the files"). Only GBPM and
+        /// <summary>The SMFM payload, kept whole in the store when SMFM is read (--smfm / config smfm) and a store is in force,
+        /// so it can be analyzed later without reading the files. Only GBPM and
         /// STMO are decoded into the catalog; the store keeps every block, the ones not understood yet included.</summary>
         internal static void ReadSmfmInto(TrackEntry entry, string file)
         {
@@ -12175,7 +12114,7 @@ namespace Truedat
             if (entry.SmfmTried) return;   // read once per hit: the blocks and the values come from the same bytes
             entry.SmfmTried = true;
             var payload = SmfmReader.ReadPayload(file, out var carrier, out bool failed);
-            if (failed) { global::Truedat.Store.StoreLog.Debug($"smfm not read, the store keeps what it holds: {file}"); return; }   // a failed read is not a file with none (review 2026-12-11 N1)
+            if (failed) { global::Truedat.Store.StoreLog.Debug($"smfm not read, the store keeps what it holds: {file}"); return; }   // a failed read is not a file with none
             entry.SmfmPayload = payload;
             entry.SmfmCarrier = carrier;
             entry.SmfmRead = true;
@@ -12306,8 +12245,8 @@ namespace Truedat
                 // The failure is RECORDED, not discarded. This read is the one that loops: an
                 // entry with no fingerprint.v1 passes the re-extract canary, so the tier-1 cache
                 // pins it and backfill is the only path that can fill it — and a file TagLib
-                // refuses fails here on every run, identically, forever. The error used to go to
-                // `out _`. A record is what makes the next run skip it (the retry ladder above
+                // refuses fails here on every run, identically, forever. A record is what makes
+                // the next run skip it (the retry ladder above
                 // has already ruled out a transient lock by the time we get here), and it is
                 // reviewable and clearable rather than silent.
                 RecordReviewFailure(path, fpErr ?? "fingerprint read failed", fileSize / 1048576.0,
@@ -12330,10 +12269,10 @@ namespace Truedat
                         // library genuinely carries no encoder tag (Zune/older rippers never
                         // wrote TSSE/ENCODER) and some files have no TagLib-readable bit depth;
                         // for those Populate leaves the field at its default and IsPresent stays
-                        // false. Without this guard every pass re-counted them as backfilled
-                        // forever (the field can never converge), so --verify --backfill never
-                        // reached a clean "Backfilled: 0". (Same loop class the bitDepth
-                        // CodecLacksBitDepth guard prevents, generalised to any unfillable spec.)
+                        // false. Without this guard every pass would re-count them as backfilled
+                        // forever (the field can never converge), so --verify --backfill would never
+                        // reach a clean "Backfilled: 0". (Same loop class the bitDepth
+                        // CodecLacksBitDepth guard prevents, generalized to any unfillable spec.)
                         if (spec.IsPresent(entry.FingerprintV1))
                             filled.Add(spec.Name);
                     }
@@ -12345,7 +12284,7 @@ namespace Truedat
                 }
             }
 
-            // Phase 2 — MP3 LAME tag backfill (FileBytesShallow tier). Off the IdentityFields
+            // MP3 LAME tag backfill (FileBytesShallow tier). Off the IdentityFields
             // list because it doesn't use TagLib; gated on codec=mp3 + at least one field missing.
             if (entry.FingerprintV1.Codec == "mp3" &&
                 string.IsNullOrEmpty(entry.FingerprintV1.Mp3LameVersion) &&
@@ -12394,7 +12333,7 @@ namespace Truedat
                 }
             }
 
-            // Phase 5 — single FFT analysis backfills hfEnergyRatio AND hfSpectralStructure
+            // Single FFT analysis backfills hfEnergyRatio AND hfSpectralStructure
             // at once. Both are populated/null together; either being absent triggers the
             // ffmpeg pass. (After fresh analysis they're always co-populated; gap arises
             // only on entries last-touched by Phase-3 code that wrote hfEnergyRatio
@@ -12417,7 +12356,7 @@ namespace Truedat
             }
         }
 
-        /// <summary>codex 2026-10-23 F3: the entries of every --merge-moods source that is a STORE, as read from it. The merge renders them
+        /// <summary>The entries of every --merge-moods source that is a STORE, as read from it. The merge renders them
         /// through the catalog writer, which cuts bpmHistogram, so the merged catalog arrives at the store write without the field, and
         /// a track new to this store has no stored row to restore it from. The store-backed write reads these instead. Set by
         /// RunMergeMoods, read and cleared by RunStoreBackedVerb; single-threaded verbs only.</summary>
@@ -12485,7 +12424,7 @@ namespace Truedat
                 Console.WriteLine($"Loading: {source}");
                 phase.Restart();
 
-                // store-v3 T10: a source may be another STORE — a shard minted on a second machine, or a snapshot's
+                // A source may be another STORE — a shard minted on a second machine, or a snapshot's
                 // store member extracted by hand. Its entries are read through the same mapper the exporter uses and
                 // rendered with the same writer, so a store source and a catalog source merge byte-identically; a
                 // shard store's own root is read along with every other, which is exactly the shard's share.
@@ -12687,8 +12626,7 @@ namespace Truedat
         /// Fold each shard's review ledger into one beside the merged catalog.
         ///
         /// A chunked scan leaves N ledgers, each holding only its own <c>ChunkOwns</c> slice,
-        /// and a slice is not an answer to "what is not in my catalog" — the operator asked
-        /// for one file and N partial ones is the fragmentation the ledger replaced. So the
+        /// and a slice is not an answer to "what is not in my catalog", which needs one file. So the
         /// verb that already reconciles shard catalogs reconciles their ledgers too.
         ///
         /// A shard without a review list is normal. An unreadable list could contain
@@ -12756,10 +12694,9 @@ namespace Truedat
 
         /// <summary>Recompute speechLikely for a raw JSON track node from the CURRENT
         /// thresholds rather than from whatever verdict happened to be persisted. Not
-        /// called by any production path as of 2026-07-25 — RunMigrate's speech purge
-        /// was its only caller, and that purge is gone. Kept as the JSON-facing twin of
+        /// called by any production path. The JSON-facing twin of
         /// ComputeTruedatVerdict (which --list-speech and the --stats class-stat count
-        /// use on the TrackEntry side) for any future JSON-only caller, and to pin that
+        /// use on the TrackEntry side), kept to pin that
         /// the two computations agree.
         ///
         /// Reads exactly the inputs ComputeTruedatVerdict's speech block consumes. If that
@@ -12940,12 +12877,10 @@ namespace Truedat
         }
 
         /// <summary>The <c>sensme*</c> -> <c>smfm*</c> rename, as ONE table that
-        /// <c>--migrate</c> and the self-test both drive. It used to be four open-coded
-        /// RenameJsonKey calls with only three keys listed: <c>sensmeBpm</c> was renamed by
-        /// nothing, so a migrated catalog kept a dead key and — having no read fallback either —
-        /// silently lost the Sony GBPM. A test against RenameJsonKey itself could never have
-        /// caught that, because the helper was never the broken part; the LIST was. So the list
-        /// is now the thing a test can hold, and it is checked against
+        /// <c>--migrate</c> and the self-test both drive. A key missing from the LIST is
+        /// renamed by nothing, and the migrated catalog silently loses its value — which a test
+        /// against RenameJsonKey itself could never catch. So the list
+        /// is the thing a test can hold, and it is checked against
         /// <see cref="SmfmJsonKeys"/> so a future key cannot be added to one and missed by the
         /// other.</summary>
         internal static readonly (string Legacy, string Current)[] SmfmKeyRenames = new[]
@@ -12972,9 +12907,8 @@ namespace Truedat
         /// legacy <c>sensme*</c> keys for un-migrated libraries, so a strip that removed
         /// only the <c>smfm*</c> keys would leave entries that still read as having
         /// 12-TONE data — the exact "removed it and it is still there" failure this mode
-        /// exists to end. All four keys now have a read fallback and all four are renamed by
-        /// <c>--migrate</c> — <c>sensmeBpm</c> was the odd one out on both counts until
-        /// 2026-08-22, which silently cost un-migrated catalogs the Sony GBPM.</summary>
+        /// exists to end. All four keys have a read fallback and all four are renamed by
+        /// <c>--migrate</c>.</summary>
         internal static readonly string[] SmfmJsonKeys = new[]
         {
             "smfmScores", "smfmChannel", "smfmChannelName", "smfmBpm",
@@ -13061,7 +12995,7 @@ namespace Truedat
         /// catalog entry. Removes DATA, never entries: every other field and every track
         /// survives, which is what separates this from <c>--prune-excluded</c>.
         ///
-        /// It exists because removal was a one-way door in the wrong direction. SMFM is
+        /// A refresh can add this data but never remove it. SMFM is
         /// READ from the file's Sony tag and never computed, and
         /// <see cref="ApplySmfmInPlace"/> returns early when the tag is absent — so
         /// <c>--refresh-smfm</c> backfills but structurally cannot clear. Strip the block
@@ -13229,9 +13163,7 @@ namespace Truedat
         /// removing it changes nothing about what the next scan will do — the file is
         /// still in the library and will simply be analyzed again. Only a rule in
         /// <c>mbxmoods-exclude.json</c> keeps it out, which is why the run points at
-        /// <c>--apply-exclusions</c> whenever the removal is meant to stay. Presenting a
-        /// removal as permanent when the next scan undoes it is the same shape of silent
-        /// failure the SMFM strip had before <c>--no-smfm</c> existed.
+        /// <c>--apply-exclusions</c> whenever the removal is meant to stay.
         ///
         /// Ground truth here is the OPERATOR, not the filesystem: unlike <c>--fixup</c>
         /// this never asks whether the file exists, so it works on a metadata mirror and
@@ -13363,9 +13295,8 @@ namespace Truedat
         /// destructive verb would change what <c>--fixup</c> costs without the operator
         /// typing anything new.
         ///
-        /// This prunes on operator-written evidence, never on a classification — the
-        /// heuristic-purge class was deleted on purpose (CLAUDE.md, Heuristics → Evidence)
-        /// and must not return by this door. Guardrails: include still wins, a compressed
+        /// This prunes on operator-written evidence, never on a classification.
+        /// Guardrails: include still wins, a compressed
         /// rotated backup is written before the swap, and <c>--dry-run</c> reports the
         /// exact removal list without touching the file.
         /// </summary>
@@ -13518,15 +13449,13 @@ namespace Truedat
 
         /// <summary>Write a compressed (.zip) backup of the current catalog before an
         /// in-place rewrite, then rotate to keep the last <see cref="_keepBackups"/>.
-        /// Returns the backup path for the caller's "Backup:" line. This replaces the
-        /// old plain File.Copy at the four mutating sites (--fixup / --remap /
-        /// --merge-moods / --migrate): mbxmoods.json is ~900 MB of repetitive text and
-        /// DEFLATE-compresses ~8-10x, so accumulating plain copies was the footprint
-        /// pain this closes. Backups are self-describing on read (sniffed), so a plain
+        /// Returns the backup path for the caller's "Backup:" line. Compressed because
+        /// mbxmoods.json is large, repetitive text that DEFLATE shrinks ~8-10x.
+        /// Backups are self-describing on read (sniffed), so a plain
         /// copy from an older build still restores.</summary>
-        /// <remarks>Fail-safe (operator 2026-11-06): a damaged catalog is never backed up (CatalogArchive.WriteZipBackup
-        /// refuses it, so the verb stops before it rewrites anything), the name is unique to the second and then "-2", "-3" (two
-        /// backups in one second used to land on one name), and rotation never lets small backups push out full ones. The one
+        /// <remarks>Fail-safe: a damaged catalog is never backed up (CatalogArchive.WriteZipBackup
+        /// refuses it, so the verb stops before it rewrites anything), the name is unique to the second and then "-2", "-3" (so two
+        /// backups in one second never land on one name), and rotation never lets small backups push out full ones. The one
         /// exception is <paramref name="keepDamaged"/> — a --restore replacing a catalog that may BE the damaged one: refusing would
         /// block the recovery, so the damaged file is kept aside as <c>.damaged.&lt;time&gt;.zip</c>, a name rotation never matches
         /// or counts.</remarks>
@@ -13617,7 +13546,7 @@ namespace Truedat
             var excludePath = Path.Combine(dir, ExclusionStore.FileName);
             bool haveExclude = File.Exists(excludePath);
 
-            // store-v3 T09: with a store in force the snapshot carries the STORE too — the catalog alone restores the
+            // With a store in force the snapshot carries the STORE too — the catalog alone restores the
             // files, not the authority they come from. The copy is a VACUUM INTO (consistent against a live WAL store,
             // and already compacted), staged beside the archive and deleted once it is inside.
             string? stagedStore = null;
@@ -13908,7 +13837,7 @@ namespace Truedat
             catch (Exception ex) { Console.Error.WriteLine($"Error: cannot read archive: {ex.Message}"); return ExitForCause(ex); }
             Console.WriteLine($"  Format:      {fmt.ToString().ToLowerInvariant()}");
 
-            // Review #1: a zip's catalog is found by NAME (CatalogArchive.CatalogEntryCandidates), never by position. A zip with
+            // A zip's catalog is found by NAME (CatalogArchive.CatalogEntryCandidates), never by position. A zip with
             // none — a reset of a library that had its rules and nothing else — restores only what it holds: the caller puts the
             // rule files back, and the catalog is never staged, backed up or replaced. A zip with neither is refused.
             bool holdsCatalog;
@@ -14003,8 +13932,8 @@ namespace Truedat
         }
 
         /// <summary>
-        /// store-v3 T09 — <c>--restore</c> of a snapshot that carries the store. The store is the authority, so this
-        /// restores the STORE and then publishes the catalog, sidecar and companion FROM it (T07's one path), rather
+        /// <c>--restore</c> of a snapshot that carries the store. The store is the authority, so this
+        /// restores the STORE and then publishes the catalog, sidecar and companion FROM it, rather
         /// than installing a catalog the store would immediately disagree with. The store being replaced is
         /// snapshotted first, the restored store's generation advances (a restore is a consumer-visible mutation even
         /// when the restored bytes are older), and the record names both so the hub and the operator can see what
@@ -14029,7 +13958,7 @@ namespace Truedat
 
             if (!File.Exists(archivePath)) return Fail($"Error: archive not found: {archivePath}", 2);
 
-            // D2: the generation the published files already carry is a floor too — with the destination store missing there is no
+            // The generation the published files already carry is a floor too — with the destination store missing there is no
             // replaced store to floor on, and republishing BELOW what the files say is the one thing the generation exists to prevent.
             long filesGeneration = 0;
             if (global::Truedat.Store.CatalogOrigin.TryRead(destCatalog, out var destOrigin)) filesGeneration = destOrigin.Generation;
@@ -14074,8 +14003,8 @@ namespace Truedat
                 + $"(catalog + sidecar{(rep.Companion ? " + " + global::Truedat.Edges.EdgeCompanion.FileName : "")})");
             if (SnapshotKeepsExclude(archivePath))
                 Console.WriteLine($"Note: the archive also contains {CatalogArchive.ExcludeEntryName}; restore left it untouched. Extract it manually to roll policy back too.");
-            // The rest of what this restore was asked to do (a reset archive's rule files) finishes BEFORE the record is written
-            // (review #11): the record is the hub's account of the whole run, and it said completed, exit 0, after the CLI exited 1.
+            // The rest of what this restore was asked to do (a reset archive's rule files) finishes BEFORE the record is written:
+            // the record is the hub's account of the whole run, and must not say completed when the CLI exits non-zero.
             int finished = finish?.Invoke() ?? 0;
             if (finished != 0)
                 return Fail("Error: the store was restored and the files published from it, but the archive's rule files could not all be put back (see above).", finished);
@@ -14094,7 +14023,7 @@ namespace Truedat
 
         /// <summary>--adopt-store &lt;their store&gt; [--remap old=new ...] [--dry-run]: another computer that scanned the same music has
         /// a finished store; it becomes this library's, with its folders moved to where the music is here, and the catalog, sidecar and
-        /// companion are published from it (operator 2026-12-13). The same steps --restore takes, so the store it replaces is kept the
+        /// companion are published from it. The same steps --restore takes, so the store it replaces is kept the
         /// same way. Their store is only read.</summary>
         internal static int RunAdoptStore(string source, IEnumerable<string> remaps, string storePath, string catalog, bool dryRun)
         {
@@ -14131,20 +14060,20 @@ namespace Truedat
 
         // -- Tool discovery ----------------------------------------------------
 
-        // Known Essentia extractor builds by MD5, newest first. .6 is current; older builds
+        // Known Essentia extractor builds by MD5, newest first. Older builds
         // run but lack fixes/speed. Capabilities tracked: optimized (-O2), accurate bpm
         // (first-peak key-collision fixed), 13-hour file support (large-buffer chords),
         // binary frames (.5: --frames-bin + framesInclude, the edges path's input; main
         // output additive only — metadata.version.extractor_build is the one new key),
-        // decoder correctness (.6, 7319de5: FFmpeg send/receive loop, drain once, output
-        // capacity from the received frame — .5 segfaulted on a legal 65535-block stereo
+        // decoder correctness (.6: FFmpeg send/receive loop, drain once, output
+        // capacity from the received frame — .5 segfaults on a legal 65535-block stereo
         // FLAC). FLAC, PCM WAV/AIFF, MP3, AAC, WMA v2, Vorbis, ALAC and WavPack decode
-        // byte-identically to .5, so nothing .5 analysed in those codecs changes and
+        // byte-identically in .5 and .6, so nothing .5 analyzed in those codecs changes and
         // --retry-errors picks up the files .5 crashed on. APE is different: FFmpeg packs
         // ~295k samples per packet and apedec yields 4,608 per call, so .5's receive-once
-        // loop dropped most of each APE file — any .5 APE analysis is truncated and .6
-        // changes it (WMA Lossless: same decoder family, untested). The refresh set after
-        // .6 is the catalog's .ape entries (+ wmalossless .wma), not the library.
+        // loop drops most of each APE file — any .5 APE analysis is truncated and .6
+        // changes it (WMA Lossless is the same decoder family). What needs analyzing again
+        // after .5 is the catalog's .ape entries (+ wmalossless .wma), not the library.
         internal const string LatestExtractorMd5 = "d74641d3e7ebe23821603c1e44e2959f";
 
         /// <summary>The extractor builds we know, by MD5 → the build's NAME and nothing else. What each build changed is
@@ -14169,7 +14098,7 @@ namespace Truedat
         };
 
         /// <summary>The extractor builds (by MD5, never by name — every .6 drop shares the name) that honour the SCAN profile
-        /// (<see cref="global::Truedat.Edges.EdgeProducer.ScanProfileKeys"/>): drop 2 of .6 (02d1115) and later, which carry the
+        /// (<see cref="global::Truedat.Edges.EdgeProducer.ScanProfileKeys"/>): drop 2 of .6 and later, which carry the
         /// profile-merge fix. The drop-1 .6 and every .5 refuse the merge ("different data type") when handed those keys, so they
         /// get the full 2-arg call. Each accepted drop adds its MD5 here beside its KnownExtractors row.</summary>
         static readonly HashSet<string> ScanProfileCapableMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -14189,8 +14118,8 @@ namespace Truedat
             => ScanProfileCapableMd5s.Contains(_extractorMd5ByPath.GetOrAdd(exePath, p => ExtractorMd5(p) ?? ""));
 
         /// <summary>The extractor builds (by MD5) that keep the whole decoded track in RAM and replay it to their later passes instead of
-        /// decoding four times (.7, 6f669a9) — the ones truedat hands <c>x7.spoolMaxBytes</c>. Every earlier build ignores the key (executed
-        /// on .5 and .6, worker mails 048/049), so this set says which builds READ it, not which would break.</summary>
+        /// decoding four times (.7 and later) — the ones truedat hands <c>x7.spoolMaxBytes</c>. Every earlier build ignores the key,
+        /// so this set says which builds READ it, not which would break.</summary>
         static readonly HashSet<string> SpoolCapableMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "0fb6f804f8f53dad65c4c963e6447e47",   // .7 (220d877)
@@ -14339,7 +14268,7 @@ namespace Truedat
         }
 
         /// <summary>The extractor build as a short producer version for the store's run rows: the known build name
-        /// (<c>output-x64.5</c>) when the MD5 is in the table, else <c>md5:&lt;12 hex&gt;</c>, else <c>unknown</c>. S2 C3.</summary>
+        /// (<c>output-x64.5</c>) when the MD5 is in the table, else <c>md5:&lt;12 hex&gt;</c>, else <c>unknown</c>.</summary>
         internal static string ExtractorBuildId(string exePath)
         {
             try
@@ -14351,26 +14280,26 @@ namespace Truedat
             catch { return "unknown"; }
         }
 
-        /// <summary>S2 C3: after the catalog is saved, write what this run analysed into the store (when one is in
+        /// <summary>After the catalog is saved, write what this run analyzed into the store (when one is in
         /// force). A store failure is reported and counted, never thrown — it cannot cost a catalog entry.</summary>
-        /// <summary>S2 C7: where the companion file goes for this run (beside the catalog the store was resolved against); null
+        /// <summary>Where the companion file goes for this run (beside the catalog the store was resolved against); null
         /// when no store is in force.</summary>
         static string? _edgesCompanionPath;
 
         /// <summary>True when --store / --edges came from truedat.config.json rather than the command line (the config keys
-        /// `store` and `edges`, operator 2026-10-12). A file-set default must never make a plain command refuse, so these soften
+        /// `store` and `edges`). A file-set default must never make a plain command refuse, so these soften
         /// two gates: a read verb on an instance whose store does not exist yet answers from the catalog, and a per-file mode
         /// without --moods skips the edges with a warning instead of refusing.</summary>
         internal static bool _storeFromConfig, _edgesFromConfig;
 
         /// <summary>Self-test seam for <see cref="RunEdgesExport"/>: runs after the companion is on disk and before the record
         /// is written, so a test can commit to the same store in between and prove the record carries the generation the
-        /// FILE was stamped with, not a later read (keeper review of 9706c5b, P2 edge). Null in production.</summary>
+        /// FILE was stamped with, not a later read. Null in production.</summary>
         internal static Action? AfterEdgesCompanionWritten;
 
         /// <summary>--purge &lt;capture&gt; [--dry-run]: the ONE way a capture's stored rows leave the store. Capture is sticky —
         /// turning a feature off stops the writing and removes nothing — so this verb exists for the store that already holds what an
-        /// earlier build captured (operator 2026-12-13). It names what it removes; --dry-run changes nothing; a real purge copies the
+        /// earlier build captured. It names what it removes; --dry-run changes nothing; a real purge copies the
         /// store beside itself first, as a migration does, and compacts afterwards so the space comes back. The capture's own
         /// bookkeeping goes with it (PurgeCommand). --edge-arrays-drop is the published name of one capture's discard and keeps its
         /// own verb in the record. Writes the verb's store-result.json like every store verb.</summary>
@@ -14481,7 +14410,7 @@ namespace Truedat
             catch (Exception ex) { global::Truedat.Store.StoreLog.Debug($"free-space check skipped: {ex.Message}"); }
         }
 
-        /// <summary>--edges-export: the companion alone, from the store, plus the verb's store-result.json (store-v3 T11) —
+        /// <summary>--edges-export: the companion alone, from the store, plus the verb's store-result.json —
         /// export.performed with catalog/sidecar null; an upgraded hub pairs the file with its catalog by origin.generation
         /// or labels it behind. The record's generation is the one the file carries: both come out of the single read
         /// snapshot <see cref="WriteEdgesCompanion"/> takes, never a second read of the store.</summary>
@@ -14506,7 +14435,7 @@ namespace Truedat
             return ok ? 0 : (storePath == null || target == null ? Failure.RefusedExit : Failure.ExitFor(Failure.Kind.StoreUnusable));
         }
 
-        /// <summary>S2 C7: write mbxedges.v1.json from the store to <paramref name="target"/> (the explicit --edges-export path,
+        /// <summary>Write mbxedges.v1.json from the store to <paramref name="target"/> (the explicit --edges-export path,
         /// else beside the catalog). <paramref name="generation"/> / <paramref name="schema"/> are what the file was stamped
         /// with, read in the SAME snapshot as its rows. Returns false (and says why) when there is no store or no target;
         /// never throws into a scan.</summary>
@@ -14519,10 +14448,10 @@ namespace Truedat
             {
                 var now = DateTime.UtcNow.ToString("o");
                 using var os = global::Truedat.Store.OpenStore.Open(storePath, create: false, VersionInfo.Display, now);
-                // hub:H02: stamp the selected edge version FIRST, in its own write transaction, from the same value the companion is
+                // Stamp the selected edge version FIRST, in its own write transaction, from the same value the companion is
                 // built with below — never inside the read snapshot that follows.
                 global::Truedat.Edges.EdgeStore.StampSelectedVersion(os.Dal, settings.ProducerVersion);
-                // ONE read snapshot for the generation and the rows (keeper review of 9706c5b): a commit between them would
+                // ONE read snapshot for the generation and the rows: a commit between them would
                 // stamp the file with N while the rows — or the record — describe N+1.
                 using var snapshot = os.Db.BeginRead();
                 generation = os.Dal.Generation();
@@ -14543,7 +14472,7 @@ namespace Truedat
 
         /// <summary>--refresh with a store and edges in force: read which tracks the store lists as lacking edge rows at the current
         /// producer version, so the scan's own cache gate (<see cref="HasCurrentEntry"/>) treats them as stale and its workers
-        /// re-analyse them; the store hand-off then writes their edges (operator 2026-10-12: the backfill is the scan — same workers,
+        /// re-analyse them; the store hand-off then writes their edges (the backfill is the scan — same workers,
         /// same progress, same saves — not a second pipeline). A recorded failed fold is left out unless --retry-errors.</summary>
         /// <param name="oneFile">--analyze-file: the store is asked about this file's audio alone, when a cache tier needs it.</param>
         static void LoadEdgesStale(bool retryErrors, bool oneFile = false)
@@ -14552,7 +14481,7 @@ namespace Truedat
             _edgesStaleOne = null;
             _edgesHeld = null;
             int older = 0;
-            // Keeper 083/084, TDA 062/063 (N1): with no store yet, --refresh used to fall silent here and the scan reported "0 edge rows
+            // With no store yet, a --refresh that asks for edges must say so, or the scan reports "0 edge rows
             // written", exit 0, with no hint. Noted only for refresh + a store path + edges + no store file — never for the other
             // reasons this returns early (no refresh, no store, no edges), which are not asking for edges at all. Printed once the
             // catalog is loaded (ReportEdgesRefreshPrerequisites), because the remedy names that catalog.
@@ -14608,27 +14537,27 @@ namespace Truedat
             return any && total > 0 ? TimeSpan.FromSeconds(total) : (TimeSpan?)null;
         }
 
-        /// <summary>S2 C4: what <c>--edges</c> needs before a scan starts, checked once the extractor is resolved, in every scan
-        /// mode. Returns a plain refusal (the caller exits 1) or null; prints the enabled line. Also stamps the run rows'
-        /// extractor build for the per-file modes, which only the library scan did before.</summary>
-        /// <summary>T11: EVERY scan-mode refusal after the store is resolved goes through here (TDA on keeper 007): the scan's record begins
+        /// <summary>What <c>--edges</c> needs before a scan starts, checked once the extractor is resolved, in every scan
+        /// mode. Returns a plain refusal or null; prints the enabled line. Also stamps the run rows'
+        /// extractor build.</summary>
+        /// <summary>EVERY scan-mode refusal after the store is resolved goes through here: the scan's record begins
         /// if it has not (so the previous verb's record is never left standing), the sentence becomes the record's failed outcome, stderr
         /// gets it, and the exit code is returned for the caller to set — never 0 for a refusal. Pure apart from the record/stderr, so the
         /// self-test can drive it with a fixture store.</summary>
         /// <summary>
-        /// store-v3 T06 Step 0 (ISSUES I05). The nine catalog-changing verbs rewrite <c>mbxmoods.json</c> and never the store, so
-        /// with a store in force the two authorities would silently disagree — and a later store-authoritative scan would undo
-        /// the verb. Until each verb writes the store (T06a-i) it refuses: a sentence naming the store and what to do, exit 1, a
+        /// A verb that rewrites <c>mbxmoods.json</c> and cannot write the store refuses with a store in force: the two authorities
+        /// would silently disagree, and a later store-authoritative scan would undo the verb. It leaves a sentence naming the store
+        /// and what to do, the refusal exit code, a
         /// failed <c>store-result.json</c> beside the store, and nothing else written (the store is never opened, so a store that
         /// does not exist yet is not created). "In force" is the run's RESOLVED store path — the predicate every other store path
         /// uses: <c>--store</c> or config <c>store</c>, or a store file already at the default location (adopted), with
         /// <c>--no-store</c> winning. A verb never MAKES a store — only a scan's entry does (EnsureDefaultStore) — so with no
-        /// store file and nothing asking for one the verb runs as before (TDA 103 / keeper 118). <paramref name="hubVerb"/> is
+        /// store file and nothing asking for one the verb runs on the catalog alone. <paramref name="hubVerb"/> is
         /// the record's verb spelling the hub reads.
         /// </summary>
         /// <summary>
-        /// store-v3 T06: the ONE write path for a catalog-changing verb with a store in force. The verb's own logic runs unchanged:
-        /// (1) the store-authoritative precondition (T18i) — a store and catalog that disagree refuse, as a scan does; (2) the files are
+        /// The ONE write path for a catalog-changing verb with a store in force. The verb's own logic runs unchanged:
+        /// (1) the store-authoritative precondition — a store and catalog that disagree refuse, as a scan does; (2) the files are
         /// published from the store, so the verb reads the store's state; (3) the verb runs exactly as without a store (its backup, its
         /// side outputs, its exit code); (4) its result is read back and the DIFFERENCE is written to the store in ONE transaction —
         /// removed paths retired, added or changed entries written EXACTLY (a clear is a clear), under one shared import run whose source
@@ -14647,9 +14576,9 @@ namespace Truedat
         }
 
         /// <summary>Whether two entries at one path are PROVABLY different content: both carry a hash and the hash or its kind disagrees.
-        /// An entry without a hash is unknown content, not different content, and the plan's null rule governs the unknown case — a supply
-        /// is dropped only on proof, never on absence. Gating on <see cref="SameContentIdentity"/> instead made every hashless entry fail
-        /// its own identity test, so a merge cleared the store-only fields of each one, the entries it never touched included.</summary>
+        /// An entry without a hash is unknown content, not different content — a supply
+        /// is dropped only on proof, never on absence. Gating on <see cref="SameContentIdentity"/> instead would make every hashless entry
+        /// fail its own identity test, and a merge would clear the store-only fields of each one, the entries it never touched included.</summary>
         internal static bool ContentDiffersProvably(TrackEntry a, TrackEntry b, string path)
             => !string.IsNullOrEmpty(a.AudioStreamSha256) && !string.IsNullOrEmpty(b.AudioStreamSha256)
                && !SameContentIdentity(a, b, path);
@@ -14675,7 +14604,7 @@ namespace Truedat
             IReadOnlyDictionary<string, string>? remapSources = null)
         {
             var store = _storePath!;
-            SettleWorkForStoreVerb(catalogPath, store);   // item B: every record writer carries workFolder
+            SettleWorkForStoreVerb(catalogPath, store);   // every record writer carries workFolder
             var rec = global::Truedat.Store.StoreResult.Begin(hubVerb);
             rec.Store = new global::Truedat.Store.StoreResultStore { Path = Path.GetFullPath(store), TruedatVersion = VersionInfo.Display };
             int Fail(string sentence, int exit)
@@ -14686,7 +14615,7 @@ namespace Truedat
             }
 
             // Maintenance writes the primary library. Refuse an explicitly exported mirror/endpoint before opening or publishing:
-            // the previous late role collision left the store intact but had already replaced that export with the primary catalog.
+            // a refusal any later leaves the store intact but has already replaced that export with the primary catalog.
             if (global::Truedat.Store.CatalogOrigin.TryRead(catalogPath, out var origin)
                 && (origin.RootRole == "mirror" || origin.RootRole == "endpoint"))
                 return Fail($"Error: {flag} writes the primary library, but {catalogPath} is an export of the {origin.RootRole} root {origin.RootPath}; nothing was changed.", Failure.RefusedExit);
@@ -14717,7 +14646,7 @@ namespace Truedat
             // (4) its result -> the store, one transaction
             var after = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
             // A merge's result is another library's entries: a copy fact its winning entry does not carry is UNOBSERVED (the import's
-            // own rule), never the verb's "every field is exact" (codex 2026-10-24: a winning catalog that omitted smfm wrote NULL over it).
+            // own rule), never the verb's "every field is exact" (a winning catalog that omits smfm would write NULL over it).
             // A result that is not there or cannot be read says nothing about which tracks the verb removed: nothing of it is written,
             // and the files are published again from the store below.
             string? storeError = null; Exception? storeCause = null;
@@ -14735,23 +14664,23 @@ namespace Truedat
             var removed = before.Keys.Where(k => !after.ContainsKey(k)).ToList();
             var changed = new Dictionary<string, TrackEntry>(PathComparer.Instance);
             // A verb that RENAMED the path (--remap of a sub-folder, a --fixup reconciliation) leaves no `before` row under the new
-            // key; the content hash survives a rename, so the stored row is found by it (EV3 pre-tag review, H1).
+            // key; the content hash survives a rename, so the stored row is found by it.
             var beforeBySha = new Dictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in before) if (!string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) beforeBySha[kv.Value.AudioStreamSha256!] = kv.Value;
-            // codex 2026-10-23 F3: a --merge-moods source that is a STORE carries the fields the catalog writer cuts; a track new to this
+            // A --merge-moods source that is a STORE carries the fields the catalog writer cuts; a track new to this
             // store has no `before` row, so the source store's own entry supplies them — by path, then by content hash.
-            // A merge that FAILED wrote no catalog and supplies nothing — its half-read source entries are dropped (codex 2026-10-24: they were
-            // kept, and the cut-field comparison below then applied an unfinished merge's histogram over the destination's).
+            // A merge that FAILED wrote no catalog and supplies nothing — its half-read source entries are dropped (kept, the
+            // cut-field comparison below would apply an unfinished merge's histogram over the destination's).
             var mergeSource = verbExit == 0 ? _mergeStoreSourceEntries : null; _mergeStoreSourceEntries = null;
             var edgeSources = merge && verbExit == 0 ? _mergeStoreSources : null; _mergeStoreSources = null;
             var mergeHeld = verbExit == 0 ? _mergeHeld : null; _mergeHeld = null;
             var mergeBySha = new Dictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
             if (mergeSource != null) foreach (var kv in mergeSource) if (!string.IsNullOrEmpty(kv.Value.AudioStreamSha256)) mergeBySha[kv.Value.AudioStreamSha256!] = kv.Value;
-            // codex rescan 2026-10-23 R2/R3. The published file lacks the policy-cut fields, so the verb's result never carries them and
+            // The published file lacks the policy-cut fields, so the verb's result never carries them and
             // something must supply them. A plain verb cannot change a track's content, so the destination's own row stands (by key, or
             // by sha after a rename). A MERGE can put DIFFERENT content at a path, so there the supply is bound to the winner's content
             // identity (sha + hash kind): the merge source's entry first (its non-null values), the destination's row behind it, and
-            // neither across identities — a path match alone attached an earlier store's histogram to a later catalog's content.
+            // neither across identities — a path match alone would attach an earlier store's histogram to a later catalog's content.
             foreach (var kv in remapSources == null && storeError == null ? after : Enumerable.Empty<KeyValuePair<string, TrackEntry>>())
             {
                 before.TryGetValue(kv.Key, out var b0);
@@ -14777,15 +14706,15 @@ namespace Truedat
                 var entry = src != null || own != null ? global::Truedat.Store.TrackEntryMapper.WithPolicyCutFrom(kv.Value, src, own) : kv.Value;
                 // A merge's winning entry is another library's catalog entry: a content measurement it does NOT carry — absent, null, or a
                 // default the parser invented for a missing key — is unobserved, and the exact-arrival write below would otherwise clear it
-                // (labs 2026-10-24 defect 1; codex: bpm 0 / key "" for an omitted field). Plain verbs keep NULL = clear.
+                // (bpm 0 / key "" for an omitted field). Plain verbs keep NULL = clear.
                 if (merge) entry = global::Truedat.Store.TrackEntryMapper.WithContentWhereUnobservedFrom(entry, contentObserved, src, own);
                 // The catalog bytes cannot show a value a merge's source carries where the store holds none, when it is the 0 or the
                 // empty text the store's own entry shows there. It is a change all the same.
                 bool newlyHeld = merge && verbExit == 0 && b0 != null && global::Truedat.Store.TrackEntryMapper.CarriesWhereNotHeld(contentObserved, observedByFile, b0);
-                // R3: the catalog bytes cannot show a policy-cut difference; the supplied fields are compared on their own.
+                // The catalog bytes cannot show a policy-cut difference; the supplied fields are compared on their own.
                 if (!publicChanged && !newlyHeld && b0 != null && global::Truedat.Store.TrackEntryMapper.ExcludedContentEqual(b0, entry)) continue;
                 // Every copy column the published file carries is observed (the verb's result is exact); the policy-cut ones it never
-                // saw are not — marked observed, a trackId arriving as the type's 0 replaced a stored NULL (execution review D5).
+                // saw are not — marked observed, a trackId arriving as the type's 0 would replace a stored NULL.
                 // A merge's observed set is what its winning entry carries.
                 entry.CopyObserved = merge ? (observedByFile ?? global::Truedat.Store.TrackEntryMapper.VerbCopyObserved) : global::Truedat.Store.TrackEntryMapper.VerbCopyObserved;
                 changed[kv.Key] = entry;
@@ -14808,7 +14737,7 @@ namespace Truedat
                         // each time it is tried.
                         os.Machine.RefuseUnlessHome(os.Dal, _storeMachineAdopt);
                         // A remap can delete stored copy rows (a destination path the store already holds, retired or not) that the
-                        // catalog zip never held, so the store is copied beside itself first (B5 recheck B1, 2026-10-25).
+                        // catalog zip never held, so the store is copied beside itself first.
                         string remapBackup = global::Truedat.Store.SchemaMigrator.BackupBeside(os.Db, "remap");
                         global::Truedat.Store.StoreLog.Info($"store backed up before the remap: {remapBackup}");
                         using var tx = os.Db.BeginTransaction();
@@ -14882,7 +14811,7 @@ namespace Truedat
         }
 
         /// <summary>The store's entry name inside a snapshot archive, named once so the refusal below and the archive
-        /// writer cannot drift (store-v3 T09).</summary>
+        /// writer cannot drift.</summary>
         static readonly string StoreTransferEntryName = global::Truedat.Store.StoreTransfer.StoreEntryName;
 
         internal static bool RefuseCatalogVerbWithStore(string? storePath, string flag, string hubVerb)
@@ -14898,7 +14827,7 @@ namespace Truedat
                     + "run --store-import on it — that seeds or extends the store, it does not restore the store, and it never removes store "
                     + "entries the archive lacks.";
             else
-                instead = "This verb cannot apply its change to the store yet. To change the catalog alone, run it again with --no-store "
+                instead = "This verb cannot apply its change to the store. To change the catalog alone, run it again with --no-store "
                     + "(the store then no longer matches the catalog), or turn the store off in the config.";
             var sentence = $"Error: {flag} changes mbxmoods.json only, and a store is in force for this run ({full}); the store would "
                 + $"not receive the change and the two would disagree, so nothing was written. {instead}";
@@ -14910,7 +14839,7 @@ namespace Truedat
             return true;
         }
 
-        /// <summary>The run record for a scan with no store in force (operator ruling 2026-11-21: the record is written for every
+        /// <summary>The run record for a scan with no store in force (the record is written for every
         /// run): kept where the store would be, with its store block null. Nothing when a store is in force — its own record is
         /// already pending — and nothing without a catalog target.</summary>
         static void BeginScanRecordWithoutStore(string? catalogPath)
@@ -14929,12 +14858,12 @@ namespace Truedat
 
         static string? EdgesPreflight(string essentiaExe, bool hasCatalogTarget = true)
         {
-            // store-v3 T11: this is the one hook every scan mode passes once a store is in force — the scan's provisional
+            // This is the one hook every scan mode passes once a store is in force — the scan's provisional
             // store-result.json begins here, so a refusal before the first flush still leaves a record at the boundary.
             global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
             global::Truedat.Store.ScanSink.EdgeProducerVersion = _edgeSettings.ProducerVersion;   // a lost spill's failed run is recorded under the scan's version
             // The exe hash (~20 MB read) only when something consumes it: the store's run rows or the --edges build gate. The
-            // autoscan plugin's frequent per-file calls run without either (review M9).
+            // autoscan plugin's frequent per-file calls run without either.
             if (_storePath != null || _stageOpts.Edges) global::Truedat.Store.ScanSink.ExtractorBuild = ExtractorBuildId(essentiaExe);
             if (!_stageOpts.Edges) return null;
             // From the config file, edges are a standing preference, not an order: where the command line would refuse, skip them.
@@ -14949,7 +14878,7 @@ namespace Truedat
             if (_storePath == null)
                 return "Error: --edges writes the edge rows to the store and nowhere else — add --store (bare --store = the default location).";
             if (!hasCatalogTarget)
-                return "Error: --edges in --analyze-file / --file-list needs --moods <mbxmoods.json>: the store is written after the catalog entry, and without a catalog target nothing is recorded (measured: the run completes and writes no edge row).";
+                return "Error: --edges in --analyze-file / --file-list needs --moods <mbxmoods.json>: the store is written after the catalog entry, and without a catalog target nothing is recorded.";
             var build = global::Truedat.Store.ScanSink.ExtractorBuild;
             var required = global::Truedat.Edges.EdgeProducer.SupportedBuildsText;
             if (_edgesFromConfig && !global::Truedat.Edges.EdgeProducer.SupportsFrames(build))
@@ -14962,7 +14891,7 @@ namespace Truedat
                 return $"Error: --edges needs extractor build {required} (binary frames via --frames-bin); the resolved extractor is {build} ({essentiaExe}). Update essentia_streaming_extractor_music.exe from truedat-deps.";
             var ffmpeg = _ffmpegPath.Value;
             // The producer version already carries the settings (edges@v3;e30;p10 = 30 s per edge, series at 10/s), so spelling
-            // them out beside it said the same thing twice; the frames file's directory is a temp path nobody acts on.
+            // them out beside it would say the same thing twice; the frames file's directory is a temp path nobody acts on.
             Console.WriteLine($"  Edges:      enabled ({_edgeSettings.ProducerVersion})");
             if (ffmpeg == null) Console.WriteLine("  WARNING:    ffmpeg.exe not found — edge rms (crest, transition) will be null and silence falls back to the EBU series");
             return null;
@@ -14989,15 +14918,15 @@ namespace Truedat
                 try { global::Truedat.Store.DurationStore.WriteLibrary(_storePath, _scanLibraryLengths); }
                 catch (Exception ex) { global::Truedat.Store.StoreLog.Warn($"the library's lengths were not written to the store: {ex.Message}"); }
             }
-            // T18: the publication that follows writes the companion with the catalog and sidecar, so the store step does not write it too.
+            // The publication that follows writes the companion with the catalog and sidecar, so the store step does not write it too.
             FinishScanStore(_storePath, r, global::Truedat.Store.ScanSink.Total, _stageOpts.Edges, null, _edgeSettings, _scanStartedUtc);
             return r;
         }
 
-        // ---- T18 checkpoint outcome (keeper 131/132, TDA 119/120): durable only when BOTH halves succeed --------------------------------
+        // ---- checkpoint outcome: durable only when BOTH halves succeed --------------------------------
 
         /// <summary>The catalog half of a checkpoint: null when saved, else a failed outcome (stage <c>catalog</c>) carrying the exception
-        /// and, for disk full, the volume and its free space (TDA 120). <c>SaveResults</c> writes a temp file and swaps it in atomically,
+        /// and, for disk full, the volume and its free space. <c>SaveResults</c> writes a temp file and swaps it in atomically,
         /// so a failure leaves the previous catalog intact — a retry cannot leave a partial or duplicated catalog behind.</summary>
         internal static CheckpointOutcome? TrySaveCheckpointCatalog(string moodsPath, ConcurrentDictionary<string, TrackEntry> tracks)
         {
@@ -15014,9 +14943,9 @@ namespace Truedat
             $"  [Checkpoint saved in {duration.TotalSeconds:F1}s · {FormatTimeSpan(elapsed)} elapsed]";
 
         /// <summary>
-        /// T18a-d: the STORE-AUTHORITATIVE checkpoint — commit the store (the durable step), then publish the catalog + sidecar + companion
+        /// The STORE-AUTHORITATIVE checkpoint — commit the store (the durable step), then publish the catalog + sidecar + companion
         /// derived from it. A failed commit is a failed checkpoint (stage <c>store</c>). A failed PUBLICATION is not: the store holds the
-        /// work, the files are behind it (accepted, T07) and the next publication repairs them — it is logged with its cause and noted in
+        /// work, the files are behind it (accepted) and the next publication repairs them — it is logged with its cause and noted in
         /// the scan's record, and the checkpoint is durable.
         /// </summary>
         internal static CheckpointOutcome? AuthoritativeCheckpoint(string catalogPath, IEnumerable<string> keys)
@@ -15029,8 +14958,8 @@ namespace Truedat
 
         /// <summary>Before the final writes release a stop that joined them (ScanStop.EndFinal seals the record first): what the end
         /// already knows is noted so the seal says FAILED with the real cause — a persistent checkpoint failure (the failed stage was
-        /// skipped, its work is not on disk) or a failed final write — instead of "interrupted; the final writes saved it" (codex
-        /// Cli.Persistent). The normal path re-notes the same facts in full a few lines later; a later note replaces this one.</summary>
+        /// skipped, its work is not on disk) or a failed final write — instead of "interrupted; the final writes saved it".
+        /// The normal path re-notes the same facts in full a few lines later; a later note replaces this one.</summary>
         static void NoteFinalOutcomeForStop(CheckpointOutcome? checkpointFailure, FinalWrites w)
         {
             if (checkpointFailure != null)
@@ -15040,7 +14969,7 @@ namespace Truedat
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, failure);
         }
 
-        /// <summary>codex rescan R7: the stop's own final write of the scan record — the committed store facts, the LAST publication, the
+        /// <summary>The stop's own final write of the scan record — the committed store facts, the LAST publication, the
         /// exit code the stop knows — before the process ends past Main's finally. The scan's statics are read here, so ScanStop stays
         /// a plain session.</summary>
         static void SealStoppedScan(int? exitCode, string reason)
@@ -15067,7 +14996,7 @@ namespace Truedat
             "Fix the write error and run truedat --store-info with the same --store and --moods paths. "
             + "If the files are behind, scan again. If the catalog and store disagree, decide which to keep first.";
 
-        /// <summary>T18a-d: publish the triple derived from the store (the --store-export publisher) and note it in the scan's record.</summary>
+        /// <summary>Publish the triple derived from the store (the --store-export publisher) and note it in the scan's record.</summary>
         internal static bool PublishFromStore(string catalogPath, bool checkpoint)
         {
             if (_storePath == null) return false;
@@ -15092,13 +15021,13 @@ namespace Truedat
             return true;
         }
 
-        /// <summary>Operator 2026-10-22: routine maintenance at the end of every scan, after the final publication — a plain VACUUM in WAL
+        /// <summary>Routine maintenance at the end of every scan, after the final publication — a plain VACUUM in WAL
         /// mode, every scan (see VacuumCommand.Compact for why there is no free-page gate). Printed only when the file shrank; a failure
         /// is a warning, never a failed scan (the store's contents are already committed and published).</summary>
         /// <summary>--audit: where a run's memory goes, one line per phase. The working set and its peak are what the scan summary's
         /// "Peak mem" reports. The managed heap is GC.GetTotalMemory(false): what the collector counts as allocated, which can still
         /// include garbage it has not collected; the working set above it is native memory, mapped files and pages the collector keeps.
-        /// So the lines place a peak in a phase; they do not by themselves say how much of it is garbage (GO review, 2026-12-07).
+        /// So the lines place a peak in a phase; they do not by themselves say how much of it is garbage.
         /// No collection is forced: that would change what is measured.</summary>
         internal static void AuditMemory(string phase)
         {
@@ -15191,7 +15120,7 @@ namespace Truedat
             catch (Exception ex) { LogNote($"  NOTE: fingerprints not repacked ({ex.Message}); the next scan retries"); }
         }
 
-        /// <summary>Operator 2026-12-11: "i need size per run metrics". Measured after compaction, so the bytes are the history's real
+        /// <summary>The run history's size. Measured after compaction, so the bytes are the history's real
         /// pages and not pages a removal emptied.</summary>
         static void ReportRunHistory(string storePath, long removed)
         {
@@ -15221,13 +15150,13 @@ namespace Truedat
         static string[] _argsFromConfig = new string[0];
 
         /// <summary>The end-of-scan "Command:" lines: exactly what was typed, then what truedat.config.json added. A long scan's
-        /// banner sits hours of progress lines above the summary an operator actually reads, so "was that a clean scan or a
-        /// --refresh?" had no answer at the end (2026-10-19: two 14-hour logs). Arguments with spaces are quoted so the line can be
+        /// banner sits hours of progress lines above the summary an operator actually reads, so the summary itself says whether
+        /// it was a plain scan or a --refresh. Arguments with spaces are quoted so the line can be
         /// run again as it stands.</summary>
         internal static List<string> CommandSummaryLines(string[] typed, string[] fromConfig)
         {
             // Windows quoting (PathHelper.QuoteArg): a trailing backslash is doubled and an embedded quote escaped, so the line parses
-            // back to the same arguments (codex review 2026-10-20 #12: `"C:\My Music\" --refresh` came back as one argument).
+            // back to the same arguments (unescaped, `"C:\My Music\" --refresh` comes back as one argument).
             static string Q(string a) => a.Length == 0 || a.IndexOfAny(new[] { ' ', '\t', '"' }) >= 0 ? PathHelper.QuoteArg(a) : a;
             var exe = typed.Length > 0 ? Path.GetFileName(typed[0]) : "truedat.exe";
             var lines = new List<string> { "Command:    " + exe + (typed.Length > 1 ? " " + string.Join(" ", typed.Skip(1).Select(Q)) : "") };
@@ -15244,8 +15173,8 @@ namespace Truedat
         internal static string BuildSummaryLine(string version, string? extractorBuild) =>
             "Build:      truedat " + version + ", extractor " + (extractorBuild ?? "NOT FOUND");
 
-        /// <summary>Where the end-of-scan summary is saved (operator 2026-10-23: "I keep having to copy the text, open notepad, save it
-        /// as this file"): <c>mbxmoods-scan-&lt;start date&gt;-&lt;n&gt;.txt</c> beside the catalog, n = the scan's number that day, from the names
+        /// <summary>Where the end-of-scan summary is saved:
+        /// <c>mbxmoods-scan-&lt;start date&gt;-&lt;n&gt;.txt</c> beside the catalog, n = the scan's number that day, from the names
         /// already there. mbxmoods-* so the Reports line and every existing cleanup glob cover it. The config key <c>scan-summary</c>
         /// (default true) turns it off.</summary>
         internal static string ScanSummaryFileName(IEnumerable<string> existingNames, DateTime start)
@@ -15261,7 +15190,7 @@ namespace Truedat
             return $"{prefix}{max + 1}.txt";
         }
 
-        /// <summary>The summary row a source sample rate lands in (operator 2026-11-06: "add the per-rate split to the summary").
+        /// <summary>The summary row a source sample rate lands in.
         /// Above 44.1 kHz the row also says whether the extractor got a 44.1 kHz copy (resampled) or the original (raw — no
         /// ffmpeg, a failed conversion, or more than two channels), because that is the comparison the split exists for.</summary>
         internal static string RateBucket(int sampleRate, bool resampled)
@@ -15278,8 +15207,8 @@ namespace Truedat
             return label + (resampled ? ", resampled" : ", raw");
         }
 
-        /// <summary>The conversions' total cost, under the "Resampled:" line (operator 2026-11-06: "do you summarize the cost of the
-        /// resampling"). Every ffmpeg run counts — a failed one still cost its track that time. Null when none ran.</summary>
+        /// <summary>The conversions' total cost, under the "Resampled:" line.
+        /// Every ffmpeg run counts — a failed one still cost its track that time. Null when none ran.</summary>
         /// <summary>The store's edge gap split by whether a --refresh of the scanned library can reach it: a refresh walks the
         /// library, so a gap in catalog entries outside it would be recommended forever. Per CONTENT, like the store counts it: a hash is in the
         /// library when any catalog path holding it is, so a duplicate outside does not move it out. A hash the store lacks but the
@@ -15314,8 +15243,8 @@ namespace Truedat
             return $"              cost: {FormatTimeSpan(TimeSpan.FromSeconds(totalSecs))} of worker time, {totalSecs / runs:F2} s a conversion ({runs:N0} run{(runs == 1 ? "" : "s")})";
         }
 
-        /// <summary>Did converting first speed the hi-res analyses up or slow them down, and by how much (operator 2026-11-06: "an
-        /// easy way to normalize and measure ... its just bits"). The original never reaches the extractor, so its cost is an
+        /// <summary>Did converting first speed the hi-res analyses up or slow them down, and by how much.
+        /// The original never reaches the extractor, so its cost is an
         /// ESTIMATE: the measured extractor CPU on the 44.1 kHz copy scaled by the sample ratio (the extractor decodes to float,
         /// so its work follows samples, not file bytes — a FLAC's size is its compression and the copy is a 32-bit WAV). The net
         /// charges the conversion against it. Linear in samples is conservative where the extractor's own resampler is the
@@ -15367,8 +15296,8 @@ namespace Truedat
             return lines;
         }
 
-        /// <summary>The end-of-scan "Workers:" line — the count every run, with where it came from. It rode the "+ config:" line only
-        /// when the config set it, so a default run's summary named no count at all (operator 2026-10-23: "i thought we did").</summary>
+        /// <summary>The end-of-scan "Workers:" line — the count every run, with where it came from. Its own line, because the
+        /// "+ config:" line appears only when the config sets something.</summary>
         internal static string WorkersSummaryLine(int parallelism, string[] typed, string[] fromConfig)
         {
             string? Named(string[] a, int from)   // typed args carry the exe at 0; the config's injected args do not
@@ -15425,8 +15354,8 @@ namespace Truedat
         }
 
         /// <summary>The store half: null when no store is in force or the flush committed, else a failed outcome (stage <c>store</c>)
-        /// with the flush's exception. A failed checkpoint flush rolls its transaction back and re-queues its batch (ScanSink, TDA review
-        /// of 368374a), and entries are written by path, so a retry writes the same rows once — never a partial or duplicate commit.</summary>
+        /// with the flush's exception. A failed checkpoint flush rolls its transaction back and re-queues its batch,
+        /// and entries are written by path, so a retry writes the same rows once — never a partial or duplicate commit.</summary>
         internal static CheckpointOutcome? CheckpointStoreOutcome(global::Truedat.Store.ScanSinkReport? r)
         {
             if (r == null || r.Ok) return null;
@@ -15435,9 +15364,9 @@ namespace Truedat
                 (CheckpointCause.IsDiskFull(r.ErrorException) ? "; DISK FULL: " + (CheckpointCause.VolumeNote(_storePath) ?? "volume unreadable") : ""));
         }
 
-        /// <summary>Keeper 132: a persistently failed operation is not attempted again at the end of the scan; the OTHER half still
+        /// <summary>A persistently failed operation is not attempted again at the end of the scan; the OTHER half still
         /// writes. An unknown stage (<c>checkpoint</c>: an exception outside both halves) skips both — repeating an unidentified
-        /// failure is the blind retry the operator ruled out.</summary>
+        /// failure is a blind retry.</summary>
         internal static bool FinalStageAllowed(CheckpointOutcome? failure, string stage)
         {
             if (failure == null) return true;
@@ -15450,7 +15379,7 @@ namespace Truedat
         }
 
         /// <summary>
-        /// Keeper 139 / TDA 128-129: the paths whose CURRENT entry the catalog file on disk does not hold — absent there, or serialising
+        /// The paths whose CURRENT entry the catalog file on disk does not hold — absent there, or serializing
         /// to different bytes. Exact by construction: when the final catalog write did not land, the file on disk IS the last catalog
         /// that was actually written (a checkpoint's catalog half, or the catalog as the scan found it), so this needs no counter read
         /// before a save (a worker completing between the count and the snapshot is in the file) and no assumption that entries are
@@ -15485,7 +15414,7 @@ namespace Truedat
             }
         }
 
-        /// <summary>What the scan's END actually did with each half (keeper 134 / TDA 122: survivor facts come from these, never from the
+        /// <summary>What the scan's END actually did with each half (survivor facts come from these, never from the
         /// stage that failed first).</summary>
         internal enum FinalWrite { NotAttempted, Written, Failed, Skipped }
 
@@ -15497,13 +15426,13 @@ namespace Truedat
             /// (<see cref="LastSaveSentence"/>); null for every other failure.</summary>
             internal string? CatalogSentence;
             /// <summary>The store half's cause as it was thrown, beside its described text: a full disk has its own
-            /// ending, and deciding that from prose would be guesswork (operator's ruling, 2026-12-15).</summary>
+            /// ending, and deciding that from prose would be guesswork.</summary>
             internal Exception? StoreException;
-            /// <summary>T18: entries a failed final store flush did not write (exact; they existed only in memory).</summary>
+            /// <summary>Entries a failed final store flush did not write (exact; they existed only in memory).</summary>
             internal int StoreLost;
         }
 
-        /// <summary>The scan's final writes. A persistently failed stage is SKIPPED (keeper 132: not attempted again without a change of
+        /// <summary>The scan's final writes. A persistently failed stage is SKIPPED (not attempted again without a change of
         /// cause); the other half runs once. With no checkpoint failure, a final catalog save that fails because the file is held open
         /// or may not be written is recorded, so the run ends with one sentence and exit 5 and the rest of its end-of-scan work is
         /// done; any other error from it still propagates. After a checkpoint failure, every throwing final catalog save is recorded.
@@ -15542,7 +15471,7 @@ namespace Truedat
             return w;
         }
 
-        /// <summary>T18a-d: the store-authoritative END — the final store flush (unless the store stage failed persistently: keeper 132, not
+        /// <summary>The store-authoritative END — the final store flush (unless the store stage failed persistently: then it is not
         /// attempted again), then ONE publication of the triple derived from the store. <c>Catalog</c> reports the publication.</summary>
         /// <param name="compactAfter">Whole-library passes only (the library scan, --folder). A VACUUM rewrites the whole store, so a
         /// per-file run (--file-list, the autoscan path; --analyze-file) leaves it to the next library scan.</param>
@@ -15561,8 +15490,8 @@ namespace Truedat
             if (deferPublish && w.Store != FinalWrite.Failed) global::Truedat.Store.StoreResult.NoteScanDeferred();
             else if (w.Store == FinalWrite.Written || w.Store == FinalWrite.Skipped)
             {
-                // The publication's own cause travels with it: a full disk here used to end the run as this path's
-                // exit 1 and a paragraph of prose, which is what the operator saw four times (2026-12-14).
+                // The publication's own cause travels with it, so a full disk here ends the run with that cause's exit code
+                // and sentence.
                 bool published = PublishFromStore(catalogPath, checkpoint: false);
                 w.Catalog = published ? FinalWrite.Written : FinalWrite.Failed;
                 if (!published) w.CatalogError = _publish?.LastError;
@@ -15573,9 +15502,8 @@ namespace Truedat
         }
 
         /// <summary>Why the scan's END failed, or null: a final store flush or a final catalog write / publication that FAILED. A SKIPPED
-        /// stage belongs to the persistent-checkpoint report (which already fails the run); NotAttempted is "not in force". Until
-        /// 2026-10-20 a first failure AT THE END left exit 0 in every scan mode — the record said failed, the launcher saw success
-        /// (codex review #3).</summary>
+        /// stage belongs to the persistent-checkpoint report (which already fails the run); NotAttempted is "not in force". A first
+        /// failure AT THE END fails the run in every scan mode, so the exit code never says success where the record says failed.</summary>
         /// <summary>Whether a scan's own work was not saved: a final write that failed, or checkpoints that had stopped working.</summary>
         internal static bool SaveFailed(FinalWrites w, CheckpointOutcome? checkpointFailure) => checkpointFailure != null || FinalWriteFailure(w) != null;
 
@@ -15617,8 +15545,8 @@ namespace Truedat
             if (Environment.ExitCode == 0) Environment.ExitCode = Failure.ExitFor(kind);
         }
 
-        /// <summary>What a failed final write is: out of room, or something holding the file — whichever half ran
-        /// out (operator, 2026-12-15: "i dont want to see 1 for out of disk space"). A cause it cannot read is still
+        /// <summary>What a failed final write is: out of room, or something holding the file — whichever half failed.
+        /// A cause it cannot read is still
         /// a write that failed, never a bug in truedat.</summary>
         internal static Failure.Kind FinalWriteKind(FinalWrites w)
             => Failure.KindOf(w.CatalogError) ?? Failure.KindOf(w.StoreException) ?? Failure.Kind.CannotWrite;
@@ -15630,21 +15558,21 @@ namespace Truedat
         internal static (string, string?)[] DiskPlaces() => new[]
         {
             // WorkFolder.Current when no store resolved this run: a scan without a store still writes the catalog,
-            // and its volume is the one the operator most needs named (measured, 2026-12-14).
+            // and its volume is the one the operator most needs named.
             ("the library's files", _storeCatalogPath ?? WorkFolder.Current),
             ("the store", _storePath),
             ("staged copies", _stageOpts == null ? null : _stageOpts.StageDir),
         };
 
-        /// <summary>Survivor facts for the CURRENT staging (catalog saved before the store flush; T18's final order — store commit then
-        /// derived publication — will restate these). Derived from what the end actually wrote. No recovery verb is promised:
+        /// <summary>Survivor facts for a scan that saves the catalog before the store flush.
+        /// Derived from what the end actually wrote. No recovery verb is promised:
         /// <c>--store-import</c> is the legacy / partial-initialisation action, not ordinary recovery for an initialised store, and a
         /// same-path re-analysis that reached the catalog but not the store leaves the store holding the OLD values at that path.</summary>
         internal static string SurvivorFacts(FinalWrites w, int catalogMissing, int storeBehindAtMost)
         {
-            // Keeper 136/139: per half. The catalog's shortfall is EXACT — from the catalog file the last write actually left
+            // Per half. The catalog's shortfall is EXACT — from the catalog file the last write actually left
             // (NotInCatalogFile). The store's is an UPPER BOUND — completions counted since its last durable checkpoint, read before
-            // that checkpoint's snapshot. Under the current catalog-first staging the store is never ahead of the catalog, so what is in
+            // that checkpoint's snapshot. With the catalog saved first the store is never ahead of the catalog, so what is in
             // NEITHER is the catalog's exact shortfall.
             bool cat = w.Catalog == FinalWrite.Written, store = w.Store == FinalWrite.Written, storeOn = w.Store != FinalWrite.NotAttempted;
             string catalogPart = cat ? "the catalog was written at the end and holds every analysis of this run"
@@ -15656,7 +15584,7 @@ namespace Truedat
             return $"{catalogPart}; {storePart}; analyses in NEITHER (lost): {inNeither}";
         }
 
-        /// <summary>T18: survivor facts for a STORE-AUTHORITATIVE scan. The store is the record: everything committed up to its last durable
+        /// <summary>Survivor facts for a STORE-AUTHORITATIVE scan. The store is the record: everything committed up to its last durable
         /// checkpoint is safe; the entries recorded since and never committed are lost (exact: the sink's pending count, they existed only in
         /// memory). The files are derived from the store, so a publication that did not land leaves them behind the store, not lossy.</summary>
         internal static string AuthoritativeSurvivorFacts(FinalWrites w, int pendingUncommitted)
@@ -15682,8 +15610,8 @@ namespace Truedat
                          (_storePath != null ? AuthoritativeSurvivorFacts(w, catalogMissing) : SurvivorFacts(w, catalogMissing, p.SinceDurable));
             Console.Error.WriteLine("=== FAILED - " + reason + " ===");
             global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, reason);
-            // The saving stopped working part way through the run, and this is the path that fired on a full library
-            // volume: the cause decides the code, not a blanket 1 (operator, 2026-12-15).
+            // The saving stopped working part way through the run (a full library volume, for one): the cause decides the code,
+            // not a blanket 1.
             var kind = Failure.KindOf(f.Error) ?? Failure.Kind.CannotWrite;
             if (kind == Failure.Kind.OutOfSpace) Console.Error.WriteLine(DiskFull.Report(DiskPlaces(), null));
             Failure.Note(kind, kind == Failure.Kind.OutOfSpace
@@ -15702,11 +15630,11 @@ namespace Truedat
             bool companionWritten = false;
             if (final.Ok)
             {
-                // TDA 092: the RUN's totals — checkpoints included. Gating on the final flush alone left the companion behind the store
-                // whenever the checkpoints had already committed every edge row (a long --store --edges scan) and the final flush was empty.
+                // The RUN's totals — checkpoints included. Gating on the final flush alone would leave the companion behind the store
+                // whenever the checkpoints have already committed every edge row (a long --store --edges scan) and the final flush is empty.
                 var t = total;
-                // Operator 2026-10-22 ("prune, we don't want to keep dead wood"): every write already prunes the track's other versions; this
-                // store-wide sweep is for the residue an earlier version bump left behind (edges@v3 kept MB3's whole edges@v2 set). It runs
+                // Every write already prunes the track's other versions; this
+                // store-wide sweep is for the residue an earlier version bump left behind. It runs
                 // whether or not this scan folded edges — the dead rows are there either way — and its count joins the per-write tally so
                 // the summary and the record name every row removed. Nothing a reader serves changes, so no generation advance.
                 try
@@ -15718,21 +15646,21 @@ namespace Truedat
                     t.SupersededPruned += swept;
                 }
                 catch (Exception ex) { LogNote($"  NOTE: superseded edge rows not pruned ({ex.Message}); the next scan retries"); }
-                // Operator 2026-10-22: every entry in exactly one bucket, and the buckets sum to the entries (store-result detail carries them all).
+                // Every entry in exactly one bucket, and the buckets sum to the entries (store-result detail carries them all).
                 Console.WriteLine($"  store: {t.Entries} entries written ({t.BucketsCompact}; {t.EntitiesCreated} new media), {t.Failures} failures recorded, {t.ElapsedMs / 1000.0:F1} s -> {storePath}"
                                   + (t.Accounted == t.Entries ? "" : $" — WARNING: {t.Accounted} of {t.Entries} accounted for"));
                 if (edgesOn) Console.WriteLine($"  edges: {t.Edges} tracks folded, {t.EdgesFailed} folds failed (see the store's failed 'edges' runs), {t.SupersededPruned} superseded-version rows pruned");
                 else if (t.SupersededPruned > 0) Console.WriteLine($"  edges: {t.SupersededPruned} superseded-version rows pruned");
-                // S2 C7: the companion reflects the store after every run that added edges. A null companionPath is the
-                // T18 caller saying "the publication that follows writes it with the catalog and sidecar" — not a missing
-                // argument, so it is not an error. Calling through printed "Error: no catalog beside which to write
-                // mbxedges.v1.json" on a successful scan that had just published that very file.
+                // The companion reflects the store after every run that added edges. A null companionPath is the
+                // caller saying "the publication that follows writes it with the catalog and sidecar" — not a missing
+                // argument, so it is not an error. Calling through would print "Error: no catalog beside which to write
+                // mbxedges.v1.json" on a successful scan that has just published that very file.
                 if (edgesOn && t.Edges > 0 && companionPath != null && !global::Truedat.Store.StoreScan.PublishOff)
                     companionWritten = WriteEdgesCompanion(storePath, companionPath, settings, announce: true, out _, out _);
             }
             else
                 Console.Error.WriteLine($"  WARNING: store not written ({final.Error}); {final.LostEntries} entries were not committed and are lost (the files show the store's last publication)");
-            // store-v3 T11: the scan's store-result.json (Flush wrote a first record; this one adds the companion by hash and
+            // The scan's store-result.json (Flush wrote a first record; this one adds the companion by hash and
             // the scan's real start stamp — latest wins). The hub reads it after the launched process exits.
             global::Truedat.Store.StoreResult.WriteScan(storePath, total, edgesOn, companionWritten ? companionPath : null, startedUtc);
             return companionWritten;
@@ -15754,7 +15682,7 @@ namespace Truedat
             catch { /* extractor-build detection is best-effort */ }
         }
 
-        /// <summary><c>-v</c> is a quick environment check (operator, 2026-10-25): every tool and dependency truedat uses, its version,
+        /// <summary><c>-v</c> is a quick environment check: every tool and dependency truedat uses, its version,
         /// and whether it was found — one line each, the path on its own line beneath, so it fits a narrow window.</summary>
         static void PrintEnvironment()
         {
@@ -15799,9 +15727,9 @@ namespace Truedat
 
         /// <summary>The version token from an ffmpeg/ffprobe <c>-version</c> first line ("ffmpeg version X Copyright ...").</summary>
         /// <summary>The scan's exit code once some tracks failed, unless the library went away mid-scan — its code (3) outranks a failure
-        /// count, so a launcher can tell "the source vanished" from "a few files would not analyse" (review 2026-10-25 R6).</summary>
-        /// <summary>A run that finished with tracks that did not analyse has its own code — it is not a bug in
-        /// truedat, and 1 said nothing (operator, 2026-12-15). A run whose source went away keeps the code that
+        /// count, so a launcher can tell "the source vanished" from "a few files would not analyse".</summary>
+        /// <summary>A run that finished with tracks that did not analyze has its own code — it is not a bug in
+        /// truedat, which is what 1 means. A run whose source went away keeps the code that
         /// already says so.</summary>
         internal static int ExitAfterFailedTracks(int current, bool sourceLost)
             => sourceLost ? current : Failure.ExitFor(Failure.Kind.TracksFailed);
@@ -15911,10 +15839,10 @@ namespace Truedat
         //   1. Explicit positional arg (caller's responsibility to pass)
         //   2. <exe-dir>\..\iTunes Music Library.xml   (install-parent — primary case)
         //   3. <exe-dir>\iTunes Music Library.xml      (alongside the exe)
-        //   4. <cwd>\iTunes Music Library.xml          (legacy behavior — backward compat)
+        //   4. <cwd>\iTunes Music Library.xml
         //
         // On no hit: returns "iTunes Music Library.xml" so the caller's File.Exists
-        // check fails with the same shape as before. moodsPath continues to derive
+        // check fails. moodsPath derives
         // from Path.GetDirectoryName(xmlPath), so the output lands next to whichever
         // copy was found.
         /// <summary>
@@ -15923,13 +15851,12 @@ namespace Truedat
         /// gives nothing the catalog is derived from the LIBRARY'S DIRECTORY — never the library
         /// file itself.
         ///
-        /// That distinction is the whole point. These modes used to fall back to
-        /// `analyzeFileMoods ?? xmlPath`, so a bare `truedat --list-missing-smfm` handed the
-        /// auto-discovered `iTunes Music Library.xml` straight to <see cref="LoadExistingMoods"/>.
-        /// The XML exists, so the File.Exists guard passed; the JSON reader then failed on the
-        /// leading '&lt;', the file was declared **corrupt**, a `.corrupt.&lt;date&gt;` copy of the
-        /// user's library was written, and the console advised DELETING it. A read-only lister
-        /// must never be able to reach that state — reported by a user on 0.5.4.4.
+        /// That distinction is the whole point. Falling back to the auto-discovered
+        /// `iTunes Music Library.xml` would hand it straight to <see cref="LoadExistingMoods"/>:
+        /// the XML exists, so the File.Exists guard passes, the JSON reader fails on the
+        /// leading '&lt;', and the user's library would be declared **corrupt**, copied to
+        /// `.corrupt.&lt;date&gt;` and recommended for DELETION. A read-only lister
+        /// must never be able to reach that state.
         ///
         /// Returns null and sets <paramref name="refusal"/> when the caller named something that
         /// cannot be a catalog; the caller prints it and refuses the run.
@@ -15943,14 +15870,11 @@ namespace Truedat
         ///
         /// That fallback is fine for a read-only report and dangerous for anything that WRITES:
         /// it acts on whatever file happens to sit in the directory you are standing in, with no
-        /// existence check and no evidence it is a real library catalog. It cost us exactly that
-        /// — a bare reformat/restore run from the repo root found the checked-in test fixture
-        /// named <c>mbxmoods.json</c>, rewrote it, and left a <c>.bak.zip</c> and a <c>.mbxs</c>
-        /// behind (2026-08-13; the clobber was caught only by the build's dirty-stamp).
+        /// existence check and no evidence it is a real library catalog. A bare reformat or
+        /// restore would rewrite any file named <c>mbxmoods.json</c> it found there and leave a
+        /// <c>.bak.zip</c> and a <c>.mbxs</c> behind.
         ///
-        /// This is the same defect class already fixed once for <c>--apply-exclusions</c>, which
-        /// used to create a brand-new exclusion file wherever the operator happened to be
-        /// standing and exit 0. Mutating modes must name their target; convenience belongs to
+        /// Mutating modes must name their target; convenience belongs to
         /// the surfaces that cannot destroy anything.
         ///
         /// <paramref name="discoveredCatalog"/> is the result of <see cref="DiscoverCatalogBesideExe"/>:
@@ -15960,13 +15884,13 @@ namespace Truedat
         /// </summary>
         /// <summary>Whether --store-info reads beside the store instead of against the resolved catalog: only when the store was named
         /// explicitly AND no catalog was named (--moods or the positional). A catalog the cwd fallback or the exe's ancestor ladder found is
-        /// a GUESS either way — the ladder reached the repo's checked-in fixture four levels up and recommended importing it into an
-        /// unrelated store (EV3 pre-tag review M1; rescan-2 R6 for the derived-store half; execution review D3 for the ladder).</summary>
+        /// a GUESS either way — the ladder can reach an unrelated catalog several levels up and recommend importing it into this
+        /// store.</summary>
         internal static bool StoreInfoDropsGuessedCatalog(bool storeExplicit, bool catalogNamed) => storeExplicit && !catalogNamed;
 
         /// <summary>The catalog a rewriting verb acts on, in the order every other such verb uses: <c>--moods</c>, then the positional, then
         /// the catalog discovered beside the installed exe (never the marker scan); null means nothing anchors it and the verb refuses
-        /// rather than act on the current directory (execution review 2026-10-21, D1).</summary>
+        /// rather than act on the current directory.</summary>
         internal static string? CatalogForVerb(string? moods, string? positional, string? discoveredAnchor)
             => !string.IsNullOrEmpty(moods) ? moods : !string.IsNullOrEmpty(positional) ? positional : discoveredAnchor;
 
@@ -15986,21 +15910,21 @@ namespace Truedat
         /// <see cref="ResolveITunesXml"/> uses for the library: exe-dir's PARENT first (the
         /// documented drop-in layout — <c>musicbee\library\truedat\truedat.exe</c> beside
         /// <c>musicbee\library\mbxmoods.json</c>), then the exe dir itself. Returns null when
-        /// neither holds one; the caller then falls back to the current directory as before.
+        /// neither holds one; the caller then falls back to the current directory.
         ///
-        /// Why this exists: the zero-arg SCAN has auto-discovered its library since the drop-in
-        /// install pattern shipped, but every catalog verb (<c>--stats</c>, <c>--prune-excluded</c>,
-        /// <c>--list-speech</c>, <c>--snapshot</c>, …) went straight to the cwd — so on the layout
-        /// the README recommends, a bare scan worked and a bare <c>--stats</c> looked inside the
-        /// truedat folder and reported the catalog missing. The exclusion file inherits the same
+        /// The zero-arg SCAN discovers its library beside the exe, so every catalog verb
+        /// (<c>--stats</c>, <c>--prune-excluded</c>, <c>--list-speech</c>, <c>--snapshot</c>, …)
+        /// must look in the same place: going straight to the cwd, a bare <c>--stats</c> on the
+        /// layout the README recommends would look inside the truedat folder and report the
+        /// catalog missing. The exclusion file inherits the same
         /// directory (<c>ExclusionStore.Resolve</c> derives it from the catalog path), so the rules
-        /// went missing with it. Field-reported 2026-08-15.
+        /// would go missing with it.
         ///
         /// Probing for the CATALOG rather than deriving it from a discovered iTunes XML is
         /// deliberate: these modes are documented to run on a metadata mirror, which has a catalog
         /// and no library XML. Both probes cover the same two directories anyway, so going via the
         /// XML would only lose the mirror case. Existence is the evidence — an unchecked path would
-        /// re-create the guess this replaces.
+        /// be a guess.
         /// </summary>
         internal static string? DiscoverCatalogBesideExe()
             => ProbeCatalogBesideExe(AppContext.BaseDirectory);
@@ -16009,8 +15933,8 @@ namespace Truedat
         /// <see cref="DiscoverCatalogBesideExe"/> minus the marker scan, because those two
         /// questions are different: "which catalog did they mean" may reasonably search, while
         /// "did they anchor this at all" must not — a search that turns up a plausible-looking
-        /// file is precisely the failure <see cref="IsBareCwdCatalog"/> exists to stop (the
-        /// 2026-08-13 fixture clobber). Without this split the marker rung silently re-opens it:
+        /// file is precisely the failure <see cref="IsBareCwdCatalog"/> exists to stop.
+        /// Without this split the marker rung silently re-opens it:
         /// a truedat installed anywhere above an unrelated MusicBee instance would let a bare
         /// --restore overwrite that instance's live catalog.</summary>
         internal static string? DiscoverAnchorCatalog()
@@ -16023,8 +15947,8 @@ namespace Truedat
             foreach (var dir in LibrarySearchDirs(exeDirRaw, includeMarkerScan))
             {
                 // A split catalog (mbxmoods.json.1, .2, … and no single file) IS the catalog in that folder: the reader stitches the
-                // parts from the base path. Probing for the single file only walked PAST a library that held parts, on to whatever
-                // catalog sat further up the ladder (2026-10-25: a bare --store-import imported someone else's file).
+                // parts from the base path. Probing for the single file only would walk PAST a library that holds parts, on to
+                // whatever catalog sits further up the ladder (a bare --store-import would import someone else's file).
                 var cand = Path.Combine(dir, MoodsFileName);
                 if (global::Truedat.CatalogArchive.CatalogFiles(cand).Count > 0) return cand;
             }
@@ -16047,8 +15971,7 @@ namespace Truedat
         ///   4. then each ancestor above, bare and \Library, out to <see cref="LibrarySearchMaxAncestors"/>
         ///
         /// Parent before exe-dir is load-bearing and pinned by a test: a catalog inside the tool
-        /// folder is the accident (that is exactly what the repo's checked-in fixture was), the
-        /// library's is the one meant.
+        /// folder is the accident, the library's is the one meant.
         ///
         /// The <c>\Library</c> arm is the inverse of <see cref="ResolveReviewDir"/>. That maps a
         /// library to its hub data folder (&lt;root&gt;\Library → &lt;root&gt;\AppData\MBXHub);
@@ -16092,24 +16015,23 @@ namespace Truedat
 
             // Libraries that are not called "Library". Every rung above names the folder, and
             // MusicBee names it after the LIBRARY — "Library" is only the default's name. A
-            // corruption-recovery rebuild called "Remote" (field report, 2026-08-21..23) sat two rungs
-            // from the exe with its 106 MB XML in plain sight and discovery reported it missing,
-            // which the operator reasonably read as "MusicBee is not writing the XML".
+            // library called "Remote" two rungs from the exe would be reported missing with
+            // its XML in plain sight.
             //
-            // So stop guessing the name and look for the MARKER instead: a MusicBee library
+            // So look for the MARKER, not the name: a MusicBee library
             // folder always contains MusicBeeLibrarySettings.ini. Deliberately the marker's
             // EXISTENCE and not the <Path> it records — that value is fully drive-qualified but
-            // stale on any mirrored or moved instance (X: and P: both mirror D:\MusicBee and both
-            // record "D:\MusicBee\Library\"). Same trap in MusicBee3Settings.ini's ENV_LibPath,
+            // stale on any mirrored or moved instance, which still records the path it was
+            // copied from. Same trap in MusicBee3Settings.ini's ENV_LibPath,
             // which is additionally drive-letter-STRIPPED, so rejoining it against the current
-            // drive yields X:\MusicBee\Library\ — a path that does not exist. Local evidence
+            // drive yields a path that does not exist. Local evidence
             // beats a recorded path; that is why no ini is parsed here.
             if (includeMarkerScan)
                 foreach (var dir in NamedLibraryDirs(levels)) yield return dir;
 
             // Last: the instance's AppData children (<root>\AppData\MBXHub, \truedat, …). The
-            // rule the operator settled on is "if it is under the MusicBee instance, it gets
-            // found", and people do keep the catalog beside whichever tool wrote it.
+            // rule: anything under the MusicBee instance gets
+            // found, and people do keep the catalog beside whichever tool wrote it.
             //
             // These come LAST on purpose. <root>\Library is the canonical home — it is where the
             // iTunes XML lands, and ResolveReviewDir anchors the instance root as the PARENT of
@@ -16158,8 +16080,8 @@ namespace Truedat
         /// used.</summary>
         internal const string LibraryMarkerName = "MusicBeeLibrarySettings.ini";
 
-        /// <summary>The live library database. Absent on a first-run stub (a field install's Library/ held
-        /// only a 4-byte pfidx), which is exactly why its mtime ranks candidates.</summary>
+        /// <summary>The live library database. Absent on a first-run stub (whose Library folder may hold
+        /// only a tiny pfidx), which is exactly why its mtime ranks candidates.</summary>
         internal const string LibraryDbName = "MusicBeeLibrary.mbl";
 
         /// <summary>How deep below each ancestor level we look for a library folder. Two reaches
@@ -16173,9 +16095,9 @@ namespace Truedat
         /// <c>X:\</c> enumerates every top-level folder AND each one's children — on a music
         /// volume that is thousands of probes, over a link that may be a slow share, on the
         /// MISS path (a metadata mirror has no library XML, so discovery falls through the whole
-        /// ladder every time). The old ladder cost ~15 existence checks; this keeps the new rung
+        /// ladder every time). The rungs that probe a name cost ~15 existence checks; the ceiling keeps this rung
         /// in the same order of magnitude. A library sitting past the cap is not found — the
-        /// positional path is the answer there, as it always was.</summary>
+        /// positional path is the answer there.</summary>
         internal const int LibraryScanMaxDirs = 400;
 
         /// <summary>
@@ -16226,16 +16148,15 @@ namespace Truedat
             // Ranking freshest-.mbl across ALL levels at once reaches SIBLING INSTANCES:
             // LibrarySearchMaxAncestors (4) is sized for the DEEP tool location
             // (<root>\AppData\MBXHub\truedat needs four levels to reach <root>), but it applies
-            // unconditionally, so from a SHALLOW one (C:\test\MB3\Library\truedat) it overshoots
-            // the instance root by two and lands on C:\test and C:\. That overshoot was harmless
-            // while every rung probed an exact NAME — C:\test\Library\mbxmoods.json simply does
-            // not exist. This rung SEARCHES under each level, so the same benign overshoot became
-            // "find every library on the drive", and a live sibling instance with a fresher .mbl
-            // won: measured from C:\test\MB7\Library\truedat, five libraries across four
-            // instances, and MB3's catalog was adopted.
+            // unconditionally, so from a SHALLOW one (<root>\Library\truedat) it overshoots
+            // the instance root by two and lands on the folders above it, up to the volume root.
+            // That overshoot is harmless on a rung that probes an exact NAME, because the name
+            // is simply not there. This rung SEARCHES under each level, so the same overshoot
+            // would find every library on the drive, and a live sibling instance with a fresher
+            // .mbl would win.
             //
             // Stopping at the nearest level that yields anything keeps the instance's own
-            // libraries competing with each other (one field install's Library + Remote + a third all sit under
+            // libraries competing with each other (several library folders under
             // one <root>, so freshest-.mbl still picks the live one) while never letting a
             // neighbour's instance enter the comparison at all. It also means the volume root is
             // not reached in any layout where a library exists nearer.
@@ -16318,8 +16239,7 @@ namespace Truedat
         /// the verb checks one file and overwrites a different one. Reachable whenever a catalog
         /// exists at BOTH the marker rung and a later one — exe at &lt;root&gt;\Library\truedat,
         /// catalog at &lt;root&gt;\AppData\MBXHub, library at &lt;root&gt;\Remote: the guard passes
-        /// on the AppData catalog and --restore overwrites Remote's. Found in review of the
-        /// cross-instance fix, 2026-08-23.</param>
+        /// on the AppData catalog and --restore overwrites Remote's.</param>
         /// <param name="exeDirForTest">Overrides the exe directory, so the self-test can drive a
         /// real temp layout instead of wherever the test binary lives — same reason
         /// <see cref="ProbeCatalogBesideExe"/> takes one. Null means the running exe.</param>
@@ -16445,8 +16365,8 @@ namespace Truedat
 
             // Same ladder the catalog uses (LibrarySearchDirs): exe-dir parent, exe dir, their
             // \Library arms, then bounded ancestors. The two resolvers MUST agree on where a
-            // library can be — they diverged once and a bare scan found the library while every
-            // catalog verb did not (fixed 2026-08-15).
+            // library can be — otherwise a bare scan finds the library while every
+            // catalog verb does not.
             foreach (var dir in LibrarySearchDirs(AppContext.BaseDirectory))
             {
                 var cand = Path.Combine(dir, XmlName);
@@ -16532,7 +16452,7 @@ namespace Truedat
             var ext = Path.GetExtension(audioPath);
             var root = Path.GetPathRoot(Path.GetFullPath(audioPath)) ?? Path.GetTempPath();
             // First candidate MUST be the source's own volume — a hardlink cannot cross
-            // volumes, which is why that one is not relocatable by --stage-dir (I-3) and why
+            // volumes, which is why that one is not relocatable by --stage-dir and why
             // the sweep of <drive>\.truedat-tmp leans on the age gate + sibling check instead.
             // The FALLBACK is relocatable, so it follows --stage-dir like everything else.
             string[] candidates = { Path.Combine(root, ".truedat-tmp"), Path.Combine(_stageOpts.StageDir, ".truedat-tmp") };
@@ -16579,8 +16499,8 @@ namespace Truedat
             // --strip-smfm durable. Without it the next cache MISS on any file still
             // carrying the Sony block puts the data straight back.
             public bool NoSmfm { get; set; }
-            /// <summary>S2 C4 — <c>--edges</c>: ask the .5 extractor for a binary frames file and fold it into the ruled edge
-            /// row in the store. Requires <c>--store</c> and the output-x64.5 build; nothing is written to mbxmoods.json.</summary>
+            /// <summary><c>--edges</c>: ask the extractor for a binary frames file and fold it into the edge
+            /// row in the store. Requires a store and an extractor build that writes frames; nothing is written to mbxmoods.json.</summary>
             public bool Edges { get; set; }
         }
 
@@ -16660,7 +16580,7 @@ namespace Truedat
         /// (0x20..0x7E). Music extensions in the wild are all ASCII (.mp3, .flac,
         /// .m4a, .wav, .aiff, .ogg, .opus, .wma) so the common case is unchanged.
         /// </summary>
-        // ---- the work folder (WorkFolder, operator 2026-11-21) ----------------------------------------------
+        // ---- the work folder (WorkFolder) ----------------------------------------------
         static readonly object _workGate = new object();
         static readonly List<string> _workLines = new List<string>();
         static int _workLinesShown;
@@ -16676,7 +16596,7 @@ namespace Truedat
         }
 
         /// <summary>A WRITING run settles the library whose catalog is <paramref name="catalogPath"/> and moves back the working files
-        /// the EV6.2 build put in a folder of its own — before any of them is read, so the errors list the scan consults, the skipped
+        /// an older build put in a folder of its own — before any of them is read, so the errors list the scan consults, the skipped
         /// list its summary counts and the backups rotation trims are the ones that were already there. Once per catalog folder; never
         /// throws (a file that cannot be moved stays where it is and is still read from there). What it has to say is kept for
         /// <see cref="ShowWork"/>.</summary>
@@ -16726,7 +16646,7 @@ namespace Truedat
             }
         }
 
-        /// <summary>A store verb that writes store-result.json settles its library's work folder first (item B: every record writer
+        /// <summary>A store verb that writes store-result.json settles its library's work folder first (every record writer
         /// carries <c>workFolder</c>), as any writing verb's first working-file path would. The catalog is the one the store serves:
         /// the resolved store catalog, else the catalog beside the store. A store with neither — kept in a folder of its own — settles
         /// nothing: that folder is not a catalog folder. A reading run (no first-use hook) settles nothing.</summary>
@@ -16750,7 +16670,7 @@ namespace Truedat
 
         /// <summary>The catalog a writing verb works on in <paramref name="catalogDir"/>: the file <c>--moods</c> named when it is in that
         /// folder (a custom name, mbxmoods-alt.json), else the default name. The work folder's move protects the catalog, its sidecar
-        /// and its numbered parts by THIS name, so it has to be the real one (review #2).</summary>
+        /// and its numbered parts by THIS name, so it has to be the real one.</summary>
         internal static string SelectedCatalogIn(string catalogDir, string? named)
         {
             try
@@ -16908,8 +16828,7 @@ namespace Truedat
         /// Every path this invocation would use, resolved. This exists because path resolution is
         /// invisible until it is wrong: a catalog silently read from the wrong directory, or an
         /// exclusion file that was never where the operator thought, both look exactly like
-        /// working software right up until the numbers are inexplicable. Two support incidents in
-        /// one day traced to that, neither of them a malfunction.
+        /// working software right up until the numbers are inexplicable.
         ///
         /// The paths are DERIVED THE SAME WAY the real modes derive them — ExclusionStore.Resolve,
         /// PlaylistReader.Discover, the host-suffixing helpers — never re-spelled here. A second
@@ -16936,7 +16855,7 @@ namespace Truedat
 
             Add("catalog", "catalog", catalogPath);
             Add("sidecar", "sidecar", Path.ChangeExtension(catalogPath, ".mbxs"));
-            // Derived by the same resolver the store verbs use (S2 C0), never re-spelled here.
+            // Derived by the same resolver the store verbs use, never re-spelled here.
             Add("store", "store", global::Truedat.Store.StoreLocation.Resolve(explicitStore, storeDir, catalogPath, out var storeWhy), storeWhy);
             Add("exclusions", "exclusions", ExclusionStore.Resolve(catalogPath));
 
@@ -16990,10 +16909,9 @@ namespace Truedat
         /// Where the Essentia extractor writes its per-track output JSON. Prefers the staging
         /// directory so all of truedat's relocatable scratch lands in ONE place: an operator who
         /// points <c>--stage-dir</c> at a folder their antivirus ignores should not still be
-        /// paying for a real-time scan of a temp file per track, and until this existed
-        /// <c>Path.GetTempFileName</c> pinned these to <c>%TEMP%</c> no matter what. It also folds
-        /// these into the startup orphan sweep, which only ever knew about the stage dir — a
-        /// killed scan used to leave its extractor JSON in <c>%TEMP%</c> permanently.
+        /// paying for a real-time scan of a temp file per track in <c>%TEMP%</c>. It also folds
+        /// these into the startup orphan sweep, which only covers the stage dir — a
+        /// killed scan would otherwise leave its extractor JSON in <c>%TEMP%</c> permanently.
         ///
         /// Falls back to <c>%TEMP%</c> in two cases, both deliberate:
         ///   * the stage dir is not ASCII-printable — this path becomes an ARGUMENT to the
@@ -17008,14 +16926,14 @@ namespace Truedat
             try
             {
                 var stageDir = _stageOpts?.StageDir;
-                // The ASCII check is LOAD-BEARING, not tidiness (measured 2026-10-12 on the .5 build): the extractor
+                // The ASCII check is LOAD-BEARING, not tidiness: the extractor
                 // reads INPUT paths as UTF-8, but its writers open OUTPUT paths with a narrow ofstream, so a non-ASCII
                 // output path lands under a mojibake filename with exit 0 and the correct name logged — a silent
                 // file-not-found for the caller. The main JSON and the edges frames file (which is a sibling of this
                 // path) both depend on this fallback. Do not relax it.
                 // When the configured stage dir is unusable, fall back to the DEFAULT stage dir (an ASCII sibling under %TEMP% the
                 // startup sweep also covers) before resorting to a bare %TEMP% file: the frames and profile files are siblings of
-                // this path, and a bare temp file would put them outside every sweep (review M5).
+                // this path, and a bare temp file would put them outside every sweep.
                 foreach (var dir in new[] { stageDir, DefaultStageDir })
                 {
                     if (string.IsNullOrEmpty(dir) || !IsAsciiPrintable(dir!)) continue;
@@ -17179,7 +17097,7 @@ namespace Truedat
                 long copyEnd = Stopwatch.GetTimestamp();
                 _stageStagingCopy.RecordTicks(copyEnd - copyStart);   // every stage, network or local: the per-track copy cost
                 AfterStageCopyForTest?.Invoke(sourcePath);
-                // FILE_ATTRIBUTE_TEMPORARY on the staged copy (truedat:backenddev, 2026-10-12): a cache-manager hint that
+                // FILE_ATTRIBUTE_TEMPORARY on the staged copy: a cache-manager hint that
                 // the file is deleted seconds later and never re-read, so the NVMe need not write it back. Endurance only —
                 // the read-back is served from the page cache either way, so no wall-clock claim; how much write-back it
                 // actually suppresses is unmeasured. Best-effort: nothing reads the attribute back and nothing about
@@ -17283,10 +17201,9 @@ namespace Truedat
         }
 
         /// <summary>The staging lines of a scan summary. A NETWORK stage pulls the file over the source link; a LOCAL stage is a
-        /// non-ASCII path copied on the same disk so every tool reads an ASCII name — no link, so no link rate. The 2026-10-18 MTest
-        /// summary reported 10 local copies as "433 MB pulled over the source link @ 1.1 MB/s" on an all-local library.
+        /// non-ASCII path copied on the same disk so every tool reads an ASCII name — no link, so no link rate.
         /// The rate divides by the smaller of the copy span (first start .. last end) and the summed copy time: the span alone counts
-        /// every idle stretch between sparse copies, so a handful of copies over a long scan read as a crawling link; the summed time
+        /// every idle stretch between sparse copies, so a handful of copies over a long scan reads as a crawling link; the summed time
         /// alone undercounts copies that ran together. The smaller is exact at both extremes and never overstates in between.</summary>
         internal static List<string> StagingSummaryLines(int network, int local, int fallback, int lockRetries, long networkBytes, double spanSecs, double copySecs)
         {
@@ -17356,7 +17273,7 @@ namespace Truedat
             public int Smfm;
             public int DuplicateGroups;   // distinct audioStreamSha256 values shared by 2+ entries
             public int RedundantCopies;   // sum over groups of (members - 1)
-            public int MissingWave;       // Essentia-analyzed but lacking the latest feature wave (marker: dynamicComplexity, 2026-08-09)
+            public int MissingWave;       // Essentia-analyzed but lacking the latest feature wave (marker: dynamicComplexity)
             // Speech splits into two disjoint counts so each summary line can point at a
             // surface that actually shows what it counted (the old union count pointed at
             // --list-speech, which lists only the acoustic subset — live: "Speech: 1" vs
@@ -17367,7 +17284,7 @@ namespace Truedat
             // Entries an exclusion rule now covers — analyzed before the rule existed, so
             // they sit in the catalog forever (a rule gates future scanning only).
             // --prune-excluded is the command that closes this, which is the ONLY reason
-            // the advisor is allowed to name it (d146a04: never point at a gap no command
+            // the advisor is allowed to name it (never point at a gap no command
             // can fix). Counted only when the caller passes an exclusion set; see the
             // MatchCount note on ComputeCatalogStats for why the scan path passes null.
             public int ExcludedByRule;
@@ -17444,7 +17361,7 @@ namespace Truedat
         /// is embedded in the file by Sony tooling and only READ by truedat (fresh every
         /// scan, never cached) — there is no truedat command that adds it, so a rescan
         /// cannot close this gap. The advisor only ever points at gaps a command fixes;
-        /// listing this one there would be the same defect fixed in d146a04.</summary>
+        /// listing this one there would break that rule.</summary>
         static void RunListMissingSmfm(string moodsPath, IEnumerable<TrackEntry> entries)
         {
             var missing = new List<(string Path, string Artist, string Title, string Album, string Codec)>();
@@ -17482,12 +17399,11 @@ namespace Truedat
         }
 
         /// <summary>The three SMFM states an entry can be in. A two-way have/haven't split
-        /// hid the middle one: a block Sony WROTE but scored nothing. Those are not untagged
+        /// hides the middle one: a block Sony WROTE but scored nothing. Those are not untagged
         /// files — re-running the tagger is the fix for <see cref="NoBlock"/> and is exactly
         /// what has already been tried for <see cref="NoData"/> — so collapsing them into
-        /// either neighbour gives the operator a work list that is partly wrong whichever way
-        /// it falls. The distinction cost us a live disagreement between truedat and the
-        /// sibling Python reporter, each collapsing it the other way (2026-08-17).</summary>
+        /// either neighbor gives the operator a work list that is partly wrong whichever way
+        /// it falls.</summary>
         internal enum SmfmState
         {
             Data,     // block present, at least one non-zero score — usable
@@ -17757,10 +17673,10 @@ namespace Truedat
                     shaCount[e.AudioStreamSha256!] = c + 1;
                 }
                 // Wave-missing: analyzed but lacking the LATEST feature wave. Marker is
-                // dynamicComplexity (2026-08-09 harmonic/capture-once wave — the newest
-                // always-emitted field; its presence implies the July averageLoudness too),
-                // so a July-complete-but-pre-harmonic entry still counts. Keying on
-                // averageLoudness reported those as complete -> --stats showed a false zero
+                // dynamicComplexity (the newest
+                // always-emitted field; its presence implies averageLoudness too),
+                // so an entry with averageLoudness and no harmonic fields still counts. Keying on
+                // averageLoudness would report those as complete -> --stats shows a false zero
                 // gap. Flag-independent (HasCurrentFeatures widens only under
                 // --refresh-features; the advisor must see the gap regardless).
                 if (pr.Essentia && (e.Features?.DynamicComplexity == null || e.Features?.SpectralContrastCoeffs == null)) s.MissingWave++;
@@ -17777,7 +17693,7 @@ namespace Truedat
                     // "Podcast" — an explicit author claim — whose acoustic verdict did
                     // NOT reach yes). Disjoint because the summary must point each count
                     // at a surface that can show it: --list-speech cannot show a
-                    // label-only entry, so lumping them (the old union count) made the
+                    // label-only entry, so lumping them would make the
                     // advisor's number and its review surface disagree. An entry carrying
                     // both kinds of evidence counts once, as acoustic.
                     bool isSpeechGenre = string.Equals(e.Features.Genre, "Podcast", StringComparison.OrdinalIgnoreCase);
@@ -17797,8 +17713,7 @@ namespace Truedat
         /// <paramref name="detailThreshold"/> tracks it lists each file with its per-field
         /// status instead of aggregate counts — aggregates over 1-4 files aren't useful.</summary>
         /// <summary>The catalog summary is a TABLE, and a terminal that wraps one of its lines destroys the
-        /// column alignment that makes it readable at a glance (operator, 2026-10-18: "on narrow windows this
-        /// wraps and looses its prettified report output"). Every line the report prints is built to fit this
+        /// column alignment that makes it readable at a glance. Every line the report prints is built to fit this
         /// width; a note that does not fit moves to its own indented continuation lines, broken on words.
         /// 78 leaves an 80-column console a margin — the narrowest window worth designing for.</summary>
         internal static int ReportWidth => _reportWidth ?? (_reportWidth = MeasureReportWidth()).Value;
@@ -17870,9 +17785,9 @@ namespace Truedat
         }
 
         /// <summary>Every file the scan reached, in exactly one bucket — the "Processed:" line. Pure so the self-test can hold
-        /// it to the rule, because the summary's whole job is that nothing the run touched goes unaccounted (2026-10-18). Short
-        /// files were printed as their own row and then left OUT of this sum, so a run that skipped one reported one file fewer
-        /// than it reached: a field summary added analyzed, short and failed and came out one short of their sum (2026-10-31).</summary>
+        /// it to the rule, because the summary's whole job is that nothing the run touched goes unaccounted. Short
+        /// files have their own row and count in this sum too; without them a run that skipped one reports one file fewer
+        /// than it reached.</summary>
         internal static int ScanProcessedTotal(int cached, int analyzed, int skipped, int shortSkipped,
                                                int dsdSkipped, int overLengthSkipped, int missingSkipped, int failed)
             => cached + analyzed + skipped + shortSkipped + dsdSkipped + overLengthSkipped + missingSkipped + failed;
@@ -17901,9 +17816,9 @@ namespace Truedat
         /// Why this file cannot be read as the moods catalog, or null when it looks like JSON and a parse
         /// failure therefore means genuinely corrupt.
         ///
-        /// Field report 2026-10-29: the mood sidecar was handed to the catalog loader, which
-        /// declared a perfectly healthy <c>mbxmoods.mbxs</c> "corrupt", copied it whole to
-        /// <c>.corrupt.&lt;stamp&gt;</c> and told the operator to <c>del</c> it. A JSON parse
+        /// Without this check a healthy <c>mbxmoods.mbxs</c> handed to the catalog loader
+        /// would be declared "corrupt", copied whole to
+        /// <c>.corrupt.&lt;stamp&gt;</c> and recommended for deletion. A JSON parse
         /// error means "not JSON", which is not the same fact as "the catalog is damaged", and
         /// only one of those two deserves a backup and a deletion instruction.
         ///
@@ -17935,7 +17850,7 @@ namespace Truedat
                 return "it is a zip archive — a catalog backup or pin, perhaps";
 
             // UTF-16, with or without a BOM: the loader reads UTF-8 only, so this is the catalog in an encoding it cannot
-            // read — never "corrupt" (BOM-less UTF-16LE begins with '{' and used to take the backup-and-delete path).
+            // read — never "corrupt" (BOM-less UTF-16LE begins with '{' and would otherwise take the backup-and-delete path).
             // Without a BOM, a JSON document's first characters are ASCII, so every other byte is zero.
             bool utf16 = (n >= 2 && ((head[0] == 0xFF && head[1] == 0xFE) || (head[0] == 0xFE && head[1] == 0xFF)))
                          || (n >= 4 && ((head[0] != 0 && head[1] == 0 && head[2] != 0 && head[3] == 0)
@@ -17985,10 +17900,8 @@ namespace Truedat
         /// when it IS one, does not exist yet (a scan creates it), or is zero bytes (SQLite's own
         /// idea of a legal empty database, which is how a store begins life).
         ///
-        /// The mirror of <see cref="NotACatalogReason"/>, and for the same reason. Field report
-        /// 2026-11-12: a config-injected <c>--store</c> consumed the typed library path, truedat
-        /// opened <c>iTunes Music Library.xml</c> as SQLite and died unhandled on
-        /// "file is not a database [PRAGMA page_count;]" (exit 0xE0434352). The three files that
+        /// The mirror of <see cref="NotACatalogReason"/>, and for the same reason: opened as
+        /// SQLite, such a file ends the run on an unhandled "file is not a database". The three files that
         /// actually sit beside a store — the catalog, the sidecar, the library XML — are each named
         /// explicitly, because handing one of them over is the mistake that happens.</summary>
         internal static string? NotAStoreReason(string path)
@@ -18029,11 +17942,11 @@ namespace Truedat
             return false;
         }
 
-        /// <summary>Whether <c>args[i + 1]</c> is this flag's value. Three conditions, and the third is
-        /// the one that was missing: a value must come from the same origin segment as its flag.
+        /// <summary>Whether <c>args[i + 1]</c> is this flag's value. Three conditions; the third is
+        /// that a value must come from the same origin segment as its flag.
         /// Config settings are built into args and PREPENDED (see the call in Main), so a config
         /// <c>store: true</c> leaves a bare trailing <c>--store</c> sitting directly in front of the
-        /// operator's first typed token — which it then ate. A flag the operator never typed must
+        /// operator's first typed token. A flag the operator never typed must
         /// never consume something the operator did type.</summary>
         internal static bool ArgValueFollows(string[] args, int i, int configCount)
             => i + 1 < args.Length
@@ -18088,10 +18001,10 @@ namespace Truedat
         /// value did not get one. Runs BEFORE the parse loop, so nothing is half-set when it stops.
         ///
         /// Every value-taking arm is written <c>canonical == "x" &amp;&amp; i + 1 &lt; args.Length</c>, so a
-        /// missing value used to fall through the whole <c>else if</c> chain and the flag was dropped
-        /// without a word: <c>truedat --analyze-file</c> ran a FULL LIBRARY SCAN, and
-        /// <c>truedat --restore</c> scanned instead of restoring. None of them checked that what
-        /// followed was not itself a flag either, so <c>--moods --store</c> took "--store" as the
+        /// missing value falls through the whole <c>else if</c> chain and the flag is dropped
+        /// without a word: <c>truedat --analyze-file</c> would run a FULL LIBRARY SCAN, and
+        /// <c>truedat --restore</c> would scan instead of restoring. The arms do not check that what
+        /// follows is not itself a flag either, so <c>--moods --store</c> would take "--store" as the
         /// catalog path.</summary>
         internal static bool TryValidateArgValues(string[] args, int configCount, out string? error)
         {
@@ -18109,9 +18022,9 @@ namespace Truedat
         }
 
         /// <summary>What is missing, or what was unexpected — never a guess, and never silence. A
-        /// required value that did not arrive used to make the whole <c>else if</c> arm fall through,
-        /// so the flag was dropped without a word: <c>truedat --analyze-file</c> with no path ran a
-        /// full library scan.</summary>
+        /// required value that does not arrive makes the whole <c>else if</c> arm fall through,
+        /// so without this the flag is dropped without a word and <c>truedat --analyze-file</c> with no path
+        /// runs a full library scan.</summary>
         internal static string MissingValueMessage(string flag, string what, string[] args, int i)
             => i + 1 >= args.Length
                 ? $"Error: {flag} needs {what}, and nothing followed it."
@@ -18136,14 +18049,12 @@ namespace Truedat
 
         /// <summary>
         /// Classify one filename beside the catalog, so the size block can account for everything
-        /// truedat wrote without a pattern list that goes stale — and it had gone stale twice. The
-        /// first version listed files by name and missed <c>mbxmoods-speech.csv</c>; the second
-        /// matched the globs <c>mbxmoods-*</c>, <c>store-*.json</c>, <c>truedat*.log</c> and so
-        /// missed everything named <c>&lt;catalog&gt;.&lt;something&gt;</c> — the pinned import
-        /// catalogs (<c>.imported.&lt;sha&gt;.zip</c>, 2026-10-25), the retired catalog
+        /// truedat wrote without a pattern list that goes stale. A list of names or of the
+        /// globs <c>mbxmoods-*</c>, <c>store-*.json</c>, <c>truedat*.log</c>
+        /// misses everything named <c>&lt;catalog&gt;.&lt;something&gt;</c> — the pinned import
+        /// catalogs (<c>.imported.&lt;sha&gt;.zip</c>), the retired catalog
         /// (<c>.retired.&lt;time&gt;.zip</c>) and the store's own migration backups
-        /// (<c>&lt;store&gt;.bak.v2.*</c> / <c>.bak.roots.*</c>). Field report 2026-10-26:
-        /// truedat's own pinned catalogs sat in no bucket and the stated total came up short.
+        /// (<c>&lt;store&gt;.bak.v2.*</c> / <c>.bak.roots.*</c>) — and the stated total comes up short.
         ///
         /// Prefix matching in managed code on purpose: a <c>&lt;name&gt;.*</c> glob would be
         /// matched by Win32 with DOS semantics, where the dot is optional and the pattern also
@@ -18168,9 +18079,9 @@ namespace Truedat
             // The store's WAL pair rides with the store, whose line adds WalBytes.
             if (Is(storeName + "-wal") || Is(storeName + "-shm")) return SideFile.AlreadyCounted;
 
-            // The catalog's rotated backups have the Backups line; its OTHER children had no
-            // line at all — the pinned imports (<catalog>.imported.<sha>.zip) and the retired
-            // publication (<catalog>.retired.<time>.zip). That was the 2026-10-26 gap.
+            // The catalog's rotated backups have the Backups line; its OTHER children are the
+            // pinned imports (<catalog>.imported.<sha>.zip) and the retired
+            // publication (<catalog>.retired.<time>.zip).
             if (Child(catalogName))
                 return name.StartsWith(catalogName + ".bak.", StringComparison.OrdinalIgnoreCase)
                        && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
@@ -18178,7 +18089,7 @@ namespace Truedat
                     : SideFile.Report;
 
             // <store>.bak.v2.<stamp> and <store>.bak.roots.<stamp>: the migration and root-fold
-            // backups. On the T14 measurement these were the single largest uncounted item.
+            // backups, each a whole copy of the store.
             if (!string.IsNullOrEmpty(storeName) && name.StartsWith(storeName + ".bak.", StringComparison.OrdinalIgnoreCase)) return SideFile.StoreBackup;
             if (Child(storeName) || Child(sidecarName) || Child(companionName)) return SideFile.Report;
 
@@ -18232,8 +18143,8 @@ namespace Truedat
             // a plain-English status note so the gaps read at a glance.
             // Floor the percent so a near-complete count never rounds up to a
             // misleading "100%" while tracks are still missing.
-            // Count columns are sized to the catalog, not to a fixed 9: on a 7k library the fixed width
-            // padded every row with four dead spaces and pushed the suffixes past a narrow terminal.
+            // Count columns are sized to the catalog, not to a fixed 9: on a small library a fixed width
+            // pads every row with dead spaces and pushes the suffixes past a narrow terminal.
             int numW = total.ToString("N0").Length;
             string Cov(string label, int present, bool showComplete = true, bool showGap = true)
             {
@@ -18268,7 +18179,7 @@ namespace Truedat
                 Console.WriteLine(Cov("audioHead64kMd5", s.AudioHead64kMd5));
                 ReportNote("quick-cache evidence; truedat --verify --backfill fills");
             }
-            // SMFM has been off by default since 4e91ef7, and truedat only READS it — no command fills
+            // SMFM is off by default, and truedat only READS it — no command fills
             // the gap a 0% row implies (the same advisor rule that keeps --list-missing-smfm out of
             // Recommended). With nothing captured and the reader off, the row reports a feature that is
             // not running as missing data, so it is omitted; the header says so when it IS on. A catalog
@@ -18283,12 +18194,12 @@ namespace Truedat
             }
             // Speech is a class stat like Duplicate audio above — a fact about the
             // catalog, not a nag. Two lines, not one: each must point ONLY at a surface
-            // that can show what it counted (d146a04 advisor rule). The acoustic count
+            // that can show what it counted. The acoustic count
             // IS --list-speech's list; label-only entries are invisible there (it lists
-            // acoustic-yes regardless of genre), so the old union count produced
+            // acoustic-yes regardless of genre), so a union count would show
             // "Speech: 1" while --list-speech printed 0. Label-only entries are reached
             // by a genre rule, not by the acoustic review flow. Not a --migrate
-            // recommendation: the purge that used to sit behind it is gone.
+            // recommendation: --migrate removes no entry for being speech.
             if (s.SpeechAcoustic > 0 || s.SpeechLabelOnly > 0)
                 Console.WriteLine();
             if (s.SpeechAcoustic > 0)
@@ -18320,7 +18231,7 @@ namespace Truedat
                 // work list (so they are neither orphaned nor pre-scan-filtered) and land in
                 // mbxmoods-skipped.csv, NOT the error list. Without consulting it they fall
                 // through to "stale -> refresh" — but a refresh skips them every run, so the
-                // count never clears (the short-file guard shipped after these were analyzed,
+                // count never clears (they were analyzed by a build without the short-file guard,
                 // leaving them with old features nothing will re-derive). Give them their own
                 // bucket that points at the skipped ledger, not --refresh.
                 var skipped = LoadSkippedPaths(WorkFolder.Read(dir, "mbxmoods-skipped.csv"));
@@ -18345,9 +18256,8 @@ namespace Truedat
                     if (!(e.Features.Mfcc != null && e.Features.Mfcc.Length > 0
                           && (e.Features.DynamicComplexity == null || e.Features.SpectralContrastCoeffs == null))) continue;
                     var key = e.Features.FilePath ?? "";
-                    // A file the review ledger already explains is not "stale". This is the
-                    // fall-through that produced the nag: anything not positively identified
-                    // was declared re-analyzable and recommended for --refresh forever.
+                    // A file the review ledger already explains is not "stale". Falling through
+                    // would declare it re-analyzable and recommend --refresh forever.
                     if (waveLedger.ShouldSkip(key)) { waveRecorded++; continue; }
                     switch (ClassifyWaveMissing(key, errs, libraryKeys, scanWorkList, skipped, waveAnalyzedOk))
                     {
@@ -18373,8 +18283,8 @@ namespace Truedat
                 if (waveSkipped > 0)
                     waveBreakdown.Add($"{waveSkipped,6:N0}  skipped, not analyzable ->  see mbxmoods-skipped.csv (e.g. short files; a refresh will NOT clear these)");
                 // Analyzed THIS run and still lacking: the extractor emitted no value for these
-                // fields on these files. Naming a command here would be the nag this ledger
-                // exists to end — a 3-day refresh ended by recommending a refresh (2026-10-26).
+                // fields on these files. Naming a command here would send the operator to run
+                // a refresh again that cannot change the answer.
                 if (waveMeasured > 0)
                     waveBreakdown.Add($"{waveMeasured,6:N0}  analyzed this scan      ->  nothing to run: the extractor emitted no value for these fields");
                 if (waveStale > 0)
@@ -18387,14 +18297,14 @@ namespace Truedat
 
             // The review ledger is REPORTED, never prescribed. Most of what it holds cannot
             // be fixed by any truedat command — a silent file stays silent, a corrupt MPEG
-            // header stays corrupt — and naming a command that cannot clear a count is the
-            // cascade this ledger replaced: --retry-errors deleted the error list, the same
-            // entries then read as merely stale, and --refresh was recommended for files
-            // that could never improve. State the fact; point at the surface that can SHOW
+            // header stays corrupt — and naming a command that cannot clear a count sends
+            // the operator in circles: --retry-errors deletes the error list, the same
+            // entries then read as merely stale, and --refresh is recommended for files
+            // that can never improve. State the fact; point at the surface that can SHOW
             // it. That is the whole advisor rule.
             //
             // Only what needs a person. The list holds failures and the operator's own ignores
-            // (ReviewLedgerRules.Earns), so its total is no longer "every file not analyzed" —
+            // (ReviewLedgerRules.Earns), so its total is not "every file not analyzed" —
             // that question is answered by the skipped and excluded lists — and a count of
             // already-decided records is not advice.
             var statsLedger = ReviewLedger.Load(ResolveReviewLedgerPath(
@@ -18416,22 +18326,22 @@ namespace Truedat
             if (!_fileMd5Enabled && s.FileMd5 > 0)
                 rec.Add($"{s.FileMd5:N0} stray fileMd5 values                ->  truedat --migrate  (needs the library's iTunes XML; run from the library dir, not a metadata mirror)");
 
-            // Sidecar integrity, in the cheap read-only surface. This readout used to live only
-            // in --verify, which walks every file recomputing SHAs — so the only way to answer
-            // "is my .mbxs the version the hub can boot from?" was to start an hours-long verify
-            // and Ctrl+C out of it. It belongs here: --stats already reads the catalog and the
+            // Sidecar integrity, in the cheap read-only surface. --verify reports it too, but
+            // walks every file recomputing SHAs, which is hours of work to answer
+            // "is my .mbxs the version the hub can boot from?".
+            // It belongs here: --stats already reads the catalog and the
             // question is diagnostic, not integrity-of-audio.
             var sc = InspectSidecar(path);
             int scCurrent = (int)CatalogSidecar.FormatVersion;
             var scAdvice = SidecarAdvice(sc, scCurrent);
             if (scAdvice != null) rec.Add(scAdvice);
 
-            // The store, when one is in force (operator, 2026-10-12: --stats "does not say anything about the db store"): its size
+            // The store, when one is in force: its size
             // and edge coverage here, the detail in --store-info; the edges gap gets the command that closes it (--refresh).
             global::Truedat.Store.StoreInfo? storeInfo = null;
             if (_storePath != null && File.Exists(_storePath))
             {
-                // Quiet: the "store open" INFO line belongs to the store verbs, not inside this summary (operator, 2026-10-12).
+                // Quiet: the "store open" INFO line belongs to the store verbs, not inside this summary.
                 using (global::Truedat.Store.StoreLog.Quiet())
                 {
                     try { storeInfo = global::Truedat.Store.StoreInfoCommand.Collect(_storePath, path); } catch { /* the store block is best-effort */ }
@@ -18476,7 +18386,7 @@ namespace Truedat
             try
             {
                 // Every file the run leaves on disk for this library, one aligned line each, and a total that
-                // closes the accounting (operator, 2026-10-18: "why is not all the data accounted for here").
+                // closes the accounting.
                 // Sizes are read from the files themselves; nothing here is inferred from the command line.
                 // Lines are built to ReportWidth so a narrow terminal cannot wrap the table out of alignment.
                 long accounted = 0;
@@ -18566,28 +18476,24 @@ namespace Truedat
                         ReportNote($"plus {storeInfo.WalBytes / (1024.0 * 1024.0):F1} MB of WAL not yet checkpointed");
                 }
 
-                // The side files. Small individually, 9.6 MB together on a 7.6k library, and never named -
-                // which is how a summary that listed three files came to miss a tenth of what it wrote.
-                // Matched, not listed: a fixed list is a list that goes stale, and the first one did — it missed
-                // mbxmoods-speech.csv on a 72k library and reported a total that was short by a file it had written
-                // itself. Everything truedat writes beside the catalog counts, minus the lines above that already
+                // The side files. Small individually, a real share of the total together.
+                // Matched, not listed: a fixed list goes stale, and the total then comes up short by a file truedat
+                // wrote itself. Everything truedat writes beside the catalog counts, minus the lines above that already
                 // counted it.
                 // ONE directory listing, classified in managed code by ClassifySideFile — not a
-                // glob list, because the glob list went stale too: it matched mbxmoods-*,
-                // store-*.json and truedat*.log, and so missed every artifact named after the
+                // glob list, which goes stale too: mbxmoods-*, store-*.json and truedat*.log
+                // miss every artifact named after the
                 // catalog or the store (the pinned imports, the retired publication, the store's
-                // migration backups). 2026-10-26: truedat's own pinned catalogs sat in
-                // no bucket and the total came up short.
-                // Two folders since 2026-11-21 (WorkFolder): the catalog folder, and the work folder the working files moved to.
+                // migration backups).
+                // Two folders (WorkFolder): the catalog folder, and a work folder an older build moved the working files to.
                 // Each folder's groups are listed with the folder named, so the reader can find what a line counts. In the catalog
                 // folder everything ClassifySideFile calls ours counts (a working file left there — held at the move — included);
                 // in the work folder only what IS a working file, because that folder can be the exe's own, beside the exe and
-                // its settings. One reading of each folder, so nothing is counted twice. The folders are named only once the
-                // work folder holds something: before a writing run has settled it, everything is beside the catalog and the
-                // block reads exactly as it did before there was a work folder.
+                // its settings. One reading of each folder, so nothing is counted twice. The folders are named only when the
+                // work folder holds something.
                 var folders = WorkFolder.Folders(dir);              // [work folder, catalog folder], or one entry when they are the same
                 bool twoFolders = folders.Count > 1;
-                var ordered = twoFolders ? new[] { folders[1], folders[0] } : new[] { folders[0] };   // the catalog folder's lines first, as before
+                var ordered = twoFolders ? new[] { folders[1], folders[0] } : new[] { folders[0] };   // the catalog folder's lines first
                 var groups = new List<(bool IsCatalogFolder, string Folder, List<string> ReportNames, long RepBytes, long BakBytes, int BakCount, long OldBytes, int OldCount)>();
                 foreach (var folder in ordered)
                 {
@@ -18661,17 +18567,13 @@ namespace Truedat
             catch { /* size/compression stats are best-effort */ }
         }
 
-        // Cross-encode candidate-key buckets (spec §1). Sized so lossy re-encode
+        // Cross-encode candidate-key buckets. Sized so lossy re-encode
         // perturbation of the aggregate MFCC means stays inside one bucket. Coeff 0
         // carries overall energy (values ~-1200..0) and needs a wider bucket than 1-12.
-        // Calibrated 2026-07-04 against a 71k-track library mirror: 1,277 probable
-        // groups, 69.1% title-agreement, 78.2% artist-agreement, mean size 2.05 (max 9)
-        // — healthy. A 30%-tighter trial was tested and rejected: group count fell to
-        // 1,153 but title-agreement also fell (67.3%), and the one persistent junk
-        // cluster (era-matched hip-hop/dance tracks with near-identical bpm/key/
-        // duration from compilation mastering) survived unchanged — it's genuine
-        // feature-space proximity, not quantization slop, so tightening only cost
-        // recall on real cross-encode matches. Frozen at original widths.
+        // Tighter buckets lose real cross-encode matches without splitting the one kind
+        // of false cluster that remains (tracks with near-identical bpm/key/duration from
+        // compilation mastering): that is genuine feature-space proximity, not
+        // quantization slop.
         internal static readonly double[] DupQMfcc =
         {
             24.0,                   // mfcc[0]
@@ -18788,19 +18690,15 @@ namespace Truedat
         /// it is provably fake, so the keeper uses it to avoid preferring an upsampled
         /// YouTube/re-encode copy over a real original.
         ///
-        /// The claim is RATE, not depth (2026-08-28, matching the hi-res verdict gate): a
-        /// 24/44.1 file is CD rate with bit headroom, not hi-res. The old test also accepted
-        /// `BitDepth >= 24`. Traced every path that can set HfEnergyRatio: the three scan
-        /// fan-outs and the `--verify --backfill` features tier all obtain it from
-        /// ComputeHfAnalysis, which returns null at &lt;= 44100, so for any value truedat
-        /// COMPUTES the rate arm already carried every case that could return true and the
-        /// depth arm was dead. It is NOT dead for a value truedat merely READS — the JSON
-        /// parse and the cache-reuse copy carry hfEnergyRatio forward ungated — so an entry
-        /// storing a sub-44.1 sampleRate alongside an hfEnergyRatio (hand-edited catalog, or
-        /// the BACKLOG ceiling/cliff work once it measures at 44.1) flips from "upsampled"
-        /// to not. That flip is the correction, not a side effect: a file that never claimed
-        /// hi-res cannot be FAKE hi-res, whatever its spectrum looks like. Note the rate arm
-        /// still catches a 16/96 upsample, which is what dropping the depth arm risked.</summary>
+        /// The claim is RATE, not depth (matching the hi-res verdict gate): a
+        /// 24/44.1 file is CD rate with bit headroom, not hi-res. Every HfEnergyRatio truedat
+        /// COMPUTES comes from ComputeHfAnalysis, which returns null at &lt;= 44100. A value
+        /// truedat merely READS is not gated — the JSON
+        /// parse and the cache-reuse copy carry hfEnergyRatio forward — so an entry can
+        /// store a sub-44.1 sampleRate alongside an hfEnergyRatio (a hand-edited catalog).
+        /// That is not an upsample: a file that never claimed
+        /// hi-res cannot be FAKE hi-res, whatever its spectrum looks like. The rate arm
+        /// still catches a 16/96 upsample.</summary>
         /// <summary>What <c>loudness</c> (LUFS) holds when the extractor's output carries no EBU integrated level: a stand-in in the
         /// field's own unit, as the other always-present fields have. Never a different measurement in its place.</summary>
         internal const double LoudnessWhenNotMeasured = -20;
@@ -18815,10 +18713,9 @@ namespace Truedat
             var f = e?.Features;
             if (fp == null || f == null) return false;
             bool claimsHires = fp.SampleRate > 44100;
-            // Half a millionth. The share was saved at six places until store schema v6, and this test read "< 1e-6" — which a
-            // six-place value can only satisfy when it was rounded to exactly 0, i.e. when the share was under half a millionth.
-            // The share now keeps nine places; the line it is judged against is written as what it always was, so no track's
-            // verdict moves, old value (0 or 0.000001) or new.
+            // Half a millionth. A share saved before store schema v6 has six places, so one that meets a "< 1e-6" test was rounded
+            // to exactly 0, i.e. was under half a millionth. The share keeps nine places now; this line gives an old value (0 or
+            // 0.000001) and a new one the same verdict.
             return claimsHires && f.HfEnergyRatio.HasValue && f.HfEnergyRatio.Value < FakeHiresShareBelow;
         }
 
@@ -18916,8 +18813,7 @@ namespace Truedat
         /// is modified; the console + CSV just give the info to decide. Entries with no
         /// audioStreamSha256 can't join the exact tier; entries missing mfcc/bpm/key/
         /// duration can't join the probable tier — both are counted-but-skipped.</summary>
-        /// <summary>For the store: the duplicates reporter, reachable from Truedat/Store. Additive shim; the
-        /// reporter is unchanged.</summary>
+        /// <summary>For the store: the duplicates reporter, reachable from Truedat/Store.</summary>
         internal static int RunDuplicatesForStore(string moodsPath, IDictionary<string, TrackEntry> tracks) => RunDuplicates(moodsPath, tracks);
 
         // Observations come from the file check. Ranking consumes only the recorded evidence.
@@ -19257,10 +19153,8 @@ namespace Truedat
         /// <summary>
         /// <c>--list-review</c>: NAME what is in the review ledger.
         ///
-        /// This exists because a count you cannot see is not a diagnosis. <c>--stats</c>
-        /// reported "70 entries lack the latest features" for weeks without ever being able
-        /// to say WHICH — so the operator's knowledge of which files were hopeless lived in
-        /// their head, and every run re-litigated it from scratch.
+        /// This exists because a count you cannot see is not a diagnosis: <c>--stats</c>
+        /// reports how many entries lack a feature, and this says WHICH.
         ///
         /// Read-only. Groups by state so the actionable set is first: `review` is what a
         /// human still has to look at, `auto` and `ignore` are already decided and are
@@ -19318,8 +19212,8 @@ namespace Truedat
             // again every run — and they are listed in mbxmoods-skipped.csv.
             Console.WriteLine("  Failures and your own decisions only; skipped and excluded files are in mbxmoods-skipped.csv.");
             // Deliberately no "run X to fix these". Most cannot be fixed by any truedat
-            // command, and recommending one that cannot clear the count is the cascade this
-            // whole ledger replaced.
+            // command, and recommending one that cannot clear the count sends the operator
+            // in circles.
             return 0;
         }
 
@@ -19486,8 +19380,7 @@ namespace Truedat
         /// <summary>
         /// Write the ledger ONCE, atomically. Never incrementally: the hub globs this
         /// directory and reads each manifest, and a reader that hits a file mid-write drops
-        /// that manifest from its list entirely — observed hub-side, fixed there, and a
-        /// live ledger would reopen it far wider. A stale count is wrong by a little; a
+        /// that manifest from its list entirely. A stale count is wrong by a little; a
         /// vanished manifest is wrong by everything.
         ///
         /// Failure to write a diagnostic must never fail the run that produced it.
@@ -19529,9 +19422,9 @@ namespace Truedat
 
         /// <summary>As above, handing the caller the sentence describing WHICH instance was resolved instead of
         /// printing it. A resolver that writes to the console puts its line wherever it happens to be called from:
-        /// this one is called while building the review-ledger path, so "(targeting the scanned library's instance:
-        /// …)" surfaced in the middle of the catalog summary, under the speech count, reading as a remark about
-        /// speech. The two callers that actually WRITE a review surface announce it; the rest resolve in silence.</summary>
+        /// this one is called while building the review-ledger path, so its sentence would land in the middle of
+        /// the catalog summary and read as a remark about the line above it.
+        /// The two callers that actually WRITE a review surface announce it; the rest resolve in silence.</summary>
         internal static string? ResolveReviewDir(string moodsDir, out string? announce)
         {
             announce = null;
@@ -19558,7 +19451,7 @@ namespace Truedat
 
             // 2. Fallback: a running MusicBee whose own exe folder IS the scanned library's
             //    root. Match on root ONLY — never "some other running MusicBee". Writing a
-            //    review surface into an instance that does not own this library (I5) silently
+            //    review surface into an instance that does not own this library silently
             //    drops the operator's work plan into a stranger's hub; when nothing owns the
             //    library, fall through to null so the caller writes next-to-moods instead.
             try
@@ -19598,7 +19491,7 @@ namespace Truedat
         /// library — the one whose exe root equals the library root (case-insensitive).
         /// Returns null when none matches; deliberately does NOT fall back to "first instance
         /// found", because writing a review surface into an instance that does not own this
-        /// library (I5) silently drops the operator's work plan into a stranger's hub. Pure,
+        /// library silently drops the operator's work plan into a stranger's hub. Pure,
         /// testable seam over ResolveReviewDir's process enumeration.</summary>
         internal static string? MatchReviewMbxhub(string? scannedRoot, IEnumerable<(string root, string mbxhubDir)> instances)
         {
@@ -20349,11 +20242,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// pulls it from the iTunes XML). 0 means "no known duration; probe inline".
         /// <paramref name="extractTags"/>: MoodsMode passes false (XML supplies
         /// metadata); --file-list / --analyze-file pass true.
-        /// <paramref name="precomputedHashes"/> (T2, 2026-07-30): the caller's memoized
+        /// <paramref name="precomputedHashes"/>: the caller's memoized
         /// EnsureBodyHashes result. When the cache-tier walk already paid the full body
         /// read (tier-2/4 gate ran and MISSED), the fan-out reuses those digests instead
         /// of hashing the same staged bytes a second time. Null (tiers never read the
-        /// body — e.g. a brand-new track) computes here exactly as before. Same file,
+        /// body — e.g. a brand-new track) computes here. Same file,
         /// same algorithms — zero output difference.
         /// </summary>
         internal static WorkerResults RunSourceWorkers(
@@ -20508,7 +20401,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // decoded materially more, so a genuinely truncated source (whose transcode is
             // also short) still fails the gate downstream rather than being papered over.
             {
-                // F9: the gate's reference (the smaller positive claim), not the XML's first — one rule, one answer to "under-decoded?".
+                // The gate's reference (the smaller positive claim), not the XML's first — one rule, one answer to "under-decoded?".
                 double refDurSec = UnderDecodeReferenceSec(FormatLacksRecordedDuration(src.SourcePath), knownDurationSec, (fingerprintTask.Result.fp?.DurationMs ?? 0) / 1000.0);
                 if (ShouldRetryUnderDecode(features?.AnalyzedLengthSec, refDurSec, DecodeCoverageMinFraction)
                     && _ffmpegPath.Value != null)
@@ -20524,9 +20417,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                                 && got > features!.AnalyzedLengthSec)
                             {
                                 (features, error) = retry;
-                                global::Truedat.Store.ScanSink.Rekey(wavPath, readPath);   // S2: the kept retry's stash replaces the first attempt's
+                                global::Truedat.Store.ScanSink.Rekey(wavPath, readPath);   // the kept retry's stash replaces the first attempt's
                             }
-                            else global::Truedat.Store.ScanSink.Discard(wavPath);          // S2: a retry not kept leaves no stash behind
+                            else global::Truedat.Store.ScanSink.Discard(wavPath);          // a retry not kept leaves no stash behind
                         }
                         finally { try { File.Delete(wavPath); } catch { } }
                     }
@@ -20566,20 +20459,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         static string? FindFfprobe() => FindTool("ffprobe.exe");
 
-        /// <summary>Phase 2.5 — decode 30s mid-track to s32le mono via ffmpeg, walk the
+        /// <summary>Decode 30s mid-track to s32le mono via ffmpeg, walk the
         /// samples once, build a trailing-zeros histogram, derive the bit-usage summary.
         /// Returns null on ffmpeg absence / decode failure / silent file — never throws.
         /// Designed to run concurrently with Essentia (single ffmpeg child process,
         /// ~5.5 MB total decoded payload, typically completes in 1–3s warm).</summary>
         /// <summary>May a cache walk's body-hash result be memoised and handed to the worker as "hashing done"? Only when the audio SHA
-        /// succeeded (codex perf review 2026-10-23 F6): a failed read — a sharing violation during the walk — was memoised as a null
-        /// identity and the worker then skipped its resilient hasher, so a transient lock cost two extractor runs and the track. An
+        /// succeeded: a failed read — a sharing violation during the walk — memoized as a null
+        /// identity would make the worker skip its resilient hasher, and a transient lock would cost the track. An
         /// intentionally absent optional MD5 beside a good SHA is still a result.</summary>
         internal static bool BodyHashesUsable(string? audioSha) => !string.IsNullOrEmpty(audioSha);
 
         /// <summary>The whole life of a companion decoder child (bitUsage, HF), start to exit — one absolute deadline, not one wait per phase
-        /// (codex perf review 2026-10-23 F1: the drains blocked on Read until EOF and only then waited 60 s, so a child that stayed alive
-        /// with stdout open never returned, and the worker awaits these tasks). 30 s of audio decodes in seconds; two minutes is generous.</summary>
+        /// (a drain that blocks on Read until EOF before it waits never returns for a child that stays alive
+        /// with stdout open, and the worker awaits these tasks). 30 s of audio decodes in seconds; two minutes is generous.</summary>
         internal const int CompanionDecodeDeadlineMs = 120_000;
 
         /// <summary>Start <paramref name="psi"/> and drain its stdout as s32le samples into <paramref name="onSample"/> under ONE deadline over
@@ -20622,7 +20515,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return (exit, samples, killed);
         }
 
-        /// <summary>Did a companion decode MEASURE the window it was asked for (codex perf review 2026-10-23 F4)? Exit 0, not killed, and
+        /// <summary>Did a companion decode MEASURE the window it was asked for? Exit 0, not killed, and
         /// at least 80 % of the window's samples at the decode's OWN rate (these pipes decode at the native rate; the edge pipe's 44.1k
         /// constant would accept 18 % of a 192 kHz window). The window is the smaller of what was requested and what the file has after
         /// the start offset. With the rate unknown the floor is "exited 0 with output" — stated, not invented. Anything else is a
@@ -20646,9 +20539,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 signalSqSum += (double)s * s;
                 if (s == 0) { tzHistogram[32]++; return; }
                 countNonZero++;
-                // The bit pattern itself (codex perf review 2026-10-23 F5): negation keeps a non-zero value's trailing-zero count, and
-                // the old "Math.Abs(int.MinValue) overflows — clamp to int.MaxValue" turned 0x80000000's 31 trailing zeros into 0, so one
-                // full-scale negative clip forced LowestNonZeroBit to 0 for the whole window.
+                // The bit pattern itself: negation keeps a non-zero value's trailing-zero count. Math.Abs with int.MinValue
+                // clamped to int.MaxValue would turn 0x80000000's 31 trailing zeros into 0, so one
+                // full-scale negative clip would force LowestNonZeroBit to 0 for the whole window.
                 tzHistogram[TrailingZeroCountUInt32(unchecked((uint)s))]++;
             }
 
@@ -20663,7 +20556,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         static BitUsageSummary? ComputeBitUsage(string filePath, double durationSec, string? ffmpegExe)
             => ComputeBitUsage(filePath, durationSec, ffmpegExe, out _);
 
-        /// <summary>Overload for the scan-health gate (2026-07-30). A bare null is
+        /// <summary>Overload for the scan-health gate. A bare null is
         /// ambiguous — <paramref name="notApplicable"/> disambiguates: true = the
         /// measurement doesn't apply (no ffmpeg, lossy/sub-24-bit codec, or a
         /// pure-silence window — a CONTENT limitation, not a defect), so its absence
@@ -20680,8 +20573,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // can't tell us anything about hi-res authenticity). Fail-safe: if TagLib
             // can't be opened or the codec/bitDepth can't be derived, fall through to
             // the analysis rather than silently dropping a potentially-applicable file.
-            int peekRate = 0;   // the decode's own rate (no -ar below): the F4 coverage floor is judged at it
-            double peekDuration = 0;   // the FILE's duration, for the window (C2: the caller's XML claim can be stale)
+            int peekRate = 0;   // the decode's own rate (no -ar below): the coverage floor is judged at it
+            double peekDuration = 0;   // the FILE's duration, for the window (the caller's XML claim can be stale)
             try
             {
                 using var peek = TagLib.File.Create(filePath);
@@ -20699,7 +20592,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // Sample 25% into the track when it's long enough — skips intros / fades.
-            // For short tracks fall back to decoding from the start. The window is the FILE's (C2), the caller's claim only without it.
+            // For short tracks fall back to decoding from the start. The window is the FILE's, the caller's claim only without it.
             var (startSec, availableSec) = BitUsageWindow(peekDuration, durationSec);
             string ssArg = startSec > 0 ? $"-ss {startSec.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)} " : "";
             // NOTE: No -ar argument. The whole point of bit-usage measurement is to inspect
@@ -20729,12 +20622,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 long count = 0;
                 long countNonZero = 0;
                 var drained = DrainS32Le(psi, s => BitUsageTally.Add(s, tzHistogram, ref count, ref countNonZero, ref signalSqSum), CompanionDecodeDeadlineMs);
-                // F4: a failed, killed or short decode is not a measurement — null and APPLICABLE, so the health gate fails the track
-                // (it used to tolerate a non-zero exit once any sample arrived). The silence rule below judges only a complete decode.
+                // A failed, killed or short decode is not a measurement — null and APPLICABLE, so the health gate fails the track,
+                // whatever samples arrived. The silence rule below judges only a complete decode.
                 if (!DecodeCovers(drained.Exit, drained.TimedOut, drained.Samples, peekRate, 30, availableSec)) return null;
 
-                // Pure silence — can't infer bit depth. A content limitation, not a
-                // defect: must read as not-applicable, or the health gate would fail
+                // Pure silence — can't infer bit depth. A content limitation, not a defect.
+                // Must read as not-applicable, or the health gate would fail
                 // (and drop the entry of) a legitimate silence-heavy 24-bit file.
                 if (count == 0 || countNonZero == 0) { notApplicable = true; return null; }
 
@@ -20781,7 +20674,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
-        /// <summary>Phase 3 — fraction of audio energy above 22.05 kHz, measured at
+        /// <summary>Fraction of audio energy above 22.05 kHz, measured at
         /// the source's native sample rate. Returns (null, null) when not applicable:
         /// ffmpeg absent, sample rate at or below 44.1 kHz (no Nyquist headroom), or
         /// total RMS is zero (silent file). The ratio is bounded [0, ~1]; genuine hi-res
@@ -20790,11 +20683,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// signal that dither evasion can't fabricate.
         /// Self-contained: opens TagLib internally for duration + sample rate so call
         /// sites are one line, same pattern as ComputeBitUsage.</summary>
-        /// <summary>Phase 5 — single-pass FFT analysis of a 30 s mid-track segment.
-        /// Returns the Phase-3 HF energy ratio (now bin-sharp Parseval over FFT bins,
-        /// not IIR-highpass RMS) AND the Phase-5 spectral-structure scalars
-        /// (flatness / peak-to-mean / imaging symmetry). One ffmpeg subprocess
-        /// replaces the two Phase-3 highpass/total invocations — net −1 subprocess
+        /// <summary>Single-pass FFT analysis of a 30 s mid-track segment.
+        /// Returns the HF energy ratio (bin-sharp Parseval over FFT bins)
+        /// AND the spectral-structure scalars
+        /// (flatness / peak-to-mean / imaging symmetry) from one ffmpeg subprocess
         /// per track. Same applicability gate (sourceSampleRate &gt; 44100; ffmpeg
         /// required); all return values are null on gate-miss or analysis failure.
         /// Window: 4096 samples Hann, 50 % overlap, mean aggregation across windows.</summary>
@@ -20814,10 +20706,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         ///     was, which is a property of the CONTENT; NOT APPLICABLE, exactly as
         ///     ComputeBitUsage already reports for its own silence case (count==0).
         ///
-        /// Collapsing the second into the first is what cost silent tracks their catalog
-        /// entry: the scan-health gate read "applicable but absent" and failed them on
+        /// Collapsing the second into the first would cost silent tracks their catalog
+        /// entry: the scan-health gate would read "applicable but absent" and fail them on
         /// `hf`. And only above 44.1 kHz, since the sample-rate check short-circuits
-        /// below that — so the same silent content passed or failed by container.
+        /// below that — so the same silent content would pass or fail by container.
         /// </summary>
         internal static (double? Ratio, string? Method, bool NotApplicable) HfNoValidWindowsOutcome(
             double sumHfEnergy, double sumTotalEnergy, string method)
@@ -20826,7 +20718,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return (Math.Round(sumHfEnergy / sumTotalEnergy, FieldPrecision.Dp("hfEnergyRatio")), method, false);
         }
 
-        /// <summary>Overload for the scan-health gate (2026-07-30). notApplicable=true
+        /// <summary>Overload for the scan-health gate. notApplicable=true
         /// covers the by-design absences: no ffmpeg, source at/below 44.1 kHz (no
         /// Nyquist headroom), or TagLib refusing the file (no sample rate to read —
         /// and identity fails the track on its own in that case; counting hf too
@@ -20883,7 +20775,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             int windowsValid = 0;          // windows that produced finite flatness/peakToMean
             int windowsValidImaging = 0;   // windows that produced a finite Pearson r
             // Energy ratio aggregator: energy-weighted (sum HF / sum total across all windows,
-            // matches Parseval intent). Bin 0 (DC) excluded from total denominator per spec.
+            // matches Parseval intent). Bin 0 (DC) excluded from total denominator.
             double sumHfEnergy = 0;
             double sumTotalEnergy = 0;
 
@@ -20911,7 +20803,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 hfMean = sumHf / hfCount;
 
-                // Total energy (exclude DC bin 0 per spec); HF subset within total.
+                // Total energy (exclude DC bin 0); HF subset within total.
                 double sumTotal = 0;
                 for (int k = 1; k < halfBins; k++) sumTotal += mag2[k];
                 if (sumTotal > 0)
@@ -21005,7 +20897,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         rollingFill = FftSize - Hop;
                     }
                 }, CompanionDecodeDeadlineMs);
-                // F4: the exit code was never checked here, and a decode that produced no energy read as "silence -> not applicable".
+                // The exit code is checked here: a decode that produced no energy must not read as "silence -> not applicable".
                 // A failed, killed or short decode is a FAILED measurement (null, applicable); only a complete decode is judged below.
                 if (!DecodeCovers(drained.Exit, drained.TimedOut, drained.Samples, sourceSampleRate, 30, durationSec > 0 ? durationSec - startSec : 0)) return (null, null, null);
             }
@@ -21026,7 +20918,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (hfRatio < 0) hfRatio = 0;
             if (hfRatio > 2) hfRatio = 2;
 
-            var structure = HfStructureOf(   // C1: the structure's own tag, never the energy method's
+            var structure = HfStructureOf(   // the structure's own tag, never the energy method's
                 Math.Round(sumFlatness / windowsValid, FieldPrecision.Dp("hfSpectralStructure_flatness")),
                 Math.Round(sumPeakToMean / windowsValid, FieldPrecision.Dp("hfSpectralStructure_peakToMean")),
                 windowsValidImaging > 0 ? Math.Round(sumImaging / windowsValidImaging, FieldPrecision.Dp("hfSpectralStructure_imagingSymmetry")) : 0.0);
@@ -21116,21 +21008,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             global::Truedat.Store.SharedCopySelfTest.Run(Assert);                         // a catalog that cannot be read whole stops the run
 
             WorkFolder.BeginOnFirstUse = null;
-            WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from the EV6.2 folder
+            WorkFolderSelfTest.Run(Assert);                          // working files beside the catalog; the move back from an older build's folder
             ScanLoopSelfTest.Run(Assert);                            // the scan loops: stops, a spent budget, unchanged files
 
             // The store (Truedat/Store/*): its own file, same Assert, so the single exe stays self-contained.
             global::Truedat.Store.StoreSelfTest.Run(Assert);
             global::Truedat.Edges.EdgeSelfTest.Run(Assert);
-            global::Truedat.Store.PublicationSelfTest.Run(Assert);   // T07/T08 slice (architect-2, a98ded7)
+            global::Truedat.Store.PublicationSelfTest.Run(Assert);   // the files published from the store
             StoreUpkeepSelfTest.Run(Assert);
-            global::Truedat.Store.StoreResultSelfTest.Run(Assert);   // T11 store-result.json (architect-2)
-            PeriodicSaveSelfTest.Run(Assert);   // T18 defect 1: the shared rescan-rule checkpoint (architect-2)
-            global::Truedat.Store.StoreScanSelfTest.Run(Assert);   // T18: store-authoritative load / cache hits / retire (architect-2)
-            global::Truedat.Store.VerdictSelfTest.Run(Assert);       // T19 verdict projection (architect-2)
-            global::Truedat.Store.GenerationSelfTest.Run(Assert);    // T07 generation per committed visible mutation (architect-2, keeper 099)
-            global::Truedat.Edges.EdgeStampSelfTest.Run(Assert);     // hub:H02 store_meta 'edges.selectedVersion' (architect-2, TDA 086 / keeper 108)
-            global::Truedat.Store.StoreTransferSelfTest.Run(Assert); // T09 snapshot/restore, T10 store merge source, T12 state (architect-2)
+            global::Truedat.Store.StoreResultSelfTest.Run(Assert);   // store-result.json
+            PeriodicSaveSelfTest.Run(Assert);   // the shared rescan-rule checkpoint
+            global::Truedat.Store.StoreScanSelfTest.Run(Assert);   // Store-authoritative load / cache hits / retire
+            global::Truedat.Store.VerdictSelfTest.Run(Assert);       // verdict projection
+            global::Truedat.Store.GenerationSelfTest.Run(Assert);    // generation per committed visible mutation
+            global::Truedat.Edges.EdgeStampSelfTest.Run(Assert);     // store_meta 'edges.selectedVersion'
+            global::Truedat.Store.StoreTransferSelfTest.Run(Assert); // snapshot/restore, store merge source, state
             global::Truedat.Store.StoreSummarySelfTest.Run(Assert);  // --store-summary: the hub's two mirrored rules + this report's arithmetic
             FileInspectSelfTest.Run(Assert);                         // --inspect: the header readers and the whole report on files it tags itself
             ReviewLedgerScanSelfTest.Run(Assert);                    // the scan and --fixup against a review ledger on disk
@@ -21158,12 +21050,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             FpcalcSelfTest.Run(Assert);                              // the Chromaprint fingerprint: fpcalc's output, and where the store keeps it
             CaptureOptInSelfTest.Run(Assert);                        // the fingerprint and the tag capture are kept only when asked for
             RunHistorySelfTest.Run(Assert);                          // the run history is measured, and keep-runs caps it
-            TagCompactSelfTest.Run(Assert);
+            TagCompactSelfTest.Run(Assert);                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
             StoreSizeSelfTest.Run(Assert);
             PurgeSelfTest.Run(Assert);
             LibraryFeaturesSelfTest.Run(Assert);                       // a scan keeps up what the library's store holds
             AdoptStoreSelfTest.Run(Assert);
-            SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte                          // schema 8: each tag string once; a v7 store converts on open, reading back the same
+            SmfmCaptureSelfTest.Run(Assert);                         // schema 8: the SMFM payload kept block by block, byte for byte
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             DeferPublishSelfTest.Run(Assert);                        // --analyze-file --defer-publish, through the command line
@@ -21181,8 +21073,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ScanTuningSelfTest.Run(Assert);                          // the RAM the extractors share, and the order long tracks are taken in
 
             // A store-backed verb writes its result back from the PUBLISHED catalog, where the field policy keeps bpmHistogram out.
-            // Read back as an exact arrival, the missing field was a clear: --strip-smfm erased the stored histogram of every entry
-            // it changed (codex review 2026-10-20, #1). The store keeps every field; the policy governs the file only.
+            // Read back as an exact arrival, the missing field would be a clear: --strip-smfm would erase the stored histogram of
+            // every entry it changes. The store keeps every field; the policy governs the file only.
             {
                 var dir = Path.Combine(Path.GetTempPath(), "truedat-verb-policy-selftest-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(dir);
@@ -21198,8 +21090,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     };
                     using (global::Truedat.Store.StoreLog.Quiet())
                         global::Truedat.Store.ImportCommand.ExecuteEntries(store, new Dictionary<string, TrackEntry>(PathComparer.Instance) { [@"D:\music\t.flac"] = e }, @"D:\music", "primary", true, "essentia", "x", "fixture", null, null);
-                    // Execution review D5: the verb's result arrives with every copy column "observed", and trackId — policy-cut from the
-                    // published file, non-nullable in TrackEntry — arrives as 0, so a stored NULL (an id nobody observed) became an observed 0.
+                    // The verb's result arrives with every copy column "observed", and trackId — policy-cut from the
+                    // published file, non-nullable in TrackEntry — arrives as 0; a stored NULL (an id nobody observed) must not become an observed 0.
                     using (global::Truedat.Store.StoreLog.Quiet())
                     using (var os = global::Truedat.Store.OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
                         os.Db.Exec("UPDATE track_copy SET trackId = NULL;");
@@ -21219,9 +21111,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         $"store-backed verb: --strip-smfm clears SMFM in the store and keeps the policy-cut bpmHistogram (exit {exit}, smfm {(smfmBack == null ? "cleared" : "kept")}, histogram {(histBack == null ? "ERASED" : histBack.Length + " bins")})");
                     Assert(trackIdNulls == "1", $"store-backed verb: an unobserved trackId (NULL) stays NULL — the verb never saw it (rows with NULL: {trackIdNulls}, expected 1)");
 
-                    // The same result arriving under a RENAMED key — a --remap of a sub-folder, a path reconciled by --fixup — had no
-                    // `before` row under that key to restore from, so the histogram went to the store as a clear after all (EV3 pre-tag
-                    // review, H1). The explicit remap now supplies its actual original-path map and preserves the whole location.
+                    // The same result arriving under a RENAMED key — a --remap of a sub-folder, a path reconciled by --fixup — has no
+                    // `before` row under that key to restore from, and the histogram must not go to the store as a clear.
+                    // The explicit remap supplies its actual original-path map and preserves the whole location.
                     int exit2;
                     var remapSources = new Dictionary<string, string>(PathComparer.Instance);
                     saveOut = Console.Out; Console.SetOut(TextWriter.Null);
@@ -21243,8 +21135,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(exit2 == 0 && histByPath.ContainsKey(@"D:\music\sub\t.flac") && histMoved != null && histMoved.Length == 250 && histMoved[60] == 0.75 && histMoved[120] == 0.25,
                         $"store-backed verb: an entry arriving under a renamed path keeps the policy-cut bpmHistogram (exit {exit2}, paths {string.Join("|", histByPath.Keys)}, histogram {(histMoved == null ? "ERASED" : histMoved.Length + " bins")})");
 
-                    // codex 2026-10-23 F3: a --merge-moods source that is a STORE renders through the catalog writer, which cuts bpmHistogram;
-                    // the merged track was new to the destination store, so nothing restored the field and the merge silently dropped it.
+                    // A --merge-moods source that is a STORE renders through the catalog writer, which cuts bpmHistogram;
+                    // a merged track new to the destination store has no row there to restore the field from, so the source store supplies it.
                     var src = Path.Combine(dir, "source.db");
                     var hist2 = new double[250]; hist2[10] = 1.0;
                     var e2 = new TrackEntry
@@ -21268,11 +21160,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { _storePath = savedStore; Environment.ExitCode = 0; try { Directory.Delete(dir, true); } catch { } }
             }
 
-            // codex rescan 2026-10-23 R1: a MIRROR root and a PRIMARY root over the same path (another box's mirror catalog imported, then
-            // the same folder registered here as primary). The verb's write routed over EVERY root and RootFor took the first equally
-            // specific one — the older mirror — so --strip-smfm cleared the mirror's scores and --prune-entry retired the mirror's
-            // location while the published primary kept both, exit 0. A primary write's roots are the library's (LibraryRoots), in
-            // either registration order.
+            // A MIRROR root and a PRIMARY root over the same path (another box's mirror catalog imported, then
+            // the same folder registered here as primary). A primary write's roots are the library's (LibraryRoots), in
+            // either registration order. Routed over EVERY root, RootFor takes the first equally specific one: with the
+            // mirror older, --strip-smfm would clear the mirror's scores and --prune-entry retire the mirror's
+            // location while the published primary keeps both, exit 0.
             foreach (var mirrorFirst in new[] { true, false })
             {
                 var dir = Path.Combine(Path.GetTempPath(), "truedat-verb-mixed-roots-selftest-" + Guid.NewGuid().ToString("N"));
@@ -21325,7 +21217,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     try { using (global::Truedat.Store.StoreLog.Quiet()) exit = RunStoreBackedVerb("strip", "--strip-smfm", cat, () => { RunStripSmfm(cat, false); return Environment.ExitCode; }); }
                     finally { Console.SetOut(saveOut); }
                     Assert(exit == 0 && Smfm("primary") == "cleared" && Smfm("mirror") == "kept",
-                        $"R1 ({order}): --strip-smfm clears the PRIMARY copy's scores and leaves the mirror's alone (exit {exit}, primary {Smfm("primary")}, mirror {Smfm("mirror")})");
+                        $"mixed roots ({order}): --strip-smfm clears the PRIMARY copy's scores and leaves the mirror's alone (exit {exit}, primary {Smfm("primary")}, mirror {Smfm("mirror")})");
 
                     int exit2;
                     saveOut = Console.Out; Console.SetOut(TextWriter.Null);
@@ -21334,16 +21226,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var published = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                     LoadExistingMoods(cat, published);
                     Assert(exit2 == 0 && State("primary") == "retired" && State("mirror") == "present" && published.Count == 0,
-                        $"R1 ({order}): --prune-entry retires the PRIMARY location, the mirror's stays, and the published catalog no longer holds the track (exit {exit2}, primary {State("primary")}, mirror {State("mirror")}, published {published.Count})");
+                        $"mixed roots ({order}): --prune-entry retires the PRIMARY location, the mirror's stays, and the published catalog no longer holds the track (exit {exit2}, primary {State("primary")}, mirror {State("mirror")}, published {published.Count})");
                 }
                 finally { _storePath = savedStore; Environment.ExitCode = 0; try { Directory.Delete(dir, true); } catch { } }
             }
 
-            // codex rescan 2026-10-23 R2/R3: --merge-moods from a STORE source. R2: the source store's entries were kept by PATH and
-            // restored into whatever won the path — a later catalog with DIFFERENT content at that path got the earlier store's
-            // bpmHistogram attached to its sha. R3: the change detector compared catalog bytes, which cannot see the policy-cut
-            // fields, so a source whose public fields equal the destination's never filled a missing histogram. The policy-cut
+            // --merge-moods from a STORE source. The policy-cut
             // fields follow the WINNER of the path, by content identity (sha + kind), and a difference in them is a change.
+            // Restored by PATH alone, a later catalog with DIFFERENT content at that path would get the earlier store's
+            // bpmHistogram attached to its sha. Catalog bytes cannot show the policy-cut fields, so comparing them alone would never
+            // fill a missing histogram from a source whose public fields equal the destination's.
             {
                 var dir = Path.Combine(Path.GetTempPath(), "truedat-merge-winner-selftest-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(dir);
@@ -21399,46 +21291,46 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // store A, then catalog B: B wins the path with different content; A's histogram is not B's measurement
                     int exit = Merge(srcA, catB); var r = P();
                     Assert(exit == 0 && r.Sha == shaB && r.Hist == null,
-                        $"R2 (store A, then catalog B): the winner's content carries no histogram — the losing store's is not attached to it (exit {exit}, sha {r.Sha?.Substring(0, 4)}, bins {Bins(r.Hist)})");
+                        $"merge (store A, then catalog B): the winner's content carries no histogram — the losing store's is not attached to it (exit {exit}, sha {r.Sha?.Substring(0, 4)}, bins {Bins(r.Hist)})");
                     // catalog B, then store A: A wins, with its own histogram
                     exit = Merge(catB, srcA); r = P();
                     Assert(exit == 0 && r.Sha == shaA && Bins(r.Hist) == "10",
-                        $"R2 (catalog B, then store A): the winning store's histogram rides with its content (exit {exit}, sha {r.Sha?.Substring(0, 4)}, bins {Bins(r.Hist)})");
+                        $"merge (catalog B, then store A): the winning store's histogram rides with its content (exit {exit}, sha {r.Sha?.Substring(0, 4)}, bins {Bins(r.Hist)})");
                     // two stores at the same path: the later one wins, histogram and all
                     var srcB = StoreWith("srcB.db", Mk(shaB, H(20)));
                     exit = Merge(srcA, srcB); r = P();
                     Assert(exit == 0 && r.Sha == shaB && Bins(r.Hist) == "20",
-                        $"R2 (store A, then store B): the later store wins the path with its own histogram (exit {exit}, sha {r.Sha?.Substring(0, 4)}, bins {Bins(r.Hist)})");
+                        $"merge (store A, then store B): the later store wins the path with its own histogram (exit {exit}, sha {r.Sha?.Substring(0, 4)}, bins {Bins(r.Hist)})");
                     // equal hash TEXT, different hash KIND (flac-frames vs the untagged TagLib-region hash of a .flac) is not the same content
                     var srcK = StoreWith("srcK.db", Mk(shaA, H(30), shaSource: "flac-frames"));
                     var catK = CatalogWith("k", Mk(shaA, null));
                     exit = Merge(srcK, catK); r = P();
                     Assert(exit == 0 && r.Sha == shaA && r.Hist == null,
-                        $"R2 (same hash text, different kind): no histogram crosses identities (exit {exit}, bins {Bins(r.Hist)})");
+                        $"merge (same hash text, different kind): no histogram crosses identities (exit {exit}, bins {Bins(r.Hist)})");
 
-                    // R3: the destination now holds p.flac (sha A, no histogram). A source store with the SAME public fields and a
+                    // The destination now holds p.flac (sha A, no histogram). A source store with the SAME public fields and a
                     // histogram fills it — catalog bytes are equal, the policy-cut field is not.
                     var srcR = StoreWith("srcR.db", Mk(shaA, H(40)));
                     long genBefore = P().Gen;
                     exit = Merge(srcR); r = P();
                     Assert(exit == 0 && r.Sha == shaA && Bins(r.Hist) == "40" && r.Gen > genBefore,
-                        $"R3: a source store with equal public fields fills the missing histogram (exit {exit}, bins {Bins(r.Hist)}, generation {genBefore} -> {r.Gen})");
+                        $"merge: a source store with equal public fields fills the missing histogram (exit {exit}, bins {Bins(r.Hist)}, generation {genBefore} -> {r.Gen})");
                     long genFilled = r.Gen;
                     exit = Merge(srcR); r = P();
                     Assert(exit == 0 && Bins(r.Hist) == "40" && r.Gen == genFilled,
-                        $"R3: repeating the identical merge writes nothing and advances no generation (exit {exit}, bins {Bins(r.Hist)}, generation {genFilled} -> {r.Gen})");
+                        $"merge: repeating the identical merge writes nothing and advances no generation (exit {exit}, bins {Bins(r.Hist)}, generation {genFilled} -> {r.Gen})");
 
-                    // codex 2026-10-24 on 3a1e446: a merge that FAILS after reading a store source left that source's entries behind, and the
-                    // cut-field comparison then wrote the failed merge's histogram over the destination's — the byte-equality gate used to
-                    // hide this because a failed merge leaves the catalog unchanged. A failed merge supplies nothing.
+                    // A merge that FAILS after reading a store source supplies nothing. Left behind, that source's entries would reach
+                    // the cut-field comparison and the failed merge's histogram would be written over the destination's; the
+                    // byte-equality gate cannot catch it once the cut fields are compared on their own.
                     var srcZ = StoreWith("srcZ.db", Mk(shaA, H(50)));
                     var broken = Path.Combine(dir, "broken.json"); File.WriteAllText(broken, "{}");   // valid JSON, no tracks object: the merge exits 1 after srcZ was read
                     exit = Merge(srcZ, broken); r = P();
                     Assert(exit != 0 && Bins(r.Hist) == "40" && r.Gen == genFilled,
                         $"a FAILED merge supplies nothing: the earlier store source's histogram is not applied and no generation advances (exit {exit}, bins {Bins(r.Hist)}, generation {genFilled} -> {r.Gen})");
 
-                    // codex 2026-10-24 on 3a1e446: the verb mask marks every copy fact observed (right for strip/prune — the result is exact), so
-                    // a merge whose WINNING source simply omits a copy fact wrote NULL over the stored one. In a merge, observed = what the
+                    // The verb mask marks every copy fact observed (right for strip/prune — the result is exact), so
+                    // a merge whose WINNING source simply omits a copy fact would write NULL over the stored one. In a merge, observed = what the
                     // winning entry carries (ObservedCopyMask), as a catalog import does.
                     var srcS = StoreWith("srcS.db", new TrackEntry
                     {
@@ -21454,8 +21346,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(exit == 0 && title == "Retitled" && Smfm() == "kept" && Bins(r.Hist) == "40",
                         $"a merge's winning catalog entry that OMITS a copy fact leaves the stored one alone: title updated, smfm kept, histogram kept (exit {exit}, title {title}, smfm {Smfm()}, bins {Bins(r.Hist)})");
 
-                    // labs 2026-10-24 (025) defect 1, the CONTENT half: the verb's exact-arrival rule makes an arriving NULL a clear — right for
-                    // strip/migrate, wrong for a merge whose winning catalog simply lacks a measurement. The stored MFCC blob went empty.
+                    // The CONTENT half: the verb's exact-arrival rule makes an arriving NULL a clear — right for
+                    // strip/migrate, wrong for a merge whose winning catalog simply lacks a measurement: the stored MFCC blob would go empty.
                     var catM = CatalogWith("m", new TrackEntry
                     {
                         Features = new TrackFeatures { Artist = "A", Title = "Retitled again", Bpm = 120, Mfcc = null },
@@ -21470,8 +21362,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(exit == 0 && title2 == "Retitled again" && mfccBack != null && mfccBack.Length == 2 && mfccBack[0] == 1.5,
                         $"a merge's winning catalog entry that OMITS a content measurement (mfcc) leaves the stored one alone while its present values land (exit {exit}, title {title2}, mfcc {(mfccBack == null ? "ERASED" : string.Join(",", mfccBack))})");
 
-                    // labs 2026-10-24 (025) defect 3: a foreign catalog that CARRIES bpmHistogram (the writer cuts it; a hand-made or older
-                    // catalog may not) had its value ignored — the supply order never consulted the arriving row's own value.
+                    // A foreign catalog may CARRY bpmHistogram (truedat's writer cuts it; a hand-made or older
+                    // catalog may not). The supply order consults the arriving row's own value first.
                     var savedPolicy = FieldPolicy.ExcludedFieldNames.ToArray();
                     string catH;
                     try { FieldPolicy.OverrideForTest(new string[0]); catH = CatalogWith("h", Mk(shaA, H(60), "Retitled again")); }
@@ -21483,7 +21375,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { _storePath = savedStore; Environment.ExitCode = 0; try { Directory.Delete(dir, true); } catch { } }
             }
 
-            // A failed FINAL write is a failed run (codex review 2026-10-20, #3). The exit-code wiring in the three scan modes is read,
+            // A failed FINAL write is a failed run. The exit-code wiring in the three scan modes is
             // not pinned here — a function seam cannot pin its call sites; the rule itself is.
             {
                 FinalWrites W(FinalWrite c, FinalWrite s) => new FinalWrites { Catalog = c, Store = s, StoreError = "disk full", StoreLost = 7 };
@@ -21590,31 +21482,31 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "generatedBy: streaming and DOM helpers produce the same value");
                 // The exe's own Product version (Explorer > Properties > Details, the win32 VERSIONINFO
                 // written from AssemblyInformationalVersion) carries the SAME stamp as --version and the
-                // catalog header. Before 2026-10-20 the SDK filled it with "1.0.0.0+<sha>" and the release
-                // label was nowhere in the file's properties.
+                // catalog header. Left to the SDK it would read "1.0.0.0+<sha>", with the release
+                // label nowhere in the file's properties.
                 var infoVer = typeof(Program).Assembly
                     .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
                     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion;
                 Assert(infoVer == VersionInfo.Display,
                     $"version: AssemblyInformationalVersion ('{infoVer}') == VersionInfo.Display ('{VersionInfo.Display}')");
 
-                // Rescan-2 R6: the cwd catalog is dropped for --store-info ONLY when the store was named explicitly (a store-only request);
+                // The cwd catalog is dropped for --store-info ONLY when the store was named explicitly (a store-only request);
                 // a store whose location was DERIVED from that catalog (--store-dir, a network library's local store) keeps it — the
-                // catalog is what selected the database. The rule is pinned; the arg block that applies it is read, not pinned.
+                // catalog is what selected the database. The rule is pinned; the arg block that applies it is not.
                 Assert(StoreInfoDropsGuessedCatalog(storeExplicit: true, catalogNamed: false), "store-info catalog: explicit --store + no catalog named (cwd or ladder guess) -> read beside the store");
                 Assert(!StoreInfoDropsGuessedCatalog(storeExplicit: false, catalogNamed: false), "store-info catalog: store derived from the resolved catalog -> keep that catalog");
                 Assert(!StoreInfoDropsGuessedCatalog(storeExplicit: true, catalogNamed: true), "store-info catalog: a named catalog is always kept");
-                // D1: a rewriting verb's catalog — --moods, then the positional, then the exe-anchored discovery; nothing = refuse.
+                // A rewriting verb's catalog — --moods, then the positional, then the exe-anchored discovery; nothing = refuse.
                 Assert(CatalogForVerb(@"D:\m\mbxmoods.json", @"D:\x\mbxmoods.json", @"D:\e\mbxmoods.json") == @"D:\m\mbxmoods.json", "verb catalog: --moods wins over the positional and discovery");
                 Assert(CatalogForVerb(null, @"D:\x\mbxmoods.json", @"D:\e\mbxmoods.json") == @"D:\x\mbxmoods.json", "verb catalog: the positional wins over discovery");
                 Assert(CatalogForVerb(null, null, @"D:\e\mbxmoods.json") == @"D:\e\mbxmoods.json" && CatalogForVerb(null, null, null) == null, "verb catalog: discovery, else nothing (the verb refuses; never the cwd)");
-                // D7: a missing XML refuses (exit 2) for --migrate/--fixup when anything was named; the bare command keeps the help page.
+                // A missing XML refuses (exit 2) for --migrate/--fixup when anything was named; the bare command keeps the help page.
                 Assert(XmlNotFoundRefuses(libraryScan: false, migrateOrFixup: true, xmlExplicit: false, storeInForce: false, moodsNamed: true), "xml not found: --migrate --moods <x> refuses");
                 Assert(!XmlNotFoundRefuses(libraryScan: false, migrateOrFixup: true, xmlExplicit: false, storeInForce: false, moodsNamed: false), "xml not found: bare --migrate keeps the help page");
-                Assert(XmlNotFoundRefuses(libraryScan: true, migrateOrFixup: false, xmlExplicit: false, storeInForce: true, moodsNamed: false) && !XmlNotFoundRefuses(true, false, false, false, false), "xml not found: the scan rule is unchanged (store in force refuses; bare does not)");
+                Assert(XmlNotFoundRefuses(libraryScan: true, migrateOrFixup: false, xmlExplicit: false, storeInForce: true, moodsNamed: false) && !XmlNotFoundRefuses(true, false, false, false, false), "xml not found: a scan refuses with a store in force; a bare one does not");
 
-                // --- Multi-part catalog: split-write over the wall + multi-part read (supersedes
-                //     the old refuse-guard). An over-limit catalog can no longer be LOADED (a single
+                // --- Multi-part catalog: split-write over the wall + multi-part read.
+                //     An over-limit catalog cannot be LOADED (a single
                 //     JsonDocument.Parse / string caps at Int32.MaxValue), so SaveResults SPLITS it
                 //     into numbered parts each kept under CatalogMaxBytes, and LoadExistingMoods
                 //     stitches them back. A tiny CatalogMaxBytes forces a split over a handful of
@@ -21803,10 +21695,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             finally { try { Directory.Delete(rfDir, true); } catch { } }
 
             // --- number-format: shortest-form double serialization (net48 G17 artifact) ---
-            // net48's Utf8JsonWriter prints doubles as G17, so a dp-rounded 0.101 landed in
+            // net48's Utf8JsonWriter prints doubles as G17, so a dp-rounded 0.101 would land in
             // the catalog as "0.10100000000000001". WriteShortestNumber rewrites the text
             // ONLY when parse-back is the bit-identical double; everything else keeps
-            // today's bytes. Same predicate drives --compact/--prettify normalization.
+            // the G17 bytes. Same predicate drives --compact/--prettify normalization.
             {
                 string NfValue(double v)
                 {
@@ -21874,7 +21766,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // Zero guard: (double)((decimal)(-0.0)) == -0.0 is TRUE under ==, so without
                 // the explicit v != 0.0 check the decimal path would launder the sign bit.
-                // Both zeros must take the plain double writer (bytes unchanged from today).
+                // Both zeros must take the plain double writer.
                 Assert(NfValue(-0.0) == NfBaseline(-0.0) && NfValue(0.0) == NfBaseline(0.0),
                     "number-format: both zeros take the fallback writer (sign bit never laundered)");
 
@@ -21923,7 +21815,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(CatalogSidecar.Read(rgSidecar).TrackCount == 3,
                     "regen: rebuilt sidecar reports the catalog's 3 tracks");
 
-                // (c) After a mutating-path rewrite (--compact in place, which now regenerates
+                // (c) After a mutating-path rewrite (--compact in place, which regenerates
                 // the sidecar), the .mbxs is at least as new as the catalog it describes.
                 var rgFresh = Path.Combine(rgDir, "fresh", "mbxmoods.json");
                 Directory.CreateDirectory(Path.GetDirectoryName(rgFresh)!);
@@ -21937,8 +21829,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             finally { try { Directory.Delete(rgDir, true); } catch { } }
 
-            // --- Catalog backup compression + snapshot/restore (BACKLOG 2026-08-08) ---
-            // The safe half: backups/snapshots compress to ZIP; the live catalog stays
+            // --- Catalog backup compression + snapshot/restore ---
+            // Backups/snapshots compress to ZIP; the live catalog stays
             // plain JSON. Read side sniffs zip/gz/plain so nothing old stops loading.
             var caDir = Path.Combine(Path.GetTempPath(), ".truedat-selftest-archive-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(caDir);
@@ -21991,7 +21883,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
 
                 // --- rotation keeps newest N, spares the transient .bak and the live file ---
-                // Real backups (a catalog of n tracks, zipped the way a verb zips one): rotation now reads what it would delete.
+                // Real backups (a catalog of n tracks, zipped the way a verb zips one): rotation reads what it would delete.
                 string CatalogOf(int n) => "{\"version\":\"1.0\",\"trackCount\":" + n + ",\"tracks\":{" + string.Join(",", Enumerable.Range(0, n).Select(i => $"\"D:\\\\m\\\\t{i:D5}.flac\":{{\"bpm\":{100 + i % 50},\"artist\":\"Artist {i}\"}}")) + "}}";
                 void MakeBak(string live, string stamp, int n)
                 {
@@ -22015,8 +21907,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(File.Exists(rotLive), "rotate: the live catalog is never rotated");
                 Assert(CatalogArchive.RotateBackups(rotLive, 0) == 0 && File.Exists($"{rotLive}.bak.20260104.000000.zip"), "rotate: keepN<=0 keeps everything (never truncate)");
 
-                // --- a backup is never a damaged catalog, never unchecked, never written over (operator 2026-11-06: "make sure a
-                // backup is never overwritten with a corrupted file. like its clobbered with a zero or 2k file") ---
+                // --- a backup is never a damaged catalog, never unchecked, never written over ---
                 var fsDir = Path.Combine(caDir, "failsafe");
                 Directory.CreateDirectory(fsDir);
                 bool Refused(Action a) { try { a(); return false; } catch (CatalogArchive.BackupRefusedException) { return true; } }
@@ -22602,7 +22493,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(pi >= 0 && pi + 1 < built.Length && built[pi + 1] == "12",
                         "config: a value follows its own flag immediately");
 
-                    // The instance defaults (operator, 2026-10-12): `store` and `edges` are standing policies, emitted as the
+                    // The instance defaults: `store` and `edges` are standing policies, emitted as the
                     // bare flags (bare --store = the default location, derived from the catalog, never a target).
                     File.WriteAllText(cfgFile, "{ \"store\": true, \"edges\": true }");
                     var policy = TruedatConfig.BuildArgs(TruedatConfig.Load(cfgDir).Values);
@@ -22611,7 +22502,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     File.WriteAllText(cfgFile, "{ \"store\": false, \"edges\": false }");
                     Assert(TruedatConfig.BuildArgs(TruedatConfig.Load(cfgDir).Values).Length == 0, "config: store = false / edges = false emit nothing");
                     Assert(KnownFlags.Contains("no-store") && KnownFlags.Contains("no-edges"), "config: --no-store and --no-edges exist as the one-run overrides");
-                    // SMFM is read only when asked (operator 2026-10-14): --smfm, config `smfm`, or --refresh-smfm turn it on;
+                    // SMFM is read only when asked: --smfm, config `smfm`, or --refresh-smfm turn it on;
                     // --no-smfm always wins; a typed --smfm beats a config no-smfm (the command line wins over the file).
                     Assert(ResolveNoSmfm(smfm: false, noSmfm: false, refreshSmfm: false), "smfm: off by default - nothing asked, nothing read");
                     Assert(!ResolveNoSmfm(smfm: true, noSmfm: false, refreshSmfm: false), "smfm: --smfm turns the read on");
@@ -22641,7 +22532,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(File.ReadAllText(cfgFile).Contains("oops"),
                         "config: a refused file is left exactly as the operator wrote it");
 
-                    // A typo used to be indistinguishable from a setting that did nothing.
+                    // A typo must not look like a setting that does nothing.
                     File.WriteAllText(cfgFile, "{ \"refresh_features\": true }");
                     var typo = TruedatConfig.Load(cfgDir);
                     Assert(typo.Errors.Count > 0 && typo.Errors[0].Contains("refresh-features"),
@@ -22672,14 +22563,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { Directory.Delete(cfgDir, true); } catch { } }
 
                 // The write threshold must stay under the load ceiling, or truedat can produce a
-                // catalog it cannot open. That is not hypothetical: the threshold was set from a
-                // ceiling that was right for a byte[] and twice too high for a string, and it left
-                // a ~1.07-1.9 GB window where every ReadAllText verb died on a legal catalog. The
+                // catalog it cannot open. A ceiling that is right for a byte[] is twice too
+                // high for a string, and leaves a ~1.07-1.9 GB window where every ReadAllText verb
+                // dies on a legal catalog. The
                 // relationship is pinned rather than trusted to a comment, because both numbers
                 // are edited by hand and nothing else compares them.
                 Assert(CatalogMaxBytes < CatalogLoadMaxBytes,
                     $"catalog: the part-roll threshold ({CatalogMaxBytes:N0}) stays under the load ceiling ({CatalogLoadMaxBytes:N0})");
-                // `split-mb` (operator 2026-10-25): the current 1.9 GB by default, and the largest value the setting accepts still stays under the
+                // `split-mb`: the current 1.9 GB by default, and the largest value the setting accepts still stays under the
                 // load ceiling — so no configured size can write a catalog truedat cannot read back. The config range is the parser's.
                 // A catalog file too large to hold in one buffer stops the run (exit 2) instead of loading as empty; every part truedat
                 // writes is under the limit, so its own catalogs always read.
@@ -22938,7 +22829,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "naming: no neighbors to vote means no copy is marked");
             }
 
-            // The review page's best copy per folder (2026-12-07): where an album keeps a folder that does not hold a group's
+            // The review page's best copy per folder: where an album keeps a folder that does not hold a group's
             // recommended keeper, the page keeps the copy PickKeeper prefers among that folder's copies — the writer marks it —
             // and not whichever copy sorts first by name. The folder identity must be the page's own folderKey.
             Assert(DupPageFolderKey("D:\\Music\\Alb\\x.mp3") == "d:\\music\\alb", "page folder key: the folder, lower case, no separator at the end");
@@ -22970,10 +22861,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "page best copy: in folder A the FLAC is marked, not the MP3 that sorts first by name");
                     Assert(Best("E:\\B\\06.flac"), "page best copy: a folder's only copy is its best");
                 }
-                // CR-1 (code review 2026-12-07): group numbers are assigned in order on each run, so a choice saved under a number
-                // belonged to whatever group held that number then. The page keys saved choices by the group's members, drops
+                // Group numbers are assigned in order on each run, so a choice saved under a number
+                // belongs to whatever group held that number then. The page keys saved choices by the group's members, drops
                 // choices saved by an earlier page, and ignores a saved keeper that is no longer in the group — otherwise every
-                // copy of a group could land in the losers playlist. Behavior is proven in a browser-script harness; this pins it.
+                // copy of a group could land in the losers playlist.
                 Assert(bfPage.Contains("const KEY='truedat-dupes:v2:'") && bfPage.Contains("GK[g.id]=g.tier+'|'+g.members.map(m=>m.path.toLowerCase()).sort()"),
                     "page saved choices: keyed by each group's members under a new storage name, never by the group's number");
                 Assert(bfPage.Contains("if(saved&&g.members.some(m=>m.path===saved))return saved;")
@@ -22982,7 +22873,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 try { File.Delete(bfHtml); } catch { }
             }
 
-            // IsFakeHires: the hi-res CLAIM is sample rate, not bit depth (2026-08-28).
+            // IsFakeHires: the hi-res CLAIM is sample rate, not bit depth.
             TrackEntry MakeFh(int bitDepth, int sampleRate, double? hfRatio) => new TrackEntry
             {
                 Features = new TrackFeatures { HfEnergyRatio = hfRatio },
@@ -22990,14 +22881,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             };
             Assert(IsFakeHires(MakeFh(24, 96000, 0.0)),
                 "fakeHires: 24/96 with no ultrasonic energy is an upsample");
-            // The depth arm was dropped; the rate arm must still carry a 16-bit upsample,
-            // which is the regression that removing it could have caused.
+            // The rate arm alone must carry a 16-bit upsample.
             Assert(IsFakeHires(MakeFh(16, 96000, 0.0)),
                 "fakeHires: 16/96 with no ultrasonic energy is still caught by the rate arm");
             // 24/44.1 is CD rate with bit headroom — no hi-res claim, so "fake hi-res" is the
             // wrong label whatever the spectrum says. Only reachable with a self-inconsistent
-            // entry (hfEnergyRatio present below 44.1 kHz), which no scan path produces today
-            // but a hand-edited catalog can, and the BACKLOG cliff work will.
+            // entry (hfEnergyRatio present below 44.1 kHz), which no scan path produces
+            // but a hand-edited catalog can.
             Assert(!IsFakeHires(MakeFh(24, 44100, 0.0)),
                 "fakeHires: 24/44.1 makes no hi-res claim -> never flagged upsampled");
             Assert(!IsFakeHires(MakeFh(24, 96000, 1e-4)),
@@ -23160,7 +23050,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var (_, tailSha) = ComputeFileMd5AndAudioShaCore(tmp, data.Length, true, 0, data.Length, out _);
                     Assert(tailSha == expTail, "single-pass full-range sha matches");
 
-                    // T2: wantMd5=false — md5 skipped, sha IDENTICAL to the wantMd5 run.
+                    // wantMd5=false — md5 skipped, sha IDENTICAL to the wantMd5 run.
                     var (nMd5, nSha) = ComputeFileMd5AndAudioShaCore(tmp, data.Length, false, invS, invE, out var nErr);
                     Assert(nErr == null && nMd5 == null, "single-pass wantMd5=false: md5 skipped (null)");
                     Assert(nSha == expectSha, "single-pass wantMd5=false: sha unchanged by md5 skip");
@@ -23183,7 +23073,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var (wMd5, wSha, wSrc) = ComputeFileMd5AndAudioSha(tmp, junk.Length, true, out _);
                     Assert(wMd5 == expectMd5 && wMd5 != null, "wrapper on TagLib-unparseable file still yields fileMd5");
                     Assert(wSha == null && wSrc == "", "wrapper on TagLib-unparseable file yields null sha, empty source");
-                    // T2: with the md5 half off too, the unparseable file yields nothing — silently.
+                    // With the md5 half off too, the unparseable file yields nothing — silently.
                     var (w2Md5, w2Sha, w2Src) = ComputeFileMd5AndAudioSha(tmp, junk.Length, false, out _);
                     Assert(w2Md5 == null && w2Sha == null && w2Src == "", "wrapper wantMd5=false on TagLib-unparseable file yields all-null");
                 }
@@ -23238,8 +23128,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(pass, "classify: decoded=null skips the decode gate");
                 }
                 // The HF decision itself (the gate asserts below only prove the gate
-                // OBEYS applicability — they cannot see whether ComputeHfAnalysis sets
-                // it, which is where the bug actually lived).
+                // OBEYS applicability — they cannot see whether ComputeHfAnalysis sets it).
                 {
                     var silent = HfNoValidWindowsOutcome(0.0, 0.0, "m");
                     Assert(silent.NotApplicable && !silent.Ratio.HasValue && silent.Method == null,
@@ -23252,8 +23141,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // limitation, so ComputeHfAnalysis reports notApplicable and the gate must
                 // not fail the track. Pinned as a pair — the same absence WITH applicability
                 // is a genuine failure — because the whole point of the tri-state is that
-                // "absent" alone cannot decide, and collapsing it cost silent >44.1kHz files
-                // their catalog entry while identical 44.1kHz content passed.
+                // "absent" alone cannot decide, and collapsing it would cost silent >44.1kHz files
+                // their catalog entry while identical 44.1kHz content passes.
                 {
                     var silent = ClassifyTrackHealth(true, 30.0, 30.0, 0.95, true, true, false, true, false, true, /*hfApplicable*/ false, /*hfOk*/ false);
                     Assert(silent.Pass && silent.Failed.Count == 0,
@@ -23313,8 +23202,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // --- scan health: gate reference duration prefers the file over the XML claim ---
             {
-                // fingerprint (file) duration wins over a wrong/inflated XML Total Time — this
-                // is the fix for the decode-NN% false-fail flip-flop.
+                // fingerprint (file) duration wins over a wrong/inflated XML Total Time, which
+                // would otherwise fail a good decode as decode-NN%.
                 Assert(GateClaimedSec(224400, 999000) == 224.4, "gate-dur: uses fingerprint duration over the XML claim");
                 // no fingerprint -> fall back to the XML claim (entry already fails on missing fingerprint)
                 Assert(GateClaimedSec(null, 224400) == 224.4, "gate-dur: no fingerprint falls back to XML");
@@ -23323,10 +23212,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(GateClaimedSec(null, 0) == 0.0, "gate-dur: no duration at all -> 0 (gate cannot fire)");
                 // Either source can be INFLATED, so the usable coverage reference is the SMALLER
                 // of the two. Raw ADTS .aac carries no container duration, so TagLib estimates it
-                // from the bitrate and lands ~11x high: measured 2026-10-17 on
-                // sample-moon-white-petals.aac, TagLib 2023.3 s vs the XML's 180.9 s vs ffprobe's
-                // real 174.2 s. The gate took TagLib's, scored the decode at 7%, and cost the file
-                // its catalog entry. The truncation case that motivated the gate survives, because a
+                // from the bitrate and can land ~11x high (2023 s for a file the XML puts at 181 s
+                // and a full decode at 160 s). Judged against TagLib's number, a complete decode
+                // scores 7% and the file loses its catalog entry.
+                // The truncation case the gate is for survives, because a
                 // header that overstates its length overstates it in BOTH sources (they agree, so
                 // the minimum is still the overstated value and the gate still fires).
                 Assert(GateClaimedSec(2023300, 180917) == 180.917, "gate-dur: raw-ADTS TagLib inflation loses to the smaller XML claim");
@@ -23339,16 +23228,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // Raw ADTS (.aac) stores no duration ANYWHERE: there is no container box holding a
                 // sample count, so every reported length is file_size x 8 / an ASSUMED bitrate, and
                 // VBR content makes that assumption read low and the duration come out long.
-                // Measured 2026-10-17 on sample-moon-white-petals.aac (2,616,118 bytes; true length
-                // 159.82 s by full ffmpeg decode, i.e. 131 kbps average): TagLib said 2023.3 s
-                // (~10 kbps - a misread frame header, not a sampling error), MusicBee 180.9 s
-                // (~116 kbps), ffprobe 174.2 s (~120 kbps), VLC 163 s (~128 kbps). Essentia decoded
-                // 159.8 s - the WHOLE file - and the gate failed it as decode-7% against TagLib's
-                // number. All four .aac files in that set decoded to the decisecond; not one was
-                // short and not one was corrupt. ffprobe is no use as a tiebreak here because it is
-                // another bitrate estimate and 9% high. So the gate abstains instead of inventing a
+                // For one 160 s file TagLib gives 2023 s (a misread frame header, not a sampling
+                // error) and other readers 163-181 s, all of them bitrate estimates, so none
+                // can serve as a tiebreak. Judged against TagLib's number, a decode of the WHOLE
+                // file fails as decode-7%. So the gate abstains instead of inventing a
                 // reference, which is what a 0 reference already means everywhere it is consumed.
-                Assert(FormatLacksRecordedDuration("sample-moon-white-petals.aac"), "adts: a raw .aac records no duration");
+                Assert(FormatLacksRecordedDuration("sample.aac"), "adts: a raw .aac records no duration");
             }
 
             // --- a store that already exists is not optional ---
@@ -23362,8 +23247,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!ShouldAdoptExistingStore(noStore: false, storeAsked: false, storeVerb: false, storeFileExists: false),
                     "adopt: no store on disk is nothing to adopt");
 
-                // The default (operator 2026-10-18): a SCAN with no store makes one, so a fresh install
-                // analyses its library once with edges instead of twice. Every way to say no is a no.
+                // A scan that was asked for a store makes one when none is there. Every way to say no is a no.
                 Assert(ShouldCreateDefaultStore(storeFileExists: false, noStoreTyped: false, configStoreOff: false, hasCatalogTarget: true),
                     "default store: a scan with no store makes one");
                 Assert(!ShouldCreateDefaultStore(storeFileExists: true, noStoreTyped: false, configStoreOff: false, hasCatalogTarget: true),
@@ -23418,9 +23302,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "adopt: an explicit --store needs no adoption (it resolves on its own)");
                 Assert(!ShouldAdoptExistingStore(noStore: false, storeAsked: false, storeVerb: true, storeFileExists: true),
                     "adopt: a store verb resolves its own path, never through adoption");
-                Assert(ShouldRecommendStore(storeInForce: false, noStore: false, catalogEntries: 7641), "advisor: a catalog with no store is told the first store step");
-                Assert(!ShouldRecommendStore(storeInForce: true, noStore: false, catalogEntries: 7641), "advisor: a store in force gets the edges line instead, not this one");
-                Assert(!ShouldRecommendStore(storeInForce: false, noStore: true, catalogEntries: 7641), "advisor: a typed --no-store is not advised against");
+                Assert(ShouldRecommendStore(storeInForce: false, noStore: false, catalogEntries: 5000), "advisor: a catalog with no store is told the first store step");
+                Assert(!ShouldRecommendStore(storeInForce: true, noStore: false, catalogEntries: 5000), "advisor: a store in force gets the edges line instead, not this one");
+                Assert(!ShouldRecommendStore(storeInForce: false, noStore: true, catalogEntries: 5000), "advisor: a typed --no-store is not advised against");
                 Assert(!ShouldRecommendStore(storeInForce: false, noStore: false, catalogEntries: 0), "advisor: an empty catalog has nothing to import");
                 Assert(ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: false), "adopt: edges come on with an adopted store");
                 Assert(!ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: true), "adopt: --no-edges still wins");
@@ -23428,10 +23312,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // The config file's `edges false` renders no argument, so the adoption is told of it. It is the default for a store that
                 // holds no edges; one that holds them gets edges all the same (LibraryFeaturesSelfTest).
                 Assert(!ShouldAdoptEdgesWithStore(storeAdopted: true, noEdges: false, configEdgesOff: true), "adopt: config edges=false keeps the adoption from turning edges on");
-                // Field report, 2026-10-26: a stub library two rungs from the exe held a stale catalog and no library XML, so
-                // ProbeCatalogBesideExe stopped there while ResolveITunesXml fell through to the marker scan and found the live
-                // library. The store was derived from the stub's catalog in the arg block and that value then outranked the
-                // scan's real catalog: one library's catalog written against another library's store, 0 paths in common, exit 2.
+                // A stub library near the exe can hold a stale catalog and no library XML: ProbeCatalogBesideExe
+                // stops there while ResolveITunesXml falls through to the marker scan and finds the live
+                // library. A store derived from the stub's catalog must not outrank the scan's real catalog, or one
+                // library's catalog is written against another library's store.
                 Assert(ShouldRederiveStore(storeExplicit: false,
                         cachedStore: @"C:\MusicBee\Library\truedat.db", derivedStore: @"C:\MusicBee\Remote\truedat.db"),
                     "store split: a DERIVED store from another folder than the scan's catalog is re-derived");
@@ -23471,16 +23355,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var t1 = TimeSpan.FromSeconds(1);
                 var t2 = TimeSpan.FromSeconds(2);
                 Assert(EssentiaProgressed(t2, t1, 0, 0), "watchdog: advancing CPU is alive");
-                // The proven false positive: the md5/codec/length/EBU pass reads the whole file, so
-                // on a contended box it is IO-bound and accrues NO cpu for a minute at a time while
-                // being perfectly healthy. Measured 2026-10-17: an 849 MB / 1.35 h FLAC was killed at
-                // 85.7 s by the cpu-only rule, then completed standalone in 701 s (6.9x realtime)
-                // WITH the 20-worker scan still running. Read bytes advancing is the liveness signal
-                // that survives that stage.
+                // The false positive to avoid: the md5/codec/length/EBU pass reads the whole file, so
+                // on a contended box it is IO-bound and can accrue NO cpu for a minute at a time while
+                // being perfectly healthy. A cpu-only rule kills a long FLAC there that would complete.
+                // Read bytes advancing is the liveness signal that survives that stage.
                 Assert(EssentiaProgressed(t1, t1, 900000000UL, 400000000UL), "watchdog: advancing read bytes with flat CPU is alive");
                 Assert(!EssentiaProgressed(t1, t1, 400000000UL, 400000000UL), "watchdog: neither advancing is idle");
-                // GetProcessIoCounters can fail (returns 0); the rule must then behave exactly as it
-                // did before, never treat an unavailable counter as a hang.
+                // GetProcessIoCounters can fail (returns 0); the rule must then go by CPU alone,
+                // never treat an unavailable counter as a hang.
                 Assert(EssentiaProgressed(TimeSpan.FromSeconds(1.5), t1, 0, 0), "watchdog: unavailable IO counters fall back to CPU");
                 Assert(EssentiaStallIdlePolls * EssentiaPollSeconds >= 120, "watchdog: the idle window is at least two minutes");
             }
@@ -23503,7 +23385,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     bitUsageApplicable: false, bitUsageOk: true, hfApplicable: false, hfOk: true).Failed;
 
                 Assert(AnalysisAttemptLimit == 2, "retry: one retry, not a loop");
-                // a healthy track must cost exactly what it costs today
+                // a healthy track costs exactly one attempt
                 {
                     int calls = 0;
                     var a = RunAnalysisAttempts(() => { calls++; return Healthy(); }, Gate, () => false);
@@ -23585,11 +23467,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // --- a missing file names WHICH file ---
             {
-                // "File not found" named neither the path nor which of the two files it meant:
+                // "File not found" alone names neither the path nor which of the two files it means:
                 // audioPath is the track on a direct read and a GUID-named staged copy when the
-                // caller staged one, so a staged copy that went missing under the scan was
-                // reported against the track — the operator reads "File not found" about a file
-                // that is sitting there (field report, 2026-10-26).
+                // caller staged one. A staged copy that goes missing under the scan must not be
+                // reported as a missing track.
                 var missingTrack = Path.Combine(Path.GetTempPath(), $"truedat-missing-{Guid.NewGuid():N}.flac");
                 var (f1, e1) = AnalyzeWithEssentia("no-such-essentia.exe", missingTrack, 0);
                 Assert(f1 == null && e1 != null && e1.IndexOf(missingTrack, StringComparison.Ordinal) >= 0,
@@ -23608,17 +23489,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 const string complaint = "AudioLoader: decoding error: Invalid data found";
                 Assert(ExtractorFailureReason(complaint, "", 1, false) == complaint,
                     $"failure reason: the tool's own complaint on stderr is the reason ({ExtractorFailureReason(complaint, "", 1, false)})");
-                // The extractor's stdout was drained to keep the pipe from filling and then
-                // discarded unread, so a build that explains itself there was reported as silent.
+                // A build that explains itself on stdout must not be reported as silent.
                 // Pinned as the stdout branch's OWN answer, not merely "the text appears somewhere":
-                // the trace fallback below quotes the last line too, so a weaker assert passed with
-                // the branch deleted (caught by mutation, 2026-10-27).
+                // the trace fallback below quotes the last line too, so a weaker assert passes with
+                // the branch deleted.
                 Assert(ExtractorFailureReason("", complaint, 1, false) == $"stdout: {complaint}",
                     $"failure reason: an error on stdout is not thrown away ({ExtractorFailureReason("", complaint, 1, false)})");
                 Assert(ExtractorFailureReason(info, complaint, 1, false).IndexOf(complaint, StringComparison.Ordinal) >= 0,
                     $"failure reason: trace on stderr does not hide a real error on stdout ({ExtractorFailureReason(info, complaint, 1, false)})");
-                // THE one that cost a diagnosis: the read did not finish, so we know nothing — which
-                // must not render as the extractor having said nothing.
+                // The read did not finish, so nothing is known — which must not render as the
+                // extractor having said nothing.
                 var pending = ExtractorFailureReason("", "", 1, true);
                 Assert(pending != "Exit code 1" && pending.IndexOf("could not be read", StringComparison.OrdinalIgnoreCase) >= 0,
                     $"failure reason: an unread stream says so, it does not read as silence ({pending})");
@@ -23626,8 +23506,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"failure reason: a genuinely silent exit says so ({ExtractorFailureReason("", "", 1, false)})");
                 Assert(ExtractorFailureReason(info, "", 1, false).IndexOf("All done", StringComparison.Ordinal) >= 0,
                     $"failure reason: trace-only output still shows its last line ({ExtractorFailureReason(info, "", 1, false)})");
-                // Seen only on made-up signals so far (implementation review 2026-12-12): if a real file ever does this, the error list has
-                // to say so in these words, since that is how it would be found.
+                // A file whose covariance cannot be computed must show up in the error list in these words, since that is
+                // how it would be found.
                 foreach (var covariance in new[] { "SingleGaussian: Cannot solve linear system because matrix is singular", "SingleGaussian: Cannot operate on a matrix with one row" })
                     Assert(ExtractorFailureReason(info + "\n" + covariance, "", 1, false) == covariance,
                         $"failure reason: the extractor's covariance error is recorded in its own words ({ExtractorFailureReason(info + "\n" + covariance, "", 1, false)})");
@@ -23771,10 +23651,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- sensme* -> smfm*: the rename table, the migrate path, the read fallback ---
-            // sensmeBpm was renamed by nothing and read by nothing until 2026-08-22, so an
-            // un-migrated catalog lost the Sony GBPM and --migrate left a dead key while
-            // printing "renames SMFM keys". These drive the real table and the real reader:
-            // asserting RenameJsonKey works would pass with the key still missing.
+            // These drive the real table and the real reader: an assert that only RenameJsonKey works
+            // passes with sensmeBpm missing from the table, and an un-migrated catalog then loses the
+            // Sony GBPM.
             {
                 var legacyEntry = JsonNode.Parse(
                     @"{""artist"":""A"",""sensmeScores"":[1,2,3],""sensmeChannel"":2"
@@ -23827,8 +23706,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // First() rather than [0] throughout: an assert that THROWS on a regression
                 // aborts every assert after it in this block, so a single real failure would
-                // hide the rest of the evidence. Found the hard way mutation-checking this
-                // very block — the mutant produced one FAIL and swallowed four more.
+                // hide the rest of the evidence.
                 string PeFirst(EntryPrunePlan p) => p.Matched.Count > 0 ? p.Matched[0] : "(none)";
 
                 var peHit = PlanEntryPrune(peDoc, new[] { @"D:\M\b.flac" });
@@ -23879,7 +23757,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(FormatKind("").StartsWith("not recorded", StringComparison.Ordinal),
                     "formats: no fingerprint means no codec, not an inferred one");
                 Assert(FormatKind("other") == "unrecognized container", "formats: NormalizeCodec's own catch-all");
-                // 2026-12-06: .asf, AIFF and WavPack were 'other'; an AIFF never had its hi-res check.
+                // .asf, AIFF and WavPack have names of their own; an AIFF labeled 'other' never gets its hi-res check.
                 Assert(CodecFromMime("taglib/asf", null).Codec == "wma" && CodecFromMime("taglib/aiff", null).Codec == "aiff" && CodecFromMime("taglib/aif", null).Codec == "aiff"
                        && CodecFromMime("taglib/wv", null).Codec == "wavpack", "formats: .asf is wma, AIFF is aiff, WavPack is wavpack");
                 Assert(CodecFromMime("taglib/xyz", null) == ("other", "taglib/xyz"), "formats: a type no case names stays 'other' and keeps the raw type");
@@ -24001,14 +23879,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "reachability: refusal summary names the down root and its entry count");
 
                 // Mass-orphan backstop (root answered, yet many files vanished).
-                Assert(!MassOrphanImplausible(0, 168_770), "mass-orphan: zero orphans -> proceed");
-                Assert(!MassOrphanImplausible(500, 168_770),
-                    "mass-orphan: 500 of 168,770 (~0.3%) is routine cleanup -> proceed");
+                Assert(!MassOrphanImplausible(0, 200_000), "mass-orphan: zero orphans -> proceed");
+                Assert(!MassOrphanImplausible(500, 200_000),
+                    "mass-orphan: 500 of 200,000 (0.25%) is routine cleanup -> proceed");
                 Assert(!MassOrphanImplausible(40, 100),
                     "mass-orphan: below the floor never trips, even at 40% of a tiny catalog -> proceed");
                 Assert(MassOrphanImplausible(60, 100),
                     "mass-orphan: 60 of 100 (over floor AND >20%) -> refuse");
-                Assert(MassOrphanImplausible(120_000, 168_770),
+                Assert(MassOrphanImplausible(120_000, 200_000),
                     "mass-orphan: most of the catalog vanished -> refuse (the NAS-flaky / bulk-delete case)");
             }
 
@@ -24162,7 +24040,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { File.Delete(tmp2); } catch { } }
             }
 
-            // --- SpeechTagSniffer (spec 2026-07-22 A1) ---
+            // --- SpeechTagSniffer ---
             {
                 // Synthetic ID3v2.3 tag: header + one frame, no padding.
                 byte[] Id3(string frameId, byte[] payload)
@@ -24226,8 +24104,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // The substring loosening this task exists to remove. The library-side genre
                 // rule is exact-equals; the file-side check must not be looser than it.
-                Assert(Detect(Id3("TCON", Text("Comedy Podcast"))) == null, "sniffer: TCON 'Comedy Podcast' no longer matches (exact-equals now)");
-                Assert(Detect(Id3("TCON", Text("Podcasts"))) == null, "sniffer: TCON 'Podcasts' no longer matches");
+                Assert(Detect(Id3("TCON", Text("Comedy Podcast"))) == null, "sniffer: TCON 'Comedy Podcast' does not match (exact-equals)");
+                Assert(Detect(Id3("TCON", Text("Podcasts"))) == null, "sniffer: TCON 'Podcasts' does not match");
                 Assert(Detect(Id3("TCON", Text("Rock"))) == null, "sniffer: TCON 'Rock' is not speech");
                 var trimmedGenre = Detect(Id3("TCON", Text("  podcast  ")));
                 Assert(trimmedGenre != null && trimmedGenre.GenreText, "sniffer: TCON match is trimmed and case-insensitive");
@@ -24355,7 +24233,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // guard deleted from ApplySmfmInPlace fails here by name instead of
                     // silently re-populating a catalog the operator just stripped.
                     var prevNoSmfm = _noSmfm;
-                    _noSmfm = false;   // SMFM is off by default since 2026-10-14; this case is the opted-in reader route
+                    _noSmfm = false;   // SMFM is off by default; this case is the opted-in reader route
                     var ingested = new TrackFeatures();
                     Assert(ApplySmfmInPlace(ingested, tmpM4a) && ingested.HasSmfm,
                         "no-smfm: with SMFM turned on, ApplySmfmInPlace ingests the block");
@@ -24383,11 +24261,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { File.Delete(tmpTrunc); } catch { } }
             }
 
-            // --- speech labelling: explicit labels only (2026-07-24) ---
-            // The former "Episode Date + corroborator" vote is deleted: MusicBee maps
-            // ID3v2.4 TDRL (release date) into the Episode Date key, so the anchor rides
-            // on ordinary music. These assertions are the regression guard against it
-            // coming back a third time (it was already removed once, 050868f).
+            // --- speech labelling: explicit labels only ---
+            // Episode Date is not evidence: MusicBee maps ID3v2.4 TDRL (release date) into that key,
+            // so it rides on ordinary music. These assertions keep a vote on it from coming back.
             {
                 string Entry(int id, string name, string extra, int totalTimeMs) => $@"
         <key>{id}</key>
@@ -24414,7 +24290,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     File.WriteAllText(tmpXml, xml);
                     var parsed = ITunesParser.Parse(tmpXml, out _);
-                    // The whole TDRL class must now pass through untouched.
+                    // The whole TDRL class must pass through untouched.
                     Assert(!parsed.First(p => p.Name == "YtRipMusic").IsSpeech, "label: Episode Date alone is not speech");
                     Assert(!parsed.First(p => p.Name == "LongDatedAlbum").IsSpeech, "label: Episode Date + 52min is not speech");
                     Assert(!parsed.First(p => p.Name == "PublishedDatedTrack").IsSpeech, "label: Episode Date + Publisher is not speech");
@@ -24430,7 +24306,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { File.Delete(tmpXml); } catch { } }
             }
 
-            // --- PreviewPlanner (Phase 2a) ---
+            // --- PreviewPlanner ---
             {
                 ITunesTrack Trk(string loc, string genre, int ms, long size)
                     => new ITunesTrack { Location = loc, Name = Path.GetFileName(loc), Artist = "A",
@@ -24620,12 +24496,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(planWithMissing.Estimate.NewTracks == 1,
                     $"preview: a missing file drops out of new-work count (got {planWithMissing.Estimate.NewTracks})");
 
-                // C-1 regression: a rule that matches a MISSING file must still report its hit.
+                // A rule that matches a MISSING file must still report its hit.
                 // The scan's chain runs FilterExclusions before it ever checks existence, so the
-                // rule counts there; preview used to `continue` on missing first and count zero.
-                // On a metadata-mirror box every file is missing, so EVERY rule read as
-                // "0 matched (stale rule?)" while working — the stale-rule signal inverted from
-                // exposing dead rules to condemning live ones. Exact value, not an inequality:
+                // rule counts there, and preview must count it too. On a machine that holds only the
+                // catalog every file is missing, so a preview that skips missing files first shows
+                // EVERY working rule as "0 matched (stale rule?)". Exact value, not an inequality:
                 // one track matches, so one hit.
                 var mirrorTarget = missingInput.Tracks[0].Location!;
                 var mirrorExcl = ExclusionSet.FromJson(
@@ -24686,11 +24561,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
             }
 
-            // --- I-2: a `file` rule whose target MOVED must not read as stale -------------
+            // --- a `file` rule whose target MOVED must not read as stale -------------
             // MatchCount == 0 is the documented stale-rule signal and the documented response is
             // to DELETE the rule; on a moved file that re-admits the very file the operator
-            // rejected. Spec 4.2 requires the rule be reported moved-or-deleted and its content
-            // re-resolvable against the catalog's shas. REPORTING only — matching stays exact
+            // rejected. So the rule is reported moved-or-deleted and its content is re-resolved
+            // against the catalog's shas. REPORTING only — matching stays exact
             // path equality, so nothing starts excluding a path nobody named.
             {
                 const string movedPath  = @"D:\M\gone\setlist.flac";
@@ -24722,11 +24597,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     + FileRule(livePath, sha) + ","
                     + "{\"kind\":\"folder\",\"action\":\"exclude\",\"pattern\":\"\\\\Podcasts\\\\**\"}]}",
                     out var i2Err);
-                Assert(i2Err == null, $"I-2: fixture rule set parses ({i2Err})");
-                Assert(i2Excl.Rules.Count == 5, $"I-2: all five fixture rules survived parsing (got {i2Excl.Rules.Count})");
+                Assert(i2Err == null, $"rule state: fixture rule set parses ({i2Err})");
+                Assert(i2Excl.Rules.Count == 5, $"rule state: all five fixture rules survived parsing (got {i2Excl.Rules.Count})");
                 // Sha round-trips through the parser — the reserved-field contract every part of
                 // this feature stands on.
-                Assert(i2Excl.Rules[0].Sha == sha, "I-2: a file rule's audioStreamSha256 survives parsing");
+                Assert(i2Excl.Rules[0].Sha == sha, "rule state: a file rule's audioStreamSha256 survives parsing");
 
                 var i2Plan = PreviewPlanner.Build(new PreviewPlannerInput
                 {
@@ -24741,49 +24616,49 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // point: absent-and-uncatalogued is moved, absent-but-catalogued is a mirror.
                     FileExists = p => p == livePath,
                 });
-                Assert(i2Plan.Rules.Count == 5, $"I-2: every rule still gets a stat row (got {i2Plan.Rules.Count})");
+                Assert(i2Plan.Rules.Count == 5, $"rule state: every rule still gets a stat row (got {i2Plan.Rules.Count})");
 
                 var rMoved = i2Plan.Rules[0];
                 Assert(rMoved.State == PreviewRuleStat.StateMoved,
-                    $"I-2: a file rule absent from disk AND from the catalog is reported moved-or-deleted (got {rMoved.State})");
+                    $"rule state: a file rule absent from disk AND from the catalog is reported moved-or-deleted (got {rMoved.State})");
                 Assert(rMoved.Candidates.Count == 2,
-                    $"I-2: ALL catalog copies sharing the sha are offered, not an arbitrary one (got {rMoved.Candidates.Count})");
+                    $"rule state: ALL catalog copies sharing the sha are offered, not an arbitrary one (got {rMoved.Candidates.Count})");
                 Assert(rMoved.Candidates[0] == copyA && rMoved.Candidates[1] == copyB,
-                    $"I-2: candidates are sorted, so the list does not depend on catalog order (got {string.Join(",", rMoved.Candidates)})");
+                    $"rule state: candidates are sorted, so the list does not depend on catalog order (got {string.Join(",", rMoved.Candidates)})");
                 Assert(PreviewRuleNote(rMoved) == $"   (moved — content now at: {copyA} | {copyB})",
-                    $"I-2: the moved note names the current paths instead of prompting a delete (got '{PreviewRuleNote(rMoved)}')");
+                    $"rule state: the moved note names the current paths instead of prompting a delete (got '{PreviewRuleNote(rMoved)}')");
 
                 var rMirror = i2Plan.Rules[1];
                 Assert(rMirror.State == PreviewRuleStat.StateUnreachable,
-                    $"I-2: a file rule absent from disk but PRESENT in the catalog is path-unreachable, not moved (got {rMirror.State})");
+                    $"rule state: a file rule absent from disk but PRESENT in the catalog is path-unreachable, not moved (got {rMirror.State})");
                 Assert(rMirror.Candidates.Count == 0,
-                    $"I-2: an unreachable rule offers no candidates — nothing moved (got {rMirror.Candidates.Count})");
+                    $"rule state: an unreachable rule offers no candidates — nothing moved (got {rMirror.Candidates.Count})");
                 Assert(PreviewRuleNote(rMirror) == "   (file not reachable from here — still in the catalog, rule is live)",
-                    $"I-2: the unreachable note says the rule is live (got '{PreviewRuleNote(rMirror)}')");
+                    $"rule state: the unreachable note says the rule is live (got '{PreviewRuleNote(rMirror)}')");
 
                 var rNoSha = i2Plan.Rules[2];
                 Assert(rNoSha.State == PreviewRuleStat.StateMoved,
-                    $"I-2: a sha-less file rule whose path is gone is still moved-or-deleted (got {rNoSha.State})");
+                    $"rule state: a sha-less file rule whose path is gone is still moved-or-deleted (got {rNoSha.State})");
                 Assert(rNoSha.Candidates.Count == 0,
-                    $"I-2: with no recorded sha there is nothing to re-resolve against (got {rNoSha.Candidates.Count})");
+                    $"rule state: with no recorded sha there is nothing to re-resolve against (got {rNoSha.Candidates.Count})");
                 Assert(PreviewRuleNote(rNoSha) == "   (moved or deleted — no catalog entry holds this content)",
-                    $"I-2: the no-candidate note does not claim to know where the file went (got '{PreviewRuleNote(rNoSha)}')");
+                    $"rule state: the no-candidate note does not claim to know where the file went (got '{PreviewRuleNote(rNoSha)}')");
 
                 var rLive = i2Plan.Rules[3];
                 Assert(rLive.State == PreviewRuleStat.StateLive,
-                    $"I-2: a file rule whose path is on disk stays live (got {rLive.State})");
+                    $"rule state: a file rule whose path is on disk stays live (got {rLive.State})");
                 Assert(PreviewRuleNote(rLive) == "   (stale rule?)",
-                    $"I-2: a live rule with zero hits still gets the stale prompt (got '{PreviewRuleNote(rLive)}')");
+                    $"rule state: a live rule with zero hits still gets the stale prompt (got '{PreviewRuleNote(rLive)}')");
 
                 Assert(i2Plan.Rules[4].State == PreviewRuleStat.StateLive,
-                    $"I-2: a folder rule is never path-anchored, so never moved (got {i2Plan.Rules[4].State})");
+                    $"rule state: a folder rule is never path-anchored, so never moved (got {i2Plan.Rules[4].State})");
 
                 // Matching is UNCHANGED: the rule still only matches the path it names. A moved
                 // rule must not start excluding the copies its sha resolved to.
                 Assert(!i2Excl.IsExcluded(copyA, null, out _),
-                    "I-2: a moved rule's sha-resolved candidate is NOT excluded (report, never re-match)");
+                    "rule state: a moved rule's sha-resolved candidate is NOT excluded (report, never re-match)");
                 Assert(i2Excl.IsExcluded(movedPath, null, out _),
-                    "I-2: the moved rule still matches exactly the path it names");
+                    "rule state: the moved rule still matches exactly the path it names");
 
                 // No existence check injected (a caller that cannot check) must say nothing
                 // rather than guess: everything reads live.
@@ -24794,11 +24669,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     FileExists = null,
                 });
                 Assert(i2NoCheck.Rules.TrueForAll(r => r.State == PreviewRuleStat.StateLive),
-                    "I-2: with no existence check injected, no rule is claimed moved");
+                    "rule state: with no existence check injected, no rule is claimed moved");
             }
 
-            // --- --preview's new-work accounting must agree with the scan's own filters
-            // (whole-branch fix wave). Every one of these classes is dropped before Essentia
+            // --- --preview's new-work accounting must agree with the scan's own filters.
+            // Every one of these classes is dropped before Essentia
             // sees it, so counting it as new work inflates newTracks, newBytes AND the ETA
             // derived from them — and for the exclusion case it inverts the mode's purpose,
             // reporting the saving on one line while leaving it inside the cost on another.
@@ -24832,7 +24707,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(okPlan.Estimate.NewBytes == 5_000_000, $"preview accounting: an ordinary new track contributes its bytes (got {okPlan.Estimate.NewBytes})");
 
                 // rule-excluded: FilterExclusions drops it, so it is never analyzed and never
-                // gets an mbxmoods.json entry (spec §10a Layering).
+                // gets an mbxmoods.json entry.
                 var accExcl = ExclusionSet.FromJson(
                     "{\"schemaVersion\":1,\"rules\":[{\"kind\":\"folder\",\"action\":\"exclude\",\"pattern\":\"\\\\Podcasts\\\\**\"}]}",
                     out var accExclErr);
@@ -24845,8 +24720,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(exPlan.Review.Count == 1 && exPlan.Review[0].CurrentDecision == "excluded",
                     $"preview accounting: an excluded track is still listed for review with its decision (got {exPlan.Review.Count} row(s))");
 
-                // DSD: structurally unanalyzable in every scan mode, and never checked here at
-                // all before the shared StructuralSkipReason classifier was wired in.
+                // DSD: structurally unanalyzable in every scan mode.
                 var dsdPlan = PreviewPlanner.Build(In(One(@"D:\M\hires.dsf", 300000, 200_000_000), ExclusionSet.Empty));
                 Assert(Bkt(dsdPlan, "dsd") == 1, $"preview accounting: a DSD track lands in the dsd autoSkip bucket (got {Bkt(dsdPlan, "dsd")})");
                 Assert(dsdPlan.Estimate.NewTracks == 0, $"preview accounting: a DSD track contributes nothing to new work (got {dsdPlan.Estimate.NewTracks})");
@@ -24857,17 +24731,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var plsPlan = PreviewPlanner.Build(In(One(@"D:\M\set.wpl", 180000, 1_000), ExclusionSet.Empty));
                 Assert(Bkt(plsPlan, "nonAudio") == 1, $"preview accounting: playlists keep the nonAudio autoSkip class name (got {Bkt(plsPlan, "nonAudio")})");
 
-                // speech-labelled: Phase 3 — a label is evidence, not a filter, so a scan
+                // speech-labelled: a label is evidence, not a filter, so a scan
                 // analyzes it and the estimate must count it as new work like any other track.
                 var pod = One(@"D:\M\show.mp3", 3000000, 30_000_000);
                 pod.IsSpeech = true;
                 pod.SpeechReason = "Genre=Podcast";
                 var podPlan = PreviewPlanner.Build(In(pod, ExclusionSet.Empty));
-                Assert(podPlan.Estimate.NewTracks == 1, $"preview accounting: a speech-labelled new track now contributes to new work (got {podPlan.Estimate.NewTracks})");
+                Assert(podPlan.Estimate.NewTracks == 1, $"preview accounting: a speech-labelled new track contributes to new work (got {podPlan.Estimate.NewTracks})");
                 Assert(podPlan.Review.Count == 1 && podPlan.Review[0].Reasons.Contains("speech-labelled"),
                     "preview accounting: a speech-labelled track is still surfaced for review");
 
-                // --- preview honors the injected cache-hit classifier, matching the scan (I1) ---
+                // --- preview honors the injected cache-hit classifier, matching the scan ---
                 // A catalog entry WITH features but not "current" (fails the re-extract canary)
                 // re-analyzes in the scan, so preview must count it as new work too. The default
                 // Features != null classifier would hide it (the refresh-features under-report).
@@ -24886,13 +24760,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(PreviewPlanner.Build(LgIn(null)).Estimate.NewTracks == 0,
                     "preview-classifier: default (Features != null) treats an entry with features as analyzed");
                 Assert(PreviewPlanner.Build(LgIn(_ => false)).Estimate.NewTracks == 1,
-                    "preview-classifier: injected classifier makes a non-current entry new work, matching the scan (I1)");
+                    "preview-classifier: injected classifier makes a non-current entry new work, matching the scan");
             }
 
-            // --- --preview must never truncate a file that isn't a preview (whole-branch fix
-            // wave). Proven live before the fix: `--preview <path-to>/mbxmoods.json` replaced
-            // the mood catalog with preview JSON and exited 0. The arg parser now only claims
-            // a JSON-looking token, and this guard is the second line of defence for the case
+            // --- --preview must never truncate a file that isn't a preview: `--preview
+            // <path-to>/mbxmoods.json` must not replace the mood catalog. The arg parser only claims
+            // a JSON-looking token, and this guard is the second line of defense for the case
             // that still binds. Expect two stderr lines from the refusal below — they are the
             // guard working, not a failure.
             {
@@ -24908,11 +24781,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "previewguard: an .xml target is refused (the library is the input)");
 
                     // --- catalog resolution for the read-only JSON modes -------------------
-                    // Reported by a user on 0.5.4.4: a bare `--list-missing-smfm` fell back to
-                    // the auto-discovered library XML, File.Exists passed, the JSON reader hit
-                    // '<', and truedat declared their LIBRARY corrupt, wrote a .corrupt copy of
-                    // it, and printed advice to delete it. The catalog must be derived from the
-                    // library's DIRECTORY, never be the library file.
+                    // A bare `--list-missing-smfm` must not fall back to the auto-discovered library
+                    // XML: the JSON reader hits '<' and would declare the LIBRARY corrupt and advise
+                    // deleting it. The catalog must be derived from the library's DIRECTORY, never be
+                    // the library file.
                     string? resolveWhy;
                     var derived = ResolveMoodsCatalog(null, xmlTarget, out resolveWhy);
                     Assert(resolveWhy == null, "catalogpath: an auto-discovered library is not a refusal");
@@ -24978,11 +24850,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { Directory.Delete(gdir, true); } catch { } }
             }
 
-            // --- MedianCatalogRtf (Phase 2a Task 4 fix round 1): --preview's ETA
-            // real-time-factor input, pinned directly. Every preview live-check in the
-            // first pass ran against an empty catalog, so this logic — the median math,
-            // the null/zero skip, the zero-samples fallback — was never actually
-            // exercised by anything but a human eyeballing one manual run.
+            // --- MedianCatalogRtf: --preview's ETA real-time-factor input, pinned directly:
+            // the median math, the null/zero skip, the zero-samples fallback.
             {
                 ITunesTrack RtfTrk(string loc, int ms) => new ITunesTrack { Location = loc, TotalTimeMs = ms };
                 var rtfTracks = new List<ITunesTrack>
@@ -25045,12 +24914,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(noHistoryPlan.Estimate.EtaBasis == "unavailable", $"preview: zero RTF reports basis unavailable (got {noHistoryPlan.Estimate.EtaBasis})");
             }
 
-            // --- the ETA basis label is INJECTED, not relabelled after the fact (whole-branch
-            // fix wave). The old shape had the dispatch overwrite "measured-rtf" with
-            // "catalog-rtf" afterwards, duplicating the planner's string literal in a second
-            // file and needing a test that copied the relabel rather than invoking it. Now the
-            // caller states its basis up front and the planner honours it, so there is one
-            // literal per basis and nothing to keep in sync.
+            // --- the ETA basis label is INJECTED, not relabeled after the fact: the caller
+            // states its basis up front and the planner honors it, so there is one literal per
+            // basis and nothing to keep in sync.
             {
                 var labelInput = new PreviewPlannerInput
                 {
@@ -25072,7 +24938,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "preview: an unestimable ETA reports 'unavailable', never the caller's label");
             }
 
-            // --- PreviewWriter: preview.json shape (Phase 2a) ---
+            // --- PreviewWriter: preview.json shape ---
             {
                 var dir = Path.Combine(Path.GetTempPath(), $".truedat-selftest-prev-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(dir);
@@ -25127,7 +24993,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // that does not exist.
                     Assert(root["source"]!["reviewHtml"] == null, "previewjson: no reviewHtml pointer when no page name given");
 
-                    // Phase 2b: with a page name, the manifest names the co-emitted page.
+                    // With a page name, the manifest names the co-emitted page.
                     var namedPath = Path.Combine(dir, "preview-named.json");
                     PreviewWriter.WritePreviewJson(namedPath, plan, PreviewWriter.PreviewHtmlFileName);
                     var namedRoot = JsonNode.Parse(File.ReadAllText(namedPath))!;
@@ -25144,10 +25010,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(!pageText.Contains("http://") && !pageText.Contains("https://"),
                         "previewhtml: no external references (self-contained)");
                     // The offline Save is a BROWSER download, so the delta lands in the download folder — never
-                    // beside the catalog, and never where truedat lives. Field report 2026-11-23: the banner
-                    // suggested `truedat --apply-exclusions preview-decisions.json`, a bare filename that only
-                    // resolves if the shell happens to sit in that folder, and the operator lost time to it. The
-                    // banner must say where the file went and model a full path.
+                    // beside the catalog, and never where truedat lives. A bare filename in the suggested
+                    // command only resolves if the shell happens to sit in that folder, so the banner must
+                    // say where the file went and model a full path.
                     Assert(!pageText.Contains("--apply-exclusions preview-decisions.json"),
                         "previewhtml: the offline save banner does not suggest applying a bare filename");
                     Assert(pageText.Contains("wherever your browser puts downloads"),
@@ -25155,7 +25020,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(pageText.Contains("--apply-exclusions %USERPROFILE%"),
                         "previewhtml: the offline save banner models a full path");
 
-                    // Operator, 2026-12-14: the rules list must fold away, so the page can be read
+                    // The rules list must fold away, so the page can be read
                     // for what the CURRENT rules would act on without scrolling past them. A
                     // re-render — every keep/remove click calls refresh() — must not snap it shut.
                     Assert(pageText.Contains("<details class='rulesd'"),
@@ -25196,7 +25061,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { Directory.Delete(dir, true); } catch { } }
             }
 
-            // --- ExclusionSet: rule parsing + matching (spec 2026-07-24) ---
+            // --- ExclusionSet: rule parsing + matching ---
             {
                 string Rules(string inner) => "{\"schemaVersion\":1,\"rules\":[" + inner + "]}";
                 string Folder(string action, string pattern) =>
@@ -25237,10 +25102,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!gen.IsExcluded(@"D:\a.mp3", "Comedy Podcast", out _), "exclusion: genre is exact, not substring");
                 Assert(!gen.IsExcluded(@"D:\a.mp3", null, out _), "exclusion: null genre never matches a genre rule");
                 // HasGenreRules gates whether the per-file scan paths spend a TagLib open
-                // reading genre before their pre-cache exclusion check. Those paths used to
-                // pass a hard-coded null, which made every genre rule silently inert on the
-                // autoscan path. If this flag ever reports false while a genre rule exists,
-                // the rules go inert again and nothing else fails — so pin it directly.
+                // reading genre before their pre-cache exclusion check. If this flag ever reports
+                // false while a genre rule exists, every genre rule goes inert on those paths and
+                // nothing else fails — so pin it directly.
                 Assert(gen.HasGenreRules, "exclusion: a genre rule sets HasGenreRules (gates the per-file genre read)");
                 Assert(!frag.HasGenreRules, "exclusion: a folder-only set does not set HasGenreRules (no needless IO)");
                 Assert(!ExclusionSet.Empty.HasGenreRules, "exclusion: the empty set does not set HasGenreRules");
@@ -25303,19 +25167,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(futureErr == null, "exclusion: unknown top-level and rule fields are tolerated");
                 Assert(futureSet.Rules.Count == 1, "exclusion: rule with an unknown field still parses");
 
-                // identity ignores note/sha so merges dedupe correctly (used in Task 3)
+                // identity ignores note/sha so merges dedupe correctly
                 var idA = ExclusionSet.FromJson(Rules("{\"kind\":\"file\",\"action\":\"exclude\",\"path\":\"D:\\\\a.mp3\",\"note\":\"one\"}"), out _).Rules[0];
                 var idB = ExclusionSet.FromJson(Rules("{\"kind\":\"file\",\"action\":\"exclude\",\"path\":\"d:/A.MP3\",\"audioStreamSha256\":\"abc\"}"), out _).Rules[0];
                 Assert(idA.Identity() == idB.Identity(), "exclusion: identity ignores note/sha and normalizes the path");
 
-                // IMPORTANT (final review, 2026-07-25): IsExcluded folds separators/case
-                // but never anchors a relative path — a caller MUST normalize via
-                // Path.GetFullPath before matching (this is what the --analyze-file guard
-                // was fixed to do, matching --file-list's fullPath guard). Pin the
-                // equivalence here: the same rule matches an absolute path and matches
-                // the same file expressed relatively, once normalized — and does NOT
-                // match the unnormalized relative form, proving why the normalization
-                // step is load-bearing rather than cosmetic.
+                // IsExcluded folds separators/case but never anchors a relative path — a caller
+                // MUST normalize via Path.GetFullPath before matching. Pin the equivalence here:
+                // the same rule matches an absolute path and matches the same file expressed
+                // relatively, once normalized — and does NOT match the unnormalized relative form.
                 var savedCwd = Environment.CurrentDirectory;
                 var relRoot = Path.Combine(Path.GetTempPath(), $".truedat-selftest-relpath-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(Path.Combine(relRoot, "tests"));
@@ -25338,7 +25198,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
             }
 
-            // --- PlanExclusionPrune: --prune-excluded's decision (2026-08-15) ---
+            // --- PlanExclusionPrune: --prune-excluded's decision ---
             // This is the half that costs an operator an entry, so every removal AND
             // every rescue is pinned here rather than proven by running the write path.
             {
@@ -25422,7 +25282,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(counting.Rules[1].MatchCount == 0, "prune: a rule matching nothing reports zero (stale-rule signal)");
             }
 
-            // --- ExclusionStore: merge semantics (spec 2026-07-24) ---
+            // --- ExclusionStore: merge semantics ---
             {
                 var dir = Path.Combine(Path.GetTempPath(), $".truedat-selftest-excl-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(dir);
@@ -25497,12 +25357,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(e9 != null, "store: refuses to merge into an unparseable canonical file");
                     Assert(File.ReadAllText(corrupt) == "{ broken", "store: corrupt canonical file is left as-is");
 
-                    // CRITICAL (final review, 2026-07-25): a canonical file with a valid
-                    // rule PLUS a rule Load could not parse (unknown kind — the stand-in
-                    // for a future rule kind a newer MBXHub might write) must not be
-                    // silently rewritten down to just the valid rule. Hand-write the file
-                    // directly since Merge itself now refuses to ever produce one shaped
-                    // like this.
+                    // A canonical file with a valid rule PLUS a rule Load could not parse (an unknown kind,
+                    // as a newer MBXHub might write) must not be silently rewritten down to just the valid
+                    // rule. Hand-write the file directly since Merge itself refuses to ever produce one
+                    // shaped like this.
                     var partialDir = Path.Combine(dir, "partial");
                     Directory.CreateDirectory(partialDir);
                     var partialCanonical = Path.Combine(partialDir, "mbxmoods-exclude.json");
@@ -25518,20 +25376,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                     var beforeBytes = File.ReadAllBytes(partialCanonical);
                     // Count .bak files specifically, not every sibling: Merge legitimately
-                    // creates the zero-byte .lock sidecar (I-1) even on a refusal, and a
+                    // creates the zero-byte .lock sidecar even on a refusal, and a
                     // whole-directory count would read that as "a backup was taken".
                     var filesBeforeMerge = Directory.GetFiles(partialDir, "*.bak.*").Length;
                     var rPartial = ExclusionStore.Merge(partialCanonical, Delta(genreAudiobook, ""), "self-test", out var ePartial);
-                    Assert(ePartial != null, "CRITICAL: merge refuses when the canonical file has an unparseable rule");
+                    Assert(ePartial != null, "store: merge refuses when the canonical file has an unparseable rule");
                     Assert(ePartial != null && ePartial.Contains("1") && ePartial.ToLowerInvariant().Contains("artist"),
-                        $"CRITICAL: refusal names the count and lists the diagnostic ({ePartial})");
-                    Assert(rPartial.BackupPath == null, "CRITICAL: no backup path reported on refusal");
+                        $"store: refusal names the count and lists the diagnostic ({ePartial})");
+                    Assert(rPartial.BackupPath == null, "store: no backup path reported on refusal");
                     Assert(File.ReadAllBytes(partialCanonical).SequenceEqual(beforeBytes),
-                        "CRITICAL: canonical file is byte-identical after the refused merge");
+                        "store: canonical file is byte-identical after the refused merge");
                     Assert(Directory.GetFiles(partialDir, "*.bak.*").Length == filesBeforeMerge,
-                        "CRITICAL: no .bak file was created by the refused merge");
+                        "store: no .bak file was created by the refused merge");
 
-                    // --- apply-result.json (Phase 2a) ---
+                    // --- apply-result.json ---
                     {
                         var okReport = new MergeReport { Added = 2, Removed = 1, AlreadyPresent = 3, NotFound = 0, Changed = true, BackupPath = @"C:\x\mbxmoods-exclude.json.bak.20260725.010203" };
                         var resPath = ExclusionStore.WriteApplyResult(canonical, okReport, null);
@@ -25570,24 +25428,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(rDiag.Diagnostics.Count == 1 && rDiag.Diagnostics[0].Contains("wombat"),
                         $"store: the dropped delta rule is reported as a diagnostic, not swallowed (got {rDiag.Diagnostics.Count})");
 
-                    // MINOR 2: an all-invalid decisions side must not talk about "scanning"
+                    // An all-invalid decisions side must not talk about "scanning"
                     // — MBXHub relays this string verbatim into a UI response.
                     ExclusionStore.Merge(diagCanonical, Delta("{\"kind\":\"wombat\",\"action\":\"exclude\",\"value\":\"x\"}", ""), "self-test", out var eWording);
                     Assert(eWording != null && !eWording.ToLowerInvariant().Contains("scan"),
-                        $"MINOR: decisions-document error does not mention scanning (got: {eWording})");
+                        $"store: decisions-document error does not mention scanning (got: {eWording})");
 
-                    // --- I-1: atomic write + cross-process lock ---
+                    // --- atomic write + cross-process lock ---
                     {
                         var atomicDir = Path.Combine(dir, "atomic");
                         Directory.CreateDirectory(atomicDir);
                         var ac = Path.Combine(atomicDir, "mbxmoods-exclude.json");
                         ExclusionStore.Merge(ac, Delta(genrePodcast, ""), "self-test", out var seedErr);
-                        Assert(seedErr == null, $"I-1: seed merge succeeds ({seedErr})");
+                        Assert(seedErr == null, $"store: seed merge succeeds ({seedErr})");
                         var seeded = File.ReadAllBytes(ac);
 
                         Assert(Path.GetDirectoryName(ExclusionStore.TempWritePath(ac)) == atomicDir
                                && ExclusionStore.TempWritePath(ac) != ac,
-                            "I-1: the atomic write stages in the target's OWN directory (File.Replace is same-volume)");
+                            "store: the atomic write stages in the target's OWN directory (File.Replace is same-volume)");
 
                         // Block the tmp path with a DIRECTORY of the same name: the tmp write
                         // then fails, the atomic swap never happens, and the canonical file is
@@ -25597,9 +25455,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         var blocked = ExclusionStore.TempWritePath(ac);
                         Directory.CreateDirectory(blocked);
                         ExclusionStore.Merge(ac, Delta(genreAudiobook, ""), "self-test", out var eBlocked);
-                        Assert(eBlocked != null, "I-1: a merge whose staged write fails reports the error instead of succeeding");
+                        Assert(eBlocked != null, "store: a merge whose staged write fails reports the error instead of succeeding");
                         Assert(File.ReadAllBytes(ac).SequenceEqual(seeded),
-                            "I-1: the canonical file is byte-identical when the write fails (tmp + atomic replace)");
+                            "store: the canonical file is byte-identical when the write fails (tmp + atomic replace)");
                         Directory.Delete(blocked);
 
                         // Destination open for READ sharing: File.Copy (the backup) still works,
@@ -25607,7 +25465,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         using (new FileStream(ac, FileMode.Open, FileAccess.Read, FileShare.Read))
                             ExclusionStore.Merge(ac, Delta(genreAudiobook, ""), "self-test", out _);
                         Assert(Directory.GetFiles(atomicDir, "*.tmp").Length == 0,
-                            "I-1: a failed atomic swap leaves no .tmp sibling beside the policy file");
+                            "store: a failed atomic swap leaves no .tmp sibling beside the policy file");
 
                         // Cross-process lock: a held sidecar lock must refuse the merge, not
                         // silently lose the other author's rules.
@@ -25616,17 +25474,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         {
                             var rLocked = ExclusionStore.Merge(ac, Delta(genreAudiobook, ""), "self-test", out var eLocked);
                             Assert(eLocked != null && eLocked.ToLowerInvariant().Contains("lock"),
-                                $"I-1: merge refuses while another writer holds the exclusion-file lock (got: {eLocked})");
-                            Assert(!rLocked.Changed, "I-1: a lock-refused merge reports nothing changed");
+                                $"store: merge refuses while another writer holds the exclusion-file lock (got: {eLocked})");
+                            Assert(!rLocked.Changed, "store: a lock-refused merge reports nothing changed");
                             Assert(File.ReadAllBytes(ac).SequenceEqual(seeded),
-                                "I-1: a lock-refused merge leaves the canonical file byte-identical");
+                                "store: a lock-refused merge leaves the canonical file byte-identical");
                         }
                     }
                 }
                 finally { try { Directory.Delete(dir, true); } catch { } }
             }
 
-            // --- exclusion layering: structural skips beat include (spec 2026-07-24) ---
+            // --- exclusion layering: structural skips beat include ---
             {
                 var saveSet = _exclusions;
                 try
@@ -25647,11 +25505,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     };
                     var kept = FilterExclusions(tracks, null);
                     Assert(kept.Count == 3, $"layering: excluded track dropped (kept {kept.Count})");
-                    // The marker is gone; the behaviour it supported is not. An include rule
-                    // still keeps a track that an exclude rule would otherwise drop — that
+                    // An include rule still keeps a track that an exclude rule would otherwise drop — that
                     // logic lives inside ExclusionSet.IsExcluded, not in a flag on the track.
-                    // (Proven by the two assertions immediately below, which already covered
-                    // this before ExclusionIncluded retired — no duplicate needed.)
                     Assert(!kept.Exists(t => t.Name == "JRE"), "layering: folder exclude drops the track");
                     Assert(kept.Exists(t => t.Name == "KEXP"), "layering: include rule keeps the nested track");
 
@@ -25659,8 +25514,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var afterVideo = FilterVideoFiles(kept, null);
                     Assert(!afterVideo.Exists(t => t.Name == "KexpVideo"), "layering: include does NOT resurrect a video file");
 
-                    // Phase 3: a speech label is EVIDENCE now, not a verdict — the filter
-                    // chain must let it through so the operator can decide with a rule.
+                    // A speech label is EVIDENCE, not a verdict — the filter chain must let it through
+                    // so the operator can decide with a rule.
                     var labelledNow = new List<ITunesTrack>
                     {
                         new ITunesTrack { Location = @"D:\Music\Talk\show.mp3", Name = "Show",
@@ -25671,12 +25526,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var showAfterChain = afterChain.Find(t => t.Name == "Show");
 
                     // The FULL MoodsMode chain, in its real order, not just two of the four
-                    // filters. MoodsMode is the operator's primary (zero-arg) path, and a drop
-                    // reinstated in FilterRemoteUrls or FilterExclusions would sail straight past
-                    // a test that only exercises the video/non-audio pair — which is exactly the
-                    // coverage gap the replay-gate review found in its file-list-only gate.
-                    // _exclusions is neutralised so this pins the CHAIN, not whatever rule set a
-                    // neighbouring test happened to leave behind.
+                    // filters. MoodsMode is the zero-arg path, and a drop reinstated in FilterRemoteUrls
+                    // or FilterExclusions would sail straight past a test that only exercises the
+                    // video/non-audio pair.
+                    // _exclusions is neutralized so this pins the CHAIN, not whatever rule set a
+                    // neighboring test happened to leave behind.
                     var savedExclusions = _exclusions;
                     _exclusions = ExclusionSet.Empty;
                     var fullChain = FilterNonAudio(
@@ -25685,28 +25539,28 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                                                 FilterRemoteUrls(labelledNow, null), null), null), null);
                     _exclusions = savedExclusions;
                     Assert(fullChain.Count == 2,
-                        $"phase3: the full MoodsMode filter chain keeps a speech-labelled track (kept {fullChain.Count})");
+                        $"speech label: the full MoodsMode filter chain keeps a speech-labelled track (kept {fullChain.Count})");
                     Assert(fullChain.Exists(t => t.Name == "Show"),
-                        "phase3: the speech-labelled track survives all four MoodsMode filters");
-                    Assert(afterChain.Count == 2, $"phase3: a speech-labelled track is no longer filtered (kept {afterChain.Count})");
-                    Assert(afterChain.Exists(t => t.Name == "Show"), "phase3: the labelled track specifically survives");
-                    Assert(showAfterChain != null && showAfterChain.IsSpeech, "phase3: IsSpeech survives as evidence for the preview surface");
-                    Assert(showAfterChain != null && showAfterChain.SpeechReason == "Genre=Podcast", "phase3: SpeechReason survives as evidence");
+                        "speech label: the speech-labelled track survives all four MoodsMode filters");
+                    Assert(afterChain.Count == 2, $"speech label: a speech-labelled track is not filtered (kept {afterChain.Count})");
+                    Assert(afterChain.Exists(t => t.Name == "Show"), "speech label: the labelled track specifically survives");
+                    Assert(showAfterChain != null && showAfterChain.IsSpeech, "speech label: IsSpeech survives as evidence for the preview surface");
+                    Assert(showAfterChain != null && showAfterChain.SpeechReason == "Genre=Podcast", "speech label: SpeechReason survives as evidence");
                 }
                 finally { _exclusions = saveSet; }
             }
 
-            // --- ResolveReviewDir instance match (I5): never write into a non-owning instance ---
+            // --- ResolveReviewDir instance match: never write into a non-owning instance ---
             {
                 var owning = MatchReviewMbxhub(@"C:\Lib", new[] { (@"C:\Other", @"C:\Other\AppData\MBXHub"), (@"C:\Lib", @"C:\Lib\AppData\MBXHub") });
                 Assert(owning == @"C:\Lib\AppData\MBXHub", "review-match: picks the instance whose exe root owns the scanned library");
                 var stranger = MatchReviewMbxhub(@"C:\Lib", new[] { (@"C:\Other", @"C:\Other\AppData\MBXHub"), (@"C:\Third", @"C:\Third\AppData\MBXHub") });
-                Assert(stranger == null, "review-match: no owning instance -> null, never a stranger's hub (I5)");
+                Assert(stranger == null, "review-match: no owning instance -> null, never a stranger's hub");
                 Assert(MatchReviewMbxhub(null, new[] { (@"C:\X", @"C:\X\AppData\MBXHub") }) == null, "review-match: null scanned root -> null");
                 Assert(MatchReviewMbxhub(@"c:\lib", new[] { (@"C:\LIB", @"C:\LIB\AppData\MBXHub") }) == @"C:\LIB\AppData\MBXHub", "review-match: root comparison is case-insensitive");
             }
 
-            // --- I-6: --preview's auto-locate uses the SAME library anchor the duplicates
+            // --- --preview's auto-locate uses the SAME library anchor the duplicates
             // manifest does, not a second implementation. Both go through ResolveReviewDir, so
             // the destination follows the library truedat was pointed at rather than whichever
             // MusicBee the OS happens to list first — pinned here so the two cannot fork later.
@@ -25720,30 +25574,30 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var expectedReview = Path.Combine(i6Root, "AppData", "MBXHub", "review");
 
                     Assert(ResolveReviewDir(i6Lib) == expectedReview,
-                        $"I-6: the review dir is derived from the SCANNED library's root (got {ResolveReviewDir(i6Lib)})");
+                        $"review dir: the review dir is derived from the SCANNED library's root (got {ResolveReviewDir(i6Lib)})");
                     Assert(PreviewWriter.ResolveDest(i6Lib) == Path.Combine(expectedReview, PreviewWriter.FileName),
-                        $"I-6: --preview auto-locates into that same review dir (got {PreviewWriter.ResolveDest(i6Lib)})");
+                        $"review dir: --preview auto-locates into that same review dir (got {PreviewWriter.ResolveDest(i6Lib)})");
                     Assert(ResolveManifestDest(i6Lib) == Path.Combine(expectedReview, "dupes.json"),
-                        $"I-6: --manifest auto-locates into that same review dir (got {ResolveManifestDest(i6Lib)})");
+                        $"review dir: --manifest auto-locates into that same review dir (got {ResolveManifestDest(i6Lib)})");
                     Assert(Path.GetDirectoryName(PreviewWriter.ResolveDest(i6Lib))
                            == Path.GetDirectoryName(ResolveManifestDest(i6Lib)),
-                        "I-6: preview and the duplicates manifest share ONE anchor, two filenames");
+                        "review dir: preview and the duplicates manifest share ONE anchor, two filenames");
 
                     // No MBXHub tree under the scanned library's root: fall back beside the moods
                     // file. Never into some other running instance's hub.
                     var i6Bare = Path.Combine(i6Root, "Bare", "Library");
                     Directory.CreateDirectory(i6Bare);
                     Assert(ResolveReviewDir(i6Bare) == null,
-                        "I-6: no MBXHub tree under the scanned library -> no review dir, never a stranger's");
+                        "review dir: no MBXHub tree under the scanned library -> no review dir, never a stranger's");
                     Assert(PreviewWriter.ResolveDest(i6Bare) == Path.Combine(i6Bare, "mbxmoods-preview.json"),
-                        $"I-6: --preview then lands beside the moods file (got {PreviewWriter.ResolveDest(i6Bare)})");
+                        $"review dir: --preview then lands beside the moods file (got {PreviewWriter.ResolveDest(i6Bare)})");
                 }
                 finally { try { Directory.Delete(i6Root, true); } catch { } }
             }
 
-            // --- speechLikely verdict (spec 2026-07-22 B1) ---
+            // --- speechLikely verdict ---
             {
-                // `silence` feeds silenceRate60dB now (rev-1.3): talk gate > 0.30,
+                // `silence` feeds silenceRate60dB: talk gate > 0.30,
                 // music gate < 0.06. Genuine-speech fixtures carry 0.45 (above the talk
                 // gate); the dense-music "no" fixture carries 0.03 (below the music gate);
                 // false-positive fixtures carry music-median 0.10 (abstain).
@@ -25758,7 +25612,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // chords sits NEUTRAL (0.50, in the abstain band) so the silence vote is
                 // load-bearing here — dance + zcr alone (0.45/0.90) fall short of 0.70;
                 // only the silence talk-vote (+0.20) carries it over. That makes this
-                // assertion the guard for the rev-1.3 talk gate (invert `sr > 0.30` and it
+                // assertion the guard for the talk gate (invert `sr > 0.30` and it
                 // drops to "unknown").
                 var talk = ComputeTruedatVerdict("t", Mk(0.4, 0.50, 0.45, 0.12));
                 Assert(talk.SpeechLikely == "yes", "speech: talk-shaped features -> yes");
@@ -25766,32 +25620,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(music.SpeechLikely == "no", "speech: music-shaped features -> no");
                 var sparse = ComputeTruedatVerdict("s", new TrackEntry { Features = new TrackFeatures() });
                 Assert(sparse.SpeechLikely == "n/a" || sparse.SpeechLikely == "unknown", "speech: sparse features -> n/a or unknown");
-                // Rev-1 safety gate: a sine-tone/ambient bed shares talk's shape on
+                // Safety gate: a sine-tone/ambient bed shares talk's shape on
                 // danceability/chords/silence but sits LOW on zcr — must NOT reach
                 // "yes" (a verdict AutoQ and the exclusion workflow both treat as
                 // confident talk).
                 var tone = ComputeTruedatVerdict("z", Mk(0.4, 0.40, 0.45, 0.05));
                 Assert(tone.SpeechLikely == "unknown", "speech: tone-shaped features (low zcr) -> unknown, not yes");
-                // Rev-1.2 music veto: sparse/live INSTRUMENTAL music matches talk on
-                // chords/silence/zcr but is unmistakably musical on danceability.
-                // Real cases that --migrate wrongly pruned before this gate existed:
-                // Charlie Parker "Hot House" (1.09), NIN "Burn" live (1.10),
-                // Travis "Outro" (0.78) — plus the 0.50-0.70 band the rev-1.2
-                // tightening added: Beatles "Sgt. Pepper Effects Tape 2" (0.657),
-                // Southern Culture "For Lovers Only (Reprise)" (0.698).
+                // Music veto: sparse/live INSTRUMENTAL music matches talk on chords/silence/zcr
+                // but is unmistakably musical on danceability, the 0.50-0.70 band included.
                 // All must demote to "unknown", not "yes".
                 //
-                // The panel below reproduces the REAL incident shape (Hot House: chords
-                // 0.447, zcr 0.129, bpmFirstPeakWeight 0, edma strength ~0.49). silence now
-                // carries the honest silenceRate60dB (0.10 here — music median, so it
-                // ABSTAINS instead of voting talk the way the old buggy 30dB reading did);
-                // the remaining signals still clear 0.7 at danceability 0 (score 1.05 /
-                // maxWeight 1.25 = 0.84 -> "yes"), so the veto is genuinely consulted. The
-                // earlier 4-signal panel scored only 0.60/0.90 = 0.667, which returns
-                // "unknown" BEFORE the veto is ever consulted — so for the >=0.7 cases it
-                // asserted nothing and would have passed with the veto deleted
-                // (2026-07-23 review, I1). All six signals are supplied here so every
-                // parametrized value genuinely exercises the demotion path.
+                // silenceRate60dB sits at the music median (0.10), so it ABSTAINS; the remaining
+                // signals still clear 0.7 at danceability 0 (score 1.05 / maxWeight 1.25 = 0.84
+                // -> "yes"), so the veto is genuinely consulted. A panel that scores below 0.7
+                // returns "unknown" BEFORE the veto and asserts nothing. All six signals are
+                // supplied here so every parametrized value genuinely exercises the demotion path.
                 TrackEntry MkInstrumental(double dance) => new TrackEntry
                 {
                     Features = new TrackFeatures
@@ -25821,11 +25664,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // --- Recompute-path drift guard -------------------------------------
                 // RecomputeSpeechLikely (raw JSON) must agree with ComputeTruedatVerdict
                 // (TrackEntry) for equivalent inputs, and must not trust a stale persisted
-                // verdict over the current features. This is a computation guard, not a
-                // purge guard — RunMigrate no longer prunes on this verdict (2026-07-25),
-                // but --list-speech and the --stats class-stat count both depend on the
+                // verdict over the current features. This is a computation guard:
+                // --list-speech and the --stats class-stat count both depend on the
                 // TrackEntry path, and RecomputeSpeechLikely is the JSON-facing twin any
-                // future JSON-only caller would reach for; the two must never disagree.
+                // JSON-only caller would reach for; the two must never disagree.
                 {
                     var spokenJson = JsonNode.Parse("{\"danceability\":0.0,\"chordsStrength\":0.43,\"silenceRate60dB\":0.45,\"zeroCrossingRate\":0.27}");
                     Assert(RecomputeSpeechLikely(spokenJson) == spoken.SpeechLikely,
@@ -25839,7 +25681,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
             }
 
-            // --- prov / content codes (2026-08-12 detection review) ------------------
+            // --- prov / content codes ------------------
             {
                 // Silence content axis: gate (silenceRate60dB > 0.85) + corroborators.
                 var sil = ComputeTruedatVerdict("s1", new TrackEntry
@@ -25949,7 +25791,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // Suppression-predicate regression: an entry whose ONLY signal is
                 // content-silence (every yes/no axis stays unknown) must STILL emit the
-                // truedat block carrying "content":"silence" — the review's trap.
+                // truedat block carrying "content":"silence".
                 string SerializeEntry(TrackEntry e)
                 {
                     using var ms = new MemoryStream();
@@ -26059,12 +25901,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "stream source: flac-frames and whole-file are written beside the hash, invariant stays implicit");
             }
 
-            // --- I-4: a chunked shard evaluates library-wide but LEDGERS its own bucket -----
-            // Every shard used to write the whole library's exclusion rows into its own
-            // hostname-suffixed skipped.csv, so an N-machine run produced N duplicates of every
-            // excluded track while missing/error/structural rows stayed shard-scoped: one CSV,
-            // two scopes. Rule hit counts must NOT become shard-scoped in the fix — they are the
-            // stale-rule signal and their cross-machine agreement is what makes them trustworthy.
+            // --- a chunked shard evaluates library-wide but LEDGERS its own bucket -----
+            // A shard writes only its own exclusion rows into its hostname-suffixed skipped.csv;
+            // otherwise an N-machine run produces N duplicates of every excluded track. Rule hit
+            // counts must NOT become shard-scoped — they are the stale-rule signal and their
+            // cross-machine agreement is what makes them trustworthy.
             {
                 Assert(ChunkOwns(@"D:\M\a.flac", 1, 0), "chunk-scope: chunkTotal 0 means not sharding — this run owns everything");
                 Assert(ChunkOwns(@"D:\M\a.flac", 3, -1), "chunk-scope: a negative chunkTotal also means not sharding");
@@ -26183,7 +26024,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
             }
 
-            // --- I-3: the startup orphan sweep must not eat a live sibling's working files.
+            // --- the startup orphan sweep must not eat a live sibling's working files.
             // Exact boundaries, because both guards are the difference between "collect
             // leftovers" and "delete a running scan's staged copy and blame the track".
             {
@@ -26211,7 +26052,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "sweep: and never asks a network drive, a disc drive or a letter with nothing behind it whether it is ready");
                 // A link folder swept on first use: a second worker for the same folder waits until that sweep has finished
                 // before it can make its link. A link shares its source's time, so a link made while the sweep was still
-                // listing the folder could look like an old leftover and be removed under the worker using it (review 2026-12-10).
+                // listing the folder could look like an old leftover and be removed under the worker using it.
                 {
                     var linkDir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "linksweep-" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(linkDir);
@@ -26261,7 +26102,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"sweep: the sibling count excludes exactly this process ({i3Named} named, {CountSiblingTruedatProcesses()} siblings)");
             }
 
-            // --- I-5: one wording for "the scan cannot find this file", shared by
+            // --- one wording for "the scan cannot find this file", shared by
             // --file-list/--folder and --analyze-file. Exact strings, because these land
             // verbatim in mbxmoods-skipped.csv and an operator greps them.
             {
@@ -26276,15 +26117,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"missing-skip: one char under MAX_PATH is an ordinary miss (got '{MissingFileSkipReason(long259)}')");
             }
 
-            // --- over-max-duration is a structural skip, not a failure (I4) ---
+            // --- over-max-duration is a structural skip, not a failure ---
             {
                 var over = OverLengthSkipReason(3600, 1200);   // 60-min track, 20-min ceiling
                 Assert(over != null, "overlength: a track past the ceiling is a skip");
-                Assert(over != null && over.Contains("--max-duration"), "overlength: reason names the --max-duration flag (I4)");
+                Assert(over != null && over.Contains("--max-duration"), "overlength: reason names the --max-duration flag");
                 Assert(over != null && over.Contains("20 min"), "overlength: reason names the ceiling in minutes");
                 Assert(OverLengthSkipReason(1000, 1200) == null, "overlength: a track under the ceiling is analyzed, not skipped");
                 Assert(OverLengthSkipReason(1200, 1200) == null, "overlength: exactly at the ceiling is analyzed (strict >)");
-                Assert(OverLengthSkipReason(90, 30)!.Contains("30 s"), "overlength: sub-minute ceiling shows seconds, not '0 min' (M8)");
+                Assert(OverLengthSkipReason(90, 30)!.Contains("30 s"), "overlength: sub-minute ceiling shows seconds, not '0 min'");
             }
 
             // --- very short files are skipped by default; --enableshortfiles includes them ---
@@ -26307,36 +26148,35 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(LongTrackTag(-1, 30) == "", "long-track tag: negative duration gets no tag");
                 Assert(LongTrackTag(20 * 60000L, 15) == " [20m00s]", "long-track tag: honours a lowered --long-track-mins");
                 Assert(LongTrackTag(20 * 60000L, 30) == "", "long-track tag: the same track is untagged at the default threshold");
-                // The bug this replaced: size predicted nothing. A three-hour talk file is
-                // ~86 MB (never tagged by the old >=100 MB rule) and is the slowest track in
-                // the scan; a six-minute 24/192 FLAC is 139 MB and finishes fast.
+                // Size predicts nothing: a three-hour talk file is ~86 MB and is the slowest track
+                // in the scan; a six-minute 24/192 FLAC is 139 MB and finishes fast.
                 Assert(LongTrackTag(3 * 3600000L, 30) != "", "long-track tag: a 3h talk file tags regardless of being small on disk");
                 Assert(LongTrackTag(6 * 60000L, 30) == "", "long-track tag: a big-on-disk 6m hi-res track does not tag");
             }
 
-            // --- --preview no-ETA line distinguishes "nothing new" from "no history" (I3) ---
+            // --- --preview no-ETA line distinguishes "nothing new" from "no history" ---
             {
-                Assert(PreviewNoEtaReason(0) == "nothing new to analyze", "preview-eta: New:0 says nothing new to analyze, not 'not estimable' (I3)");
+                Assert(PreviewNoEtaReason(0) == "nothing new to analyze", "preview-eta: New:0 says nothing new to analyze, not 'not estimable'");
                 Assert(PreviewNoEtaReason(5).Contains("not estimable"), "preview-eta: new work but no history is genuinely not estimable");
             }
 
-            // --- zero-arg pre-flight ETA is duration-based, not bytes (I2) ---
+            // --- zero-arg pre-flight ETA is duration-based, not bytes ---
             {
                 // 600s of new audio at 0.10x realtime across 4 workers -> 600*0.10/4 = 15s
                 Assert(Math.Abs(PreflightEtaSecs(600_000, 0.10, 4) - 15.0) < 1e-6, "preflight-eta: duration x rtf / parallelism");
                 // Longer audio costs more even at identical byte-rate — duration-driven, not bytes
-                Assert(PreflightEtaSecs(3_600_000, 0.10, 1) > PreflightEtaSecs(600_000, 0.10, 1), "preflight-eta: longer audio costs more (duration-driven, not bytes) (I2)");
+                Assert(PreflightEtaSecs(3_600_000, 0.10, 1) > PreflightEtaSecs(600_000, 0.10, 1), "preflight-eta: longer audio costs more (duration-driven, not bytes)");
                 Assert(PreflightEtaSecs(0, 0.10, 4) < 0, "preflight-eta: no new audio -> not estimable");
                 Assert(PreflightEtaSecs(600_000, 0, 4) < 0, "preflight-eta: no measured RTF -> not estimable");
                 Assert(Math.Abs(PreflightEtaSecs(600_000, 0.10, 0) - 60.0) < 1e-6, "preflight-eta: parallelism floored to 1");
             }
 
-            // --- pre-flight new-work classifier matches what the scan analyzes (I1) ---
+            // --- pre-flight new-work classifier matches what the scan analyzes ---
             {
                 Assert(IsAnalysisCandidate(false, null, null), "preflight-work: uncached and analyzable -> counted as new work");
                 Assert(!IsAnalysisCandidate(true, null, null), "preflight-work: current-features cache entry -> not new work");
-                Assert(!IsAnalysisCandidate(false, "unsupported codec: DSD", null), "preflight-work: a structural skip is not new work (I1)");
-                Assert(!IsAnalysisCandidate(false, null, "over max duration: 60 min > 20 min ceiling"), "preflight-work: an over-length skip is not new work (I1)");
+                Assert(!IsAnalysisCandidate(false, "unsupported codec: DSD", null), "preflight-work: a structural skip is not new work");
+                Assert(!IsAnalysisCandidate(false, null, "over max duration: 60 min > 20 min ceiling"), "preflight-work: an over-length skip is not new work");
             }
 
             // --- Analysis stage diagnostics: count real samples, not missing data; preserve concurrent updates. ---
@@ -26362,7 +26202,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "analysis-timing: report shows mean, maximum, and the measured population");
                 Assert(report.Contains("CPU time unavailable for 3 process attempts"),
                     "analysis-timing: unavailable CPU reads remain explicit, never samples of zero CPU");
-                // A small "audio sha256" task count beside thousands analysed read as only that many hashed tracks: a staged copy is
+                // A small "audio sha256" task count beside thousands analyzed reads as only that many hashed tracks: a staged copy is
                 // hashed while it copies and never reaches that task. The footnote rides the row, and only the row.
                 var shaStage = new AnalysisStageTiming("audio sha256", "tasks");
                 shaStage.RecordSeconds(0.004);
@@ -26371,10 +26211,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!report.Contains("audio sha256 ="), "analysis-timing: no sha row, no sha footnote");
             }
 
-            // --- Long pole: which concurrent fan-out task each track actually waited on (2026-10-26) ---
-            // The fan-out runs under Task.WaitAll, so only the task that finishes last costs the track wall-clock. The operator ruled
-            // out a "CPU-bound"-style verdict (at cores-2 with balanced threads the CPU is never pegged) and asked for measurements
-            // only: name the slowest component, from measured durations, with nothing inferred.
+            // --- Long pole: which concurrent fan-out task each track actually waited on ---
+            // The fan-out runs under Task.WaitAll, so only the task that finishes last costs the track wall-clock. The report names the
+            // slowest component from measured durations, with nothing inferred: never a "CPU-bound"-style verdict.
             {
                 Assert(PickLongPole(new (string, long)[] { ("Essentia", 9_500), ("audio sha256", 400), ("fingerprint", 2) }) == "Essentia",
                     "long pole: the longest measured task wins");
@@ -26389,9 +26228,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(PickLongPole(new (string, long)[] { ("Essentia", 0), ("audio sha256", -1) }) == "Essentia",
                     "long pole: a measured zero is a real duration (it ran), unlike -1 (it did not)");
 
-                var counts = new Dictionary<string, long>(StringComparer.Ordinal) { ["Essentia"] = 72_440, ["audio sha256"] = 7, ["SMFM read"] = 0 };
+                var counts = new Dictionary<string, long>(StringComparer.Ordinal) { ["Essentia"] = 5_000, ["audio sha256"] = 7, ["SMFM read"] = 0 };
                 var lp = BuildLongPoleReport(counts);
-                Assert(lp.Contains("Essentia") && lp.Contains("72,440") && lp.Contains("audio sha256") && lp.Contains("7 tracks"),
+                Assert(lp.Contains("Essentia") && lp.Contains("5,000") && lp.Contains("audio sha256") && lp.Contains("7 tracks"),
                     "long pole report: each task that won names its track count");
                 Assert(lp.IndexOf("Essentia", StringComparison.Ordinal) < lp.IndexOf("audio sha256", StringComparison.Ordinal),
                     "long pole report: most first");
@@ -26400,14 +26239,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(BuildLongPoleReport(new Dictionary<string, long>()) == "",
                     "long pole report: no fan-out ran (an all-cached scan) -> no block, not a block of zeros");
                 // The resample is ffmpeg running inside the Essentia task; the report must say so, with the measured figure, so the
-                // extractor is not blamed for ffmpeg's time (2026-10-26: 1.1 s of a 2.9 s Essentia task on a 96 kHz file).
+                // extractor is not blamed for ffmpeg's time.
                 var withRs = BuildLongPoleReport(counts, resampleRuns: 4, resampleTotalSecs: 4.4);
                 Assert(withRs.Contains("ffmpeg resample on 4 hi-res file(s): 1.100s avg"),
                     $"long pole report: the resample inside the Essentia task is named with its measured average ({withRs})");
                 Assert(!lp.Contains("resample"), "long pole report: no resample ran -> no resample line");
             }
 
-            // --- ETA charges the measured periodic-save cost (2026-07-28) ---
+            // --- ETA charges the measured periodic-save cost ---
             {
                 // 2 measured saves totalling 60s -> 30s avg; 1500s of work ahead at a
                 // 300s save period -> 5 saves ahead -> exactly 150s of overhead.
@@ -26424,7 +26263,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "save-overhead: no work ahead -> no save cost");
             }
 
-            // --- ess gauge peak-hold (2026-07-29): the progress line shows the peak
+            // --- ess gauge peak-hold: the progress line shows the peak
             // since the previous line, because the printing worker's own slot is
             // always free at print time — a raw sample reads P-1 on a full box.
             {
@@ -26469,9 +26308,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // The retry gate. Keyed on a LOCK, not on failure generally: a blanket
                 // retry would burn four extra opens on every genuinely unreadable file,
                 // which is the mistake the staged-copy ladder explicitly avoided. The gate
-                // is IsSharingViolation — the win32-code predicate this file already had
-                // and already tests; a real locked handle proves the code survives the
-                // reader now instead of being stringified into ex.Message on the way out.
+                // is IsSharingViolation, the win32-code predicate; a real locked handle proves the
+                // code survives the reader instead of being stringified into ex.Message on the way out.
                 {
                     var probe = Path.Combine(Path.GetTempPath(), "truedat-lockprobe-" + Guid.NewGuid().ToString("N") + ".tmp");
                     File.WriteAllBytes(probe, new byte[] { 1, 2, 3, 4 });
@@ -26534,10 +26372,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     _tagReadsRecovered = rec0; _tagReadsGaveUp = gave0;
                 }
 
-                // Fingerprint is the THIRD reader in that same window and had no ladder at all,
-                // so a lock that no longer cost a track its tags could still cost it its
-                // fingerprint — same health gate, same lost entry. Same assertions, because it
-                // is the same failure.
+                // Fingerprint is the THIRD reader in that same window and carries the same ladder: a lock
+                // that costs a track its fingerprint fails the same health gate and loses the same entry.
                 {
                     var probe = Path.Combine(Path.GetTempPath(), "truedat-fplock-" + Guid.NewGuid().ToString("N") + ".flac");
                     File.WriteAllBytes(probe, new byte[] { 1, 2, 3, 4 });
@@ -26648,8 +26484,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ExtractorBuildLabel(LatestExtractorMd5) == "output-x64.10 (current)", $"env: the current extractor is labelled current ({ExtractorBuildLabel(LatestExtractorMd5)})");
                 Assert(ExtractorBuildLabel("6f47bdfcaadfd4f510c5e1621c07945d") == "output-x64.5 (older; update the extractor)", $"env: an older known build says so ({ExtractorBuildLabel("6f47bdfcaadfd4f510c5e1621c07945d")})");
                 Assert(ExtractorBuildLabel("0123456789abcdef0123456789abcdef").StartsWith("unrecognized build", StringComparison.Ordinal), "env: an unknown build is unrecognized");
-                // Operator 2026-11-22, on the scan header's extractor line: "wtf is that saying". The registry holds build NAMES;
-                // what a build changed is reference material, not a sentence every scan recites. Drift guard, both directions.
+                // The registry holds build NAMES; what a build changed is reference material, not a sentence every scan
+                // recites. Drift guard, both directions.
                 foreach (var kv in KnownExtractors)
                     Assert(kv.Value.StartsWith("output-x64.", StringComparison.Ordinal) && kv.Value.Length <= 14 && kv.Value.IndexOf(' ') < 0,
                         $"extractor registry: {kv.Key.Substring(0, 8)} holds a build name and nothing else (got \"{kv.Value}\")");
@@ -26683,8 +26519,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 Assert(FfmpegVersionFrom("ffmpeg version 2026-10-08-git-ec420ba161-full_build-www.gyan.dev Copyright (c) 2000-2026") == "2026-10-08-git-ec420ba161-full_build-www.gyan.dev", "env: ffmpeg's version token is read");
                 Assert(FfmpegVersionFrom("") == null && FfmpegVersionFrom("garbage") == null, "env: no version line reads as none");
-                // R6 (review 2026-10-25): a scan with failed tracks exits 1, unless the library went away mid-scan — then the source-loss
-                // code set earlier (3) stands. It used to drop to 1 for two months behind a comment saying source loss outranks it.
+                // A scan with failed tracks exits 6, unless the library went away mid-scan — then the source-loss
+                // code set earlier (3) stands.
                 Assert(ExitAfterFailedTracks(3, sourceLost: true) == 3 && ExitAfterFailedTracks(0, sourceLost: false) == 6,
                     $"exit: source loss keeps 3 over a failure count ({ExitAfterFailedTracks(3, true)}), failures alone exit 6 ({ExitAfterFailedTracks(0, false)})");
                 var configured = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -26740,7 +26576,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Assert(!ShouldKeepAwake(1, false, false), "keep-awake: read-only modes never assert");
             Assert(!ShouldKeepAwake(0, true, false), "keep-awake: all-off stays off");
 
-            // --- hpcp12 fold (v0.5.4.7 harmonic-texture term) -----------
+            // --- hpcp12 fold (harmonic-texture term) -----------
             // 36-bin extractor HPCP -> 12 semitones: sum the three bins nearest each
             // semitone, normalize to unit max, round 4dp; absence -> null, never all-zero.
             {
@@ -26753,8 +26589,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(folded != null && folded.SequenceEqual(expect), "hpcp12: one sum per semitone, unit-max normalized, 4dp");
                 // The extractor CENTERS bin 3t on semitone t (essentia hpcp.cpp: bin = log2(f / reference) * size), and its
                 // one-semitone cosine window spreads a note that is exactly on pitch over bins 3t-1, 3t, 3t+1 at 0.5 / 1 / 0.5.
-                // So a semitone's cell is those three bins. Grouping 3t..3t+2 instead wrote a quarter of every note into the
-                // cell one semitone below (measured with pure tones through the extractor, 2026-11-13).
+                // So a semitone's cell is those three bins. Grouping 3t..3t+2 instead puts a quarter of every note into the
+                // cell one semitone below.
                 var noteA = new double[36];
                 noteA[35] = 0.5; noteA[0] = 1.0; noteA[1] = 0.5;   // a note on the reference pitch: its window wraps below bin 0
                 var foldedA = FoldHpcp36To12(noteA);
@@ -26774,9 +26610,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- refresh-features gate must re-analyze pre-harmonic entries ---
-            // The release-blocker: a July-22-era entry has averageLoudness but no
-            // harmonic fields, so gating refresh on averageLoudness alone marks it
-            // current and --refresh-features never populates hpcp12/dynamicComplexity.
+            // An entry with averageLoudness but no harmonic fields is not current: gating refresh
+            // on averageLoudness alone would mark it current and --refresh-features would never
+            // populate hpcp12/dynamicComplexity.
             {
                 var preHarmonic = new TrackFeatures { DynamicRange = 1, LoudnessMomentary = 1, AverageLoudness = 0.5 };
                 var batch2Missing = new TrackFeatures { DynamicRange = 1, LoudnessMomentary = 1, AverageLoudness = 0.5, DynamicComplexity = 3.0 };
@@ -26789,7 +26625,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!HasCurrentFeatures(preHarmonic), "gate: --refresh-features marks a pre-harmonic entry STALE");
                 Assert(!HasCurrentFeatures(batch2Missing), "gate: --refresh-features marks a batch-2-missing entry (no spectralContrastCoeffs) STALE");
                 Assert(HasCurrentFeatures(complete), "gate: --refresh-features leaves a batch-2-complete entry current (no re-analysis loop)");
-                // Edges ride the same gate (operator 2026-10-12: the backfill is the scan, not a second pipeline): under --refresh a
+                // Edges ride the same gate (the backfill is the scan, not a second pipeline): under --refresh a
                 // track whose content the store lists as lacking edge rows is stale, so the scan's own workers re-analyse it and the
                 // store hand-off writes its edges. Never without --refresh; never for a sha the store does not list.
                 var savedStale = _edgesStale;
@@ -26814,9 +26650,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 ForgetFreshEdges(StaleSha);
                 Assert(!HasCurrentEntry(lacking), "gate: and only that content");
                 NoteFreshContent(StaleSha);
-                Assert(!HasCurrentEntry(lacking), "gate: content analyzed this run whose edges were not written is still lacking (review #20)");
+                Assert(!HasCurrentEntry(lacking), "gate: content analyzed this run whose edges were not written is still lacking");
                 Assert(IsSameRunReuse(StaleSha), "reuse count: a hit on audio this run analyzed is a same-run reuse");
-                Assert(!IsSameRunReuse("77" + StaleSha.Substring(2)), "reuse count: a hit on an entry the catalog already held is not (review #22)");
+                Assert(!IsSameRunReuse("77" + StaleSha.Substring(2)), "reuse count: a hit on an entry the catalog already held is not");
                 Assert(!IsSameRunReuse(null), "reuse count: an entry without an audio hash is not");
                 _contentMeasuredThisRun.TryRemove(StaleSha, out _);
                 _edgesStale = savedStale;
@@ -26836,10 +26672,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- bare-cwd guard: a mutating catalog mode must never inherit its target ---
-            // Regression for the 2026-08-13 incident: `truedat --compact` (and --restore,
-            // --prune-excluded) run with no path resolved to <cwd>\mbxmoods.json, found the
-            // repo's own checked-in test fixture, rewrote it and dropped a .bak.zip + .mbxs
-            // beside it. Nothing about the resolution was wrong — the fallback simply must not
+            // `truedat --compact` (and --restore, --prune-excluded) run with no path must not resolve
+            // to <cwd>\mbxmoods.json and rewrite whatever catalog sits there. The fallback must not
             // be reachable by a verb that writes.
             {
                 Assert(IsBareCwdCatalog(null, null, null), "bare-cwd: no --moods, no positional and nothing beside the exe is the cwd fallback");
@@ -26849,8 +26683,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!IsBareCwdCatalog(@"D:\a.json", @"D:\b.xml", null), "bare-cwd: both given is obviously anchored");
 
                 // A catalog found beside the installed exe is a real anchor, so the drop-in layout
-                // must NOT be refused — otherwise the discovery fix hands the operator a refusal
-                // instead of the wrong file, which is better but still not the install working.
+                // must NOT be refused.
                 Assert(!IsBareCwdCatalog(null, null, @"D:\MusicBee\Library\mbxmoods.json"),
                     "bare-cwd: a catalog discovered beside the exe anchors the target");
                 Assert(!IsBareCwdCatalog("", "", @"D:\MusicBee\Library\mbxmoods.json"),
@@ -26865,11 +26698,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- catalog auto-discovery beside the exe (the drop-in install) ---------------
-            // Field report 2026-08-15: a bare scan found the library (ResolveITunesXml probes the
-            // exe's parent) while a bare --stats / --prune-excluded looked in the truedat folder
-            // and reported the catalog — and, through ExclusionStore.Resolve, the exclusion rules —
-            // missing. Real directories, not a fake predicate: the bug lived in which directory
-            // got probed, so a test that stubs the filesystem would not have caught it.
+            // A bare --stats / --prune-excluded looks where a bare scan looks (ResolveITunesXml
+            // probes the exe's parent), for the catalog and, through ExclusionStore.Resolve, the
+            // exclusion rules. Real directories, not a fake predicate: what is tested is which
+            // directory gets probed, so a test that stubs the filesystem would not catch it.
             {
                 var probeRoot = Path.Combine(Path.GetTempPath(), "truedat-probe-" + Guid.NewGuid().ToString("N"));
                 try
@@ -26887,15 +26719,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "discover: a trailing separator on the exe dir does not defeat the parent probe");
 
                     // Parent-first, matching ResolveITunesXml. A catalog inside the tool folder is
-                    // the accident (that is exactly what the repo fixture was); the library's is
-                    // the one meant. Pin the precedence so a future tidy-up cannot silently flip it.
+                    // the accident; the library's is the one meant. Pin the precedence so a future
+                    // tidy-up cannot silently flip it.
                     var strayInToolDir = Path.Combine(toolDir, MoodsFileName);
                     File.WriteAllText(strayInToolDir, "{}");
                     Assert(ProbeCatalogBesideExe(toolDir) == libCatalog,
                         "discover: the library's catalog wins over one sitting in the tool folder");
 
                     // A library holding a SPLIT catalog (parts only, no single file) is found too, and still wins over the tool
-                    // folder's stray — it used to be walked past (2026-10-25).
+                    // folder's stray.
                     File.Delete(libCatalog);
                     File.WriteAllText(libCatalog + ".1", "{}"); File.WriteAllText(libCatalog + ".2", "{}");
                     Assert(ProbeCatalogBesideExe(toolDir) == libCatalog,
@@ -27001,10 +26833,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
             }
 
-            // --- libraries that are not called "Library" (field report, 2026-08-21..23) ----
+            // --- libraries that are not called "Library" ----
             // Every name-based rung misses a library MusicBee named after itself. Real dirs for
-            // the same reason as the block above: the bug is about which directories get looked
-            // at, so a stubbed filesystem would reproduce the wrong thing.
+            // the same reason as the block above: what matters is which directories get looked
+            // at, so a stubbed filesystem would test the wrong thing.
             {
                 // Nested deliberately: toolDir is <root>\Library\truedat, and the ancestor walk
                 // climbs LibrarySearchMaxAncestors levels. Directly under %TEMP% that walk REACHES
@@ -27038,7 +26870,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // this?" -- and a library the scan turned up is not an anchor. Without the
                     // split, a truedat installed above an unrelated MusicBee instance lets a bare
                     // --restore overwrite that instance's live catalog, which is exactly the
-                    // clobber IsBareCwdCatalog was added to stop.
+                    // clobber IsBareCwdCatalog stops.
                     Assert(ProbeCatalogBesideExe(toolDir, includeMarkerScan: false) == null,
                         "namedlib: the ANCHOR probe ignores the marker scan (destructive verbs stay refused)");
                     Assert(!new List<string>(LibrarySearchDirs(toolDir, includeMarkerScan: false)).Contains(remote),
@@ -27053,7 +26885,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     // catalog at BOTH the marker rung and a later rung to diverge, which is this
                     // layout: exe at <root>\Library\truedat, catalog at <root>\AppData\MBXHub
                     // (what the guard sees), library catalog at <root>\Remote (what --restore
-                    // would have hit). Found reviewing the cross-instance fix, 2026-08-23.
+                    // would hit).
                     var appDataHub = Path.Combine(root, "AppData", "MBXHub");
                     Directory.CreateDirectory(appDataHub);
                     var appDataCatalog = Path.Combine(appDataHub, MoodsFileName);
@@ -27229,17 +27061,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(MfccStdevFromCov(null) == null, "mfccStdev: null cov -> null");
             }
 
-            // --- --stats MissingWave tracks the LATEST wave, not just July (labs/rb flag) ---
-            // An entry analyzed in the July-22 wave (has averageLoudness) but lacking the
-            // 2026-08-09 harmonic wave (no dynamicComplexity) MUST count as wave-missing so
-            // --stats nudges --refresh; keying on averageLoudness reported it as complete.
+            // --- --stats MissingWave tracks the LATEST field group ---
+            // An entry with averageLoudness but without the harmonic fields (no dynamicComplexity)
+            // MUST count as missing so --stats nudges --refresh; keying on averageLoudness alone
+            // would report it as complete.
             {
                 var mfcc1 = new double[] { 1 };
                 var julyOnly = new TrackEntry { Features = new TrackFeatures { Mfcc = mfcc1, DynamicRange = 1, LoudnessMomentary = 1, AverageLoudness = 0.5 } };
                 var harmonicComplete = new TrackEntry { Features = new TrackFeatures { Mfcc = mfcc1, DynamicRange = 1, LoudnessMomentary = 1, AverageLoudness = 0.5, DynamicComplexity = 3.0, SpectralContrastCoeffs = new double[] { 1 } } };
                 var notAnalyzed = new TrackEntry { Features = new TrackFeatures() };
                 var cs = ComputeCatalogStats(new[] { julyOnly, harmonicComplete, notAnalyzed });
-                Assert(cs.MissingWave == 1, "stats: MissingWave counts a July-complete entry lacking the harmonic wave");
+                Assert(cs.MissingWave == 1, "stats: MissingWave counts an entry that has averageLoudness and lacks dynamicComplexity");
                 Assert(cs.EssentiaAnalyzed == 2, "stats: EssentiaAnalyzed counts both mfcc-bearing entries");
                 Assert(cs.ExcludedByRule == 0, "stats: no exclusion set -> ExcludedByRule stays zero (scan path passes null)");
             }
@@ -27247,7 +27079,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // --- --stats ExcludedByRule: the count that earns --prune-excluded a line in the
             // Recommended block. It must agree with what the prune would actually remove
             // (same IsExcluded, include-wins included), or the advisor names a number its
-            // own command won't produce — the exact d146a04 defect. ---------------------
+            // own command won't produce. ---------------------
             {
                 TrackEntry Ent(string path, string genre) => new TrackEntry
                 {
@@ -27295,7 +27127,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // --- ClassifyWaveMissing precedence: a short-file / over-length entry lands in
             // mbxmoods-skipped.csv (NOT the error list), stays on the work list, and a refresh
             // skips it every run — so it must bucket as Skipped, never Stale, or the advisor
-            // nags "-> refresh" forever (the live 2026-08-10 X:\Library complaint). ----------
+            // nags "-> refresh" forever. ----------
             {
                 var errs = new Dictionary<string, string>(PathComparer.Instance) { [@"D:\m\bad.flac"] = "essentia" };
                 var lib  = (ISet<string>)new HashSet<string>(PathComparer.Instance) { @"D:\m\bad.flac", @"D:\m\short.wav", @"D:\m\filtered.mkv", @"D:\m\stale.flac" };
@@ -27309,14 +27141,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ClassifyWaveMissing("",                   errs, lib, work, skip) == WaveMissingBucket.Stale,    "wave-bucket: empty key -> Stale (legacy fall-through)");
                 Assert(ClassifyWaveMissing(@"D:\m\bad.flac", errs, lib, work, new HashSet<string>(PathComparer.Instance) { @"D:\m\bad.flac" }) == WaveMissingBucket.Errored, "wave-bucket: errored beats skipped");
 
-                // Field report 2026-10-26: a 3-day --refresh analyzed the whole library, 0 failed,
-                // and its own summary then recommended --refresh for entries it had just
-                // analyzed. An entry analyzed OK this run cannot be "stale".
+                // An entry analyzed OK this run cannot be "stale": the summary of a --refresh must not
+                // recommend --refresh for what it just analyzed.
                 var okNow = (ISet<string>)new HashSet<string>(PathComparer.Instance) { @"D:\m\stale.flac", @"D:\m\bad.flac", @"D:\m\short.wav" };
                 Assert(ClassifyWaveMissing(@"D:\m\stale.flac", errs, lib, work, skip, okNow) == WaveMissingBucket.Measured,
                     "wave-bucket: analyzed OK this run and still lacking -> Measured, NOT Stale (a refresh just ran)");
 
-                // Pre-tag review 2026-10-31, finding 1: the "measured" set is what a FRESH analysis wrote. Every cache tier also
+                // The "measured" set is what a FRESH analysis wrote. Every cache tier also
                 // clears a review record, and a cached entry lacking the latest fields is stale — --refresh fills it.
                 const string cacheProbe = @"Z:\selftest\wave-cache-hit-probe.flac", freshProbe = @"Z:\selftest\wave-fresh-probe.flac";
                 ClearReviewRecord(cacheProbe);
@@ -27332,13 +27163,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ClassifyWaveMissing(@"D:\m\short.wav", errs, lib, work, skip, okNow) == WaveMissingBucket.Skipped,
                     "wave-bucket: a mid-scan skip still beats analyzed-this-run");
                 Assert(ClassifyWaveMissing(@"D:\m\stale.flac", errs, lib, work, skip, null) == WaveMissingBucket.Stale,
-                    "wave-bucket: with no analyzed-this-run set (--stats) the old answer stands");
+                    "wave-bucket: with no analyzed-this-run set (--stats) the entry is Stale");
                 Assert(ClassifyWaveMissing(@"D:\m\stale.flac", errs, lib, work, skip, (ISet<string>)new HashSet<string>(PathComparer.Instance)) == WaveMissingBucket.Stale,
                     "wave-bucket: an empty analyzed-this-run set changes nothing");
             }
 
-            // --- Where the time went: the ratios the summary had the parts for but left as
-            // arithmetic for the operator (2026-10-26 field report). ---------------------------
+            // --- Where the time went: ratios computed for the operator, not left as arithmetic. ---
             {
                 // Round inputs so each expected figure is obvious by inspection rather than transcribed.
                 var budget = BuildTimeBudgetReport(
@@ -27353,19 +27183,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"time-budget: 500 MB over 500s = 1.0 MB/s sustained, against the measured 5.0 MB/s while copying (got: {budget})");
                 Assert(budget.IndexOf("5.0 MB/track", StringComparison.Ordinal) >= 0,
                     $"time-budget: 500 MB over 100 staged tracks = 5.0 MB/track (got: {budget})");
-                // The operator's 2026-10-26 ruling: measurements, never an "X-bound" label.
+                // Measurements, never an "X-bound" label.
                 Assert(budget.IndexOf("bound", StringComparison.OrdinalIgnoreCase) < 0,
                     "time-budget: states measurements, never an X-bound verdict");
 
-                // Pre-tag review 2026-10-31, finding 6: occupancy counts EVERY outcome the workers spent time on, not only
-                // the analyzed class. Cached hits, failures and skips also occupy a worker; leaving them out read a fully
+                // Occupancy counts EVERY outcome the workers spent time on, not only
+                // the analyzed class. Cached hits, failures and skips also occupy a worker; leaving them out reads a fully
                 // busy pool as half idle.
                 var mixed = BuildTimeBudgetReport(100, 1000, 4, 500, 800, 0, 0, 0, workerThreadSecs: 2000);
                 Assert(mixed.IndexOf("100.0%", StringComparison.Ordinal) >= 0,
                     $"time-budget: 1000s analyzing + 1000s on other outcomes over 4 workers in 500s = 100.0% busy (got: {mixed})");
                 Assert(mixed.IndexOf("10.0s avg", StringComparison.Ordinal) >= 0,
                     $"time-budget: the per-track average stays the ANALYZED average, 1000s / 100 (got: {mixed})");
-                // Finding 5: the comparison rate is the link's rate while copies were running (bytes over the copy
+                // The comparison rate is the link's rate while copies were running (bytes over the copy
                 // window), an aggregate across parallel copies — never a per-copy rate.
                 Assert(budget.IndexOf("while copying", StringComparison.Ordinal) >= 0 && budget.IndexOf("per copy", StringComparison.Ordinal) < 0,
                     $"time-budget: the copy-window rate is labeled as the link's rate while copying, not per copy (got: {budget})");
@@ -27384,10 +27214,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "time-budget: no workers or no wall clock means no ratio to state");
             }
 
-            // --- A library path that is not XML is refused, not parsed. Field report 2026-10-26:
-            // a stray `.\truedat.db` landed in the positional library slot, ResolveITunesXml
-            // returned it verbatim, File.Exists passed, and a SQLite store went into the
-            // XML reader. Every real XML starts with '<' after a BOM and whitespace. -----------
+            // --- A library path that is not XML is refused, not parsed: a stray store file
+            // (`.\truedat.db`) in the positional library slot must not reach the XML reader.
+            // Every real XML starts with '<' after a BOM and whitespace. -----------
             {
                 var sniffDir = Path.Combine(Path.GetTempPath(), "truedat-libsniff-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(sniffDir);
@@ -27429,10 +27258,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { Directory.Delete(sniffDir, true); } catch { } }
             }
 
-            // --- A file that is not the catalog is not a CORRUPT catalog. Field report
-            // 2026-10-29: the mood sidecar was handed to the catalog loader, which branded a
-            // healthy mbxmoods.mbxs "corrupt", copied it to .corrupt.<stamp> and told the
-            // operator to delete it. Only a file that really is JSON earns that path. ----------
+            // --- A file that is not the catalog is not a CORRUPT catalog: a healthy mood sidecar
+            // handed to the catalog loader must not be branded "corrupt", copied to .corrupt.<stamp>
+            // and marked for deletion. Only a file that really is JSON earns that path. ----------
             {
                 var catDir = Path.Combine(Path.GetTempPath(), "truedat-catsniff-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(catDir);
@@ -27456,9 +27284,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(NotACatalogReason(MakeT("lib.xml", "<?xml version=\"1.0\"?><plist/>")) != null,
                         "catalog-sniff: the iTunes XML is not the catalog");
 
-                    // Pre-tag review 2026-10-31, finding 8: the loader reads UTF-8 only. A catalog re-saved as UTF-16 is the
+                    // The loader reads UTF-8 only. A catalog re-saved as UTF-16 is the
                     // catalog in an encoding truedat cannot read — not "not the catalog", and above all not "corrupt" (a
-                    // BOM-less UTF-16LE file begins with '{', so it used to take the backup-and-delete path).
+                    // BOM-less UTF-16LE file begins with '{', as JSON does).
                     const string u16Doc = "{\"tracks\":{}}";
                     var u16le = new List<byte> { 0xFF, 0xFE }; u16le.AddRange(Encoding.Unicode.GetBytes(u16Doc));
                     var u16be = new List<byte> { 0xFE, 0xFF }; u16be.AddRange(Encoding.BigEndianUnicode.GetBytes(u16Doc));
@@ -27489,9 +27317,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- A path of the wrong KIND is refused, saying what it actually is — never parsed and
-            // crashed. Field report 2026-11-12: a config-injected --store ate the typed library path,
-            // truedat opened "iTunes Music Library.xml" as SQLite and died with an unhandled
-            // "file is not a database [PRAGMA page_count;]" (exit 0xE0434352). ------------------
+            // crashed: "iTunes Music Library.xml" opened as SQLite ends in an unhandled
+            // "file is not a database". ------------------
             {
                 var stDir = Path.Combine(Path.GetTempPath(), "truedat-storesniff-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(stDir);
@@ -27530,7 +27357,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- A flag that came from the config file must never consume something the operator
-            // typed. Config args are PREPENDED (Program.cs ~2707), so the trailing bare --store a
+            // typed. Config args are PREPENDED, so the trailing bare --store a
             // config `store: true` produces sits directly in front of the first typed token. -----
             {
                 // configCount = 3: ["--parallel","32","--store"] from the config file, then typed args.
@@ -27553,14 +27380,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "arg-origin: a bare - is a value (stdin), not a flag");
                 Assert(TryValidateArgValues(new[] { "--file-list", "-" }, 0, out _),
                     "arg-required: --file-list - (the autoscan plugin's stdin form) is accepted");
-                // A folder handed to --file-list is named as one, with the two forms that work (field report 2026-12-07).
+                // A folder handed to --file-list is named as one, with the two forms that work.
                 var flDir = FileListMissingMessage(@"E:\music\Some Artist\", _ => true);
                 Assert(flDir == "Error: E:\\music\\Some Artist\\ is a folder, not a list of paths. Scan it with --folder \"E:\\music\\Some Artist\", or give --file-list a text file with one path per line, or - to read them from stdin.",
                     "file-list: a folder is named as a folder, with --folder and the list forms; got: " + flDir);
                 Assert(FileListMissingMessage(@"E:\lists\gone.txt", _ => false) == @"Error: File list not found: E:\lists\gone.txt",
                     "file-list: a missing list file keeps its message");
-                // A per-file run that adopted the store and names no catalog takes the store's catalog (field report 2026-12-07:
-                // --folder from the library folder refused its edges and wrote its record's workFolder as the music folder).
+                // A per-file run that adopted the store and names no catalog takes the store's catalog; without it --folder
+                // refuses its edges and writes its record's workFolder as the music folder.
                 Assert(AdoptsStoreCatalog(perFileMode: true, moods: null, hashOnly: false), "adopted store: a per-file run with no --moods takes the store's catalog");
                 Assert(!AdoptsStoreCatalog(perFileMode: true, moods: @"D:\other\mbxmoods.json", hashOnly: false), "adopted store: an explicit --moods wins");
                 Assert(!AdoptsStoreCatalog(perFileMode: false, moods: null, hashOnly: false), "adopted store: a library scan resolves its catalog its own way");
@@ -27576,7 +27403,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var voKeys = string.Join(",", vo.Select(kv => kv.Key));
                     Assert(voKeys == "c,a,d,b", "verify order: biggest first, unknown size last, ties in catalog order; got " + voKeys);
                 }
-                // The shared catalog folder note (operator 2026-12-07: one place for catalog downloads, shared by every tool).
+                // The shared catalog folder note (one place for catalog downloads, shared by every tool).
                 {
                     var scDir = Path.Combine(Path.GetTempPath(), "truedat-shared-catalogs-" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(scDir);
@@ -27603,10 +27430,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"arg-missing: the message names the unexpected argument it found instead (got: {flagMsg})");
             }
 
-            // --- A required value that never arrived stops the run. Before this the whole `else if`
-            // arm fell through on `i + 1 < args.Length` and the flag was dropped in SILENCE, so
-            // `truedat --analyze-file` with no path ran a full library scan, and `--restore` with no
-            // archive scanned instead of restoring. Checked before the parse loop, so no mode is
+            // --- A required value that never arrived stops the run. A flag dropped in SILENCE would make
+            // `truedat --analyze-file` with no path run a full library scan, and `--restore` with no
+            // archive scan instead of restoring. Checked before the parse loop, so no mode is
             // half-set when it stops. ---------------------------------------------------------
             {
                 Assert(!TryValidateArgValues(new[] { "--analyze-file" }, 0, out var e1)
@@ -27630,7 +27456,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(TryValidateArgValues(new[] { "--parallel", "32", "--store" }, 3, out _),
                     "arg-required: the config file's own flags carry their own values");
 
-                // `--store true` is the config setting typed as a flag; it made a store file named "true". The bare setting
+                // `--store true` is the config setting typed as a flag; it must not make a store file named "true". The bare setting
                 // words are not paths; anything with a folder in it is.
                 var settingWords = new[] { "true", "TRUE", "false", "on", "Off", "yes", "no", "1", "0" }.Where(w => !StoreValueIsSettingWord(w)).ToList();
                 Assert(settingWords.Count == 0, $"store-arg: a setting word after --store is not taken as a path ({string.Join(", ", settingWords)})");
@@ -27660,10 +27486,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"arg-required: every flag in the value-taking table is a real flag (not: {string.Join(", ", unknownInTable)})");
             }
 
-            // --- A re-analysis must not drop a block it did not observe. Field report 2026-10-26:
-            // a 3-day --refresh with SMFM off (the default) rebuilt every entry and the catalog's
-            // SMFM count fell to one, while the store kept every one of them by its own
-            // unobserved rule. Same hole for bitUsage / HF when ffmpeg is absent. --------------
+            // --- A re-analysis must not drop a block it did not observe: with SMFM off (the default)
+            // a --refresh rebuilds every entry, and the catalog must keep the SMFM the store keeps by
+            // its own unobserved rule. Same for bitUsage / HF when ffmpeg is absent. --------------
             {
                 var priorFeat = new TrackFeatures
                 {
@@ -27714,7 +27539,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(afterEmpty.SmfmScores == null && afterEmpty.SmfmChannel == null,
                     "carry-unobserved: an empty prior SMFM array is not a block and is not carried");
 
-                // Finding 3 (pre-tag review 2026-10-31): the catalog is keyed by path, so a file REPLACED at the same path finds
+                // The catalog is keyed by path, so a file REPLACED at the same path finds
                 // the old file's entry. Its blocks were measured on other audio and must not be carried onto the new one.
                 var priorEntry = new TrackEntry { Features = priorFeat, AudioStreamSha256 = "aaaa", AudioStreamSha256Source = null };
                 Assert(PriorFeaturesForCarry(priorEntry, "bbbb", null) == null,
@@ -27734,8 +27559,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- The size block must account for every file truedat wrote beside the catalog.
-            // Field report 2026-10-26: two `mbxmoods.json.imported.<sha>.zip` pins matched
-            // no pattern and the stated total came up short. -----------------------------------
+            // A pinned import (`mbxmoods.json.imported.<sha>.zip`) must match a pattern, or the
+            // stated total comes up short. -----------------------------------
             {
                 const string cat = "mbxmoods.json", side = "mbxmoods.mbxs", comp = "mbxedges.v1.json", store = "truedat.db";
                 SideFile Side(string n) => ClassifySideFile(n, cat, side, comp, store);
@@ -27757,9 +27582,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(Side("mbxmoods.json.bak.20260823.182708.zip") == SideFile.Backup,
                     "side-file: the catalog's rotated backup belongs to the Backups line");
 
-                // The three that had no bucket at all.
+                // Pins, retired catalogs and store backups each have a bucket.
                 Assert(Side("mbxmoods.json.imported.c9458a2dafbe6763.zip") == SideFile.Report,
-                    "side-file: a pinned import catalog is counted (the 2026-10-26 gap)");
+                    "side-file: a pinned import catalog is counted");
                 Assert(Side("mbxmoods.json.retired.20261026.120000.zip") == SideFile.Report,
                     "side-file: a retired catalog is counted");
                 Assert(Side("truedat.db.bak.v2.20261026-120000") == SideFile.StoreBackup,
@@ -27783,8 +27608,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- Root latency profile ------------------------------------------------
-            // Pinned against the REAL 2026-08-23 measurements (same catalog, same files,
-            // three paths): local 0.14 ms, gigabit 0.83 ms, 802.11n 10.90 ms.
+            // Pinned against measured medians for the same files over three paths:
+            // local 0.14 ms, gigabit 0.83 ms, 802.11n 10.90 ms.
             {
                 Assert(ClassifyRootAccess(@"\\server\share", false) == RootAccess.Unc,
                     "root-access: a UNC root is remote even when no drive is mapped");
@@ -27816,7 +27641,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(RootLatencyVerdict(10.90, 8) == "stat p50 10.90ms  -> latency-bound, sweep concurrency 8",
                     "root-verdict: latency-bound wording names the concurrency");
 
-                // Spread, not head. Sampling the first 20 of 72,144 measures one cached
+                // Spread, not head. Sampling the first 20 of a large catalog measures one cached
                 // directory and reports a latency the run will never see.
                 var spread = SampleIndices(72144, 20);
                 Assert(spread.Length == 20, "sample-indices: takes the requested count");
@@ -28078,9 +27903,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(led5.NeedsReviewCount == 1, "ledger: a fresh failure is pending review");
 
                 // --- Which records stop an attempt, and how a record leaves the ledger -------------
-                // A record used to stop its file on existence alone, and left the ledger only when
-                // the file was analyzed. So a policy skip (too short) was never decided again, and
-                // a record for a deleted file stayed forever.
+                // A record does not stop its file by existing: a policy skip (too short) is decided again
+                // each run, and a record for a deleted file leaves the ledger.
                 ReviewRecord Skip(string p, string reason) => new ReviewRecord
                 {
                     Path = p, Disposition = ReviewDisposition.Skipped, Reason = reason,
@@ -28102,13 +27926,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var rIgnSkip = Skip(@"D:\m\ign.flac", "short file (4s < 20s)"); rIgnSkip.State = ReviewState.Ignore;
                 Assert(ReviewLedgerRules.StopsAttempt(rIgnSkip, retryErrors: true), "review-stop: the operator's ignore stops the attempt whatever the disposition");
 
-                // --- Which records EARN their place, and the drain for the ones that never did -----
-                // The ledger recorded every file not in the catalog, so a library's video files and
-                // stream URLs swamped the one surface meant to show what needs attention: on a real
-                // instance all but three records were structural skips. They stop nothing (above),
-                // their rule is re-evaluated for every unrecorded file every run, and
-                // mbxmoods-skipped.csv already lists them — so they cost the operator the signal and
-                // bought nothing.
+                // --- Which records EARN their place, and the drain for the ones that do not -----
+                // The ledger shows what needs attention; structural skips (video files, stream URLs)
+                // would swamp it. They stop nothing (above), their rule is re-evaluated for every
+                // unrecorded file every run, and mbxmoods-skipped.csv already lists them.
                 Assert(!ReviewLedgerRules.Earns(rShort),
                     "review-earns: a policy skip earns no record — it stops nothing and its rule decides again each run");
                 Assert(!ReviewLedgerRules.Earns(rExcl),
@@ -28141,8 +27962,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ledDrain.RetireWithoutFunction() == 0,
                     "review-drain: a drained ledger drains to nothing on the next run");
 
-                // A component line that only repeats the reason is the same clutter one level down:
-                // every failure in --list-review printed its reason twice.
+                // A component line that only repeats the reason is clutter: every failure in
+                // --list-review would print its reason twice.
                 var compSame = new ReviewComponent { Name = "decode-94%", Message = "analysis incomplete: decode-94%" };
                 Assert(!ReviewLedgerRules.ComponentWorthPrinting("analysis incomplete: decode-94%", compSame),
                     "review-component: a component whose message IS the reason gets no line of its own");
@@ -28172,7 +27993,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         gate.Upsert(Rec(@"D:\m\was-bad.flac", "essentia exit 1", 4.0), t0, false);
                         RecordReviewSkip(@"D:\m\was-bad.flac", ReviewDisposition.Skipped, "file not found", null, "scan");
                         var moved = gate.Find(@"D:\m\was-bad.flac");
-                        // A skip must not take a FAILURE's identity away, and this is load-bearing now
+                        // A skip must not take a FAILURE's identity away, and this is load-bearing given
                         // that a record which does nothing is drained: a scan has no reachability probe
                         // (only --fixup does), so one scan with the share offline reads every file as
                         // missing. If that converted each failure to a skip, the drain would delete the
@@ -28196,8 +28017,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
 
                 // --- Deciding a review record: the only thing that writes a review state ----------
-                // Nothing in truedat wrote one until 2026-11-30, so the list recorded and suppressed and no
-                // decision could ever be made in it.
                 {
                     var rdDir = Path.Combine(SelfTestTemp.Root, "review-decide-" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(rdDir);
@@ -28259,11 +28078,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"not-kept: every reason is named and they sum ({notKeptAll})");
 
                 // --- Where the ledger lives: beside the catalog ------------------------------------
-                // It used to live in the hub's review folder, guessed as <catalog's parent>\AppData\MBXHub\review.
-                // That guess assumes the catalog sits at <instance root>\Library, so a second library in the same
-                // tree wrote into the FIRST library's hub folder and the two shared one file; and the hub reads its
-                // own configured data folder, so the two agreed only by luck. The ledger is truedat's own state and
-                // is per-catalog, so it belongs beside the catalog (operator 2026-11-30).
+                // Not in the hub's review folder: that would have to be guessed from the catalog's parent,
+                // so two libraries in one tree would share one file, and the hub reads its own configured
+                // data folder. The ledger is truedat's own state and is per-catalog, so it belongs beside
+                // the catalog.
                 {
                     var ledDir = Path.Combine(SelfTestTemp.Root, "review-ledger-" + Guid.NewGuid().ToString("N"));
                     var catDir = Path.Combine(ledDir, "Library");
@@ -28277,7 +28095,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var legacy = Path.Combine(hubReview, ReviewLedger.FileName);
                     File.WriteAllText(legacy, "{\"kind\":\"review\",\"records\":[]}");
 
-                    // A READING verb moves nothing — it reads the file where it still is (the EV6.2 rule).
+                    // A READING verb moves nothing — it reads the file where it still is.
                     Assert(ResolveReviewLedgerPath(catDir, forWrite: false) == legacy && File.Exists(legacy),
                         $"review ledger: a reading verb reads the old location and moves nothing ({ResolveReviewLedgerPath(catDir, forWrite: false)})");
 
@@ -28315,13 +28133,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { _runLedger = null; }
 
                 // A skip arriving for a path that holds a failure record leaves the FAILURE standing.
-                // This assert used to require the opposite — the skip's conclusion replaced the
-                // failure's, so a missing file stopped saying "the extractor said silent". That was
-                // harmless while every record was kept forever; it is not, now that a record which
-                // does nothing is drained, because a scan does not probe the volume. One scan with
-                // the share offline reads every file as missing, and converting each failure to a
-                // skip would then delete the library's whole failure history. Retiring a record for
-                // a file that is really gone is --fixup's job, which probes the root first.
+                // A scan does not probe the volume: with the share offline it reads every file as
+                // missing, and converting each failure to a skip would drain the library's whole
+                // failure history. Retiring a record for a file that is really gone is --fixup's job,
+                // which probes the root first.
                 var ledSwap = new ReviewLedger();
                 ledSwap.Upsert(Rec(@"D:\m\s.flac", "silent file"), t0, false);
                 ledSwap.Upsert(Skip(@"D:\m\s.flac", "file not found"), t1, false);
@@ -28420,8 +28235,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- FieldPolicy: an excluded field is omitted by the writer + stripped by --fixup ---
-            // The bpmHistogram cut (2026-08-10, registry-driven). OverrideForTest is the mutation
-            // seam: the writer gate must DROP a listed field and EMIT an unlisted one.
+            // Registry-driven. OverrideForTest is the test seam: the writer gate must DROP a
+            // listed field and EMIT an unlisted one.
             {
                 var savedExcluded = FieldPolicy.ExcludedFieldNames;   // restore after
                 var entry = new TrackEntry { Features = new TrackFeatures { BpmHistogram = new double[] { 1, 2, 3 } } };
@@ -28456,62 +28271,61 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(strippedThis && node["bpmHistogram"] == null && node["bpm"] != null,
                     "fieldpolicy: --fixup strips the excluded field, keeps the rest");
 
-                // X1 (TDA T14 review): with NO schema file beside the exe, the built-in default must be exactly the committed
-                // schema's excluded set — read from the committed file itself (embedded at build), so the two cannot drift
-                // again. It had drifted: the default carried bpmHistogram only, so an install without the file emitted trackId.
+                // With NO schema file beside the exe, the built-in default must be exactly the committed
+                // schema's excluded set — read from the committed file itself (embedded at build), so the two cannot drift.
                 {
                     var committed = FieldPolicy.ParseExcluded(FieldPolicy.EmbeddedSchemaJson());
                     var missingDir = Path.Combine(Path.GetTempPath(), "truedat-x1-" + Guid.NewGuid().ToString("N"));
                     var fallback = FieldPolicy.LoadFrom(Path.Combine(missingDir, "mbxmoods-schema.json"));
                     Assert(committed.Contains("trackId") && committed.Contains("bpmHistogram"),
-                        $"fieldpolicy X1: the committed schema excludes trackId and bpmHistogram ({string.Join(",", committed)})");
+                        $"fieldpolicy: the committed schema excludes trackId and bpmHistogram ({string.Join(",", committed)})");
                     Assert(fallback.SetEquals(committed),
-                        $"fieldpolicy X1: no schema file -> the built-in default equals the committed excluded set (got {string.Join(",", fallback)}; committed {string.Join(",", committed)})");
+                        $"fieldpolicy: no schema file -> the built-in default equals the committed excluded set (got {string.Join(",", fallback)}; committed {string.Join(",", committed)})");
                     Directory.CreateDirectory(missingDir);
                     try
                     {
                         var corrupt = Path.Combine(missingDir, "mbxmoods-schema.json");
                         File.WriteAllText(corrupt, "{ not json");
-                        Assert(FieldPolicy.LoadFrom(corrupt).SetEquals(committed), "fieldpolicy X1: a corrupt schema file -> the committed set too");
+                        Assert(FieldPolicy.LoadFrom(corrupt).SetEquals(committed), "fieldpolicy: a corrupt schema file -> the committed set too");
                         File.WriteAllText(corrupt, "{\"excluded\":{\"fields\":{}}}");
-                        Assert(FieldPolicy.LoadFrom(corrupt).Count == 0, "fieldpolicy X1: a present, valid schema stays authoritative (empty = cut nothing)");
+                        Assert(FieldPolicy.LoadFrom(corrupt).Count == 0, "fieldpolicy: a present, valid schema stays authoritative (empty = cut nothing)");
                     }
                     finally { try { Directory.Delete(missingDir, true); } catch { } }
                     FieldPolicy.OverrideForTest(fallback);
                     Assert(!Serialize().Contains("\"trackId\"") && !Serialize().Contains("bpmHistogram"),
-                        "fieldpolicy X1: under the built-in default the writer omits trackId and bpmHistogram");
+                        "fieldpolicy: under the built-in default the writer omits trackId and bpmHistogram");
                 }
 
                 FieldPolicy.OverrideForTest(savedExcluded);
             }
 
-            // --- phantom-field fixes (2026-08-11): spectralFlatness repoint + spectralDecrease precision ---
+            // --- spectralFlatness source + spectralDecrease precision ---
             {
                 // Flatness is ESSENTIA'S: its spectral_flatness_db is FlatnessDB over the Bark bands (LowLevelSpectralExtractor), which the
-                // music extractor emits as barkbands_flatness_db. Never the nonexistent global key (0 on every track until 2026-08-11), and
-                // never an average of Bark, ERB and Mel (2026-08-11 .. 2026-10-19) — that was truedat's own arithmetic, not Essentia's.
+                // music extractor emits as barkbands_flatness_db. Never the nonexistent global key (always 0), and
+                // never an average of Bark, ERB and Mel, a definition Essentia does not have.
                 Assert(DeriveSpectralFlatness(0.10) == 0.10, "flatness: Essentia's spectral_flatness_db = the Bark-band flatness");
                 Assert(DeriveSpectralFlatness(0.40624) == 0.4062, "flatness: the Bark value at the field's 4 dp");
                 Assert(DeriveSpectralFlatness(null) == 0.0, "flatness: none present -> 0 (core contract)");
 
-                // Decrease: real values are ~1e-9; 6 dp annihilated them to 0, 12 dp preserves them. Opt2 is a local model of the
-                // rounding arithmetic only — production Opt reads its dp from FieldPrecision (T03), pinned here to the 12 this test needs.
-                Assert(FieldPrecision.Dp("spectralDecrease") == 12, "decrease: the registry declares 12 dp (the fix lives there now)");
+                // Decrease: real values are ~1e-9; 6 dp rounds them to 0, 12 dp preserves them. Opt2 is a local model of the
+                // rounding arithmetic only — production Opt reads its dp from FieldPrecision, pinned here to the 12 this test needs.
+                Assert(FieldPrecision.Dp("spectralDecrease") == 12, "decrease: the registry declares 12 dp");
                 static double? Opt2(double v, int dp) => double.IsNaN(v) ? (double?)null : Math.Round(v, dp);
-                Assert(Opt2(-5.13925e-09, 6) == 0.0, "decrease: 6 dp rounds the e-9 signal to 0 (the bug)");
-                Assert(Opt2(-5.13925e-09, 12) != 0.0, "decrease: 12 dp preserves the e-9 signal (the fix)");
+                Assert(Opt2(-5.13925e-09, 6) == 0.0, "decrease: 6 dp rounds the e-9 signal to 0");
+                Assert(Opt2(-5.13925e-09, 12) != 0.0, "decrease: 12 dp preserves the e-9 signal");
                 Assert(Opt2(-5.13925e-09, 12) != Opt2(-8.80901e-09, 12), "decrease: 12 dp keeps distinct e-9 values distinct");
             }
 
-            // --- phantom-zero REPAIR (2026-08-19): the repoint above could not reach the entries
-            // that needed it. Gate-current + phantom-zero entries are unreachable by any scan, so
-            // both write surfaces that can see the stored bands now re-derive from them. ---
+            // --- phantom-zero REPAIR: an entry with current features and a phantom zero is
+            // unreachable by any scan, so both write surfaces that can see the stored bands
+            // re-derive from them. ---
             {
                 // Cache-reuse copy: a phantom zero heals from the Bark value the entry already carries.
                 var pinned = new TrackFeatures { SpectralFlatness = 0, BarkFlatness = 0.2396, ErbFlatness = 0.2498, MelFlatness = 0.2594 };
                 Assert(HealSpectralFlatness(pinned) == 0.2396, "heal: phantom 0 becomes Essentia's Bark flatness");
 
-                // An August-to-October entry carries the old three-band average: it converts to Essentia's value, from the stored Bark
+                // An older build's entry carries a three-band average: it converts to Essentia's value, from the stored Bark
                 // value, with no audio read. Equal values are a no-op (the two fields share the 4-dp precision, so there is no churn).
                 var averaged = new TrackFeatures { SpectralFlatness = 0.2496, BarkFlatness = 0.2396, ErbFlatness = 0.2498, MelFlatness = 0.2594 };
                 Assert(HealSpectralFlatness(averaged) == 0.2396, "heal: the old three-band average converts to Essentia's Bark flatness");
@@ -28531,8 +28345,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "repair: --fixup converts the old three-band average to Essentia's value, once");
 
                 // The repaired value must SERIALIZE short. Asserting the double alone passes even
-                // when the text is the net48 G17 artifact, which is how ~500 KB of "0.0675" ->
-                // "0.067500000000000004" noise reached a live 72k catalog before anyone looked.
+                // when the text is the net48 G17 artifact ("0.0675" -> "0.067500000000000004").
                 var textNode = JsonNode.Parse("{\"spectralFlatness\":0,\"barkFlatness\":0.0675,\"erbFlatness\":0.0675,\"melFlatness\":0.0675}")!.AsObject();
                 RepairSpectralFlatness(textNode);
                 // Anchored on the delimiter, NOT Contains(":0.0675") — that substring is also a
@@ -28547,8 +28360,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!RepairSpectralFlatness(noBands), "repair: no bands -> no change (never invents a value)");
                 Assert(SafeDbl(noBands, "spectralFlatness") == 0.0, "repair: leaves the core field present at 0");
 
-                // A value that is not Essentia's (an older build's average) is converted — the pre-2026-10-19 rule kept any non-zero
-                // value, which is how the three-band average would have stayed forever. Essentia's value is left exactly as it is.
+                // A value that is not Essentia's (an older build's average) is converted: keeping any non-zero
+                // value would keep the three-band average forever. Essentia's value is left exactly as it is.
                 var realNode = JsonNode.Parse("{\"spectralFlatness\":0.4062,\"barkFlatness\":0.10}")!.AsObject();
                 Assert(RepairSpectralFlatness(realNode) && SafeDbl(realNode, "spectralFlatness") == 0.10, "repair: a value that is not Essentia's Bark flatness is converted");
                 var essentiaNode = JsonNode.Parse("{\"spectralFlatness\":0.10,\"barkFlatness\":0.10}")!.AsObject();
@@ -28556,12 +28369,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // --- fingerprint.v1.pathTail: the tail NAMES the track -----------------------------
-            // The staged-copy bug (353919d .. 2026-10-02) wrote the temp copy's name here on
-            // every UNC / mapped-drive / non-ASCII scan. NOTHING caught it for ~4 months because
-            // every fingerprint test passes ONE path, so read-path and identity-path are the same
-            // string by construction and the only broken configuration was never built. These
-            // asserts build it: a tail that disagrees with its key, and a handle whose read path
-            // differs from its source path.
+            // On a UNC / mapped-drive / non-ASCII scan the read path is a staged temp copy, and its
+            // name must not land here. A test that passes ONE path has read-path and identity-path
+            // equal by construction and cannot catch that, so these build the case: a tail that
+            // disagrees with its key, and a handle whose read path differs from its source path.
             {
                 const string key = @"\\nas\music\Miles Davis\Kind of Blue\01 So What.flac";
                 var staged = JsonNode.Parse(
@@ -28587,15 +28398,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(!RepairPathTail(noBlock, key), "pathTail: no fingerprint.v1 block -> no change, no block invented");
                 Assert(noBlock["fingerprint.v1"] == null, "pathTail: repair never creates the block");
 
-                // A non-string node must not throw mid-catalog — one bad entry cannot abort a
-                // 72k-entry repair pass.
+                // A non-string node must not throw mid-catalog — one bad entry cannot abort the
+                // whole repair pass.
                 var wrongType = JsonNode.Parse("{\"fingerprint.v1\":{\"pathTail\":42}}")!.AsObject();
                 Assert(RepairPathTail(wrongType, key), "pathTail: a non-string tail is replaced, not thrown on");
 
                 // A drive root is the degenerate key: ComputePathTail needs >= 2 segments, and
                 // @"C:\" yields one. (@"C:\single" yields TWO — "c:\single" — so it is NOT the
-                // too-few case; my first version of this assert got that wrong and the suite
-                // caught it, which is the point of pinning the exact boundary.)
+                // too-few case.)
                 var tooFew = JsonNode.Parse("{\"fingerprint.v1\":{\"pathTail\":\"a\\\\b\\\\c.flac\"}}")!.AsObject();
                 Assert(!RepairPathTail(tooFew, @"C:\"),
                     "pathTail: a key with too few segments derives nothing, so nothing is written");
@@ -28603,7 +28413,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     "pathTail: an underivable key leaves the stored tail untouched");
 
                 // The plumbing the fan-out reads. A staged handle must report BOTH paths, and the
-                // ctor must not have them swapped — that swap is the whole bug, re-expressible.
+                // ctor must not have them swapped, or the tail names the copy.
                 var h = new SourceHandle(@"C:\Temp\.truedat-stage\abc.flac", key, "staged", 0, 0, null, DateTime.MinValue);
                 Assert(h.Path == @"C:\Temp\.truedat-stage\abc.flac", "SourceHandle: Path is the copy that gets read");
                 Assert(h.SourcePath == key, "SourceHandle: SourcePath is the track's real location");
@@ -28613,11 +28423,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // --- WriteCatalogDom: the DOM-mutating verbs' writer -------------------------------
             // Every catalog-rewriting verb (--fixup / --remap / --migrate / --merge-moods /
-            // --strip-smfm / --prune-*) writes through this one helper. It replaced
-            // root.ToJsonString(), which built the whole catalog as a single UTF-16 string and
-            // therefore hit the 2 GB object limit at roughly HALF the file size the byte-oriented
-            // split threshold allows — the write-side twin of the loader bug fixed in RC7. What a
-            // test can pin is the part a regression would silently change: the bytes.
+            // --strip-smfm / --prune-*) writes through this one helper. root.ToJsonString() would
+            // build the whole catalog as a single UTF-16 string and hit the 2 GB object limit at
+            // roughly HALF the file size the byte-oriented split threshold allows. What a test can
+            // pin is the part that could silently change: the bytes.
             {
                 var tmp = Path.Combine(Path.GetTempPath(), "truedat-domwrite-" + Guid.NewGuid().ToString("N") + ".json");
                 try
@@ -28651,17 +28460,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { try { File.Delete(tmp); } catch { } }
             }
 
-            // --- phantom-key detector (2026-08-11): NavDbl flags a never-resolved extractor path ----
-            // Would have caught spectral_flatness_db on day one instead of hiding for six months.
+            // --- phantom-key detector: NavDbl flags a never-resolved extractor path ----
+            // A mis-keyed field otherwise reads as its default and nothing says so.
             {
                 ResetNavTrackingForTest();
                 using var doc = JsonDocument.Parse("{\"lowlevel\":{\"spectral_rms\":{\"mean\":0.5}}}");
                 var r = doc.RootElement;
                 NavDbl(r, "lowlevel.spectral_rms.mean");                     // resolves (present number)
-                NavDbl(r, "lowlevel.spectral_flatness_db.mean");             // the historical phantom (absent)
+                NavDbl(r, "lowlevel.spectral_flatness_db.mean");             // a key the extractor never emits
                 var phantoms = PhantomKeys();
                 Assert(phantoms.Contains("lowlevel.spectral_flatness_db.mean"),
-                    "phantom-detector: flags the never-resolved spectral_flatness_db key (the six-month bug)");
+                    "phantom-detector: flags the never-resolved spectral_flatness_db key");
                 Assert(!phantoms.Contains("lowlevel.spectral_rms.mean"),
                     "phantom-detector: does NOT flag a key that resolved");
                 ResetNavTrackingForTest();   // don't leak test lookups into a real scan
@@ -28703,7 +28512,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     ["C:/m/b.flac"] = new TrackEntry { Features = new TrackFeatures { Bpm = 90, Key = "A", Mode = "minor", Hpcp12 = hp1, KeyVoteEdma = Kv("A", "minor"), Genre = "Techno" } },
                     ["C:/m/c.flac"] = new TrackEntry { Features = new TrackFeatures { Bpm = 0, Key = "", Mode = "" } },
                 };
-                // restfulbee 053 (2026-10-16): the sidecar is an index of the CATALOG, so it applies the catalog writer's SMFM gate — smfmBpm is
+                // The sidecar is an index of the CATALOG, so it applies the catalog writer's SMFM gate — smfmBpm is
                 // written only inside the smfmScores block. A track with a GBPM but no scores has no smfm keys in the catalog, and must read as
                 // "no SMFM" (NaN) from the sidecar too; otherwise a hub booting sidecar-first shows a value the full catalog read then removes.
                 {
@@ -28887,16 +28696,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(widest <= 72, $"report-note: no wrapped line exceeds the width (widest {widest} of 72)");
                 Assert(string.Join(" ", wrapped) == longNote, "report-note: wrapping preserves the text word for word");
                 // Every bucket the summary prints contributes exactly once to "Processed:". Distinct powers of ten so a dropped
-                // term fails by name and says WHICH one — short files were the dropped term in the field (2026-10-31).
+                // term fails by name and says WHICH one.
                 Assert(ScanProcessedTotal(1, 10, 100, 1000, 10000, 100000, 1000000, 10000000) == 11111111,
                     $"processed total: every outcome bucket counts exactly once (got {ScanProcessedTotal(1, 10, 100, 1000, 10000, 100000, 1000000, 10000000)}, expected 11111111)");
                 Assert(ScanProcessedTotal(0, 1000, 0, 1, 0, 0, 0, 2) == 1003,
-                    $"processed total: analyzed + one short file + failed reconciles, the field shape (got {ScanProcessedTotal(0, 1000, 0, 1, 0, 0, 0, 2)}, expected 1003 — the old sum gave 1002)");
+                    $"processed total: analyzed + one short file + failed reconciles (got {ScanProcessedTotal(0, 1000, 0, 1, 0, 0, 0, 2)}, expected 1003)");
                 Assert(WrapNote("short note", 72).Count == 1, "report-note: a note that fits stays on one line");
                 Assert(WrapNote("", 72).Count == 0, "report-note: an empty note prints nothing");
                 // A path is one word and longer than the width: breaking it would make it uncopyable, which
                 // costs the operator more than the wrap does.
-                var oneWord = WrapNote(@"C:\test\MB3\Library\a-very-long-single-token-that-exceeds-the-width.json", 40);
+                var oneWord = WrapNote(@"C:\test\Music\Library\a-very-long-single-token-that-exceeds-the-width.json", 40);
                 Assert(oneWord.Count == 1 && oneWord[0].Length > 40, "report-note: a single over-long word is left whole");
 
                 // A recommendation is copied, so a wrap must never land inside the command it recommends.
@@ -28927,15 +28736,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { SetReportWidthForTest(saved); }
             }
 
-            // The scan summary reports what was WRITTEN (MTest, 2026-10-18: "3439 tracks in moods file" over a 154-track file, and
-            // ten local non-ASCII copies reported as a 1.1 MB/s network).
+            // The scan summary reports what was WRITTEN, never the in-memory count, and local non-ASCII copies are not reported
+            // as network traffic.
             {
                 var saved = _reportWidth;
                 try
                 {
                     SetReportWidthForTest(78);
                     // The size block's numbers: a few KB of reports is not "0.0 MB", and a truncated name list says how
-                    // many files it stands for (2026-10-31).
+                    // many files it stands for.
                     Assert(SizeMbText(20 * 1024) == "   <0.1" && SizeMbText(0) == "    0.0" && SizeMbText(3 * 1024 * 1024 / 2) == "    1.5",
                         $"size-text: under 0.1 MB reads <0.1, never 0.0; MB otherwise, 7 wide ('{SizeMbText(20 * 1024)}' '{SizeMbText(0)}' '{SizeMbText(3 * 1024 * 1024 / 2)}')");
                     var sixNames = new List<string> { "a.csv", "b.log", "c.txt", "d.txt", "e.txt", "f.txt" };
@@ -28979,7 +28788,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"staging: both kinds are named, and a network fallback above 5% still warns ({string.Join(" | ", mixed)})");
                 Assert(StagingSummaryLines(0, 0, 0, 0, 0, 0, 0).Count == 0, "staging: nothing staged prints nothing");
 
-                // The end summary names the run: what was typed, and what the config file added (the 2026-10-19 "clean or refresh?").
+                // The end summary names the run: what was typed, and what the config file added.
                 var cmd = CommandSummaryLines(new[] { @"E:\Musicbee\Library\truedat\truedat.exe", "--refresh" }, new[] { "--store", "--edges" });
                 Assert(cmd.Count == 2 && cmd[0] == "Command:    truedat.exe --refresh" && cmd[1] == "            + config: --store --edges",
                     $"command: the typed flags, then the config file's ({string.Join(" | ", cmd)})");
@@ -28988,8 +28797,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var spaced = CommandSummaryLines(new[] { "truedat.exe", "--file-list", @"C:\My Music\list.txt" }, new string[0]);
                 Assert(spaced.Count == 1 && spaced[0] == "Command:    truedat.exe --file-list \"C:\\My Music\\list.txt\"",
                     $"command: an argument with a space is quoted so the line runs again as it stands ({string.Join(" | ", spaced)})");
-                // Codex review 2026-10-20 #12: a quoted argument ending in a backslash needs that backslash doubled, or the closing
-                // quote is escaped and the next flag is swallowed into the path (CommandLineToArgvW returned three arguments, not four).
+                // A quoted argument ending in a backslash needs that backslash doubled, or the closing
+                // quote is escaped and the next flag is swallowed into the path.
                 var trailing = CommandSummaryLines(new[] { "truedat.exe", "--folder", @"C:\My Music\", "--refresh" }, new string[0]);
                 Assert(trailing[0] == @"Command:    truedat.exe --folder ""C:\My Music\\"" --refresh",
                     $"command: a trailing backslash inside quotes is doubled so the line parses back to four arguments ({trailing[0]})");
@@ -29002,9 +28811,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(BuildSummaryLine("1.0.0.0", null) == "Build:      truedat 1.0.0.0, extractor NOT FOUND",
                     $"build: no extractor resolved says so rather than printing a blank ({BuildSummaryLine("1.0.0.0", null)})");
 
-                // Operator 2026-10-23: the end-of-scan summary is saved beside the catalog, named by the START date and the scan's number
-                // that day — "I keep having to copy the text, open notepad, save it as this file". mbxmoods-* so the Reports line and every
-                // existing cleanup glob already cover it.
+                // The end-of-scan summary is saved beside the catalog, named by the START date and the scan's number
+                // that day. mbxmoods-* so the Reports line and every existing cleanup glob cover it.
                 var day = new DateTime(2026, 10, 23, 19, 19, 39);
                 Assert(ScanSummaryFileName(new string[0], day) == "mbxmoods-scan-2026-10-23-1.txt",
                     $"scan summary file: the first scan of the day is -1 ({ScanSummaryFileName(new string[0], day)})");
@@ -29012,8 +28820,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     $"scan summary file: the next number after the day's highest; other days, other reports and malformed names ignored ({ScanSummaryFileName(new[] { "mbxmoods-scan-2026-10-23-1.txt", "mbxmoods-scan-2026-10-23-3.txt", "mbxmoods-scan-2026-10-22-7.txt", "mbxmoods-errors.csv", "mbxmoods-scan-2026-10-23-x.txt" }, day)})");
                 Assert(ScanSummaryFileName(new[] { "MBXMOODS-SCAN-2026-10-23-2.TXT" }, day) == "mbxmoods-scan-2026-10-23-3.txt",
                     $"scan summary file: existing names match case-insensitively ({ScanSummaryFileName(new[] { "MBXMOODS-SCAN-2026-10-23-2.TXT" }, day)})");
-                // Whether a summary is written at all. Until 2026-12-13 only the config could say no, while a typed --scan-summary
-                // was accepted and did nothing - a switch that is not one.
+                // Whether a summary is written at all: the config and a typed flag each decide, and the typed flag wins.
                 var ssWas = _scanSummaryTyped; var ssConfig = _configValues.TryGetValue("scan-summary", out var ssV) ? ssV : null;
                 try
                 {
@@ -29033,8 +28840,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 Assert(KnownFlags.Contains("no-scan-summary") && !TruedatConfig.Settings.Any(x => x.Key == "no-scan-summary"),
                     "scan summary: --no-scan-summary is a flag and never a config key");
-                // Per-rate split (operator 2026-11-06: "add the per-rate split to the summary"): what resample-once saves on hi-res
-                // could not be read off a summary, because extractor time was one average over every rate.
+                // Per-rate split: what resample-once saves on hi-res cannot be read off one average over every rate.
                 Assert(RateBucket(44100, false) == "44.1 kHz" && RateBucket(48000, true) == "48 kHz, resampled" && RateBucket(96000, true) == "88.2/96 kHz, resampled"
                     && RateBucket(88200, false) == "88.2/96 kHz, raw" && RateBucket(192000, true) == "176.4/192 kHz, resampled" && RateBucket(22050, false) == "under 44.1 kHz"
                     && RateBucket(0, false) == "rate unknown" && RateBucket(384000, true) == "over 192 kHz, resampled" && RateBucket(64000, true) == "other hi-res, resampled",
@@ -29042,15 +28848,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(RateBucketOrder(22050) < RateBucketOrder(44100) && RateBucketOrder(44100) < RateBucketOrder(48000) && RateBucketOrder(48000) < RateBucketOrder(96000)
                     && RateBucketOrder(96000) < RateBucketOrder(192000) && RateBucketOrder(192000) < RateBucketOrder(384000) && RateBucketOrder(384000) < RateBucketOrder(0),
                     "rate split: rows read low rate to high, unknown last");
-                // ...and the conversion's total cost (operator 2026-11-06: "do you summarize the cost of the resampling"): every ffmpeg
-                // run counts, a failed one too — it still cost the track that time.
+                // ...and the conversion's total cost: every ffmpeg run counts, a failed one too — it still cost the track that time.
                 Assert(ResampleCostLine(900, 630.0) == "              cost: 10m30s of worker time, 0.70 s a conversion (900 runs)",
                     $"resample cost: total worker time and the average per run ({ResampleCostLine(900, 630.0)})");
                 Assert(ResampleCostLine(1, 0.123) == "              cost: 0.1s of worker time, 0.12 s a conversion (1 run)",
                     $"resample cost: one run, singular, sub-second total ({ResampleCostLine(1, 0.123)})");
                 Assert(ResampleCostLine(0, 0) == null, "resample cost: no ffmpeg run, no line");
-                // The saving, normalised by samples (operator 2026-11-06: "an easy way to normalize and measure did the downsample
-                // conversion speed up or slow down by how much" ... "its just bits"). The original never reaches the extractor, so its
+                // The saving, normalized by samples. The original never reaches the extractor, so its
                 // cost is estimated as the measured cost scaled by the sample ratio; the net counts the conversion against it.
                 var rsSaved = ResampleSavingLines(3000, 9000, 600, 3.0);
                 Assert(rsSaved.Count == 2 && rsSaved[0] == "              saved: ~1h30m net, 2.50x faster than at the source rate"
@@ -29092,7 +28896,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     && split[3] == "    rate unknown                    3   n/a (no decoded length)",
                     $"rate split: header, rows by rate, CPU per audio-minute, resample cost only where it ran ({splitText})");
                 Assert(split.All(l => l.Length <= 78), $"rate split: fits a 78-column report ({split.Max(l => l.Length)})");
-                // ...and the worker count, every run: it rode the "+ config:" line only when set, so a default run showed none ("i thought we did").
+                // ...and the worker count, every run, a default one included.
                 Assert(WorkersSummaryLine(20, new[] { "truedat.exe", "--refresh" }, new string[0]) == "Workers:    20 (default: cores-2)",
                     $"workers: the default count says it is the default ({WorkersSummaryLine(20, new[] { "truedat.exe", "--refresh" }, new string[0])})");
                 Assert(WorkersSummaryLine(32, new[] { "truedat.exe", "-p", "32" }, new string[0]) == "Workers:    32 (--parallel 32)",
@@ -29102,10 +28906,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(WorkersSummaryLine(22, new[] { "truedat.exe", "--parallel", "max" }, new string[0]) == "Workers:    22 (--parallel max)",
                     $"workers: --parallel max is named as typed ({WorkersSummaryLine(22, new[] { "truedat.exe", "--parallel", "max" }, new string[0])})");
 
-                // codex perf review 2026-10-23 F5: one full-scale NEGATIVE clipped sample (int.MinValue, bit pattern 0x80000000, 31
-                // trailing zeros) was clamped to int.MaxValue (0x7fffffff, 0 trailing zeros) before the count, forcing LowestNonZeroBit to
-                // 0 for the whole window — the padded-depth evidence of any clipped master read as full-depth content. In s32 output,
-                // genuine 24-bit alignment is 8 trailing zeros and 16-bit padded to 24 is 16 (codex x6 plan review, 8).
+                // A full-scale NEGATIVE clipped sample is int.MinValue (0x80000000, 31 trailing zeros). Clamping it to int.MaxValue
+                // (0 trailing zeros) before the count would force LowestNonZeroBit to 0 for the whole window, and a clipped master
+                // would lose its padded-depth evidence. In s32 output, genuine 24-bit alignment is 8 trailing zeros and 16-bit
+                // padded to 24 is 16.
                 {
                     int Lnz(params int[] samples)
                     {
@@ -29114,130 +28918,124 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         return BitUsageTally.LowestNonZeroBit(h);
                     }
                     Assert(Lnz(1 << 8, -(3 << 8), 7 << 8) == 8 && Lnz(1 << 8, -(3 << 8), 7 << 8, int.MinValue) == 8,
-                        $"F5: 24-bit-aligned s32 samples read 8 trailing zeros with and without a full-scale negative clip ({Lnz(1 << 8, -(3 << 8), 7 << 8)} / {Lnz(1 << 8, -(3 << 8), 7 << 8, int.MinValue)})");
+                        $"bit usage: 24-bit-aligned s32 samples read 8 trailing zeros with and without a full-scale negative clip ({Lnz(1 << 8, -(3 << 8), 7 << 8)} / {Lnz(1 << 8, -(3 << 8), 7 << 8, int.MinValue)})");
                     Assert(Lnz(1 << 16, -(5 << 16)) == 16 && Lnz(1 << 16, -(5 << 16), int.MinValue) == 16,
-                        $"F5: 16-bit padded to 24 reads 16 trailing zeros with and without a full-scale negative clip ({Lnz(1 << 16, -(5 << 16))} / {Lnz(1 << 16, -(5 << 16), int.MinValue)})");
+                        $"bit usage: 16-bit padded to 24 reads 16 trailing zeros with and without a full-scale negative clip ({Lnz(1 << 16, -(5 << 16))} / {Lnz(1 << 16, -(5 << 16), int.MinValue)})");
                     var h0 = new long[33]; long c0 = 0, nz0 = 0; double sq0 = 0;
                     BitUsageTally.Add(int.MinValue, h0, ref c0, ref nz0, ref sq0); BitUsageTally.Add(0, h0, ref c0, ref nz0, ref sq0);
                     Assert(c0 == 2 && nz0 == 1 && h0[32] == 1 && sq0 == (double)int.MinValue * int.MinValue,
-                        $"F5: the counts and the energy sum are from the signed sample itself (count {c0}, non-zero {nz0}, zeros {h0[32]})");
+                        $"bit usage: the counts and the energy sum are from the signed sample itself (count {c0}, non-zero {nz0}, zeros {h0[32]})");
                 }
 
-                // codex perf review 2026-10-23 F4: HF never checked ffmpeg's exit, bitUsage accepted a non-zero exit once any sample arrived,
-                // and a decode that produced zero energy read as "silence -> not applicable". A measurement is valid only when the child
-                // exited 0 and delivered the window it was asked for — at the NATIVE rate these pipes decode at (codex x6 plan review 3:
-                // EdgePcm.Covers is 44.1k because EdgePcm asks ffmpeg for 44.1k; at 192 kHz that constant accepts 18 % of the window).
+                // A measurement is valid only when the child exited 0 and delivered the window it was asked for — at the
+                // NATIVE rate these pipes decode at. EdgePcm.Covers is 44.1k because EdgePcm asks ffmpeg for 44.1k; at 192 kHz
+                // that constant accepts 18 % of the window. Zero energy from a failed decode is not silence.
                 {
                     long At(int rate, double secs) => (long)(rate * secs * 0.8);
                     Assert(DecodeCovers(0, false, At(44100, 30), 44100, 30, 30) && !DecodeCovers(0, false, At(44100, 30) - 1, 44100, 30, 30),
-                        "F4: 80 % of the requested window at the decode's rate is the floor");
+                        "decode window: 80 % of the requested window at the decode's rate is the floor");
                     Assert(!DecodeCovers(0, false, At(44100, 30), 192000, 30, 30) && DecodeCovers(0, false, At(192000, 30), 192000, 30, 30),
-                        "F4: at 192 kHz the 44.1k sample count is 18 % of the window and is refused; the native-rate count passes");
+                        "decode window: at 192 kHz the 44.1k sample count is 18 % of the window and is refused; the native-rate count passes");
                     Assert(DecodeCovers(0, false, At(96000, 5), 96000, 30, 5) && !DecodeCovers(0, false, At(96000, 5) - 1, 96000, 30, 5),
-                        "F4: a short valid file is judged against what it HAS (5 s), not the 30 s asked for");
+                        "decode window: a short valid file is judged against what it HAS (5 s), not the 30 s asked for");
                     Assert(!DecodeCovers(1, false, At(44100, 30), 44100, 30, 30) && !DecodeCovers(null, true, At(44100, 30), 44100, 30, 30) && !DecodeCovers(1, false, 0, 44100, 30, 30),
-                        "F4: a non-zero exit, a timed-out child, or no output is never a measurement however many samples arrived");
+                        "decode window: a non-zero exit, a timed-out child, or no output is never a measurement however many samples arrived");
                     Assert(DecodeCovers(0, false, 1000, 0, 30, 0) && !DecodeCovers(0, false, 0, 0, 30, 0),
-                        "F4: with the rate unknown the floor is 'exited 0 with output' (stated, not invented)");
+                        "decode window: with the rate unknown the floor is 'exited 0 with output' (stated, not invented)");
                 }
-                // Plan Part A row R (codex x6 plan review 5): F4/F5 change what bitUsage stores, but nothing compared the stored method tags
-                // to this build's, so the corrected values reached only new or changed tracks and "--refresh recomputes them" was false.
-                // An explicit opt-in — never --refresh itself, never automatic — treats an entry whose stored bitUsage carries an older
-                // method as stale; an entry with no bitUsage (not applicable) is not stale.
+                // --refresh-authenticity finds entries whose stored method tags are older than this build's. It is an
+                // explicit opt-in — never --refresh itself, never automatic. An entry whose stored bitUsage carries an older
+                // method is stale; an entry with no bitUsage (not applicable) is not.
                 {
-                    Assert(KnownFlags.Contains("refresh-authenticity"), "R: --refresh-authenticity is a flag");
+                    Assert(KnownFlags.Contains("refresh-authenticity"), "authenticity refresh: --refresh-authenticity is a flag");
                     var old = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12, BitUsage = new BitUsageSummary { Method = "ffmpeg-s32le-30s-mid-native", LowestNonZeroBit = 0 } };
                     var cur = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12, BitUsage = new BitUsageSummary { Method = BitUsageMethodCurrent, LowestNonZeroBit = 8 } };
                     var none = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12 };
                     Assert(AuthenticityStale(old) && !AuthenticityStale(cur) && !AuthenticityStale(none) && !AuthenticityStale(null),
-                        $"R: stale = a stored bitUsage with an older method; current, absent and null are not ({AuthenticityStale(old)}/{AuthenticityStale(cur)}/{AuthenticityStale(none)})");
-                    Assert(BitUsageMethodCurrent != "ffmpeg-s32le-30s-mid-native", "R: F5 moved the bitUsage method tag — the old one is not this build's");
-                    // labs 2026-10-24 (026): before F4 the HF path judged whatever PCM arrived, so a short or partial decode could store a
-                    // ratio and a structure that look valid — values this build would not produce, the same situation as a clipped master's
-                    // LowestNonZeroBit. The HF tags move too, and the route finds them; an entry with no HF (44.1 kHz) is not stale.
+                        $"authenticity refresh: stale = a stored bitUsage with an older method; current, absent and null are not ({AuthenticityStale(old)}/{AuthenticityStale(cur)}/{AuthenticityStale(none)})");
+                    Assert(BitUsageMethodCurrent != "ffmpeg-s32le-30s-mid-native", "authenticity refresh: the older bitUsage method tag is not this build's");
+                    // An older HF value can come from a short or partial decode and still look valid, so the HF tags count too.
+                    // An entry with no HF (44.1 kHz) is not stale.
                     var oldHf = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12, HfEnergyRatio = 0.01, HfEnergyMethod = "managed-fft-radix2-30s-mid-native" };
                     var oldHfs = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12, HfSpectralStructure = new HfSpectralStructure { Method = "truedat-v1-fft-rategate-2026-08-28" } };
                     var curHf = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12, HfEnergyRatio = 0.01, HfEnergyMethod = HfEnergyMethodCurrent, HfSpectralStructure = new HfSpectralStructure { Method = HfStructureMethodCurrent } };
                     Assert(AuthenticityStale(oldHf) && AuthenticityStale(oldHfs) && !AuthenticityStale(curHf),
-                        $"R: an older hfEnergyMethod or hfSpectralStructure.method is stale too; the current pair is not ({AuthenticityStale(oldHf)}/{AuthenticityStale(oldHfs)}/{AuthenticityStale(curHf)})");
+                        $"authenticity refresh: an older hfEnergyMethod or hfSpectralStructure.method is stale too; the current pair is not ({AuthenticityStale(oldHf)}/{AuthenticityStale(oldHfs)}/{AuthenticityStale(curHf)})");
                     Assert(HfEnergyMethodCurrent != "managed-fft-radix2-30s-mid-native" && HfStructureMethodCurrent != "truedat-v1-fft-rategate-2026-08-28",
-                        "R: F4 moved both HF tags — a pre-F4 value from a failed or short decode is not this build's");
-                    // Review 2026-10-24 #2: d772e71 tied the VERDICT's algorithm tag to the HF measurement tag. They are different things —
-                    // a measurement-method bump (F4) changes no verdict threshold, and a verdict retune must not mark every structure stale.
+                        "authenticity refresh: neither older HF method tag is this build's");
+                    // The VERDICT's algorithm tag and the HF measurement tag are different things: a measurement-method bump
+                    // changes no verdict threshold, and a verdict retune must not mark every structure stale.
                     Assert(new TruedatVerdict().Method != HfStructureMethodCurrent && new TruedatVerdict().Method == "truedat-v1-fft-rategate-2026-08-28",
                         $"the verdict's algorithm tag is its own, not the HF measurement tag ({new TruedatVerdict().Method} vs {HfStructureMethodCurrent})");
-                    // codex recheck 2026-10-24 C1: the producer wrote the ENERGY tag into the structure, so every freshly analysed track
-                    // failed the staleness check and --refresh-authenticity re-analysed it on every run — it never converged.
+                    // The structure carries the STRUCTURE tag, not the energy tag; with the wrong one every freshly analyzed
+                    // track fails the staleness check and --refresh-authenticity never converges.
                     var produced = new TrackFeatures { DynamicRange = 10, LoudnessMomentary = -12, HfEnergyRatio = 0.01, HfEnergyMethod = HfEnergyMethodCurrent, HfSpectralStructure = HfStructureOf(0.3, 2.0, 0.1) };
                     Assert(produced.HfSpectralStructure!.Method == HfStructureMethodCurrent && !AuthenticityStale(produced),
-                        $"C1: a structure built the way the producer builds it carries the STRUCTURE tag and a fresh analysis is not stale ({produced.HfSpectralStructure.Method})");
-                    // codex recheck 2026-10-24 C2: the bitUsage window came from the caller's XML duration; a valid 5 s file with a stale 20 s
-                    // XML claim was judged against 16 s and "failed". The FILE's duration decides when TagLib has it.
+                        $"authenticity refresh: a structure built the way the producer builds it carries the STRUCTURE tag and a fresh analysis is not stale ({produced.HfSpectralStructure.Method})");
+                    // The FILE's duration decides the bitUsage window when TagLib has it: a valid 5 s file with a stale 20 s
+                    // XML claim must not be judged against 16 s.
                     var w1 = BitUsageWindow(fileDurationSec: 5, suppliedDurationSec: 20);
                     var w2 = BitUsageWindow(fileDurationSec: 300, suppliedDurationSec: 0);
                     var w3 = BitUsageWindow(fileDurationSec: 0, suppliedDurationSec: 240);
-                    Assert(w1.StartSec == 0 && w1.AvailableSec == 5, $"C2: the file's 5 s beats a 20 s XML claim ({w1.StartSec}/{w1.AvailableSec})");
-                    Assert(w2.StartSec == 75 && w2.AvailableSec == 225, $"C2: a long file seeks 25 % in and the rest is available ({w2.StartSec}/{w2.AvailableSec})");
-                    Assert(w3.StartSec == 60 && w3.AvailableSec == 180, $"C2: with no file duration the supplied claim stands ({w3.StartSec}/{w3.AvailableSec})");
+                    Assert(w1.StartSec == 0 && w1.AvailableSec == 5, $"bit usage window: the file's 5 s beats a 20 s XML claim ({w1.StartSec}/{w1.AvailableSec})");
+                    Assert(w2.StartSec == 75 && w2.AvailableSec == 225, $"bit usage window: a long file seeks 25 % in and the rest is available ({w2.StartSec}/{w2.AvailableSec})");
+                    Assert(w3.StartSec == 60 && w3.AvailableSec == 180, $"bit usage window: with no file duration the supplied claim stands ({w3.StartSec}/{w3.AvailableSec})");
                     bool savedRA = _refreshAuthenticity;
                     try
                     {
                         _refreshAuthenticity = false;
-                        Assert(HasCurrentEntry(new TrackEntry { Features = old }), "R: without the flag an older method is still a cache hit (no automatic rescan)");
+                        Assert(HasCurrentEntry(new TrackEntry { Features = old }), "authenticity refresh: without the flag an older method is still a cache hit (no automatic rescan)");
                         _refreshAuthenticity = true;
                         Assert(!HasCurrentEntry(new TrackEntry { Features = old }) && HasCurrentEntry(new TrackEntry { Features = cur }) && HasCurrentEntry(new TrackEntry { Features = none }),
-                            "R: under the flag only the older-method entry is re-analysed");
+                            "authenticity refresh: under the flag only the older-method entry is re-analysed");
                     }
                     finally { _refreshAuthenticity = savedRA; }
                 }
-                // codex perf review 2026-10-23 F9: the under-decode RETRY preferred the XML duration while the health GATE (acb6604) uses the
-                // smaller positive claim — XML 240 s / fingerprint 180 s / decoded 180 s transcoded and ran the extractor again although the
-                // original decode passes the gate. One reference for both: the smaller positive claim; 0 for a format with no recorded length.
+                // One reference for the under-decode RETRY and the health GATE: the smaller positive claim; 0 for a format with
+                // no recorded length. A decode that passes the gate must not be transcoded and analyzed again.
                 Assert(UnderDecodeReferenceSec(false, 240, 180) == 180 && UnderDecodeReferenceSec(false, 180, 240) == 180,
-                    $"F9: the reference is the SMALLER positive claim whichever side it comes from ({UnderDecodeReferenceSec(false, 240, 180)} / {UnderDecodeReferenceSec(false, 180, 240)})");
+                    $"under-decode: the reference is the SMALLER positive claim whichever side it comes from ({UnderDecodeReferenceSec(false, 240, 180)} / {UnderDecodeReferenceSec(false, 180, 240)})");
                 Assert(UnderDecodeReferenceSec(false, 0, 180) == 180 && UnderDecodeReferenceSec(false, 240, 0) == 240 && UnderDecodeReferenceSec(false, 0, 0) == 0,
-                    "F9: one claim alone is the reference; none is 0 (never retries)");
-                Assert(UnderDecodeReferenceSec(true, 240, 180) == 0, "F9: a format with no recorded length (raw ADTS) has no reference — the exception stands");
+                    "under-decode: one claim alone is the reference; none is 0 (never retries)");
+                Assert(UnderDecodeReferenceSec(true, 240, 180) == 0, "under-decode: a format with no recorded length (raw ADTS) has no reference — the exception stands");
                 Assert(!ShouldRetryUnderDecode(180, UnderDecodeReferenceSec(false, 240, 180), DecodeCoverageMinFraction) && ShouldRetryUnderDecode(120, UnderDecodeReferenceSec(false, 240, 180), DecodeCoverageMinFraction),
-                    "F9: XML 240 / fp 180 / decoded 180 -> no transcode; decoded 120 still retries");
-                // codex perf review 2026-10-23 F3: a cross-SHA reuse retired the old copy's catalog entry on File.Exists == false — which an
-                // OFFLINE share also answers. A reachable duplicate of a track whose old copy sits on an unmounted volume retired that
-                // old location although its file was never deleted. Retirement needs a FRESH successful root probe at the decision (the
-                // --fixup rule, re-probed per gone-decision so a volume that drops mid-scan is caught), then the file absent.
+                    "under-decode: XML 240 / fp 180 / decoded 180 -> no transcode; decoded 120 still retries");
+                // An OFFLINE share also answers File.Exists == false. Retiring the old copy's entry on a cross-SHA reuse
+                // needs the file absent and a FRESH successful root probe at the decision (the
+                // --fixup rule, re-probed per gone-decision so a volume that drops mid-scan is caught).
                 {
                     var savedStoreF3 = _storePath; _storePath = null;
                     try
                     {
                         ConcurrentDictionary<string, TrackEntry> D() => new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance) { [@"Z:\gone\old.flac"] = new TrackEntry { Features = new TrackFeatures { Title = "old" } } };
                         var d1 = D(); var o1 = RemoveIfMoved(d1, @"Z:\gone\old.flac", rootReachable: _ => false, fileExists: _ => false);
-                        Assert(o1 == MovedOutcome.KeptUnreachable && d1.Count == 1, $"F3: old copy on an UNREACHABLE root is kept, never retired ({o1}, entries {d1.Count})");
+                        Assert(o1 == MovedOutcome.KeptUnreachable && d1.Count == 1, $"moved copy: old copy on an UNREACHABLE root is kept, never retired ({o1}, entries {d1.Count})");
                         var d2 = D(); var o2 = RemoveIfMoved(d2, @"Z:\gone\old.flac", rootReachable: _ => true, fileExists: _ => false);
-                        Assert(o2 == MovedOutcome.Retired && d2.Count == 0, $"F3: reachable root, file gone -> the legitimate move retires ({o2}, entries {d2.Count})");
+                        Assert(o2 == MovedOutcome.Retired && d2.Count == 0, $"moved copy: reachable root, file gone -> the legitimate move retires ({o2}, entries {d2.Count})");
                         var d3 = D(); var o3 = RemoveIfMoved(d3, @"Z:\gone\old.flac", rootReachable: _ => true, fileExists: _ => true);
-                        Assert(o3 == MovedOutcome.KeptDuplicate && d3.Count == 1, $"F3: reachable root, file present -> a duplicate, kept ({o3})");
+                        Assert(o3 == MovedOutcome.KeptDuplicate && d3.Count == 1, $"moved copy: reachable root, file present -> a duplicate, kept ({o3})");
                         int probes = 0; var d4 = D();
                         bool Flaky(string _) => ++probes == 1;   // the volume answered at the first decision and dropped before the second
                         var k1 = @"Z:\gone\old.flac"; d4[@"Z:\gone\old2.flac"] = new TrackEntry { Features = new TrackFeatures { Title = "old2" } };
                         var o4a = RemoveIfMoved(d4, k1, rootReachable: Flaky, fileExists: _ => false);
                         var o4b = RemoveIfMoved(d4, @"Z:\gone\old2.flac", rootReachable: Flaky, fileExists: _ => false);
                         Assert(o4a == MovedOutcome.Retired && o4b == MovedOutcome.KeptUnreachable && d4.Count == 1 && probes == 2,
-                            $"F3: the root is probed at EVERY retirement decision — a drop between two decisions keeps the second ({o4a}/{o4b}, probes {probes})");
-                        // codex recheck 2026-10-24 C5: the root was probed BEFORE the existence check, so a share that dropped during a slow
-                        // File.Exists answered "absent" and the old entry was retired on the earlier probe. Absence first, then a fresh probe.
+                            $"moved copy: the root is probed at EVERY retirement decision — a drop between two decisions keeps the second ({o4a}/{o4b}, probes {probes})");
+                        // Absence first, then a fresh probe: a root probed BEFORE the existence check misses a share that drops
+                        // during a slow File.Exists.
                         bool dropped = false; var d5 = D();
                         var o5 = RemoveIfMoved(d5, @"Z:\gone\old.flac", rootReachable: _ => !dropped, fileExists: _ => { dropped = true; return false; });
-                        Assert(o5 == MovedOutcome.KeptUnreachable && d5.Count == 1, $"C5: a volume that drops during the existence check keeps the entry ({o5}, entries {d5.Count})");
+                        Assert(o5 == MovedOutcome.KeptUnreachable && d5.Count == 1, $"moved copy: a volume that drops during the existence check keeps the entry ({o5}, entries {d5.Count})");
                     }
                     finally { _storePath = savedStoreF3; }
                 }
-                // codex perf review 2026-10-23 F6: the cache walk memoised its body-hash tuple even when the SHA read had FAILED (a sharing
-                // violation during the walk), and the worker took a present tuple as "hashing done" and skipped its resilient hasher — so
-                // a transient lock became a null identity through two extractor runs and a failed track. Only a successful SHA is a
-                // result; an intentionally absent optional MD5 beside a good SHA still is (codex x6 plan review, 8).
+                // The cache walk memoizes its body hashes only when the SHA read succeeded. A worker takes a present result as
+                // "hashing done" and skips its resilient hasher, so a memoized failure would turn a transient lock into a null
+                // identity. An absent optional MD5 beside a good SHA is still a result.
                 Assert(BodyHashesUsable("abc") && !BodyHashesUsable(null) && !BodyHashesUsable(""),
-                    "F6: a body-hash result is memoised only when the audio SHA succeeded; MD5 presence is irrelevant");
-                // codex perf review 2026-10-23 F1: the drains blocked on Read until EOF and only then waited 60 s; a child that stayed alive
-                // with stdout open never returned, and the worker awaits these tasks. ONE absolute deadline over the child's whole life.
+                    "body hash: a body-hash result is memoised only when the audio SHA succeeded; MD5 presence is irrelevant");
+                // ONE absolute deadline over the child's whole life: a child that stays alive with stdout open never reaches
+                // EOF, and the worker awaits these tasks.
                 {
                     // ping writes a line, then one per second for 29 s, holding stdout open the whole time (a direct child, like ffmpeg — a cmd
                     // wrapper would leave a grandchild holding the pipe after the kill, which is not the shape under test).
@@ -29246,13 +29044,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var r1 = DrainS32Le(hold, _ => seen++, deadlineMs: 1500);
                     sw.Stop();
                     Assert(r1.TimedOut && r1.Exit == null && r1.Samples > 0 && seen == r1.Samples && sw.Elapsed.TotalSeconds < 10,
-                        $"F1: a child that keeps stdout open is killed at the deadline: timed out, no exit code, what arrived counted (timedOut {r1.TimedOut}, exit {r1.Exit}, samples {r1.Samples}, {sw.Elapsed.TotalSeconds:F1} s)");
+                        $"drain: a child that keeps stdout open is killed at the deadline: timed out, no exit code, what arrived counted (timedOut {r1.TimedOut}, exit {r1.Exit}, samples {r1.Samples}, {sw.Elapsed.TotalSeconds:F1} s)");
                     var partial = new ProcessStartInfo { FileName = "cmd.exe", Arguments = "/c \"echo abcdefgh& exit 1\"", RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
                     var r2 = DrainS32Le(partial, _ => { }, deadlineMs: 10000);
-                    Assert(!r2.TimedOut && r2.Exit == 1 && r2.Samples == 2, $"F1: a child that exits 1 after a prefix reports exit 1 and the prefix (timedOut {r2.TimedOut}, exit {r2.Exit}, samples {r2.Samples})");
+                    Assert(!r2.TimedOut && r2.Exit == 1 && r2.Samples == 2, $"drain: a child that exits 1 after a prefix reports exit 1 and the prefix (timedOut {r2.TimedOut}, exit {r2.Exit}, samples {r2.Samples})");
                     var clean = new ProcessStartInfo { FileName = "cmd.exe", Arguments = "/c \"exit 0\"", RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
                     var r3 = DrainS32Le(clean, _ => { }, deadlineMs: 10000);
-                    Assert(!r3.TimedOut && r3.Exit == 0 && r3.Samples == 0, $"F1: a child that exits 0 with no output reports exactly that (timedOut {r3.TimedOut}, exit {r3.Exit}, samples {r3.Samples})");
+                    Assert(!r3.TimedOut && r3.Exit == 0 && r3.Samples == 0, $"drain: a child that exits 0 with no output reports exactly that (timedOut {r3.TimedOut}, exit {r3.Exit}, samples {r3.Samples})");
                 }
 
                 var hints = ScanRootHints(new[] { @"C:\t\anchors\a.flac" }, new[] { @"C:\t\anchors\a.flac", @"C:\t\real\r.mp3" }).ToList();
@@ -29260,7 +29058,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(ScanRootHints(new[] { "x" }, null).SequenceEqual(new[] { "x" }), "root hints: without a work list, the catalog's keys alone");
             }
 
-            // Resample once (2026-10-18): only hi-res mono/stereo with ffmpeg present is converted before the extractor;
+            // Resample once: only hi-res mono/stereo with ffmpeg present is converted before the extractor;
             // everything else reaches the extractor exactly as before.
             {
                 Assert(ShouldPreResample(48000, 2, ffmpegAvailable: true), "resample-once: a 48 kHz stereo file is converted first");
@@ -29304,13 +29102,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var ffmpeg = _ffmpegPath.Value;
             if (ffmpeg == null || ct.IsCancellationRequested) return null;
 
-            // Into the STAGE DIR, not %TEMP% (I-3). The startup sweep deletes
-            // truedat_stereo_*.wav, and while the producer hard-coded %TEMP% a second
-            // invocation could not be isolated from a live one no matter what --stage-dir
-            // said: it would delete the running scan's in-flight downmix WAVs, and losing a
+            // Into the STAGE DIR, not %TEMP%. The startup sweep deletes truedat_stereo_*.wav, so a
+            // second invocation is isolated from a live one only when the files follow --stage-dir:
+            // otherwise it could delete the running scan's in-flight downmix WAVs, and losing a
             // WAV mid-Essentia surfaces in mbxmoods-errors.csv as if the TRACK were corrupt.
-            // Multi-channel sources are exactly the hi-res material the authenticity work
-            // targets, so this was the collision most likely to be mis-diagnosed.
             string downmixDir = _stageOpts.StageDir;
             try { Directory.CreateDirectory(downmixDir); }
             catch { downmixDir = Path.GetTempPath(); }   // never fail a downmix over the dir
@@ -29852,8 +29647,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (skipped.Contains(key)) return WaveMissingBucket.Skipped;
             // Analyzed and written THIS run, and still lacking the wave fields: the extractor
             // emitted no value for them on this file, so it is as fresh as truedat can make it
-            // and "-> refresh" is a nag that can never clear. Field report 2026-10-26: a 3-day
-            // --refresh ended by recommending --refresh for entries it had just analyzed.
+            // and "-> refresh" is a nag that can never clear.
             // Last before Stale on purpose — every structural bucket above it still wins, so
             // this only changes the fall-through.
             if (analyzedOkThisRun != null && analyzedOkThisRun.Contains(key)) return WaveMissingBucket.Measured;
@@ -29863,10 +29657,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// <c>spectralFlatness</c> is ESSENTIA'S spectral flatness: its <c>spectral_flatness_db</c> is FlatnessDB over the Bark bands
         /// (LowLevelSpectralExtractor), and the music extractor computes exactly that and emits it as
-        /// <c>lowlevel.barkbands_flatness_db</c> (MusicLowlevelDescriptors). It emits no key named <c>spectral_flatness_db</c>, which is
-        /// why the old direct read was 0 on every track until 2026-08-11; from then to 2026-10-19 truedat wrote the average of the Bark,
-        /// ERB and Mel flatnesses — its own arithmetic, a definition Essentia does not have. ERB and Mel stay in the catalog as their own
-        /// fields. 4 dp; 0.0 when there is no Bark value (the core always-present contract).
+        /// <c>lowlevel.barkbands_flatness_db</c> (MusicLowlevelDescriptors). It emits no key named <c>spectral_flatness_db</c>, so a
+        /// direct read of that key is always 0, and an average of the Bark, ERB and Mel flatnesses is a definition Essentia does not
+        /// have. ERB and Mel stay in the catalog as their own fields. 4 dp; 0.0 when there is no Bark value (the core
+        /// always-present contract).
         /// </summary>
         internal static double DeriveSpectralFlatness(double? bark)
             => bark.HasValue ? Math.Round(bark.Value, FieldPrecision.Dp("spectralFlatness")) : 0.0;   // the field's precision (4) lives in the registry
@@ -29874,7 +29668,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// Give a CACHE-REUSE copy Essentia's <c>spectralFlatness</c> (<see cref="DeriveSpectralFlatness"/>) from the Bark value the entry
         /// already carries. Cache hits copy stored features forward verbatim, so without this an entry keeps whatever an older build
-        /// wrote — the phantom 0 (before 8c06ec2) or the three-band average (2026-08-11 .. 2026-10-19) — through every future scan,
+        /// wrote — the phantom 0 or the three-band average of Bark, ERB and Mel — through every future scan,
         /// because neither spectralFlatness nor the bands are re-extract canary markers. Both fields are 4 dp, so an entry that already
         /// has Essentia's value is unchanged. With no Bark value the stored value stands: there is nothing honest to put instead.
         /// </summary>
@@ -29886,13 +29680,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// existing catalog entry in place from the bands already stored on it. No audio, no
         /// Essentia, no re-analysis: the three band values were never broken and are on disk.
         ///
-        /// This exists because the repoint alone could not reach the entries that needed it. The
-        /// refresh gate began requiring <c>spectralContrastCoeffs</c> on 2026-08-10 01:23
-        /// (605dd66) and the repoint landed 2026-08-11 00:29 (8c06ec2), so a --refresh-features
-        /// pass run in that ~23 h window wrote the batch-2 marker AND a phantom 0. Those entries
-        /// satisfy HasCurrentFeatures, so no scan and no --refresh-features will ever re-derive
-        /// them. Measured 2026-08-19 on a 72,129-entry catalog: 72,041 phantom zeros, of which at
-        /// least 71,971 were gate-current — 99.8% of the catalog, permanently pinned.
+        /// An entry can hold the current feature markers AND a phantom 0. It satisfies HasCurrentFeatures, so no scan and
+        /// no --refresh-features ever re-derives it.
         ///
         /// Returns true when the entry was changed.
         /// </summary>
@@ -29905,8 +29694,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (stored.HasValue && stored.Value == derived) return false;   // already Essentia's value — idempotent
             // Write through the same shortest-number convention the scan writer uses. Assigning
             // the raw double emits the net48 G17 artifact ("0.067500000000000004" for 0.0675) —
-            // bit-identical but ~13 junk chars per repaired entry, which on a 72k catalog is
-            // half a megabyte of noise and reads as false precision on a 4-dp value.
+            // bit-identical but ~13 junk chars per repaired entry, which reads as
+            // false precision on a 4-dp value.
             // Parsed (not JsonValue.Create) so the node is JsonElement-backed exactly like one
             // loaded from the catalog: a decimal-backed JsonValue is invisible to SafeDbl's
             // TryGetValue<double>, which would make the entry read as still-zero and re-repair
@@ -29923,10 +29712,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// the track and the key IS the track's path, so the key is its ground truth and the
         /// repair costs no file IO. That is why its primary surface is <c>--migrate</c> (catalog
         /// only) rather than just <c>--fixup</c>, which needs the library XML and refuses outright
-        /// when a library root is unreachable — i.e. on the mirror box you would repair from.
-        /// Entries scanned over a UNC / mapped-drive / non-ASCII path between 353919d (2026-06-09)
-        /// and this fix recorded the STAGED TEMP COPY's name instead
-        /// (<c>temp\.truedat-stage\&lt;guid&gt;.flac</c>) — 1,367 of 72,052 in one live catalog.
+        /// when a library root is unreachable — i.e. on a machine that holds only the catalog.
+        /// An older build recorded the STAGED TEMP COPY's name
+        /// (<c>temp\.truedat-stage\&lt;guid&gt;.flac</c>) for entries scanned over a UNC / mapped-drive / non-ASCII path.
         /// Returns true when the stored tail differed and was replaced. Derived-not-asserted, so
         /// it also silently corrects any other way a tail could drift from its key.
         /// </summary>
@@ -29981,15 +29769,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// not just the XML path, or a file the XML filters would have dropped can
         /// slip through --file-list (e.g. the MBXHub autoscan plugin) into a wasted
         /// Essentia subprocess and a misleading errors-CSV row. <see cref="PreviewPlanner"/>
-        /// is the fourth caller: it open-coded two of these three checks and omitted
-        /// DSD entirely, which is precisely the drift this helper exists to make
-        /// impossible — do not re-inline the extension sets anywhere.
+        /// is the fourth caller. Do not re-inline the extension sets anywhere: a copy drifts.
         /// </summary>
         /// <summary>Every extension a scan refuses by its name alone, lower-case with the dot, sorted: the DSD,
         /// video and playlist lists <see cref="StructuralSkipReason"/> decides by, and nothing else — a file refused
         /// for what is INSIDE it (a decode that failed, silence) is not here, because another copy might analyse
         /// fine. Published in <c>--paths --json</c> so a caller stops offering them rather than guessing at what
-        /// truedat takes (operator, 2026-12-15, at the hub's ask).</summary>
+        /// truedat takes.</summary>
         internal static List<string> NeverAnalyzedExtensions()
         {
             var all = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -30030,11 +29816,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// it at this ceiling), not an analysis failure — the caller ledgers it to
         /// mbxmoods-skipped.csv and must NOT write it to mbxmoods-errors.csv, so raising
         /// --max-duration re-evaluates it instead of it being remembered as a prior error and
-        /// skipped forever (I4). Strict &gt;: exactly at the ceiling is analyzable.</summary>
+        /// skipped forever. Strict &gt;: exactly at the ceiling is analyzable.</summary>
         internal static string? OverLengthSkipReason(int trackDurationSecs, int maxDurationSecs)
         {
             if (trackDurationSecs <= maxDurationSecs) return null;
-            // M8: a sub-minute value must not render as "0 min" (F0 of e.g. 0.33) — show
+            // A sub-minute value must not render as "0 min" (F0 of e.g. 0.33) — show
             // seconds below a minute so a small --max-duration reads honestly.
             string Dur(int s) => s < 60 ? $"{s} s" : $"{s / 60.0:F0} min";
             return $"over max duration: {Dur(trackDurationSecs)} > {Dur(maxDurationSecs)} ceiling (--max-duration to override)";
@@ -30062,16 +29848,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// The progress line's "this one will sit there a while" tag, e.g. " [1h47m]".
         /// Essentia's cost scales with audio DURATION — the ETA model on the same line is
-        /// duration x RTF — so the heads-up marker has to be duration too. It used to be
-        /// file size >= 100 MB, which predicts neither cost nor anything else useful: a
-        /// three-hour 64 kbps talk file is ~86 MB and never tagged while being the slowest
-        /// track in the scan, and a 139 MB 24/192 FLAC of a six-minute track tagged and
-        /// finished fast.
+        /// duration x RTF — so the heads-up marker has to be duration too. File size predicts
+        /// neither: a three-hour 64 kbps talk file is ~86 MB and the slowest track in the scan,
+        /// and a 139 MB 24/192 FLAC of a six-minute track finishes fast.
         /// Whether a track needs an ffmpeg transcode is deliberately NOT here: essentia has
         /// to fail (or under-decode) before that is known, which is after this line prints,
-        /// so all three retry paths announce themselves on their own lines instead. Guessing
-        /// from the extension would be exactly the kind of heuristic this scan path spent
-        /// two waves removing.
+        /// so all three retry paths announce themselves on their own lines instead, never guessed
+        /// from the extension.
         /// Empty below the threshold and when the duration is unknown — "[0m00s]" on every
         /// track the XML has no Total Time for is worse than no tag at all.
         /// </summary>
@@ -30082,7 +29865,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return " [" + FormatTimeSpan(TimeSpan.FromMilliseconds(totalTimeMs)) + "]";
         }
 
-        /// <summary>Binary per-track health (2026-07-30, "no silent failures"). A track
+        /// <summary>Binary per-track health ("no silent failures"). A track
         /// FAILS when any component that SHOULD have produced a value came back empty,
         /// or the decode covered less than <paramref name="decodeMinFraction"/> of the
         /// claimed duration (a corrupt MP3 claiming 224s decoded 62s — its features
@@ -30118,17 +29901,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// Analyse one track, and re-attempt once before a failure is ledgered.
         ///
-        /// Measured 2026-10-17: of a 7,645-track scan's 32 failures, 26 cleared on a clean
-        /// re-scan with no change to the files, the extractor or the code — three were run
-        /// standalone and completed in seconds. Most failures in this population are
-        /// transient. A ledgered failure is skipped by every later scan
-        /// (<see cref="ReviewSkipReason"/>), so one unlucky attempt took the track out of
+        /// Most failures are transient: the same file, extractor and code succeed on a second try.
+        /// A ledgered failure is skipped by every later scan
+        /// (<see cref="ReviewSkipReason"/>), so one unlucky attempt would take the track out of
         /// the catalog until an operator noticed and typed <c>--retry-errors</c> — an absence
         /// with no symptom but itself, since the hub indexes the catalog.
         ///
         /// <paramref name="classify"/> is the caller's health gate, so BOTH ledgerable
         /// classes get the second attempt: the extractor producing nothing, and the gate
-        /// rejecting what it produced (10 of those 32 were <c>sha</c> / <c>fingerprint</c>).
+        /// rejecting what it produced (<c>sha</c> / <c>fingerprint</c>).
         /// A genuinely broken file fails both attempts and is ledgered exactly as before.
         /// <paramref name="stopRequested"/> is checked before spending the retry: a scan
         /// that is cancelling or out of budget must not buy another attempt.
@@ -30242,14 +30023,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// estimate rather than a fact.</summary>
         /// <summary>True when a scan should adopt a store that already exists at the default
         /// location even though nothing on this command line asked for one.</summary>
-        /// This is the surviving half of the old <c>StoreOnByDefault</c> rule, which read
-        /// <c>!explicitChoice &amp;&amp; (!catalogExists || storeExists)</c>. The <c>!catalogExists</c> arm
-        /// created a store (and its artifacts) on a fresh library and is what the 2026-10-13 footprint
-        /// ruling removed; the <c>storeExists</c> arm only ever used one that was already there, and was
-        /// removed with it in b9b27ec by mistake. Restored here, alone.
-        /// <summary>Whether the advisor names the store's first step. A catalog with no store was never counted as a gap (the store is
-        /// opt-in and nothing creates one unasked, 2026-10-13), so the summary told an operator how to add edges only once they had
-        /// already found the store on their own. Advice, never an action; a typed --no-store is the operator saying no.</summary>
+        /// <summary>Whether the advisor names the store's first step. The store is opt-in and a catalog with no store is not counted
+        /// as a gap, so without this line an operator hears how to add edges only after finding the store.
+        /// Advice, never an action; a typed --no-store is the operator saying no.</summary>
         internal static bool ShouldRecommendStore(bool storeInForce, bool noStore, int catalogEntries)
             => !storeInForce && !noStore && catalogEntries > 0;
 
@@ -30296,12 +30072,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static bool ShouldMergeCreateStore(bool storeInForce, bool storeFileExists, bool storeFromConfig, bool catalogHasEntries)
             => storeInForce && !storeFileExists && !storeFromConfig && !catalogHasEntries;
 
-        /// <summary>A scan with no store makes one (operator, 2026-10-18: "make it the default… if there is no store").
-        /// Off by default made a fresh install analyse its library twice: edges can only be folded while the extractor
-        /// is running on the audio, so a library scanned without them needs a full re-analysis to get them later — for
-        /// work that costs about 0.2 s per track the first time. The 2026-10-13 ruling that took the store off was about
-        /// a store that measured ~15x the catalog; that was the main artifact and untyped columns, both gone, and the
-        /// store is about 2x the catalog now. Asked only at a SCAN's entry (library, --file-list/--folder,
+        /// <summary>Whether a scan that was asked for a store makes one: only when none is there. Edges can only be folded while the extractor
+        /// is running on the audio, so a library scanned without them needs a full re-analysis to get them later.
+        /// Asked only at a SCAN's entry (library, --file-list/--folder,
         /// --analyze-file), so no read or maintenance verb can create one. --no-store, config `store false` and a per-file
         /// mode with no --moods catalog all keep it off. A --chunk shard makes its own (truedat.PC1.db).</summary>
         internal static bool ShouldCreateDefaultStore(bool storeFileExists, bool noStoreTyped, bool configStoreOff, bool hasCatalogTarget)
@@ -30326,18 +30099,17 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>Make the default store for this scan, before the scan touches it. An existing catalog is SEEDED first
         /// (the import: no audio read, seconds) so the store never holds only the tracks this run happens to analyse —
-        /// and no rescan happens: tracks already in the catalog get edges only under an explicit --refresh (operator:
-        /// "a rescan is an opt in"). A store the scan cannot have — SQLite unavailable on this OS, a seed that fails —
+        /// and no rescan happens: tracks already in the catalog get edges only under an explicit --refresh.
+        /// A store the scan cannot have — SQLite unavailable on this OS, a seed that fails —
         /// is a note and a scan without it, never a refused scan: a default must not break the command it rides on.
         /// Returns true when a store is now in force for this run.</summary>
         /// <summary>The sha cache tiers (2 and 4) rebuild an entry from a full body read, so the whole-file MD5 they pass in is the file's
-        /// CURRENT one. Without --file-md5 a scan does not start recording MD5s, but NULL is not present (operator 2026-10-25): dropping a
-        /// held one to NULL used to leave the stored value — stale after a tag edit — in the store and the next publication. So: an entry
+        /// CURRENT one. Without --file-md5 a scan does not start recording MD5s, but NULL is not present: dropping a
+        /// held one to NULL would leave the stored value — stale after a tag edit — in the store and the next publication. So: an entry
         /// that held an MD5 takes the fresh one; one that held none stays without; a held MD5 with nothing fresh to replace it is removed
         /// explicitly (<see cref="TrackEntry.CopyCleared"/>), because the tier knows the file changed since it was taken. The decision is
         /// made on <paramref name="freshMd5"/> — what the tier COMPUTED — never on the rebuilt entry's value: the cache builder copies the
-        /// source entry's MD5 forward when it is handed none, so "the rebuilt entry has an MD5" says nothing about whether it is current
-        /// (2194e2c's SHA-cache test caught exactly that).</summary>
+        /// source entry's MD5 forward when it is handed none, so "the rebuilt entry has an MD5" says nothing about whether it is current.</summary>
         internal static void RefreshedMd5Rule(TrackEntry rebuilt, string? heldMd5, string? freshMd5 = null)
         {
             if (_fileMd5Enabled) return;                                   // --file-md5: the refreshed value is the scan's, as before
@@ -30357,7 +30129,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// run without a store — so a library that had edges would need the whole pass again to get them back.</summary>
         static int RunReset(ResetCommand.Verb verb, string xmlPath, string moodsPath, string outputDir)
         {
-            // Review #9: everything before the confirmation is an INVENTORY, taken without side effects — a refused reset changes nothing,
+            // Everything before the confirmation is an INVENTORY, taken without side effects — a refused reset changes nothing,
             // and the work folder's move is a change. The first-use hook is off for the whole step, and the work folder is settled
             // explicitly once the confirmation and every preflight check have passed (and by the scan after it otherwise).
             var hook = WorkFolder.BeginOnFirstUse;
@@ -30441,9 +30213,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var configFile = ResetCommand.ConfigToTake(verb, _noConfigGiven, AppDomain.CurrentDomain.BaseDirectory);
             var files = ResetCommand.Collect(verb, moodsPath, store, ledgerPath, configFile);
 
-            // 5a. Review #3: the rule files this run names on its command line are resolved now, before anything is removed. One the
+            // 5a. The rule files this run names on its command line are resolved now, before anything is removed. One the
             //     reset is about to take (--reset --exclusions <the library's own rule file>) cannot be both removed and scanned with:
-            //     the reset archived and removed it and the scan after it then required it, exited 1 and left the library without a
+            //     the reset would archive and remove it, and the scan after it would then refuse and leave the library without a
             //     catalog. Refused, naming it. A named file that does not exist is refused here too, for the same reason.
             if (!_noExclusions && !ValidateExplicitExclusionsPath(out var namedExclErr))
             {
@@ -30507,9 +30279,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Console.WriteLine("  Every track is then analyzed again. Until that scan saves, this library has no catalog.");
             if (!clear)
             {
-                // Said last, in its own line before the prompt: a --reset typed out of habit from a build where it kept the rules
-                // must not be able to miss that it no longer does.
-                // Beside the library, and the exclusion playlist in its Playlists folder (review #10): every rule file the reset takes.
+                // Said last, in its own line before the prompt: an operator who types --reset must not be able to miss that it
+                // takes the rules too.
+                // Beside the library, and the exclusion playlist in its Playlists folder: every rule file the reset takes.
                 var operatorFiles = files.Where(f => (f.EntryName.IndexOf('/') < 0 && ResetCommand.IsOperatorFile(f.EntryName)) || ResetCommand.IsPlaylistsEntry(f.EntryName))
                                          .Select(f => f.Path).ToList();
                 Console.WriteLine();
@@ -30551,7 +30323,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // Confirmed, and every check above passed: NOW the work folder is settled and the working files beside the catalog move
-            // into it (review #9). The file set is taken again, since what moved is now under work/, and the archive goes to the folder
+            // into it. The file set is taken again, since what moved is now under work/, and the archive goes to the folder
             // actually settled (the catalog folder after a fallback) under the name it was announced with.
             // Only what the confirmation announced is archived and removed: a file that appeared while the prompt waited is left alone.
             string Bare(string entry) => entry.StartsWith("work/", StringComparison.Ordinal) ? entry.Substring(5) : entry;
@@ -30570,7 +30342,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // 8. Archive, then remove. A large store and catalog take minutes to compress, and a silent verb looks hung.
             //    --clear reads the ignore decisions it carries out of the archive AFTER it is read back and BEFORE anything is
-            //    removed (review #18): from the list that was archived, not the copy read before the prompt, and a failure to read
+            //    removed: from the list that was archived, not the copy read before the prompt, and a failure to read
             //    them stops the run with nothing removed.
             Console.WriteLine($"  Archiving {Mb(totalBytes)} (compressed and read back before anything is removed; a large library takes a few minutes) ...");
             var archivedLedger = clear
@@ -30677,8 +30449,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // The arg block resolved the store BEFORE the library was discovered — ResolveITunesXml does not run until the scan
             // sets up — so when nothing NAMED a store its catalog was ProbeCatalogBesideExe's guess. That probe looks for
             // mbxmoods.json while the library probe looks for the XML, and a stub library holding a stale catalog and no XML
-            // splits the two: the scan then writes one library's catalog against another library's store (field report, 2026-10-26 —
-            // 72,360 paths only in the catalog, 72,845 only in the store, nothing in common, exit 2). The scan is the first
+            // splits the two: the scan then writes one library's catalog against another library's store. The scan is the first
             // place that knows the real catalog, so it is where a DERIVED store is re-derived. The test compares against
             // Resolve's own answer rather than the catalog's directory, which is what keeps --store-dir and a network
             // library's %LOCALAPPDATA% store correct: both differ from the catalog's folder by design and re-derive to
@@ -30692,8 +30463,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // Adoption is decided in that same arg block, against that same guessed catalog, so a store sitting beside the REAL
-            // catalog was never adopted: the scan ran store-less and its advisor recommended --store-import with a 196 MB store
-            // in the folder it was writing to (the same field report, earlier that day). ShouldCreateDefaultStore only CREATES, so an existing store falls
+            // catalog can be missed there, and the scan would run store-less beside it. ShouldCreateDefaultStore only CREATES, so an existing store falls
             // straight through it — adopt here, where the catalog is known. A --chunk shard adopts its own store (truedat.PC1.db,
             // StoreLocation.ShardSuffix), never the library's.
             if (_storePath == null
@@ -30718,14 +30488,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return ScanWithoutStore();
             }
 
-            // A split catalog (numbered parts, no single file) is a catalog too: seed it, pin every part (codex 2026-10-25).
+            // A split catalog (numbered parts, no single file) is a catalog too: seed it, pin every part.
             bool catalogHasEntries = CatalogListsTracks(catalogPath);
             if (catalogHasEntries)
             {
                 Console.WriteLine($"  Store:      none yet — seeding {storePath} from the catalog (no audio read)");
                 // The fail-safe first, by itself: the catalog is pinned beside itself before the import opens anything. A pin that
                 // cannot be written REFUSES the scan — falling through to "a scan without a store" would rewrite the one copy
-                // that was not protected (codex 2026-10-25 N2). The import pins again and finds the pin already there.
+                // that was not protected. The import pins again and finds the pin already there.
                 try
                 {
                     var pin = global::Truedat.Store.ImportCommand.PinCatalog(catalogPath!);
@@ -30746,8 +30516,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 catch (Exception ex) { Console.Error.WriteLine($"  WARNING: {ex.Message}"); rc = 1; }
                 // Bind the catalog to the new store. A catalog that a previous store published carries that store's
                 // generation in its header; a freshly seeded store starts its own count, so without this the scan's
-                // T18i check rightly refuses a catalog "from another store state" — measured on a copy of MB3, whose
-                // store had been deleted. Every store-in-force scan publishes at its end anyway; this does it first.
+                // generation check rightly refuses a catalog "from another store state". Every store-in-force scan publishes at
+                // its end anyway; this does it first.
                 string? publishFailure = null;
                 if (rc == 0)
                 {
@@ -30781,18 +30551,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>Where a store in force puts its working files and its companion — one place for the arg block and the
         /// scan-time default, so the two cannot drift.</summary>
-        /// <summary>The catalog the run's store was resolved against — the files --store-info reports on (codex review #8).</summary>
+        /// <summary>The catalog the run's store was resolved against — the files --store-info reports on.</summary>
         static string? _storeCatalogPath;
 
         static void ApplyStoreLocation(string storePath, string? storeCatalog)
         {
             _storeCatalogPath = storeCatalog;
-            global::Truedat.Store.ScanSink.StoreDirectory = Path.GetDirectoryName(storePath);   // S2 C-A: where a scan stashes the extractor's aggregate output
+            global::Truedat.Store.ScanSink.StoreDirectory = Path.GetDirectoryName(storePath);   // where a scan stashes the extractor's aggregate output
             // The spill is transient working data, so it goes where truedat's other transient working data
             // goes — the stage dir — instead of making an artifacts\ folder beside the operator's library.
             // One setting moves both (--stage-dir), and the startup orphan sweep already owns that directory.
             global::Truedat.Store.ArtifactStore.WorkRoot = _stageOpts.StageDir;
-            // S2 C7: the companion file lives beside the catalog the store was resolved against; written after a flush that
+            // The companion file lives beside the catalog the store was resolved against; written after a flush that
             // added edge rows, and by --edges-export (its explicit path wins).
             if (storeCatalog != null) _edgesCompanionPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(storeCatalog)) ?? ".", global::Truedat.Edges.EdgeCompanion.FileName);
         }
@@ -30866,7 +30636,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// rows, and leaving edges off would let those go stale exactly as the store itself would.
         /// --no-edges is still the one-run way past it.</summary>
         internal static bool ShouldAdoptEdgesWithStore(bool storeAdopted, bool noEdges, bool configEdgesOff = false)
-            => storeAdopted && !noEdges && !configEdgesOff;   // config `edges false` is the standing --no-edges (codex review #7)
+            => storeAdopted && !noEdges && !configEdgesOff;   // config `edges false` is the standing --no-edges
 
         internal static bool FormatLacksRecordedDuration(string? path)
         {
@@ -30881,7 +30651,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// recording no duration yields 0 - "no basis to judge" - rather than an invented claim.</summary>
         internal static double GateCoverageReferenceSec(string? path, int? fingerprintDurationMs, int xmlTotalTimeMs)
             => UnderDecodeReferenceSec(FormatLacksRecordedDuration(path), xmlTotalTimeMs > 0 ? xmlTotalTimeMs / 1000.0 : 0.0,
-                                       fingerprintDurationMs.HasValue && fingerprintDurationMs.Value > 0 ? fingerprintDurationMs.Value / 1000.0 : 0.0);   // F9: the retry's rule and the gate's are one function
+                                       fingerprintDurationMs.HasValue && fingerprintDurationMs.Value > 0 ? fingerprintDurationMs.Value / 1000.0 : 0.0);   // the retry's rule and the gate's are one function
 
         internal static double GateClaimedSec(int? fingerprintDurationMs, int xmlTotalTimeMs)
         {
@@ -30901,10 +30671,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal static bool ShouldRetryUnderDecode(double? decodedSec, double refDurationSec, double minFraction)
             => decodedSec is double d && refDurationSec > 0 && d < minFraction * refDurationSec;
 
-        /// <summary>The ONE coverage reference for both the under-decode retry and the health gate (codex perf review 2026-10-23 F9): the
+        /// <summary>The ONE coverage reference for both the under-decode retry and the health gate: the
         /// smaller positive claim of the library's (XML) duration and the fingerprint's, 0 when neither is known or the format records no
-        /// length (raw ADTS — acb6604). The retry used to prefer the XML claim, so XML 240 s / fingerprint 180 s / decoded 180 s transcoded
-        /// and re-ran the extractor although the same decode passes the gate.</summary>
+        /// length (raw ADTS). One reference for both, so a decode that passes the gate is never transcoded and
+        /// analyzed again.</summary>
         internal static double UnderDecodeReferenceSec(bool formatLacksRecordedDuration, double knownSec, double fingerprintSec)
         {
             if (formatLacksRecordedDuration) return 0.0;
@@ -30913,7 +30683,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>The `--preview` Estimate line for the no-ETA case. A negative EtaSecs means
-        /// two very different things and must not share one message (I3): when there is no new
+        /// two very different things and must not share one message: when there is no new
         /// work (NewTracks == 0) the honest line is "nothing new to analyze"; "not estimable" is
         /// reserved for genuinely absent history — new work exists but no prior analysisDuration
         /// yet to learn an RTF from. Saying "nothing analyzed yet" on a fully-analyzed,
@@ -30924,7 +30694,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 : "not estimable (no analyzed history yet to learn from)";
 
         /// <summary>
-        /// The trailing note on a `--preview` rule line (I-2). `(stale rule?)` on a zero count is
+        /// The trailing note on a `--preview` rule line. `(stale rule?)` on a zero count is
         /// the documented prompt to DELETE the rule, and for a `file` rule whose target moved that
         /// advice is both wrong and destructive — deleting it re-admits the file the operator
         /// rejected. So the moved/unreachable states suppress the stale prompt and say what is
@@ -30946,8 +30716,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// estimated. Duration-based, NOT bytes: wall-clock ≈ total new-audio duration × the
         /// catalog's measured real-time factor / parallelism — the same model --preview uses.
         /// Bytes systematically under-cost long low-bitrate speech (a 45-min 64 kbps podcast
-        /// is ~20 MB but ~45 min of Essentia work), which is exactly the content this release
-        /// newly analyzes (I2). Returns -1 when there is no new audio or no measured RTF yet
+        /// is ~20 MB but ~45 min of Essentia work). Returns -1 when there is no new audio or no measured RTF yet
         /// (rtf comes from MedianCatalogRtf, which returns 0 with no analyzed history).</summary>
         internal static double PreflightEtaSecs(long newAudioMs, double rtf, int parallelism)
         {
@@ -30957,10 +30726,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>True when the scan will actually hand this track to Essentia, from the
-        /// cheap (no-IO) signals the zero-arg pre-flight can see (I1): it is not already a
+        /// cheap (no-IO) signals the zero-arg pre-flight can see: it is not already a
         /// current-features cache entry, and it is neither a structural skip (DSD/video/
-        /// non-audio) nor over the --max-duration ceiling — both of which the scan loop drops
-        /// but the old pre-flight counted. This is an UPPER BOUND on new work: the sha/head
+        /// non-audio) nor over the --max-duration ceiling — both of which the scan loop
+        /// drops. This is an UPPER BOUND on new work: the sha/head
         /// cache tiers can still catch a hit at scan time, which needs per-file IO the
         /// pre-flight deliberately avoids, so the count is worded as an estimate, not a total.</summary>
         internal static bool IsAnalysisCandidate(bool hasCurrentFeatures, string? structuralReason, string? overLengthReason)
@@ -30969,28 +30738,27 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>Short bracket tag for the per-file console skip lines
         /// (<c>[skipped {tag}]</c>). Kept distinct from the full
         /// <see cref="StructuralSkipReason"/> text — the DSD tag is the literal
-        /// "DSD" console output that shipped with Phase 5.1 and must not change.</summary>
+        /// "DSD" console output and must not change.</summary>
         static string StructuralSkipConsoleTag(string reason) =>
             reason == "unsupported codec: DSD" ? "DSD"
             : reason == "video file extension" ? "video"
             : "playlist/redirector";
 
         /// <summary>
-        /// Append a row to mbxmoods-skipped.csv (Phase 5.1). Mirrors AppendError's
+        /// Append a row to mbxmoods-skipped.csv. Mirrors AppendError's
         /// retry + append-with-header pattern. Thread-safe via a dedicated static
         /// lock so worker pools across modes can call this concurrently.
         /// </summary>
         /// <summary>Record a non-failure reason a file is not in the catalog — a policy or
         /// structural skip, or an operator rule. Same ledger as failures, because the
         /// question the operator asks is one question ("why isn't this track in my
-        /// catalog"), and three artefacts answering it separately is how they came to
-        /// disagree.</summary>
+        /// catalog"), and separate artifacts answering it would disagree.</summary>
         static void RecordReviewSkip(string filePath, ReviewDisposition disposition,
             string reason, string? ruleId, string runMode)
         {
             var led = _runLedger;
             if (string.IsNullOrEmpty(filePath)) return;
-            // Not counted as a dropped record: a skip no longer creates one, so there is nothing
+            // Not counted as a dropped record: a skip creates no record, so there is nothing
             // here for a missing ledger to lose. The counter is for records that would have been
             // KEPT — see RecordReviewFailure.
             if (led == null) return;
@@ -31088,17 +30856,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// Records that were dropped because the ledger was not initialised yet.
         ///
-        /// This counter exists because the SILENCE was the bug. Recording no-ops on a null
+        /// This counter exists because SILENCE would be the bug. Recording no-ops on a null
         /// ledger, so a call site that runs before init loses its records and nothing says
-        /// so — which is exactly what happened to the pre-scan filters: a run's video skips
-        /// vanished while short-file and DSD skips recorded fine, and only a diff against
-        /// the CSV revealed it. A wrong count is recoverable; a silently partial ledger is
+        /// so. A wrong count is recoverable; a silently partial ledger is
         /// not, because the skip rule built on it then quietly stops covering a whole class.
         /// Non-zero at flush time is a bug in truedat, and it says so.
         ///
-        /// <para>Skips no longer feed it: since the list holds only what does something
+        /// <para>Skips do not feed it: the list holds only what does something
         /// (<see cref="ReviewLedgerRules.Earns"/>), a skip creates no record and so a missing
-        /// ledger loses nothing. What is left here is the case it was written for — a FAILURE
+        /// ledger loses nothing. What is left is a FAILURE
         /// recorded before init, which would have been kept.</para>
         /// </summary>
         static int _reviewRecordsDropped;
@@ -31219,9 +30985,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary><c>--fixup</c>'s half of the ledger: after the catalog is reconciled, retire the
-        /// review records the library no longer lists and the ones whose file is gone. Fixup
-        /// reported "all paths valid" while the review list still named deleted files, because it
-        /// only ever looked at catalog entries and a skipped file never had one.</summary>
+        /// review records the library no longer lists and the ones whose file is gone. A skipped file has
+        /// no catalog entry, so looking at entries alone would leave deleted files on the list.</summary>
         static void ReconcileReviewLedger(string xmlPath, string moodsPath)
         {
             try
@@ -31282,8 +31047,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <see cref="_analyzedOkPaths"/>, which every cache tier also fills (a cache hit is a successful outcome for the
         /// error ledger, so it clears records there). The wave summary's "measured this scan" bucket means the extractor
         /// ran on the file and the fields are still absent; a cached entry lacking the latest fields is STALE, and folding
-        /// it into "measured" told the operator "nothing to run" where --refresh would have filled it (pre-tag review
-        /// 2026-10-31, finding 1).</summary>
+        /// it into "measured" would tell the operator "nothing to run" where --refresh would fill it.</summary>
         static readonly ConcurrentDictionary<string, byte> _measuredThisRun = new ConcurrentDictionary<string, byte>(PathComparer.Instance);
         /// <summary>Content (by audio hash) the extractor analyzed in this run.</summary>
         static readonly ConcurrentDictionary<string, byte> _contentMeasuredThisRun = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
@@ -31293,14 +31057,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
         /// <summary>Content whose edges this run has folded and can write - what lets an identical copy met later in the run
         /// count as having its edges. Kept apart from <see cref="_contentMeasuredThisRun"/>: a track can be analyzed and its edge
-        /// fold fail, or its spill be lost at the flush, and then the next copy must still get its edges (review #20).</summary>
+        /// fold fail, or its spill be lost at the flush, and then the next copy must still get its edges.</summary>
         static readonly ConcurrentDictionary<string, byte> _contentEdgesThisRun = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         internal static void NoteFreshEdges(string? audioSha) { if (!string.IsNullOrEmpty(audioSha)) _contentEdgesThisRun[audioSha!] = 0; }
         /// <summary>The flush could not write this audio's edges (a failed fold, a lost spill): it is not done after all.</summary>
         internal static void ForgetFreshEdges(string? audioSha) { if (!string.IsNullOrEmpty(audioSha)) _contentEdgesThisRun.TryRemove(audioSha!, out _); }
         internal static bool EdgesFreshThisRun(string? audioSha) => !string.IsNullOrEmpty(audioSha) && _contentEdgesThisRun.ContainsKey(audioSha!);
         /// <summary>A cross-path hit counts as "the same audio analyzed once" only when this run made the analysis it reused - a
-        /// renamed copy of a track the catalog already held is an ordinary cache hit (review #22).</summary>
+        /// renamed copy of a track the catalog already held is an ordinary cache hit.</summary>
         internal static bool IsSameRunReuse(string? donorSha) => !string.IsNullOrEmpty(donorSha) && _contentMeasuredThisRun.ContainsKey(donorSha!);
         internal static void NoteFreshAnalysis(string filePath)
         {
@@ -31311,8 +31075,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             => _measuredThisRun.IsEmpty ? null : (ISet<string>)new HashSet<string>(_measuredThisRun.Keys, PathComparer.Instance);
 
         /// <summary>Drop <c>mbxmoods-errors.csv</c> rows for files analyzed successfully this
-        /// run. The CSV is append-only and was only ever cleared wholesale by
-        /// <c>--retry-errors</c>, so a file that later scanned fine kept its error row forever —
+        /// run. The CSV is append-only and otherwise cleared only wholesale by
+        /// <c>--retry-errors</c>, so a file that later scans fine would keep its error row forever —
         /// read by the full scan's skip list and by <c>--stats</c> as a live failure. Runs after
         /// the workers finish (no concurrent appends), keeps the header and any row it cannot
         /// parse, and swaps atomically so a failure leaves the old file intact.</summary>
@@ -31374,9 +31138,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// quietly resurrect either — that would make the operator's decision depend on which
         /// flag they last typed, and would keep re-driving files already proven hopeless,
         /// which is the loop this ledger exists to end.
-        ///
-        /// Caught by the end-to-end rig, not by the unit asserts: they pin the decision, and
-        /// this was a hole in which decision got consulted.
         /// </summary>
         internal static string? ReviewSkipReason(string path) => ReviewSkipReason(path, out _, scan: false);
 
@@ -31468,8 +31229,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (drained > 0)
                     Console.WriteLine($"  Review:     {drained:N0} record(s) dropped — a rule decides these each run, not the list");
                 // Only what needs a person. A record truedat or the operator already decided is
-                // not work, and printing its count every scan is how the signal got lost in the
-                // first place; --list-review shows them for audit.
+                // not work, and printing its count every scan would bury the signal; --list-review shows them for audit.
                 if (led.NeedsReviewCount > 0)
                     Console.WriteLine($"  Review:     {led.NeedsReviewCount:N0} file(s) failed and need you   (truedat --list-review)");
             }
@@ -31487,7 +31247,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             string error, double sizeMb, double durationSecs, string failedComponents, object lockObj)
         {
             RecordReviewFailure(filePath, error, sizeMb, durationSecs, failedComponents, "scan");
-            if (_storePath != null) global::Truedat.Store.ScanSink.RecordFailure(filePath, failedComponents, error, durationSecs);   // S2 C3: every mode's failures, one hook
+            if (_storePath != null) global::Truedat.Store.ScanSink.RecordFailure(filePath, failedComponents, error, durationSecs);   // every mode's failures, one hook
             lock (lockObj)
             {
                 int tries = ReportFileTries(errorsPath);
@@ -31499,7 +31259,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         using (var fs = new FileStream(errorsPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
                         using (var writer = new StreamWriter(fs, new UTF8Encoding(false)))
                         {
-                            // FailedComponents (2026-07-30): ;-joined tokens naming exactly what
+                            // FailedComponents: ;-joined tokens naming exactly what
                             // failed (decode-NN%, fingerprint, sha, tags, bitUsage, hf, essentia,
                             // exception) — "no silent failures". Old files lack the column;
                             // readers key by header, and the loader only reads Error+FilePath.
@@ -31602,8 +31362,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // A DOM-mutating verb rewrites the catalog (and regenerates the sidecar) WITHOUT the store,
             // so a v2 publication header it inherited would now lie: the sidecar hash no longer binds
             // and the generation is not the store's. Drop it — the file is a v1 catalog again and the
-            // hub reads it by its legacy rule (labelled unverified) until the next publish. Store-v3
-            // T06 routes these verbs through the store, at which point they publish instead.
+            // hub reads it by its legacy rule (labeled unverified) until the next publish.
             root.Remove("contract");
             root.Remove("origin");
         }
@@ -31613,12 +31372,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// SaveResults streams the scan's own output, and the write-side counterpart of the
         /// streaming loaders.
         ///
-        /// The DOM-mutating verbs used to write through root.ToJsonString(), which materializes the
+        /// Writing through root.ToJsonString() would materialize the
         /// WHOLE catalog as one UTF-16 string: ~900 MB of JSON is ~1.8 GB of chars in a single
         /// object, and a string hits the 2 GB object limit at about HALF the file size the
-        /// byte-oriented split threshold assumes. That is the same asymmetry that made a catalog
-        /// legal to write and impossible to load before the loaders were streamed — it just sat on
-        /// the other side of the swap. Writing through the DOM's own WriteTo keeps memory bounded by
+        /// byte-oriented split threshold assumes. Writing through the DOM's own WriteTo keeps memory bounded by
         /// the writer's buffer instead of the catalog, so every verb shares the scan writer's ceiling.
         ///
         /// Flushes to stable storage before returning, matching SaveResults: the caller's atomic
@@ -31647,10 +31404,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// Stream ONE catalog file into <paramref name="tmpPath"/>, tracking the running byte size with the
         /// writer's own counters (BytesCommitted + BytesPending — the same counters the offset code uses).
-        /// The common case fits under CatalogMaxBytes in a single pass at today's cost. If it would cross
+        /// The common case fits under CatalogMaxBytes in a single pass. If it would cross
         /// the line — a file that can no longer be LOADED, JsonDocument.Parse caps at Int32.MaxValue —
         /// stops and returns true (overflow) with the partial temp left for the caller to discard.
-        /// <paramref name="origin"/>, when given, is the store-v3 v2 header (contract + origin), written right
+        /// <paramref name="origin"/>, when given, is the v2 header (contract + origin), written right
         /// after trackCount so it sits inside the hub's bounded head read; null writes the v1 catalog
         /// byte-for-byte as before.
         /// </summary>
@@ -31660,8 +31417,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             bool overflow = false;
             using (var fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536))
             {
-                // Compact (no indentation): on a 72k-track catalog pretty-printing is ~25%
-                // pure whitespace (~18M lines). The live catalog is written compact by
+                // Compact (no indentation): pretty-printing is ~25%
+                // pure whitespace. The live catalog is written compact by
                 // default; use --prettify to reformat a copy for human reading.
                 using (var jw = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = false }))
                 {
@@ -31693,10 +31450,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>
-        /// Store-v3 T07: publish the export triple — catalog (v2 header: contract + origin), sidecar and
+        /// Publish the export triple — catalog (v2 header: contract + origin), sidecar and
         /// companion — from ONE snapshot through <see cref="global::Truedat.Store.Publication"/>. Temps first,
         /// in the order companion, sidecar (hashed into the catalog header: the catalog is the record and
-        /// binds the sidecar by content), catalog; then the ruled renames (companion aside, catalog, companion,
+        /// binds the sidecar by content), catalog; then the renames in order (companion aside, catalog, companion,
         /// sidecar LAST) with the catalog/sidecar mtimes stamped on the temps. <paramref name="writeCompanionTemp"/>
         /// writes the companion to the temp path it is handed and returns true; null, or false, means this
         /// generation publishes no companion (edges off) — the previous live one is still retired.
@@ -31729,8 +31486,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 bool overflow = WriteCatalogSingleTemp(plan.CatalogTmp, items, total, generatedAt, origin);
                 if (overflow)
                 {
-                    // Past the single-file limit: the same set, published as parts (the spec: one file OR the parts). The keeper's c89d48a
-                    // P2 stands — the plain split save is never used here; the publisher renames the parts in the ruled order.
+                    // Past the single-file limit: the same set, published as parts (one file OR the parts). The plain split save is
+                    // never used here; the publisher renames the parts in order.
                     try { File.Delete(plan.CatalogTmp); } catch { }
                     plan.CatalogParts = WriteCatalogPartTemps(moodsPath, items, total, generatedAt, origin);
                 }
@@ -31768,9 +31525,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // Fast path: stream the whole catalog into ONE file (no origin header: a plain save writes
             // the v1 catalog exactly as before — the v2 header is the published path's, SaveResultsPublished).
-            // A write that fails part way leaves nothing beside the catalog: the published path has cleaned up
-            // after itself since it was written, and this one did not — a field report's full volume left a
-            // 0-byte mbxmoods.json.tmp beside a good catalog (2026-12-14).
+            // A write that fails part way (a full volume) leaves nothing beside the catalog, as on the published path.
             bool overflow;
             try { overflow = WriteCatalogSingleTemp(tmpPath, items, total, generatedAt, null); }
             catch { try { File.Delete(tmpPath); } catch { } throw; }
@@ -31778,23 +31533,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (overflow)
             {
                 // Doomed single-file temp: discard and re-emit as numbered parts. Rare (only for a
-                // catalog past ~1.9 GB — no library reaches this today), so the extra pass is fine.
+                // catalog past ~1.9 GB), so the extra pass is fine.
                 try { File.Delete(tmpPath); } catch { }
                 SaveResultsSplit(moodsPath, items, total, generatedAt);
             }
             else
             {
                 // One transient backup across the swap window: ReplaceFile moves the OLD catalog to
-                // .bak (a rename, not a 374 MB copy) as it installs the new one, so a crash mid-swap
+                // .bak (a rename, not a copy) as it installs the new one, so a crash mid-swap
                 // still leaves a complete catalog under either mbxmoods.json or mbxmoods.json.bak. On
                 // success we delete it (no accumulation). A crash between the swap and this delete just
                 // leaves a stale .bak that the next save's pre-delete clears — and at that point the
                 // live file is already the new good catalog, so the leftover is redundant.
                 try { File.Delete(bakPath); } catch { }
-                // T18 (TDA 121): a swap that fails (another process holds the live catalog, disk full) must leave nothing beside the
+                // A swap that fails (another process holds the live catalog, disk full) must leave nothing beside the
                 // catalog — the live file is untouched by a failed replace, and the complete-but-unswapped temp is removed here
-                // rather than left for the next save's pre-delete (a retry rewrites it from memory). Measured: a held catalog left
-                // mbxmoods.json.tmp behind before this.
+                // rather than left for the next save's pre-delete (a retry rewrites it from memory).
                 try { if (lastSave) ReplaceAtLastSave(tmpPath, moodsPath, bakPath); else AtomicReplace(tmpPath, moodsPath, bakPath); }
                 catch { try { File.Delete(tmpPath); } catch { } throw; }
                 try { File.Delete(bakPath); } catch { }
@@ -31937,10 +31691,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         // ----------------------------------------------------------------------
-        // Phase 4 — TruedatVerdict computation
+        // TruedatVerdict computation
         //
-        // Multi-signal weighted voting per the plan
-        // (docs/plans/2026-05-18-data-plumbing-phase4.md). Two independent
+        // Multi-signal weighted voting. Two independent
         // questions per track:
         //   - hiresGenuine     : is a claimed >=24-bit lossless file actually
         //                        carrying hi-res content?
@@ -31951,8 +31704,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         // verdict is "n/a". When it passes the signals vote; weighted sum is
         // normalized by maxWeight of voted-on signals; ±0.7 threshold decides
         // yes/no, anything weaker is "unknown". The thresholds below are
-        // initial educated guesses — the method tag declares them as untuned
-        // until a labeled test corpus calibrates them (BACKLOG Phase 4 corpus).
+        // estimates, not calibrated against a labeled corpus; the method tag
+        // declares them as untuned.
         // ----------------------------------------------------------------------
 
         internal static bool IsLosslessCodecForHiresCheck(string? codec) => codec switch
@@ -31982,18 +31735,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // emitted as ONE file-only block at the end (TeeWriter.FileOnly holds the lock
             // for the whole block, so 14 workers' traces never interleave in the log).
             // The console NEVER sees these — at per-entry-per-save volume (recomputed for
-            // every catalog entry on save) they flooded a 72k-track scan with a million+
-            // unreadable lines; worse, they went to stderr which the tee didn't capture,
-            // so the detail never reached truedat.log either. Null when !_audit — the
+            // every catalog entry on save) they would flood a scan. Null when !_audit — the
             // ?. calls skip argument evaluation, keeping the common path zero-cost.
             var trace = ShouldTraceVerdicts(_audit, _auditVerdicts) ? new StringBuilder() : null;
             trace?.AppendLine($"TRUEDAT verdict: {(string.IsNullOrEmpty(trackPath) ? "(unknown)" : trackPath)}");
 
             // Local prov-code appender: joins with '+', confident codes before any
-            // '?'-suffixed (low-confidence) ones — the dominant-first contract from the
-            // 2026-08-12 review. Tier 0 appends at most one code per axis today (pad16 XOR
-            // tc — disjoint applicability gates, they cannot co-occur), but the joiner is
-            // the ordering contract Tier 1's up44/lossy codes will share.
+            // '?'-suffixed (low-confidence) ones, dominant first. At most one code per axis is
+            // appended today (pad16 XOR tc — disjoint applicability gates, they cannot co-occur);
+            // the joiner is the ordering contract for any further code.
             void AppendProv(string code)
             {
                 if (string.IsNullOrEmpty(code)) return;
@@ -32026,13 +31776,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     trace?.AppendLine($"  TRUEDAT hires lowestNonZeroBit={lnz} vote={vote:+#;-#;0} weight=0.40");
                 }
 
-                // Signal: hfEnergyRatio. Phase 5 corpus1 retune: bin-sharp FFT
-                // values are 3 orders of magnitude smaller than the old IIR-highpass
-                // values the original Phase 3 threshold was calibrated against
-                // (genuine 24/96 hi-res lands at ~1e-5; upsampled fakes round to 0
-                // due to Lanczos suppression at 22 kHz). Real hi-res with a narrow
-                // HF band (e.g. 24/48) can also round to 0, so the "fake" vote is
-                // dropped — Signal F handles fake-hi-res discrimination instead.
+                // Signal: hfEnergyRatio. The values are bin-sharp FFT ratios: genuine 24/96
+                // hi-res lands at ~1e-5; upsampled fakes round to 0 due to Lanczos
+                // suppression at 22 kHz. Real hi-res with a narrow HF band (e.g. 24/48) can
+                // also round to 0, so there is no "fake" vote — Signal F handles
+                // fake-hi-res discrimination instead.
                 if (f.HfEnergyRatio.HasValue)
                 {
                     double hr = f.HfEnergyRatio.Value;
@@ -32052,16 +31800,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     trace?.AppendLine($"  TRUEDAT hires effectiveBits={eb:F2} vote={vote:+#;-#;0} weight=0.20");
                 }
 
-                // Signal F: hfSpectralStructure (Phase 5 — FFT-derived). Distinguishes
+                // Signal F: hfSpectralStructure (FFT-derived). Distinguishes
                 // ffmpeg-upsampled fake hi-res (very low flatness AND high peak-to-mean
                 // — narrow imaging spikes against an otherwise-empty HF band) from
-                // genuine broadband or narrow-harmonic HF content. Corpus1 retune
-                // (2026-05-18): imagingSymmetry was useless on this corpus (Lanczos
-                // suppresses imaging enough that mirror correlation never fires) so
-                // dropped from the vote. Flatness alone can't separate NIN's peaky-
-                // but-genuine cymbal content (fl=0.011) from upsamples (fl=0.001-
-                // 0.003), so the "fake" vote pairs flatness with peak-to-mean: NIN
-                // has p2m=478 from a single strong harmonic, while imagings spread
+                // genuine broadband or narrow-harmonic HF content. imagingSymmetry has no
+                // vote: Lanczos suppresses imaging enough that mirror correlation never fires.
+                // Flatness alone can't separate peaky-but-genuine cymbal content (fl=0.011)
+                // from upsamples (fl=0.001-0.003), so the "fake" vote pairs flatness with
+                // peak-to-mean: a single strong harmonic gives p2m=478, while imagings spread
                 // over multiple mirrored bins land at p2m ~80-180 — different shape.
                 // The "real" vote requires fl > 0.5 (only broadband real HF qualifies,
                 // e.g. orchestral 24/48); most real hi-res abstains on Signal F and
@@ -32079,14 +31825,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
 
                 // Sample rate is HALF THE CLAIM, and 44.1 kHz is CD rate — a 24/44.1 file
-                // makes no hi-res assertion to adjudicate. Resolving one anyway was a false
-                // affirmative: ComputeHfAnalysis bails at <= 44100 (the notApplicable return
-                // in that helper), so the panel saw only lowestNonZeroBit + effectiveBits —
-                // two BIT-DEPTH measures carrying nothing about bandwidth — scored +1.0 and
-                // certified the file as genuine hi-res on evidence that never looked at the
-                // spectrum. Below the rate threshold hiresGenuine stays "n/a": the enum has
-                // an abstain for exactly this, and a limitation that abstains is a limitation
-                // while the same limitation asserting is a bug.
+                // makes no hi-res assertion to adjudicate. ComputeHfAnalysis bails at <= 44100
+                // (the notApplicable return in that helper), so the panel would see only
+                // lowestNonZeroBit + effectiveBits — two BIT-DEPTH measures carrying nothing
+                // about bandwidth — and certify the file as genuine hi-res on evidence that
+                // never looked at the spectrum. Below the rate threshold hiresGenuine stays "n/a".
                 if (fp.SampleRate > 44100)
                 {
                     (v.HiresGenuine, v.HiresConfidence) = ResolveVerdict(score, maxWeight, minMaxWeight: 0.40);
@@ -32138,10 +31881,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // is unreliable here; the LAME tag itself is the high-fidelity signal).
                 // Low lowpass + high-bitrate-claim = encoder targeted compression but
                 // file claims premium quality = transcode signature.
-                // The outer applicability gate already ensures bitrate >= 192; dropping
-                // the inner >= 256 check (which corpus testing 2026-05-18 showed was too
-                // strict for VBR --preset extreme on simple content like orchestral —
-                // symphonic 320k came in at 250 kbps and abstained when it shouldn't).
+                // The outer applicability gate already ensures bitrate >= 192. No inner >= 256
+                // check: VBR --preset extreme on simple content (orchestral) can land near 250 kbps.
                 if (fp.Codec == "mp3" && fp.Mp3LowpassHz > 0)
                 {
                     int vote = 0;
@@ -32165,24 +31906,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // Signal D: spectralRolloff — DISABLED (weight 0).
                 //
-                // The Phase 4 plan included this signal with weight 0.15, calling out the
-                // "Fakin the Funk" false-positive risk and assuming the low weight would
-                // prevent it from dominating. Corpus validation (2026-05-18) showed this
-                // assumption was wrong: rolloff fights the LAME-original signals on
-                // natural music (orchestral spectralRolloff=1198 Hz, real LAME 320k of
-                // CD-rate rock at 2624 Hz) by voting +1 ("transcoded") with enough weight
-                // to push -0.55 (signals B+C both saying "original") to -0.40, below the
-                // -0.7 threshold so the verdict becomes "unknown" instead of "no".
+                // Low spectralRolloff means EITHER heavy compression OR naturally low-HF content
+                // (orchestral music, some CD-rate rock), and one number cannot tell them apart:
+                // a vote on it turns correct "no" verdicts into "unknown". Any threshold trades
+                // false positives for false negatives.
                 //
-                // The fundamental problem: low spectralRolloff means EITHER heavy
-                // compression OR naturally low-HF content. We can't distinguish these
-                // from a single number. Any threshold trades false positives for false
-                // negatives — there's no useful setting. Drop the signal entirely; revisit
-                // in Phase 5+ with content-aware reasoning (e.g., genre-tag-conditional
-                // thresholds, or spectral artifact detection).
-                //
-                // Kept in source as comment + zero-weight block so the structural intent
-                // is preserved and future re-introduction is a one-line change.
+                // Kept in source as a zero-weight block so the structural intent is preserved.
                 if (false && f.SpectralRolloff.HasValue && fp.Bitrate >= 256)
                 {
                     double sr = f.SpectralRolloff.Value;
@@ -32197,15 +31926,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // prov:"tc" — lossy re-encoded from lossy, an alias of the transcode
                 // verdict. pad16 and tc cannot co-occur today (pad16 gates on a lossless
                 // >=24-bit container, tc on a lossy codec — disjoint), but AppendProv keeps
-                // the '+'-join contract for when Tier 1's up44/lossy codes join the party.
+                // the '+'-join contract for any further code.
                 if (v.LossyTranscodeLikely == "yes") AppendProv("tc");
             }
 
-            // ----- speechLikely verdict (spec 2026-07-22 B1) -----
+            // ----- speechLikely verdict -----
             // Talk content vs music, from features every analyzed entry already
             // stores — write-time like the hi-res verdict, so the whole catalog
             // gains it on the next save and thresholds retune without rescan.
-            // Rev-1 thresholds are UNTUNED and conservative: borderline lands on
+            // The thresholds are UNTUNED and conservative: borderline lands on
             // "unknown"; only confident talk returns "yes" (downstream consumers —
             // AutoQ's own candidate-pool filter, and the operator's exclusion workflow
             // via --list-speech — act on "yes" alone). Calibrate against known talk
@@ -32242,12 +31971,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // threshold (db2lin(threshold_dB/2)) against instantPower, which is a
                 // mean-of-SQUARES — off by a square, so every nominal gate lands a factor
                 // of 2 (in dB) too high: nominal −30 dB actually gates RMS < −15 dBFS.
-                // Ordinary music trips that constantly (Charlie Parker fixture reads
-                // silenceRate30dB=0.997), so the old `> 0.25` gate voted "talk" on ~the
-                // whole catalog. silenceRate60dB (effective −30 dBFS) is the only usable
-                // one. Thresholds come from the measured live-catalog distribution of
-                // silenceRate60dB over n=3716 ordinary-music entries (2026-08-13: median
-                // 0.101, p75 0.179, p90 0.299, p99 0.571, max 0.769): vote "talk" when
+                // Ordinary music trips that constantly, so a gate on silenceRate30dB votes
+                // "talk" on almost everything. silenceRate60dB (effective −30 dBFS) is the only
+                // usable one. Thresholds come from the spread of
+                // silenceRate60dB over ordinary music: vote "talk" when
                 // sr > 0.30 (only music's top decile co-fires); vote "music" when
                 // sr < 0.06 (~music p25 — dense/loud content, whose pauses essentially
                 // never trip more frames than this while speech's always do).
@@ -32267,7 +31994,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     if (zcrVote != 0) score += zcrVote * 0.15;
                     trace?.AppendLine($"  TRUEDAT speech zcr={f.ZeroCrossingRate:F3} vote={zcrVote:+#;-#;0} weight=0.15");
                 }
-                // Tempo-peak weight (2026-07-22 wave, when present): speech has no
+                // Tempo-peak weight (when present): speech has no
                 // stable tempo peak.
                 if (f.BpmFirstPeakWeight.HasValue)
                 {
@@ -32277,7 +32004,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     if (vote != 0) score += vote * 0.20;
                     trace?.AppendLine($"  TRUEDAT speech bpmFirstPeakWeight={bw:F3} vote={vote:+#;-#;0} weight=0.20");
                 }
-                // Key confidence (2026-07-22 wave, when present): craters on speech.
+                // Key confidence (when present): craters on speech.
                 if (f.KeyVoteEdma != null)
                 {
                     double ks = f.KeyVoteEdma.Strength;
@@ -32289,7 +32016,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 if (maxWeight > 0)
                     (v.SpeechLikely, v.SpeechConfidence) = ResolveVerdict(score, maxWeight, minMaxWeight: 0.50);
-                // Rev-1 safety gate: "yes" additionally requires the zero-crossing
+                // Safety gate: "yes" additionally requires the zero-crossing
                 // signal to have voted speech. Tones/drones/ambient share talk's
                 // no-rhythm/no-chords/high-silence shape but sit LOW on zcr, while
                 // real speech sits high — without this gate a sine tone reaches
@@ -32298,35 +32025,28 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // genuinely not-music-shaped).
                 if (v.SpeechLikely == "yes" && zcrVote != 1)
                     v.SpeechLikely = "unknown";
-                // Rev-1.2 music veto: "yes" additionally requires danceability < 0.50.
+                // Music veto: "yes" additionally requires danceability < 0.50.
                 // Sparse / live / free-form INSTRUMENTAL music craters on the rest of
                 // the panel exactly like speech does — no stable tempo peak, weak
                 // chords, weak key, high silence, high zcr — so those signals alone
                 // can't tell a bebop sax solo from a spoken word. Danceability can:
-                // measured against confirmed cases 2026-07-22, genuine speech sits at
-                // 0.00 (Wiggles "Food Poem", alert tone) while real-music false
-                // positives ran 0.66-1.10 (Beatles "Sgt. Pepper Effects Tape 2" 0.66,
-                // Southern Culture "For Lovers Only (Reprise)" 0.70, Travis "Outro"
-                // 0.78, Charlie Parker "Hot House" 1.09, NIN "Burn" live 1.10).
-                // Without this gate --migrate pruned the last three from the catalog.
+                // genuine speech sits at 0.00 while such music runs 0.66-1.10.
                 //
                 // 0.50 is deliberately TIGHTER than the danceability signal's own
-                // talk-vote threshold (0.70): the 0.50-0.70 band held real music, and
-                // this gate guards a pruning action, so the margin belongs on the side
-                // of keeping music. Genuine speech sits at 0.00, nowhere near 0.50, so
-                // the tightening costs no real recall.
+                // talk-vote threshold (0.70): the 0.50-0.70 band holds real music, so the
+                // margin belongs on the side of keeping music.
                 // Demote to "unknown", never "no" — same reasoning as the zcr gate.
                 if (v.SpeechLikely == "yes" && f.Danceability >= 0.50)
                     v.SpeechLikely = "unknown";
                 trace?.AppendLine($"  TRUEDAT speech SCORE={score:F2} maxWeight={maxWeight:F2} danceability={f.Danceability:F2} -> verdict={v.SpeechLikely}");
             }
 
-            // ----- content axis (2026-08-12 review) -----
+            // ----- content axis -----
             // A readable content class other than "music". Two members today:
             //   "speech"  — a byte-cheap alias of speechLikely == "yes" (the verbose axis
             //               stays untouched for hub compat).
-            //   "silence" — a mostly-silent track. This is NOT a weighted panel: per the
-            //               review, silenceRate60dB is the ONLY honest silence gate (the
+            //   "silence" — a mostly-silent track. This is NOT a weighted panel:
+            //               silenceRate60dB is the ONLY honest silence gate (the
             //               nominal-dB fields are half-off from the units bug), so it is a
             //               required GATE plus corroborators, not a vote blend.
             //
@@ -32336,10 +32056,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // consumer wants to act on).
             //
             // Thresholds are UNTUNED — validate against a labeled sample before any
-            // downstream action keys on them (the review says so explicitly).
+            // downstream action keys on them.
             if (v.SpeechLikely == "yes") v.Content = "speech";
-            // silence GATE (required): silenceRate60dB > 0.85. Measured max over 3716 real
-            // music entries was 0.769, so 0.85 clears the entire music sample.
+            // silence GATE (required): silenceRate60dB > 0.85. That is above what
+            // ordinary music reaches.
             if (f.SilenceRate60dB.HasValue && f.SilenceRate60dB.Value > 0.85)
             {
                 // Corroborators — count how many independently agree the track is empty.
@@ -32358,11 +32078,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // One atomic write of the whole per-track block to the log file only. When
             // --audit is set but no tee/log is active (a mode without a log file), the
             // detail is dropped — the console must never get it either way.
-            // Decision-only (2026-07-28): emit the block only when some axis actually
+            // Decision-only: emit the block only when some axis actually
             // DECIDED (yes/no). The verdict recomputes for every catalog entry on every
-            // save, and ~91% of entries land all-unknown — identical, diagnostically
-            // empty blocks re-logged save after save grew a 72k-library audit log to
-            // 1.9 GB in a day. An "unknown" is not a decision point; a track that
+            // save, and most entries land all-unknown — identical, diagnostically
+            // empty blocks would be re-logged save after save and swell the log.
+            // An "unknown" is not a decision point; a track that
             // matters shows up the moment any axis decides.
             if (trace != null &&
                 (IsDecidedVerdict(v.HiresGenuine) || IsDecidedVerdict(v.LossyTranscodeLikely) || IsDecidedVerdict(v.SpeechLikely)
@@ -32388,8 +32108,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// excluded on purpose: (double)((decimal)(-0.0)) == -0.0 compares TRUE under ==,
         /// so the decimal path would silently launder the sign bit of a negative zero —
         /// both zeros take the plain double writer instead (same bytes as today).</summary>
-        // T04 (store v3): the six-significant-figure store rendering (StoreCanonicalNumbers / CanonicalPrecision, 2026-10-12) is gone —
-        // the store holds every field at its declared precision, so the export writes the same bytes the scan writer does.
+        // The store holds every field at its declared precision, so the export writes the same bytes the scan writer does.
 
         static bool TryShortestDecimal(double v, out decimal m)
         {
@@ -32455,8 +32174,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>The per-file scan modes' (--analyze-file, --file-list, --folder) hand-off to the store sink. They have no iTunes
         /// XML, so the entry's trackId is the default 0 that nobody observed: it is declared unobserved here, at the one hand-off, so
-        /// the store keeps the XML id an iTunes-XML scan stored (keeper 099). Every other copy fact these modes read stays observed.</summary>
-        /// <summary>T18: a per-file mode's cache-hit rebuild, recorded into the store as copy facts (never as a measurement).</summary>
+        /// the store keeps the XML id an iTunes-XML scan stored. Every other copy fact these modes read stays observed.</summary>
+        /// <summary>A per-file mode's cache-hit rebuild, recorded into the store as copy facts (never as a measurement).</summary>
         internal static void RecordPerFileCacheHit(string key, TrackEntry entry, bool unchanged = false)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
@@ -32481,10 +32200,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             global::Truedat.Store.ScanSink.Record(key, entry, analysedPath);
         }
 
-        /// <summary>The ONE predicate for "the catalog writes the truedat block" — the writer and the store's verdict projection (T19) both ask
+        /// <summary>The ONE predicate for "the catalog writes the truedat block" — the writer and the store's verdict projection both ask
         /// it, so an absent block and an absent verdict row cannot disagree. Emit only when at least one axis reached a real yes/no, or a
         /// prov/content code is set: "unknown" without source signals and "n/a" carry nothing for consumers, but a content-silence-only track
-        /// decides no yes/no axis, so an axes-only predicate would suppress its own flag (2026-08-12 review).</summary>
+        /// decides no yes/no axis, so an axes-only predicate would suppress its own flag.</summary>
         internal static bool TruedatBlockWritten(TruedatVerdict verdict)
         {
             bool hiresDecided = verdict.HiresGenuine == "yes" || verdict.HiresGenuine == "no";
@@ -32572,7 +32291,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             WriteOpt(jw, "chordsStrength", f.ChordsStrength);
             WriteOpt(jw, "hpcpCrest", f.HpcpCrest);
             WriteOpt(jw, "hpcpEntropy", f.HpcpEntropy);
-            // 2026-07-22 tonal/rhythm wave — all omit-when-null.
+            // Tonal/rhythm fields — all omit-when-null.
             static void WriteKeyVote(Utf8JsonWriter w, string name, KeyVote? v)
             {
                 if (v == null) return;
@@ -32660,7 +32379,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             WriteArr("beatsLoudnessBandRatio", f.BeatsLoudnessBandRatio);
             if (!FieldPolicy.IsExcluded("bpmHistogram")) WriteArr("bpmHistogram", f.BpmHistogram);
             WriteArr("gfcc", f.Gfcc);
-            // Phase 2.5 — bottom-bit analysis; omit-when-null.
+            // Bottom-bit analysis; omit-when-null.
             if (f.BitUsage != null)
             {
                 jw.WritePropertyName("bitUsage");
@@ -32673,12 +32392,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     jw.WriteString("method", f.BitUsage.Method);
                 jw.WriteEndObject();
             }
-            // Phase 3 — HF energy ratio; omit-when-null.
+            // HF energy ratio; omit-when-null.
             if (f.HfEnergyRatio.HasValue)
                 WriteShortestNumber(jw, "hfEnergyRatio", Math.Round(f.HfEnergyRatio.Value, FieldPrecision.Dp("hfEnergyRatio")));
             if (!string.IsNullOrEmpty(f.HfEnergyMethod))
                 jw.WriteString("hfEnergyMethod", f.HfEnergyMethod);
-            // Phase 5 — HF spectral structure (FFT-derived); omit-when-null.
+            // HF spectral structure (FFT-derived); omit-when-null.
             if (f.HfSpectralStructure != null)
             {
                 jw.WritePropertyName("hfSpectralStructure");
@@ -32728,9 +32447,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (entry.FingerprintV1 != null)
                 WriteFingerprintV1(jw, entry.FingerprintV1);
 
-            // Phase 4 — TruedatVerdict, computed inline. Emit only when at least one
+            // TruedatVerdict, computed inline. Emit only when at least one
             // verdict produced a real yes/no decision. "unknown" without source signals
-            // (legacy 24-bit FLAC entries lacking Phase 2.5/3 fields, applicability gate
+            // (legacy 24-bit FLAC entries lacking bitUsage / HF fields, applicability gate
             // passes but no votes -> ResolveVerdict returns "unknown") and "n/a" both
             // suppress the block — neither carries usable information for consumers.
             var verdict = ComputeTruedatVerdict(path, entry);
@@ -32765,8 +32484,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <see cref="TrackEntry.CopyObserved"/> mask, so a copy fact the catalog does not carry is never written as its default.</summary>
         /// <summary>The largest catalog file this build can read: .NET Framework holds a byte array of at most this many bytes, and the
         /// reader holds the whole file in one. truedat never writes a file this large (it splits at CatalogMaxBytes, 1.9 GB), but a
-        /// catalog joined by something else can be. Until 2026-12-06 such a file failed with an overflow inside the reader, which the
-        /// loader's last catch turned into a WARNING and zero entries, so a scan went on as if the library had never been analyzed.</summary>
+        /// catalog joined by something else can be. It is refused by name: an overflow inside the reader would look like an empty
+        /// catalog, and a scan would go on as if the library had never been analyzed.</summary>
         internal const long CatalogReadMaxBytes = 0x7FFFFFC7;
 
         /// <summary>Stops the run, before anything is read or written, when <paramref name="path"/> is too large to read.</summary>
@@ -32832,7 +32551,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// </summary>
         internal static int LoadExistingMoods(string path, ConcurrentDictionary<string, TrackEntry> allTracks, bool recordCopyObserved = false, bool forDuplicateReport = false)
         {
-            // Single catalog present -> today's path (unchanged). INVARIANT: a catalog is EITHER a
+            // Single catalog present -> read it. INVARIANT: a catalog is EITHER a
             // single mbxmoods.json OR the numbered parts, so a present single file wins outright.
             if (File.Exists(path))
             {
@@ -32850,8 +32569,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 catch (JsonException ex)
                 {
                     // "Not JSON" and "the catalog is damaged" are different facts, and only the
-                    // second earns a full backup copy and a deletion instruction. Field report
-                    // 2026-10-29: the sidecar reached here and a healthy file was branded corrupt.
+                    // second earns a full backup copy and a deletion instruction.
                     var notCatalog = NotACatalogReason(path);
                     if (notCatalog != null)
                     {
@@ -32946,13 +32664,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>
         /// Reads a catalog file one entry at a time: each entry of <c>tracks</c> is parsed on its own and handed to
-        /// <paramref name="onTrack"/>, so the whole file is never held at once (2026-12-06: holding it took about 3 GB per catalog part
+        /// <paramref name="onTrack"/>, so the whole file is never held at once (holding it takes about 3 GB per catalog part
         /// at a million entries, beside the entries themselves). Every other root value is given in <paramref name="rootValues"/> by
         /// name, as its last occurrence: a number's text, or null for any other value, so a caller converts it exactly as a lookup
         /// in the document did (<see cref="RootCount"/>). Accepts what the document parse accepted (a UTF-8 BOM, comments, trailing
         /// commas) and throws a <see cref="JsonException"/> for a damaged or truncated file, as the parse did; a caller that must stay
         /// all-or-nothing stages the entries until this returns.
-        /// <para>A name given twice at the root counts as the last one, as a lookup in the document read it (GO review F1/F2): each
+        /// <para>A name given twice at the root counts as the last one, as a lookup in the document read it: each
         /// <c>tracks</c> starts over (<paramref name="onTracksStart"/> clears what the caller staged), an entry that could not be
         /// converted is held back and thrown only if its <c>tracks</c> is the one that stands, and the result is true when the last
         /// <c>tracks</c> is an object.</para>
@@ -33075,7 +32793,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     StreamCatalog(fs, (name, track) => MergeOneTrack(name, track, staged, recordCopyObserved, forDuplicateReport), numbers, onTracksStart: staged.Clear);
                     seen.Add(kv.Key);
                     // In the order the document read took them: a count that is not a whole 64-bit number fails the part here, its
-                    // entries unmerged, after it was counted as seen (GO review F2).
+                    // entries unmerged, after it was counted as seen.
                     if (RootCount(numbers, "trackCount") is long tc) summedTrackCount += tc;
                     if (!haveTotal && RootCount(numbers, "totalTrackCount") is long tt) { declaredTotal = tt; haveTotal = true; }
                     foreach (var e in staged) allTracks[e.Key] = e.Value;
@@ -33207,7 +32925,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 ChordsStrength = GetNullableDbl(track, "chordsStrength"),
                 HpcpCrest = GetNullableDbl(track, "hpcpCrest"),
                 HpcpEntropy = GetNullableDbl(track, "hpcpEntropy"),
-                // 2026-07-22 tonal/rhythm wave — nullable, absent on legacy entries.
+                // Tonal/rhythm fields — nullable, absent on legacy entries.
                 KeyVoteKrumhansl = ParseKeyVoteFromJson(track, "krumhansl"),
                 KeyVoteTemperley = ParseKeyVoteFromJson(track, "temperley"),
                 KeyVoteEdma = ParseKeyVoteFromJson(track, "edma"),
@@ -33268,7 +32986,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 HfEnergyMethod = GetStr(track, "hfEnergyMethod") is var hem && hem.Length > 0 ? hem : null,
                 HfSpectralStructure = ParseHfSpectralStructureFromJson(track),
                 // Read new smfm* keys; fall back to legacy sensme* for not-yet-migrated libraries.
-                // One key rule for all four, shared with the store's observed-copy mask (SelectSmfmKey, keeper 073 / TDA 057).
+                // One key rule for all four, shared with the store's observed-copy mask (SelectSmfmKey).
                 SmfmScores = SelectSmfmKey(track, "smfmScores", out var ssEl) && ssEl.ValueKind == JsonValueKind.Array
                     ? ssEl.EnumerateArray().Select(e => e.GetInt32()).ToArray()
                     : null,
@@ -33279,11 +32997,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>Which key an SMFM field is read from — ONE rule, used by the catalog reader above and by the store's observed-copy
-        /// mask (TrackEntryMapper.ObservedCopyMask), so the two can never disagree about what an entry carries (keeper 073: the
-        /// reader stopped at <c>"smfmScores": null</c> while the mask went on to a legacy <c>sensmeScores</c> array, and the import
-        /// wrote the reader's null over the stored scores). The modern <c>smfm*</c> key when present and not JSON null, else its
+        /// mask (TrackEntryMapper.ObservedCopyMask), so the two can never disagree about what an entry carries: a reader that stops at
+        /// <c>"smfmScores": null</c> while the mask goes on to a legacy <c>sensmeScores</c> array would make the import
+        /// write null over the stored scores. The modern <c>smfm*</c> key when present and not JSON null, else its
         /// legacy <c>sensme*</c> name under the same rule — the precedence <c>--migrate</c>'s <c>SmfmScoresFromJson</c> already uses.
-        /// An EMPTY string counts as no value, like null (keeper 078): the reader has always fallen through an empty modern
+        /// An EMPTY string counts as no value, like null: the reader has always fallen through an empty modern
         /// <c>smfmChannelName</c> to the legacy name, and the mask must not count an empty name as an observation that clears one.</summary>
         internal static bool SelectSmfmKey(JsonElement track, string modernKey, out JsonElement value)
         {
@@ -33307,7 +33025,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch { return null; }
         }
 
-        /// <summary>Phase 5 — read the nested hfSpectralStructure block back from
+        /// <summary>Read the nested hfSpectralStructure block back from
         /// mbxmoods.json. Returns null when absent (legacy entries) or malformed.
         /// Tolerant of missing fields within the block.</summary>
         static HfSpectralStructure? ParseHfSpectralStructureFromJson(JsonElement track)
@@ -33326,7 +33044,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             catch { return null; }
         }
 
-        /// <summary>Phase 2.5 — read the nested bitUsage block back from mbxmoods.json.
+        /// <summary>Read the nested bitUsage block back from mbxmoods.json.
         /// Returns null when the block is absent (legacy entries) or malformed. Tolerant
         /// of missing fields within the block — defaults are zero, never throws.</summary>
         static BitUsageSummary? ParseBitUsageFromJson(JsonElement track)
@@ -33376,13 +33094,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// Why a failed extractor run failed, from BOTH of its streams and from whether we
         /// managed to read them.
         ///
-        /// The old path consulted stderr alone, under a 5 s cap that substituted an empty string
-        /// on expiry — and an empty stderr renders as a bare "Exit code 1", indistinguishable
-        /// from a tool that died without a word. Both halves of that cost an operator a real
-        /// diagnosis on a 72k scan (field report, 2026-10-26): the extractor's stdout was drained
-        /// to keep the pipe from filling and then discarded unread, and every run in that series
-        /// shows the drain reaching its cap (5.0-5.3 s max over ~72,000 processes), which is the
-        /// thread pool delaying the read's completion, not the child being silent.
+        /// An empty stderr renders as a bare "Exit code 1", indistinguishable
+        /// from a tool that died without a word, so a read that did not finish must not become
+        /// an empty string, and stdout must not be discarded unread.
         ///
         /// So: stderr first, then stdout, and when neither could be read SAY that rather than
         /// reporting silence. A reason we never captured must never look like a reason there
@@ -33440,10 +33154,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         {
             if (!File.Exists(audioPath))
                 // Name the path, and say WHICH file: audioPath is the track on a direct read and a
-                // GUID-named staged copy when the caller staged one. The bare "File not found" was
-                // recorded against the track either way, so a staged copy that went missing under
-                // the scan read as a missing track — the operator sees it reported about a file
-                // that is sitting right there (field report, 2026-10-26).
+                // GUID-named staged copy when the caller staged one. A staged copy that goes missing under
+                // the scan must not read as a missing track.
                 return (null, displayName != null && !string.Equals(displayName, audioPath, StringComparison.OrdinalIgnoreCase)
                     ? $"Staged copy missing before analysis: {audioPath}"
                     : $"File not found: {audioPath}");
@@ -33452,10 +33164,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // Hi-res: convert to 44.1 kHz ONCE, with ffmpeg's soxr, and give the extractor that copy. The extractor
             // analyses at 44.1 kHz regardless and otherwise resamples the file five channel-times with
-            // libsamplerate's medium converter - measured 2x slower at 48 kHz, ~3x at 88.2/96, ~5x at 176.4/192
-            // (2026-10-18 spike, docs/spikes/2026-10-18-resample-once). Measured on 22 hi-res files: no key, scale,
-            // BPM or speech-verdict change; median drift <= 0.3% of the library's spread per field (operator: "if we
-            // can measure it as inconsequential the faster speed is a win"). The authenticity checks and the
+            // libsamplerate's medium converter - measured 2x slower at 48 kHz, ~3x at 88.2/96, ~5x at 176.4/192.
+            // Measured on hi-res files, the copy changes no key, scale, BPM or speech verdict, and the drift in the
+            // other fields is negligible. The authenticity checks and the
             // identity hash still read the ORIGINAL file, which is why this sits here and not in staging.
             string? resampled = null;
             _tsResampleSecs = 0;
@@ -33484,7 +33195,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         Console.Error.WriteLine($"  Downmixing to stereo (multi-channel detected)  [{shown}]");
                         var stereoSize = new FileInfo(stereoPath).Length;
                         result = AnalyzeWithEssentiaCore(essentiaExe, stereoPath, stereoSize, ct);
-                        if (result.Features != null) global::Truedat.Store.ScanSink.Rekey(stereoPath, audioPath);   // S2: the stash follows the source the scan records
+                        if (result.Features != null) global::Truedat.Store.ScanSink.Rekey(stereoPath, audioPath);   // the stash follows the source the scan records
                     }
                     finally
                     {
@@ -33519,7 +33230,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         Console.Error.WriteLine($"  Transcoding via ffmpeg (essentia could not read the source)  [{shown}]");
                         var wavSize = new FileInfo(wavPath).Length;
                         result = AnalyzeWithEssentiaCore(essentiaExe, wavPath, wavSize, ct);
-                        if (result.Features != null) global::Truedat.Store.ScanSink.Rekey(wavPath, audioPath);   // S2: the stash follows the source the scan records
+                        if (result.Features != null) global::Truedat.Store.ScanSink.Rekey(wavPath, audioPath);   // the stash follows the source the scan records
                     }
                     finally
                     {
@@ -33590,9 +33301,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>The wait every ffmpeg conversion uses: for as long as the process makes progress, with no wall-clock cap.
         /// A conversion's work is proportional to the length of the track, so any fixed cap is wrong for some track; the
-        /// one there used to be (300 s) fired on the longest tracks, after spending the 300 s. A process that has done
+        /// longest tracks would hit it, after spending the time. A process that has done
         /// nothing for the stall window is the thing worth stopping, and that is the extractor watchdog's rule too.</summary>
-        /// <summary>No track is given less time than the cap that used to apply to all of them.</summary>
+        /// <summary>The least time any track is given.</summary>
         internal const int ConversionFloorSec = 300;
 
         /// <summary>How long a conversion may run while still making progress: as long as the track itself lasts, and never
@@ -33646,9 +33357,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             => fellBack <= 0 ? null
              : $"  Resampled:  {fellBack} file(s) could not be converted; analyzed at the source rate (--audit logs each)";
 
-        /// <summary>Count of files whose conversion did not finish, so the extractor read the original instead. Each one used to
-        /// print its own WARNING mid-scan (operator 2026-11-22: "a bunch of WARNs … don't show those unless there is something to
-        /// do") — the track is analyzed either way, so the reason goes to the log and the run reports the COUNT.</summary>
+        /// <summary>Count of files whose conversion did not finish, so the extractor read the original instead. The track is analyzed
+        /// either way, so the reason goes to the log and the run reports the COUNT.</summary>
         static int _preResampleFellBackCount;
 
         /// <summary>Whether a conversion that did not finish counts as one that "could not be converted". A stop (Ctrl+C, the console
@@ -33709,8 +33419,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         }
 
         /// <summary>One ffmpeg pass: source -> 44.1 kHz, same channels, 32-bit float WAV in the stage dir (16-bit would
-        /// itself move the low-level features). soxr, not ffmpeg's default resampler: the default flipped a weak tempo
-        /// 3:2 in the spike and soxr did not. Null on any failure, and the caller analyses the original.</summary>
+        /// itself move the low-level features). soxr, not ffmpeg's default resampler: the default can flip a weak tempo
+        /// 3:2 where soxr does not. Null on any failure, and the caller analyses the original.</summary>
         static string? ResampleTo44k(string audioPath, int sourceRate, int channels, double durationSec, string shown, CancellationToken ct)
         {
             var ffmpeg = _ffmpegPath.Value;
@@ -33811,12 +33521,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Console.Error.WriteLine($"  DEBUG path: {pathMethod} -> {toolPath}");
 
             var tempJson = CreateExtractorOutputPath();
-            // S2 C4 (--edges): the profile asking the .5 build for the curated binary frames file, and that file's path — both
+            // With --edges: the profile asking the .5 build for the curated binary frames file, and that file's path — both
             // siblings of the temp JSON (same ASCII-only directory), both deleted in the finally; the startup sweep covers a
             // killed scan. A profile that cannot be written is a failed fold for this track, never a failed track.
             string? edgesProfile = null, edgesFrames = null, edgesPrepError = null;
-            // Extractor .6 drop 2: a build that honours the scan profile gets it on every analysis (EdgeProducer.ScanProfileKeys — only
-            // the statistics truedat reads; a .5 or the drop-1 .6 given those keys hits the extractor's profile-merge refusal, so the
+            // A build that honours the scan profile gets it on every analysis (EdgeProducer.ScanProfileKeys — only
+            // the statistics truedat reads; a .5 or an early .6 given those keys hits the extractor's profile-merge refusal, so the
             // capability is keyed on the exe's MD5, never the build name). A profile that cannot be written falls back to the full
             // 2-arg call — never a failed track; with edges on that is also a failed fold for this track, as before.
             bool scanProfile = ScanProfileCapable(essentiaExe);
@@ -33831,7 +33541,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 try { (edgesProfile, edgesFrames) = global::Truedat.Edges.EdgeProducer.PrepareFor(tempJson, edges: _stageOpts.Edges, scan: scanProfile, spoolMaxBytes: spoolCap, chroma: chroma); }
                 catch (Exception ex) { edgesPrepError = $"could not write the extractor profile beside the extractor output: {ex.Message}"; }
                 // Without the profile .7 spools up to its own 256 MiB default, past the cap just computed — the 2-arg fallback would lift
-                // the memory bound silently (review 2026-10-25 R4), so for a spooling build the track fails with the reason instead.
+                // the memory bound silently, so for a spooling build the track fails with the reason instead.
                 if (spools && edgesProfile == null)
                 {
                     try { if (File.Exists(tempJson)) File.Delete(tempJson); } catch { }
@@ -33941,13 +33651,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 catch { Interlocked.Increment(ref _nativeCpuUnavailable); _tsNativeCpuSecs = double.NaN; } // diagnostics must never fail a track; NaN keeps this track out of the per-rate split
 
-                // The process has exited, so BOTH pipes are at EOF. These reads once went through the
-                // thread pool and could only be waiting on it — at 32 workers that wait reached the old 5 s cap in
-                // every run of a measured series (output drain max 5.0-5.3 s over ~72,000
-                // processes). The cap then substituted an empty string, and an empty stderr renders
-                // as a bare "Exit code 1": a reason we never read, reported as a tool that said
-                // nothing. A failure waits properly for its own explanation; everything else keeps
-                // the short cap, because nothing but the diagnostics reads these streams.
+                // The process has exited, so BOTH pipes are at EOF. A text not read yet must not become an
+                // empty string: an empty stderr renders as a bare "Exit code 1", a reason we never read
+                // reported as a tool that said nothing. A failure waits properly for its own explanation;
+                // everything else keeps the short cap, because nothing but the diagnostics reads these streams.
                 timer.Stop();                      // the process's own life — the drain below is not the analysis
                 var exitCode = proc.ExitCode;
                 long drainStartedAt = Stopwatch.GetTimestamp();
@@ -33957,9 +33664,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var stdout = "";
                 if (wantWords)
                 {
-                    // Drained since launch so a chatty build cannot deadlock on a full pipe, and
-                    // then dropped unread — which threw away the explanation of any build that
-                    // writes it to stdout. On a failure it is evidence, so it is read.
+                    // Drained since launch so a chatty build cannot deadlock on a full pipe. A build may
+                    // write its explanation to stdout, so on a failure it is evidence and is read.
                     if (stdoutDrainTask.Wait(OutputDrainOnFailureMs)) stdout = stdoutDrainTask.Result ?? "";
                     else outputPending = true;
                 }
@@ -33999,7 +33705,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { _stageParse.RecordSince(parseStartedAt); }
                 if (features != null)
                 {
-                    // S2 C4: fold the frames file + the PCM pass on the path the extractor read (the staged copy: one network
+                    // Fold the frames file + the PCM pass on the path the extractor read (the staged copy: one network
                     // read stays one), stashed under that same path so Record ties it exactly as the main-JSON stash.
                     if (_stageOpts.Edges)
                     {
@@ -34009,7 +33715,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                             : global::Truedat.Edges.EdgeProducer.Produce(edgesFrames!, audioPath, features.AnalyzedLengthSec, _ffmpegPath.Value, _edgeSettings);
                         _stageEdges.RecordSince(edgesStartedAt);
                         if (edgesPrepError != null) edges.Head.Error = edges.Tail.Error = edgesPrepError;
-                        edges.Extractor = global::Truedat.Store.ScanSink.ExtractorBuild;   // the frames depend on the build (review M4)
+                        edges.Extractor = global::Truedat.Store.ScanSink.ExtractorBuild;   // the frames depend on the build
                         long edgeStashStartedAt = Stopwatch.GetTimestamp();
                         try { global::Truedat.Store.ScanSink.StashEdges(audioPath, edges); }
                         finally { _stageEdgeStash.RecordSince(edgeStashStartedAt); }
@@ -34051,8 +33757,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// peak semitone = 1.0, round to 4 dp. Cell 0 is the extractor's reference note (A, at
         /// the track's own estimated tuning) and the cells ascend by semitone. The extractor
         /// centers bin 3t on semitone t, so a semitone's bins are 3t-1, 3t, 3t+1 (wrapping):
-        /// grouping 3t..3t+2 put a quarter of every on-pitch note into the cell below, which
-        /// is what this did until 2026-11-13. Entries analyzed before then hold that older
+        /// grouping 3t..3t+2 would put a quarter of every on-pitch note into the cell below.
+        /// Entries from an older build hold that
         /// grouping until they are analyzed again. Returns null when the input is missing,
         /// not 36-long, or carries no chroma energy (all-zero) — absence must read as
         /// null, never a fake all-zero similarity vector. Consumed by MBXHub AutoQ's
@@ -34125,8 +33831,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (scale == "") scaleSource = "missing";
                 var loudness = NavDbl(root, "lowlevel.loudness_ebu128.integrated", double.NaN);
                 var loudnessSource = "ebu128";
-                // No measured level: the stand-in, never another measurement. This used to fall back to lowlevel.average_loudness, which
-                // the extractor squeezes into 0..1 — a number near 0.99 written where a level near -14 belongs. average_loudness has
+                // No measured level: the stand-in, never another measurement. lowlevel.average_loudness is no substitute:
+                // the extractor squeezes it into 0..1 — a number near 0.99 where a level near -14 belongs. average_loudness has
                 // its own field (averageLoudness). Every extractor build truedat knows supplies the EBU level, so this is the
                 // nothing-was-measured case only.
                 if (double.IsNaN(loudness)) { loudness = LoudnessWhenNotMeasured; loudnessSource = "not measured, stand-in"; }
@@ -34136,9 +33842,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var onsetRate = NavDbl(root, "rhythm.onset_rate");
                 var zeroCrossingRate = NavDbl(root, "lowlevel.zerocrossingrate.mean");
                 var spectralRms = NavDbl(root, "lowlevel.spectral_rms.mean");
-                // spectralFlatness is DERIVED from the per-band flatnesses read below — the music
-                // extractor emits NO global lowlevel.spectral_flatness_db, so the old direct read was
-                // 0 on every track since 2026-02-13. See DeriveSpectralFlatness at the mel block.
+                // spectralFlatness is DERIVED from the band flatness read below — the music
+                // extractor emits NO global lowlevel.spectral_flatness_db, so a direct read is
+                // always 0. See DeriveSpectralFlatness at the mel block.
                 var dissonance = NavDbl(root, "lowlevel.dissonance.mean");
                 var pitchSalience = NavDbl(root, "lowlevel.pitch_salience.mean");
                 var chordsChangesRate = NavDbl(root, "tonal.chords_changes_rate");
@@ -34167,7 +33873,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // Extended features — all nullable, propagate NaN/missing as null so legacy
                 // consumers don't see bogus zeros. Precision is picked per field: dB/LU values
                 // at 2 dp, Hz at 1 dp, tiny spectral energies at 6 dp, everything else at 4 dp.
-                // T03: the decimal places come from FieldPrecision, keyed by the FIELD the value lands in — there is deliberately no
+                // The decimal places come from FieldPrecision, keyed by the FIELD the value lands in — there is deliberately no
                 // int overload, so a precision literal cannot creep back into a call site. Rd is the non-nullable twin for the core set.
                 static double? Opt(double v, string field)
                 {
@@ -34190,9 +33896,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var spectralSkewness = OptN(root, "lowlevel.spectral_skewness.mean", "spectralSkewness");
                 var spectralSpread = OptN(root, "lowlevel.spectral_spread.mean", "spectralSpread");
                 var spectralStrongPeak = OptN(root, "lowlevel.spectral_strongpeak.mean", "spectralStrongPeak");
-                // spectral_decrease values are ~1e-9 and REAL/varying; the old 6-dp rounding
-                // annihilated them to 0 on every track (a precision bug, not a missing key). 12 dp
-                // preserves the e-9 signal.
+                // spectral_decrease values are ~1e-9 and REAL/varying; 6-dp rounding would
+                // annihilate them to 0 on every track. 12 dp preserves the e-9 signal.
                 var spectralDecrease = OptN(root, "lowlevel.spectral_decrease.mean", "spectralDecrease");
                 var spectralEnergy = OptN(root, "lowlevel.spectral_energy.mean", "spectralEnergy");
                 var spectralEnergyLow = OptN(root, "lowlevel.spectral_energyband_low.mean", "spectralEnergyLow");
@@ -34224,7 +33929,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var hpcpCrest = OptN(root, "tonal.hpcp_crest.mean", "hpcpCrest");
                 var hpcpEntropy = OptN(root, "tonal.hpcp_entropy.mean", "hpcpEntropy");
 
-                // 2026-07-22 wave — key votes (all three tonal profiles), bpm-histogram
+                // Key votes (all three tonal profiles), bpm-histogram
                 // peaks (half/double-time evidence), chord tonality, tuning, simple
                 // loudness. All optional; omitted when the extractor didn't emit them.
                 KeyVote? Vote(string profile)
@@ -34477,8 +34182,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>
         /// Extractor paths queried by NavDbl/OptN that NEVER resolved to a number this scan. A
-        /// mis-keyed/absent field read as a default looks exactly like this (as spectralFlatness did
-        /// for six months). Legitimately-optional keys a given extractor build omits also appear, so
+        /// mis-keyed/absent field read as a default looks exactly like this.
+        /// Legitimately-optional keys a given extractor build omits also appear, so
         /// it is a review list, not an assertion of a bug. Ordered, distinct.
         /// </summary>
         internal static IReadOnlyList<string> PhantomKeys()
@@ -34576,7 +34281,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Console.Error.WriteLine($"Error: --inspect file not found: {path}");
                 return MissingExit(path);
             }
-            using var scope = new JsonConsoleScope(json);   // with --json, what the helpers print (a catalog warning) goes to stderr (review 2026-12-11 N5)
+            using var scope = new JsonConsoleScope(json);   // with --json, what the helpers print (a catalog warning) goes to stderr
             var report = FileInspect.Read(path);
             InspectIdentity(report);
             InspectCatalog(report, catalog);
@@ -34664,7 +34369,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string? Encoder;       // normalized: e.g. "LAME3.100", "libFLAC 1.3.3", "Lavf58.76.100"
             public string? EncoderRaw;    // unparsed tag value when Encoder normalization couldn't classify
             // MP3 LAME tag — populated only when codec == "mp3" AND the file contains a valid
-            // Xing/Info+LAME header. Phase 2 plumbing for transcode detection.
+            // Xing/Info+LAME header. Used for transcode detection.
             public string? Mp3LameVersion;    // "LAME3.100" etc.; differs from Encoder which may say "Lavc..."
             public int Mp3LowpassHz;          // 0 when unknown; typical 16000–20500
             public string? Mp3VbrMethod;      // "CBR" / "ABR" / "VBR (method N)" / "CBR 2-pass" etc.
@@ -34693,12 +34398,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public Action<TagLib.File, FingerprintV1> Populate = (_, __) => { };
         }
 
-        /// <summary>Phase-1 identity fields backfilled from TagLib. Order is cosmetic
+        /// <summary>Identity fields backfilled from TagLib. Order is cosmetic
         /// (drives the CSV "backfilledFields" join order). To add a future identity
         /// field that's TagLib-readable, append a new spec here + add the field to
         /// FingerprintV1 + WriteFingerprintV1 + ParseFingerprintV1FromJson — same
         /// four-surfaces rule as any FingerprintV1 change.
-        /// Phase-2 MP3 LAME tag fields don't use TagLib (raw file bytes) so they
+        /// MP3 LAME tag fields don't use TagLib (raw file bytes) so they
         /// have their own populator path in ApplyMp3LameBackfill — kept off this
         /// list to preserve the "TagLib-only" semantics callers depend on.</summary>
         static readonly IdentityFieldSpec[] IdentityFields = new[]
@@ -34916,8 +34621,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>Canonical codec string from TagLibSharp MimeType. Falls back to 'other' + codecRaw.</summary>
         static (string Codec, string? CodecRaw) NormalizeCodec(TagLib.File file) => CodecFromMime(file.MimeType, file.Properties?.Description);
 
-        /// <summary>An entry an earlier build labeled 'other' whose recorded TagLib type this build names (.asf, AIFF and WavPack were
-        /// 'other' until 2026-12-06) takes the name a fresh read would give, from the type it already records: no file is read, so
+        /// <summary>An entry an earlier build labeled 'other' whose recorded TagLib type this build names (.asf, AIFF and WavPack)
+        /// takes the name a fresh read would give, from the type it already records: no file is read, so
         /// every verb that reads the catalog or the store and writes it back (a scan, --fixup) relabels it. codecRaw is kept: it is
         /// what the name was decided from, and the store would keep it anyway (an absent value never clears a stored one).</summary>
         internal static void RelabelCodec(FingerprintV1 fp)
@@ -35022,9 +34727,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public bool Unread;
             /// <summary>Why DurationMs is 0, when it is: what TagLib threw, or that it
             /// parsed the file and still reported no duration. The health gate fails a
-            /// track on DurationMs==0 alone, and until this field existed the ledger could
+            /// track on DurationMs==0 alone, and without this field the ledger could
             /// only say the word "tags" — a locked file and a header claiming length
-            /// unknown were indistinguishable. Null when a duration was read.</summary>
+            /// unknown would be indistinguishable. Null when a duration was read.</summary>
             public string? Detail;
         }
 
@@ -35069,9 +34774,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// a path that was never staged (local ASCII, or --no-stage). The sha read has carried
         /// its own ladder for that window; tags is the other in-process reader, and the only
         /// one whose empty result fails the health gate and costs the track its whole catalog
-        /// entry, so it carries the same one. The review row that prompted this read
-        /// `analysis incomplete: tags` — tags alone — while the fingerprint, a TagLib read of
-        /// the same path in the same fan-out, succeeded.
+        /// entry, so it carries the same one.
         ///
         /// Keyed on the LOCK, never on failure generally: a parse that SUCCEEDS and still
         /// reports no duration is deterministic, and a missing or access-denied file will
@@ -35153,13 +34856,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>
         /// Genre only, for the exclusion check on the per-file scan paths (--file-list,
         /// --folder, --analyze-file). Those paths check exclusions BEFORE any cache tier and
-        /// so have no parsed tags yet, which is why they passed a hard-coded null genre and
-        /// made every `genre` rule silently INERT there — including on the plugin-driven
-        /// autoscan path, which is where new files actually arrive. Header-only TagLib read,
-        /// and callers gate it on <see cref="ExclusionSet.HasGenreRules"/> so it costs nothing
-        /// unless the operator wrote a genre rule. Never throws: an unreadable file yields
-        /// null, which cannot match a genre rule — the same outcome as before, but now by
-        /// accident of the file rather than by construction.
+        /// so have no parsed tags yet; a null genre there would make every `genre` rule INERT,
+        /// including on the plugin-driven autoscan path, which is where new files actually arrive.
+        /// Header-only TagLib read, and callers gate it on <see cref="ExclusionSet.HasGenreRules"/>
+        /// so it costs nothing unless the operator wrote a genre rule. Never throws: an unreadable
+        /// file yields null, which cannot match a genre rule.
         /// </summary>
         static string? ReadGenreForExclusion(string path)
         {
@@ -35176,7 +34877,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// Tries Xiph ENCODER comment / vendor string (FLAC, Vorbis, Opus, Ogg),
         /// ID3v2 TSSE then TENC frames (MP3 / WAV / AIFF), and Apple ©too atom (MP4 / M4A).
         /// Returns (normalized, raw): normalized is the tag string trimmed; raw is reserved
-        /// for future Phase 2 work that parses LAME tags / classifies multi-source strings.
+        /// for a tag value that normalization cannot classify.
         /// Returns (null, null) when no encoder tag is present.</summary>
         static (string? Encoder, string? EncoderRaw) NormalizeEncoder(TagLib.File tfile)
         {
@@ -35243,7 +34944,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             // Trusted sources: "invariant" (tag-resilient region) and "flac-frames"
             // (frame-anchored FLAC region). "whole-file-start" is rejected — a tag
             // write moves those bytes. Sources must MATCH: an old-style FLAC head
-            // ("invariant", pre-2026-07 build) measured different bytes than a
+            // ("invariant", an older build) measured different bytes than a
             // frame-anchored one, so cross-source equality would be coincidence.
             var freshSrc = fresh.AudioHead64kMd5Source ?? "invariant";
             var storedSrc = stored.AudioHead64kMd5Source ?? "invariant";
@@ -35454,18 +35155,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <param name="readPath">The bytes to parse — the staged copy when one was made.</param>
         /// <param name="identityPath">The path that NAMES the track, i.e. its real location.
         /// Separate from <paramref name="readPath"/> on purpose and deliberately NOT optional:
-        /// one parameter served both for months, so every staged call site silently recorded
-        /// the temp copy's name as <c>pathTail</c> (1,367 entries in one live catalog). A
+        /// with one parameter for both, a staged call site would silently record
+        /// the temp copy's name as <c>pathTail</c>. A
         /// required parameter makes a caller state which path names the track, and makes
         /// getting it wrong a compile error instead of a wrong value in the catalog.</param>
         /// <summary>
         /// Retrying wrapper. The fan-out runs Essentia, the sha read, the tags read and this
         /// over the SAME file at once, so a holder arriving during that window is exactly when
         /// a transient sharing violation happens — and an empty fingerprint fails the scan
-        /// health gate, which costs the track its whole catalog entry. The sha read got a
-        /// ladder first; tags got one in a262e2d; this was the third reader in the same window
-        /// with no ladder at all, so the same lock that no longer costs a track its tags could
-        /// still cost it its fingerprint.
+        /// health gate, which costs the track its whole catalog entry. The sha and tags reads carry
+        /// the same ladder.
         ///
         /// Retries ONLY a sharing violation, and walks the exception chain to find it: TagLib
         /// opens the stream inside its own format constructors, so the win32 code arrives as an
@@ -35589,7 +35288,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     AudioIsInPackets = layout == OwnLayout.Ogg,
                 };
 
-                // Phase 2 — MP3 LAME tag extraction. Only attempted for codec=mp3; failure is silent.
+                // MP3 LAME tag extraction. Only attempted for codec=mp3; failure is silent.
                 if (codec == "mp3")
                     ApplyMp3LameTag(filePath, fp);
 
@@ -35603,7 +35302,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
-        /// <summary>Phase 2 — populate MP3 LAME-tag fields on an existing FingerprintV1.
+        /// <summary>Populate MP3 LAME-tag fields on an existing FingerprintV1.
         /// Called from ComputeFingerprintV1 (fresh extract) and from --verify --backfill
         /// (when the entry's codec=mp3 and LAME fields are missing). Safe to call on
         /// non-mp3 files (returns silently) and on mp3 files without a LAME tag (no-op).</summary>
@@ -35634,7 +35333,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         ///                  file including container metadata. Cross-machine stable
         ///                  only for byte-identical files; tag edits diverge the hash.
         /// MBXHub uses this signal to decide when an audioStreamSha256 is safe to
-        /// promote to primary identity (Layer 4 contract — see spec §3.2).
+        /// promote to primary identity.
         /// Mirrors the existing fingerprint.v1.audioHead64kMd5Source pattern.
         /// </summary>
         static (string? hash, string source) ComputeAudioStreamSha256FromFile(string filePath, long fileSize, out string? error)
@@ -35650,11 +35349,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// contention costs a real track permanently and reports it as
         /// `analysis incomplete: sha`, which reads like a corrupt file.
         ///
-        /// Observed on the replay fixtures: intermittent, and only on first-touch reads —
-        /// once the OS had the file cached it stopped, which is exactly the signature of
-        /// a timing window rather than a bad file.
-        ///
-        /// Gated on win32 32/33 ONLY, same as the staged-copy ladder (`ede1407`): a
+        /// Gated on win32 32/33 ONLY, same as the staged-copy ladder: a
         /// blanket retry would burn the ladder on access-denied for every genuinely
         /// unreadable file. This is the managed half of that generalisation; the
         /// subprocess readers need re-invoking a process rather than re-opening a handle
@@ -35735,7 +35430,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>Overload that also returns the LEGACY-region sha for FLAC files
         /// (TagLib invariant region, which includes the metadata blocks — the value
-        /// pre-2026-07 builds stored). Callers use it to recognize stored old-style
+        /// older builds stored). Callers use it to recognize stored old-style
         /// hashes without re-analysis during the flac-frames transition; null for
         /// non-FLAC or when the legacy region is unavailable.</summary>
         static (string? hash, string source) ComputeAudioStreamSha256FromFile(string filePath, long fileSize, out string? error, out string? legacySha)
@@ -35853,10 +35548,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>Overload that also returns the LEGACY-region sha for FLAC (see the
         /// ComputeAudioStreamSha256FromFile overload) — computed in the SAME read pass.
-        /// T2 (2026-07-30): <paramref name="wantMd5"/> — pass _fileMd5Enabled. The MD5
-        /// half used to be computed unconditionally and then discarded at every consumer
-        /// when --file-md5 is off; hashing ~10 MB per track for a field nothing stores
-        /// was pure waste.</summary>
+        /// <paramref name="wantMd5"/> — pass _fileMd5Enabled: without --file-md5
+        /// nothing stores the MD5, so it is not computed.</summary>
         internal static (string? fileMd5, string? audioSha, string shaSource) ComputeFileMd5AndAudioSha(string filePath, long fileSize, bool wantMd5, out string? error, out string? legacySha, out string? previousSha)
         {
             error = null;
@@ -35930,7 +35623,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>Core of the single-pass dual hash; separated from the TagLib
         /// bounds lookup so the self-test can drive arbitrary regions.
-        /// wantMd5=false skips the MD5 half (T2); with an invalid sha region too,
+        /// wantMd5=false skips the MD5 half; with an invalid sha region too,
         /// there is nothing to hash and the file is not read at all.</summary>
         static (string? fileMd5, string? audioSha) ComputeFileMd5AndAudioShaCore(string filePath, long fileSize, bool wantMd5, long invariantStart, long invariantEnd, out string? error)
         {
@@ -36036,8 +35729,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>Overload that hands back the exception itself, not just its text. The
         /// retry path classifies failures by win32 code via <see cref="IsSharingViolation"/>,
-        /// and `ex.Message` cannot carry a code — stringifying at the catch is precisely what
-        /// forced `ec41bf4` to duplicate that predicate as locale-bound message matching.</summary>
+        /// and `ex.Message` cannot carry a code; stringifying at the catch would force
+        /// locale-bound message matching.</summary>
         static string? ComputeAudioStreamSha256(string filePath, long invariantStart, long invariantEnd, out string? error, out Exception? failure)
         {
             error = null;
@@ -36052,8 +35745,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 // SHA256Cng (CNG / bcrypt) uses SHA-NI on modern CPUs. SHA256.Create() on
                 // .NET Framework resolves to SHA256Managed — no hardware accel, ~5-10x
-                // slower, which made mass tag-edit rescans CPU-bound (observed 2026-07-04:
-                // drive at 10%, CPU pegged). Same algorithm, same output.
+                // slower, which makes mass tag-edit rescans CPU-bound. Same algorithm, same output.
                 using var sha = new SHA256Cng();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 fs.Seek(invariantStart, SeekOrigin.Begin);
@@ -36148,7 +35840,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var codecRaw = GetStr(fp, "codecRaw");
                 var encoder = GetStr(fp, "encoder");
                 var encoderRaw = GetStr(fp, "encoderRaw");
-                // MP3 LAME tag (Phase 2) — nested object; tolerant of absence.
+                // MP3 LAME tag — nested object; tolerant of absence.
                 string? lameVersion = null, lameVbrMethod = null;
                 int lameLowpass = 0, lameDelay = 0, lamePadding = 0, lameMusicCrc = 0;
                 byte lameRev = 0, lameVbrCode = 0;
@@ -36223,7 +35915,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 jw.WriteString("encoder", fp.Encoder);
             if (!string.IsNullOrEmpty(fp.EncoderRaw))
                 jw.WriteString("encoderRaw", fp.EncoderRaw);
-            // Phase 2 — MP3 LAME tag block, only emitted when at least one field was extracted.
+            // MP3 LAME tag block, only emitted when at least one field was extracted.
             if (!string.IsNullOrEmpty(fp.Mp3LameVersion) || fp.Mp3LowpassHz > 0 || fp.Mp3VbrMethodCode > 0)
             {
                 jw.WritePropertyName("mp3LameTag");
@@ -36326,7 +36018,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return RebuildCacheEntryCore(source, t.TrackId, artist, title, album, genre, t.Location, newLastMod, refreshedFileMd5, refreshedFp, refreshedSha, refreshedShaSource);
         }
 
-        /// <summary>A cache hit on the same audio at ANOTHER path (review #5): the acoustic features are the other copy's, which is
+        /// <summary>A cache hit on the same audio at ANOTHER path: the acoustic features are the other copy's, which is
         /// the point of the reuse; everything that belongs to a copy - its text, its library number, its SMFM block, its MD5 and
         /// fingerprint - is this copy's own.</summary>
         internal static TrackEntry RebuildFromAnotherCopy(TrackEntry donor, ITunesTrack t, DateTime newLastMod,
@@ -36453,7 +36145,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     ChordsStrength = sf.ChordsStrength,
                     HpcpCrest = sf.HpcpCrest,
                     HpcpEntropy = sf.HpcpEntropy,
-                    // 2026-07-22 tonal/rhythm wave — preserve across cache hits
+                    // Tonal/rhythm fields — preserve across cache hits
                     KeyVoteKrumhansl = sf.KeyVoteKrumhansl,
                     KeyVoteTemperley = sf.KeyVoteTemperley,
                     KeyVoteEdma = sf.KeyVoteEdma,
@@ -36476,7 +36168,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     TempoAgreement = sf.TempoAgreement,
                     TempoHalf = sf.TempoHalf, TempoHalfStrength = sf.TempoHalfStrength,
                     TempoDouble = sf.TempoDouble, TempoDoubleStrength = sf.TempoDoubleStrength,
-                    Hpcp12 = sf.Hpcp12,                  // 2026-08-09 harmonic-texture — preserve across cache hits
+                    Hpcp12 = sf.Hpcp12,                  // harmonic texture — preserve across cache hits
                     DynamicComplexity = sf.DynamicComplexity,
                     Thpcp12 = sf.Thpcp12,
                     ChromaFold = sf.ChromaFold,          // the marker travels with the values it describes
@@ -36497,11 +36189,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     BeatsLoudnessBandRatio = sf.BeatsLoudnessBandRatio,
                     BpmHistogram = sf.BpmHistogram,
                     Gfcc = sf.Gfcc,
-                    BitUsage = sf.BitUsage,    // Phase 2.5 — preserve across cache hits
-                    HfEnergyRatio = sf.HfEnergyRatio,    // Phase 3 — preserve across cache hits
+                    BitUsage = sf.BitUsage,    // preserve across cache hits
+                    HfEnergyRatio = sf.HfEnergyRatio,    // preserve across cache hits
                     HfEnergyMethod = sf.HfEnergyMethod,
-                    HfSpectralStructure = sf.HfSpectralStructure,    // Phase 5 — preserve across cache hits
-                    // SMFM carried across cache hits (2026-08-04): a re-tag bumps the mtime so an
+                    HfSpectralStructure = sf.HfSpectralStructure,    // preserve across cache hits
+                    // SMFM carried across cache hits: a re-tag bumps the mtime so an
                     // added SMFM tag lands as a cache MISS and is read fresh; on a HIT the file is
                     // unchanged, so the stored SMFM is still current. Skips a per-file network
                     // header open. --refresh-smfm forces a re-read on hits to backfill.
