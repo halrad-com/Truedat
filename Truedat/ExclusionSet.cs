@@ -100,13 +100,12 @@ namespace Truedat
         /// hash: deterministic across processes and machines, which is what makes an id
         /// written into a ledger on one box meaningful on another.
         ///
-        /// 64 bits, not 32, because this stopped being a display key. MBXHub will PERSIST a
+        /// 64 bits, not 32, because this is not only a display key. MBXHub can PERSIST a
         /// ruleId — an undo pin is a stored reference to a rule — and the failure mode of a
         /// collision is undoing the WRONG rule, in the one artefact in this system that
-        /// cannot be regenerated. At 32 bits that sat around 1e-4 for a large rule set:
+        /// cannot be regenerated. At 32 bits that sits around 1e-4 for a large rule set:
         /// small, but the wrong kind of small for an irreversible action on operator
-        /// judgement. Widened while nothing had persisted one yet; the id is derived, so the
-        /// change cost a rebuild and would have cost a migration a feature later.
+        /// judgement.
         /// </summary>
         internal static string ShortId(string identity)
         {
@@ -175,7 +174,7 @@ namespace Truedat
         /// written with either slash on either machine behaves identically.</summary>
         internal static string NormalizePath(string s) => s.Replace('/', '\\').ToUpperInvariant();
 
-        /// <summary>Layer two rule sets into one (2026-07-30, exclude-playlist overlay).
+        /// <summary>Layer two rule sets into one (exclude-playlist overlay).
         /// Order preserved (a's rules then b's); include-wins semantics are evaluated
         /// over the whole combined list by IsExcluded, so an `include` rule in the
         /// exclusion FILE still overrides an `exclude` from the playlist overlay.</summary>
@@ -370,10 +369,8 @@ namespace Truedat
         /// <summary>
         /// True when an <c>include</c> rule matched. Distinct from !IsExcluded, which is
         /// also true for a track no rule mentions at all — only a deliberate include
-        /// overrides an exclude rule (include always wins, see IsExcluded). The former
-        /// "overrides the legacy podcast heuristics" framing is gone with the heuristics
-        /// themselves (Phase 3/4, 2026-07-25) — the sole production caller is now
-        /// PreviewPlanner.cs (feeding CurrentDecision), not FilterExclusions (deleted).
+        /// overrides an exclude rule (include always wins, see IsExcluded). The sole
+        /// production caller is PreviewPlanner.cs (feeding CurrentDecision).
         /// Does not touch MatchCount: this is a second look at rules IsExcluded already counted.
         /// </summary>
         public bool IsIncluded(string path, string? genre)

@@ -4,8 +4,8 @@ using System.Text.Json;
 
 namespace Truedat
 {
-    /// <summary>The one folder catalog downloads are kept in, shared by every tool that downloads or reads them (operator
-    /// 2026-12-07: "the place of the download should be common"). The folder is named in one small note,
+    /// <summary>The one folder catalog downloads are kept in, shared by every tool that downloads or reads them.
+    /// The folder is named in one small note,
     /// <c>%LOCALAPPDATA%\halrad\catalogs.json</c> = <c>{ "catalogFolder": "..." }</c>, written by the tool that downloads
     /// and read by the rest. truedat only reads it: it downloads nothing. A missing or unreadable note names no folder,
     /// and truedat looks where it always has.</summary>

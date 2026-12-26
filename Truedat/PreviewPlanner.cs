@@ -31,9 +31,9 @@ namespace Truedat
         public Func<TrackEntry, string?>? SpeechVerdict;
         /// <summary>Decides whether a catalog entry counts as already analyzed — i.e. a cache
         /// hit the scan would NOT re-run. Inject the scan's own HasCurrentFeatures so preview,
-        /// the pre-flight and the scan share one classifier and cannot disagree (I1). Null falls
+        /// the pre-flight and the scan share one classifier and cannot disagree. Null falls
         /// back to "has any features", which under-reports a --refresh-features wave — so the
-        /// real caller always injects it, and only self-tests that predate the wave rely on the
+        /// real caller always injects it, and only some self-tests rely on the
         /// default.</summary>
         public Func<TrackEntry?, bool>? IsAnalyzed;
         /// <summary>What to call the ETA's model when <see cref="MeasuredRtf"/> is usable.
@@ -48,7 +48,7 @@ namespace Truedat
     /// Builds the scan work plan. Pure computation over the parsed library, the existing
     /// catalog and the exclusion rules — THIS CLASS never analyzes audio and never writes
     /// anything (the mode as a whole does write: PreviewWriter emits preview.json and the
-    /// review page — see the --preview block in Program.Main, I-6). The one exception to the
+    /// review page — see the --preview block in Program.Main). The one exception to the
     /// no-IO rule here is a bounded header sniff over review CANDIDATES only
     /// (hundreds of files, not the whole library), which is what lets the evidence column
     /// say "marker:PCST"; the count of files sniffed is reported rather than hidden.
@@ -61,7 +61,7 @@ namespace Truedat
     /// The new-work accounting (newTracks / newBytes / the ETA) counts only tracks a scan
     /// would actually hand to Essentia — so every filter a scan applies has to be applied
     /// here first, which is why the exclusion determination sits ABOVE the catalog-state
-    /// block rather than after it. A speech label is no longer a filter (see the
+    /// block rather than after it. A speech label is not a filter (see the
     /// "speech-labelled" review reason below) — it is evidence only, so it never removes
     /// a track from new-work accounting.
     /// </summary>
@@ -137,12 +137,11 @@ namespace Truedat
                 // those counts must be taken over the SAME population the scan takes them
                 // over. The scan's chain is FilterRemoteUrls -> FilterExclusions -> video ->
                 // non-audio, i.e. everything except remote URLs reaches the rule check.
-                // Evaluating it after the structural `continue`s undercounted every rule that
-                // matched a structurally-skipped track — and on a METADATA-MIRROR box, where
-                // the audio lives on another machine and FileExists is false for everything,
-                // it meant the missing-file `continue` fired first for every track and EVERY
-                // rule reported "0 matched (stale rule?)" while working perfectly. A signal
-                // built to expose dead rules was condemning live ones.
+                // Evaluated after the structural `continue`s, every rule that matches a
+                // structurally-skipped track would be undercounted — and on a METADATA-MIRROR box,
+                // where the audio lives on another machine and FileExists is false for everything,
+                // the missing-file `continue` would fire first for every track and EVERY
+                // rule would report "0 matched (stale rule?)" while working perfectly.
                 string exclReason;
                 bool excluded = input.Exclusions.IsExcluded(loc, t.Genre, out exclReason);
                 bool included = !excluded && input.Exclusions.IsIncluded(loc, t.Genre);
@@ -164,7 +163,7 @@ namespace Truedat
                 // per-rule hit counts see the same population the scan's chain sees. They are
                 // still known BEFORE the catalog-state block below, which is what the new-work
                 // accounting needs: a rule-excluded track never reaches Essentia and never gets
-                // an mbxmoods.json entry (spec §10a Layering), so counting it as new work would
+                // an mbxmoods.json entry, so counting it as new work would
                 // report the saving on one line while leaving it in the cost on another.)
 
                 // `included` mirrors what an include rule does inside IsExcluded itself
@@ -270,13 +269,12 @@ namespace Truedat
         }
 
         /// <summary>
-        /// Per-rule hit counts, plus the moved-or-deleted determination for `file` rules (I-2).
+        /// Per-rule hit counts, plus the moved-or-deleted determination for `file` rules.
         ///
         /// Why this exists at all: MatchCount == 0 is the documented stale-rule signal, and the
         /// documented response to it is to delete the rule. On a `file` rule whose target MOVED
         /// that advice is wrong and destructive — deleting the rule re-admits the file the
-        /// operator rejected. Spec §4.2 requires such a rule be "reported as moved or deleted and
-        /// re-resolvable against the catalog's sha index", so the state is reported and the
+        /// operator rejected. So such a rule is reported as moved or deleted and the
         /// current path(s) of the content are OFFERED. Matching is untouched: a `file` rule is
         /// still exact normalized path equality, so nothing starts excluding a path the operator
         /// never named.

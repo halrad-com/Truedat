@@ -53,8 +53,7 @@ namespace Truedat
         }
 
         /// <summary>Folders a run makes for itself are named with this prefix and hold <see cref="OwnerFile"/> open for the run's
-        /// life (the hub-side EV6.2 review: a check of "is another truedat running" made once could not protect a run that started
-        /// after it).</summary>
+        /// life (a check of "is another truedat running" made once cannot protect a run that starts after it).</summary>
         internal const string RunPrefix = "run-", OwnerFile = ".owner";
 
         internal static RunFolder Begin(string root, Func<bool> otherTruedatRunning, bool privateRun = false)

@@ -5,7 +5,7 @@ namespace Truedat
 {
     /// <summary>
     /// Hand-rolled radix-2 Cooley-Tukey FFT for real-input spectral analysis.
-    /// Used by ComputeHfAnalysis (Phase 5) to distinguish genuine broadband
+    /// Used by ComputeHfAnalysis to distinguish genuine broadband
     /// hi-res content from ffmpeg-upsampled fake hi-res whose energy is
     /// concentrated in narrow mirror spikes.
     ///
@@ -109,7 +109,7 @@ namespace Truedat
         }
     }
 
-    /// <summary>Phase 5 — FFT-derived spectral-structure metrics for the
+    /// <summary>FFT-derived spectral-structure metrics for the
     /// high-frequency band (≥ 22050 Hz). Three discriminators:
     ///
     /// - <see cref="Flatness"/>: Wiener entropy of HF bins. High = broadband

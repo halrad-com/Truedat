@@ -3,25 +3,22 @@ using System.Collections.Generic;
 
 namespace Truedat
 {
-    /// <summary>The one place a numeric field's precision is declared (store v3 sprint, T03 / finding F7). The extractor parser
-    /// and the catalog writer read their decimal places from here (T03), so a field is rounded the same way wherever it is
-    /// rendered and a schema-walk self-test can refuse a numeric column nobody declared. Since T04 the store mapper derives its
-    /// column types and scales from here too (scaled INTEGER at StoreDp, int32 vectors, the sparse histogram); the former
-    /// six-significant-figure store rule (CanonicalPrecision, 2026-10-12) is gone.
-    /// Before T03 the ~90 decimal-place literals lived at the call sites (<c>Opt</c>/<c>OptN</c>, the core initializer, the
-    /// vector folds, the writer) and nothing asserted they agreed.</summary>
+    /// <summary>The one place a numeric field's precision is declared. The extractor parser
+    /// and the catalog writer read their decimal places from here, so a field is rounded the same way wherever it is
+    /// rendered and a schema-walk self-test can refuse a numeric column nobody declared. The store mapper derives its
+    /// column types and scales from here too (scaled INTEGER at StoreDp, int32 vectors, the sparse histogram).</summary>
     internal static class FieldPrecision
     {
-        // SparseFixedVec (T04a): a mostly-zero fixed-dp vector stored self-describing — u16 length, u16 count, then (u16 index, int32 scaled
-        // value) per non-zero — reconstructing the full vector exactly; bpmHistogram is ~94 % zeros (1,992 B/track as f64 -> ~100 B).
+        // SparseFixedVec: a mostly-zero fixed-dp vector stored self-describing — u16 length, u16 count, then (u16 index, int32 scaled
+        // value) per non-zero — reconstructing the full vector exactly; bpmHistogram is mostly zeros, so it shrinks many times over.
         internal enum Shape { Int, Fixed, FixedVec, IntVec, SparseFixedVec }
 
         internal readonly struct Spec
         {
             /// <summary>Dp = the decimal places the catalog WRITER renders (the hub's bytes). StoreDp = the places the STORE holds
-            /// (≥ Dp; T04). They differ only for the two writer-side fields a scan sets from an unrounded source: analysisDuration
-            /// (raw elapsed seconds) and smfmBpm (a tag's float32). v2 stores hold those at up to six significant figures, and the
-            /// operator's rule is that no retained value is lost, so the typed column keeps six places and the writer still rounds
+            /// (≥ Dp). They differ only for the two writer-side fields a scan sets from an unrounded source: analysisDuration
+            /// (raw elapsed seconds) and smfmBpm (a tag's float32). v2 stores hold those at up to six significant figures, and
+            /// no retained value may be lost, so the typed column keeps six places and the writer still rounds
             /// to its own. Every parser field is rounded at Dp on parse, so Dp == StoreDp there.</summary>
             public readonly Shape Shape; public readonly int Dp; public readonly int StoreDp;
             public Spec(Shape shape, int dp, int? storeDp = null) { Shape = shape; Dp = dp; StoreDp = storeDp ?? dp; }
@@ -31,9 +28,8 @@ namespace Truedat
         static readonly Dictionary<string, Spec> Table = Build();
 
         // Keys are the store column names (TrackEntryMapper) = the catalog's JSON keys with nested blocks flattened by '_'.
-        // Values are the decimal places the parser (and, for writer-side fields, the catalog writer) applied before T03, measured
-        // 2026-10-15 — the catalog bytes do not change by moving them here. T04 revisits the TYPES (scaled integers, f32
-        // vectors); this registry is the single declaration those types will be derived from.
+        // Values are the decimal places the parser (and, for writer-side fields, the catalog writer) applies. This registry is
+        // the single declaration the store's types (scaled integers, vectors) are derived from.
         static Dictionary<string, Spec> Build()
         {
             var t = new Dictionary<string, Spec>(StringComparer.Ordinal);
@@ -67,26 +63,26 @@ namespace Truedat
                  "beatsIntervalMean", "beatsIntervalStdev", "beatsIntervalMin", "beatsIntervalMax",
                  "dissonanceStdev", "pitchSalienceStdev", "hpcpEntropyStdev",
                  "bitUsage_bottomBitActivity", "hfSpectralStructure_flatness", "hfSpectralStructure_imagingSymmetry");
-            // 6 dp: values that sit in the hundredths or thousandths. beatsLoudness (near 0.03) was kept at 2 and chordsNumberRate
-            // (near 0.002) and zeroCrossingRateStdev (near 0.01) at 4 until store schema v6 — one or two digits survived.
+            // 6 dp: values that sit in the hundredths or thousandths: beatsLoudness (near 0.03), chordsNumberRate (near 0.002),
+            // zeroCrossingRateStdev (near 0.01). Stores before schema v6 hold these three at 2 or 4 places, one or two digits.
             // spectralFlatness is Essentia's Bark-band flatness (DeriveSpectralFlatness, rounded at 4 — the same 4 dp as barkFlatness, so the
-            // store copies one scaled integer into the other exactly); its initializer literal was 6, a no-op on a 4-dp value, so 4 is declared.
+            // store copies one scaled integer into the other exactly).
             F(4, "spectralFlatness");
             F(6, "zeroCrossingRate", "spectralRms", "beatsLoudness", "chordsNumberRate", "zeroCrossingRateStdev");
             // 9 dp: energies and the HF energy share. An energy has no fixed size — a band with little sound in it reads in the
-            // millionths — so these keep nine places (they kept six until store schema v6, which left such a band one digit or none).
+            // millionths — so these keep nine places (stores before schema v6 hold six, which leaves such a band one digit or none).
             F(9, "spectralEnergy", "spectralEnergyLow", "spectralEnergyMidLow", "spectralEnergyMidHigh", "spectralEnergyHigh",
                  "spectralEnergyStdev", "hfEnergyRatio");
-            // 12 dp: spectralDecrease lives at ~1e-9 — 6 dp rounded every track to 0 (CLAUDE.md, 8c06ec2).
+            // 12 dp: spectralDecrease lives at ~1e-9 — 6 dp would round every track to 0.
             F(12, "spectralDecrease");
             VF(4, "mfcc", "chordsHistogram", "hpcp12", "thpcp12", "mfccStdev",
                   "spectralContrastCoeffs", "spectralContrastValleys", "beatsLoudnessBandRatio", "gfcc");
-            t.Add("bpmHistogram", new Spec(Shape.SparseFixedVec, 4));   // T04a: ~94 % zeros — sparse in the store, the same 4 dp everywhere else
+            t.Add("bpmHistogram", new Spec(Shape.SparseFixedVec, 4));   // mostly zeros — sparse in the store, the same 4 dp everywhere else
             VI("smfmScores");
             return t;
         }
 
-        /// <summary>10^dp as a long, for the store's scaled-integer representation of a Fixed / FixedVec / SparseFixedVec field (T04);
+        /// <summary>10^dp as a long, for the store's scaled-integer representation of a Fixed / FixedVec / SparseFixedVec field;
         /// 1 for Int / IntVec. A value v is stored as round(v × Scale) and read back as stored / Scale — the same double
         /// Math.Round(v, dp) produced, because .NET's Math.Round(double, digits) is itself round(v × 10^dp) / 10^dp.</summary>
         internal static long Scale(string name)

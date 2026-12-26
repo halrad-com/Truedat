@@ -11,9 +11,7 @@ namespace Truedat
     /// <summary>
     /// One record per file the catalog does NOT hold analyzed features for, and why.
     ///
-    /// Replaces <c>mbxmoods-errors.csv</c>, <c>mbxmoods-skipped.csv</c> and
-    /// <c>mbxmoods-errors.log</c> — three artefacts describing one question ("why isn't
-    /// this track in my catalog") that could disagree with each other, and did.
+    /// The one place that answers "why isn't this track in my catalog".
     ///
     /// Two independent axes, because they answer different questions:
     ///   DISPOSITION — why it is not in the catalog (a rule, a filter, a failure)
@@ -126,8 +124,7 @@ namespace Truedat
         /// Deliberately NARROW. Only evidence that is definitive rather than inferred
         /// qualifies: the extractor refusing the content outright, a file too small to hold
         /// audio, or a failure the operator has already re-driven past the point of value.
-        /// Everything else stays in Review, because guessing here reproduces the
-        /// heuristics-decide failure the exclusion arc removed.
+        /// Everything else stays in Review, because a guess must not decide for the operator.
         ///
         /// Notably NOT a trigger: speech. speechLikely is untuned and demonstrably fires on
         /// sparse instrumental, live and ambient music; auto-skipping on it would silently
@@ -187,8 +184,8 @@ namespace Truedat
         ///
         /// A policy, structural or exclusion record does not. Those are decided by a rule, the
         /// rule is cheap, and it is evaluated for every unrecorded file anyway — so it is
-        /// evaluated again for a recorded one. When a record of that kind stopped the attempt, the
-        /// scan never reached the rule: a file once recorded as too short stayed skipped after
+        /// evaluated again for a recorded one. If a record of that kind stopped the attempt, the
+        /// scan would never reach the rule: a file once recorded as too short would stay skipped after
         /// <c>--enableshortfiles</c>, and the summary's own advice to pass that flag could not work.
         ///
         /// <c>--retry-errors</c> re-attempts a failure still in <see cref="ReviewState.Review"/>, and an
@@ -214,19 +211,16 @@ namespace Truedat
         /// <para>A structural or policy skip — video, stream URL, non-audio, DSD, short file — and
         /// an exclusion match earn nothing. Their rule is cheap and is evaluated for every
         /// unrecorded file every run, so recording them changes no behavior; they are listed in
-        /// <c>mbxmoods-skipped.csv</c> already; and they arrive in the hundreds, so they swamped the
-        /// one surface meant to show what needs a person (operator 2026-11-30: "i cant see how
-        /// anything related works and think its clutter" — on a real instance all but three records
-        /// were these). A list where the signal is 2% of the rows is not a list anyone reads.</para>
+        /// <c>mbxmoods-skipped.csv</c> already; and they arrive in the hundreds, so they would swamp
+        /// the one surface meant to show what needs a person.</para>
         /// </summary>
         internal static bool Earns(ReviewRecord r)
             => r != null && (StopsAttempt(r, retryErrors: false) || StopsAttempt(r, retryErrors: true));
 
         /// <summary>Is this component's own message worth a line of its own, next to the record's
         /// reason? Not when it says the same thing: a failure whose reason IS the component's message
-        /// printed it twice under every path in <c>--list-review</c>, which is the same clutter the
-        /// list itself was carrying, one level down. The component name alone is not news — the
-        /// reason already names what failed.</summary>
+        /// would print it twice under every path in <c>--list-review</c>. The component name alone is
+        /// not news — the reason already names what failed.</summary>
         internal static bool ComponentWorthPrinting(string? reason, ReviewComponent c)
         {
             if (c == null || string.IsNullOrEmpty(c.Message)) return false;
@@ -272,9 +266,8 @@ namespace Truedat
         /// <summary>
         /// Add or update. The operator's <see cref="ReviewRecord.State"/> and the original
         /// <see cref="ReviewRecord.FirstSeenUtc"/> SURVIVE — a scan may observe, it may not
-        /// overwrite a human decision or rewrite history. This is the direct fix for the
-        /// old ledger, which was destroyed wholesale by the very command the advisor
-        /// recommended, so the failure history never survived a retry.
+        /// overwrite a human decision or rewrite history, so the failure history
+        /// survives a retry.
         /// </summary>
         internal ReviewRecord Upsert(ReviewRecord incoming, DateTime nowUtc, bool isRetry)
         {
@@ -437,7 +430,7 @@ namespace Truedat
         }
 
         /// <summary>A new ledger holding only the records the operator marked ignore, each the same record — what
-        /// <c>--clear</c> carries across ("i dont want to resetup how its working now"). This ledger is not changed.</summary>
+        /// <c>--clear</c> carries across. This ledger is not changed.</summary>
         internal ReviewLedger IgnoreOnly()
         {
             var kept = new ReviewLedger();
@@ -450,9 +443,8 @@ namespace Truedat
         /// <summary>
         /// Retire every record whose path the library no longer lists. Returns how many.
         ///
-        /// A record used to leave only when its file was analyzed, so a file removed from the
-        /// library — never walked again, never analyzed — kept its record for good, and no verb
-        /// could clear it. The operator's <see cref="ReviewState.Ignore"/> is kept: membership
+        /// A file removed from the library is never walked again and never analyzed, so nothing
+        /// else would clear its record. The operator's <see cref="ReviewState.Ignore"/> is kept: membership
         /// comes from whichever library file the run was handed, and a decision a person made is
         /// not discarded on that evidence alone (<see cref="RetireGone"/> retires it once the file
         /// itself is gone).

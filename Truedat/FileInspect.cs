@@ -215,7 +215,7 @@ namespace Truedat
 
         /// <summary>ID3v2.3 separates several values with "/", so the tag library splits every text frame on it and a slash inside
         /// ONE name comes back as two: AC/DC as "AC" and "DC", and a genre written "Punk / Hardcore / Goth" as pieces that keep
-        /// their spaces (measured on a real library, restfulbee 2026-12-14: 176 artists and 26,815 genres). Nothing can tell a
+        /// their spaces. Nothing can tell a
         /// slash in a name from the separator, and a name is the common case, so a 2.3 text frame is read as the one string the
         /// file holds: the pieces joined by "/" again, which is exactly the bytes that were parsed. 2.4 separates values with NUL
         /// and is left alone - there several values are real.</summary>
@@ -490,8 +490,8 @@ namespace Truedat
         }
 
         /// <summary>A WAV's INFO list, read by the ids the file holds. The tag library offers a RIFF INFO tag only through its common
-        /// fields, and those returned no artist and no album for files that plainly hold IART and IPRD (measured 2026-12-14 on a
-        /// file written here, and on a real library's WAV files, restfulbee). So this walks the RIFF chunks and reports every id in
+        /// fields, and those return no artist and no album for files that plainly hold IART and IPRD.
+        /// So this walks the RIFF chunks and reports every id in
         /// the LIST/INFO chunk, as every other container is read: each id as written, mapped afterwards by its spelling.
         /// Fails closed - no items - on anything it does not understand, since a tag reader must never throw on a shaped file.</summary>
         static void ReadRiffInfo(Report r, string path)
@@ -693,11 +693,11 @@ namespace Truedat
 
         // ---------------------------------------------------------------- JSON
 
-        /// <summary>--inspect --json: the whole report as one JSON document, for a page to render (Glass Onion's drill-down, operator
-        /// 2026-12-11: "we need to show all of the tags in the file, even if musicbee does not have them"). Every value whole, never cut;
+        /// <summary>--inspect --json: the whole report as one JSON document, for a page to render: every tag in the file,
+        /// whether or not a player shows it. Every value whole, never cut;
         /// a frame holding several strings has each in <c>values</c>; a picture has the size read from its data and the size its block
         /// declares (null when the format has no such field). Lists keep the order found, so a name given twice appears twice.
-        /// The shape is declared by <c>kind</c> and <c>formatVersion</c>; a reader parses it defensively (not yet a contract).</summary>
+        /// The shape is declared by <c>kind</c> and <c>formatVersion</c>; a reader parses it defensively (it is not a contract).</summary>
         internal static string ToJson(Report r)
         {
             using var ms = new MemoryStream();

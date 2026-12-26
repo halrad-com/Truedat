@@ -10,7 +10,7 @@ namespace Truedat
     /// <summary>What a scan is doing, for a caller that cannot see its console (`--progress &lt;path&gt;`). A small JSON
     /// document rewritten every few seconds from the scan's own counters — written to a temp name beside it and renamed,
     /// so a reader never sees half a file — and left behind on exit in a final state. The hub starts truedat in a window
-    /// of its own and can read neither the console nor the keyboard (restfulbee 2026-12-12), and the store is not a
+    /// of its own and can read neither the console nor the keyboard, and the store is not a
     /// progress feed: a reader polling it per second is a reader holding the scan's own file.
     /// The document names the build, which is also how a caller tells a truedat that knows these flags from one that
     /// does not — an older build refuses an unknown option, so a caller must learn the answer before it passes them
@@ -29,8 +29,8 @@ namespace Truedat
             internal double? EtaSeconds;
         }
 
-        /// <summary>The state a scan's file is left in: what the run came to, the saving included (review 2026-12-12,
-        /// TD-PROGRESS-1). <paramref name="saveFailed"/> comes first: a stop that could not save did not end well.</summary>
+        /// <summary>The state a scan's file is left in: what the run came to, the saving included.
+        /// <paramref name="saveFailed"/> comes first: a stop that could not save did not end well.</summary>
         internal static State Ending(bool stopped, bool sourceLost, int failedTracks, bool saveFailed)
             => saveFailed ? State.Failed : stopped ? State.Stopped : sourceLost || failedTracks > 0 ? State.Failed : State.Finished;
 

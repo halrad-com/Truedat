@@ -153,7 +153,7 @@ namespace Truedat
                 yield return new KeyValuePair<T, bool>(item, longLane);
         }
     }
-    /// <summary>Review #17: the same audio is analyzed once per run, in every scan mode. The first worker to reach an audio hash that
+    /// <summary>The same audio is analyzed once per run, in every scan mode. The first worker to reach an audio hash that
     /// is not in the catalog claims it and analyzes it; a worker that reaches the same hash meanwhile waits for that analysis and
     /// reuses it, and one that reaches it later reuses the published result. A claimant that ends without a usable result releases
     /// the hash, and the next one to ask analyzes it itself - a failure is never inherited.</summary>

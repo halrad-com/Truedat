@@ -5,7 +5,7 @@ namespace Truedat
     /// <summary>
     /// The work plan `--preview` produces: what a scan would do, what it would
     /// skip and why, and which tracks a human should look at before it runs. Plain data —
-    /// PreviewPlanner fills it, PreviewWriter serialises it, and (Phase 2b) the review page
+    /// PreviewPlanner fills it, PreviewWriter serialises it, and the review page
     /// renders it. Deliberately free of behaviour so both sides can be tested against a
     /// hand-built instance.
     /// </summary>
@@ -84,8 +84,8 @@ namespace Truedat
     /// <see cref="Candidates"/> names where the content is now when the rule recorded an
     /// audioStreamSha256 and the catalog still holds it.
     ///
-    /// This is REPORTING, not matching. Spec §4.2 says a moved `file` rule is "reported as moved
-    /// or deleted and is re-resolvable against the catalog's sha index" — an offer to the
+    /// This is REPORTING, not matching. A moved `file` rule is reported as moved
+    /// or deleted, with the paths the catalog's sha index gives for it — an offer to the
     /// operator, not a silent re-match. Nothing here makes a rule start excluding a path the
     /// operator did not name; that would widen a rule's reach behind their back, and because
     /// audioStreamSha256 is exactly what --duplicates groups on, one sha routinely maps to
@@ -98,8 +98,8 @@ namespace Truedat
         public const string StateLive = "live";
         /// <summary>`file` rule whose path is absent from disk but STILL PRESENT in the catalog:
         /// the audio has not moved, this machine just cannot see it. The metadata-mirror case
-        /// (audio on another box) — reporting those as moved-or-deleted would recreate exactly
-        /// the "every rule looks stale on a mirror" failure C-1 removed.</summary>
+        /// (audio on another box) — reporting those as moved-or-deleted would make
+        /// every rule look stale on a mirror.</summary>
         public const string StateUnreachable = "path-unreachable";
         /// <summary>`file` rule whose path is absent from disk AND from the catalog.</summary>
         public const string StateMoved = "moved-or-deleted";

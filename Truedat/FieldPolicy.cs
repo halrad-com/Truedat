@@ -21,7 +21,7 @@ namespace Truedat
     internal static class FieldPolicy
     {
         // Built-in default when no schema file is found: the committed mbxmoods-schema.json itself, embedded at build, so the
-        // fallback cannot drift from the file (X1 — a hand-kept copy carried bpmHistogram only and let trackId back out).
+        // fallback cannot drift from the file.
         static readonly string[] DefaultExcluded = new List<string>(ParseExcluded(EmbeddedSchemaJson())).ToArray();
 
         static HashSet<string>? _excluded;

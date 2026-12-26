@@ -9,11 +9,8 @@ namespace Truedat
     /// <c>1.0.0.0-myfeature-2f99d72</c>.
     /// </para>
     /// <para>
-    /// The stamp is the COMMIT, not a build clock. It used to be a build epoch,
-    /// which answered the wrong question and answered it unreliably — the dist
-    /// binary once reported the same epoch across two builds containing
-    /// different code, so the only trustworthy way to identify what an exe
-    /// held was counting self-test assertions. A commit cannot go stale.
+    /// The stamp is the COMMIT, not a build clock. A clock does not say what
+    /// source an exe holds; a commit does, and it cannot go stale.
     /// </para>
     /// <para>
     /// <c>+dirty</c> means the working tree had uncommitted tracked changes at

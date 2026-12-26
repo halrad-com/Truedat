@@ -2,15 +2,13 @@ using System;
 
 namespace Truedat
 {
-    /// <summary>What a run says when it fails. Until 2026-12-15 nearly everything ended with exit 1 and the cause
-    /// only in a paragraph inside the run record: the operator watched four runs end "exited with code 1" and had to
-    /// ask each time what it meant ("1 is dumb", "i dont want to do this 1 at a time"). So every kind of failure has
-    /// its own code, its own id under one prefix, and one plain sentence — the same sentence on the first line of
-    /// stderr and in the record, where a hub reads it.</summary>
+    /// <summary>What a run says when it fails. Every kind of failure has its own code, its own id under one prefix, and
+    /// one plain sentence — the same sentence on the first line of stderr and in the record, where a hub reads it — so
+    /// nobody has to ask what a bare exit 1 meant.</summary>
     internal static class Failure
     {
         /// <summary>One prefix for every failure id, so a reader admits the family once instead of being told about
-        /// each kind as it is added (restfulbee, 2026-12-15).</summary>
+        /// each kind as it is added.</summary>
         internal const string Family = "failure:";
 
         /// <summary>The exit code of a refusal.</summary>

@@ -6,14 +6,13 @@ using System.Threading;
 namespace Truedat
 {
     /// <summary>What one checkpoint attempt achieved. Durable only when BOTH halves succeeded — the catalog save and the store
-    /// flush (keeper 131 / TDA 119: <c>FlushStoreSink</c> logs a store failure and returns, so a save callback returning proves
+    /// flush (<c>FlushStoreSink</c> logs a store failure and returns, so a save callback returning proves
     /// nothing about the store).</summary>
     internal sealed class CheckpointOutcome
     {
         internal static readonly CheckpointOutcome Durable = new CheckpointOutcome(null, null, null);
         /// <summary>Null when durable; otherwise where it failed: <c>catalog</c>, <c>store</c> (contract: only after the SAME attempt's catalog half
-        /// succeeded — keeper 136) or <c>checkpoint</c> (an exception from
-        /// outside both halves).</summary>
+        /// succeeded) or <c>checkpoint</c> (an exception from outside both halves).</summary>
         internal readonly string? Stage;
         internal readonly Exception? Error;
         internal readonly string? Detail;
@@ -22,11 +21,11 @@ namespace Truedat
         internal static CheckpointOutcome Failed(string stage, Exception? error, string? detail = null) => new CheckpointOutcome(stage, error, detail);
     }
 
-    /// <summary>Cause classification for a failed checkpoint (operator: one retry, and a retry is not a root-cause fix — the actual
-    /// cause is identified and logged). Retryable = a NAMED class where waiting for the next checkpoint can change the outcome:
+    /// <summary>Cause classification for a failed checkpoint. There is one retry, and a retry is not a root-cause fix, so the actual
+    /// cause is identified and logged. Retryable = a NAMED class where waiting for the next checkpoint can change the outcome:
     /// SQLite BUSY (5) / LOCKED (6) — another connection holds the store — SQLite READONLY (8) — another PROCESS held the store file
-    /// open without write sharing (a zip, a copy, a backup) so SQLite's Windows layer opened it read-only; the operator's NAS run of
-    /// 2026-10-22 lost its last 505 analyses to WinRAR this way — and a Windows sharing (32) or lock (33) violation — another process
+    /// open without write sharing (a zip, a copy, a backup) so SQLite's Windows layer opened it read-only
+    /// — and a Windows sharing (32) or lock (33) violation — another process
     /// holds the file. Everything else (disk full, access denied, SQLite FULL / IOERR / CORRUPT, an unknown exception) is
     /// not retried: repeating it cannot change it.</summary>
     internal static class CheckpointCause
@@ -55,7 +54,7 @@ namespace Truedat
             return null;
         }
 
-        /// <summary>Disk full (TDA 120 — the commonest real cause, and the action is the operator's, not a retry): Windows
+        /// <summary>Disk full (the commonest real cause, and the action is the operator's, not a retry): Windows
         /// ERROR_DISK_FULL 112 / ERROR_HANDLE_DISK_FULL 39, SQLITE_FULL 13.</summary>
         internal static bool IsDiskFull(Exception? ex)
         {
@@ -98,14 +97,14 @@ namespace Truedat
     }
 
     /// <summary>
-    /// The existing rescan rule (operator: "we already have this rule 5 minutes max of rescan time"): a scan saves its catalog — and the
+    /// The save rule: a scan saves its catalog — and the
     /// store rides the same checkpoint — at most once per period (<c>Program.SavePeriodSecs</c>, 300 s), and only from the
     /// analysis-completion path, so the "something new was analysed since the last save" condition is implicit and a pure cache-hit
     /// stretch never rewrites anything. This is the CONFIGURED period, not a proven recovery bound: what a crash costs is every analysis
     /// completed since the last DURABLE checkpoint (up to the period + the save's own duration + the gap to the next completion, since
-    /// the save fires on a completion and skips while one is in flight) PLUS every analysis in flight — measured on the real route
-    /// (keeper 131 / TDA 119), not asserted here. One implementation for every scan path: MoodsMode had it inline; <c>--file-list</c> /
-    /// <c>--folder</c> had none and could lose a whole run (T18 defect 1, TDA 112). TryEnter + skip, not lock (T1, 2026-07-30): a worker
+    /// the save fires on a completion and skips while one is in flight) PLUS every analysis in flight.
+    /// One implementation for every scan path: the library scan, <c>--file-list</c> and
+    /// <c>--folder</c>. TryEnter + skip, not lock: a worker
     /// that finishes while a save is in flight goes back to analysis. The period is measured save-end to save-start.
     /// A failed checkpoint is classified (<see cref="CheckpointCause"/>) and logged with its stage and cause; a retryable cause gets ONE
     /// retry (the first completion at least <see cref="DefaultRetryDelaySecs"/> after the failure, no sleep loop); anything else, or a second consecutive failure, is PERSISTENT: no
@@ -125,7 +124,7 @@ namespace Truedat
         int _saves, _attempts, _consecutiveFailures, _sinceDurable, _sinceCatalogHalf;
         volatile CheckpointOutcome? _persistent;
 
-        /// <summary>The minimum wait before the ONE retry (TDA 123): the next completion can come milliseconds after a failure — before a
+        /// <summary>The minimum wait before the ONE retry: the next completion can come milliseconds after a failure — before a
         /// holder (an indexer, a reader, another connection) can let go — so the retry is the first completion at least this long after
         /// the failure. Still at a completion; never a sleep loop.</summary>
         internal const double DefaultRetryDelaySecs = 30;
@@ -146,28 +145,27 @@ namespace Truedat
         internal int Attempts => Volatile.Read(ref _attempts);
         /// <summary>Completed analyses since the last durable checkpoint (what a crash now would cost, beside the in-flight ones).</summary>
         internal int SinceDurable => Volatile.Read(ref _sinceDurable);
-        /// <summary>Completed analyses since the CATALOG half last succeeded (keeper 136): a checkpoint whose catalog save succeeded and whose
+        /// <summary>Completed analyses since the CATALOG half last succeeded: a checkpoint whose catalog save succeeded and whose
         /// store flush failed is not durable, but the catalog does hold those analyses. Never more than <see cref="SinceDurable"/>.</summary>
         internal int SinceCatalogHalf => Volatile.Read(ref _sinceCatalogHalf);
         /// <summary>Non-null once checkpoints have stopped on a persistent failure: the failure that stopped them.</summary>
         internal CheckpointOutcome? PersistentFailure => _persistent;
 
-        /// <summary>Operator 2026-10-23: "a pause and exit, even a terminate, still writes what it has — never lose more than 5 minutes".
-        /// The scan is stopping (second Ctrl+C, console window closed, logoff, shutdown): save the completed analyses NOW. The period
+        /// <summary>The scan is stopping (second Ctrl+C, console window closed, logoff, shutdown): save the completed analyses NOW. The period
         /// does not apply; a checkpoint already running is waited for, not skipped (its analyses are then saved, and nothing is written
         /// twice); nothing completed since the last durable save means nothing to write; a stage that failed persistently is not tried
         /// again. Returns the outcome, or null when nothing was attempted.</summary>
         internal CheckpointOutcome? SaveNow(Func<CheckpointOutcome> save, bool force = false) => SaveNow(save, force, out _);
 
         /// <param name="pending">The completed analyses THIS attempt was asked to save, read under the lock — so a stop's report is what
-        /// its own save covered, not a count another checkpoint wrote after the lock was released (review 2026-10-24 #8).</param>
+        /// its own save covered, not a count another checkpoint wrote after the lock was released.</param>
         internal CheckpointOutcome? SaveNow(Func<CheckpointOutcome> save, bool force, out int pending)
         {
             pending = 0;
             if (_persistent != null) return null;
             lock (_lock)
             {
-                // codex rescan R6: the analysis counter cannot see cache-only work (tag refreshes, moved files), so a stop FORCES the
+                // The analysis counter cannot see cache-only work (tag refreshes, moved files), so a stop FORCES the
                 // checkpoint; the period's own "nothing new" rule is for the periodic path. A persistent failure still blocks it.
                 if (_persistent != null || (!force && Volatile.Read(ref _sinceDurable) == 0)) return null;
                 var outcome = Attempt(save);
@@ -178,7 +176,7 @@ namespace Truedat
 
         /// <summary>The completed analyses the LAST attempt was asked to save, whichever caller made it. A stop reads its OWN count from
         /// <see cref="SaveNow(Func{CheckpointOutcome}, bool, out int)"/>, under the lock — never this, which a periodic checkpoint can
-        /// overwrite once the lock is released (review 2026-10-24 #8).</summary>
+        /// overwrite once the lock is released.</summary>
         internal int LastAttemptPending => Volatile.Read(ref _lastAttemptPending);
         int _lastAttemptPending;
 
@@ -221,7 +219,7 @@ namespace Truedat
                     return outcome;
                 }
                 // The callers run the catalog half first and return a "store" outcome only after it succeeded, so a store-stage failure
-                // means the catalog DOES hold this checkpoint's analyses (keeper 136).
+                // means the catalog DOES hold this checkpoint's analyses.
                 if (outcome.Stage == "store") Interlocked.Add(ref _sinceCatalogHalf, -pendingCatalog);
                 _consecutiveFailures++;
                 bool retry = _consecutiveFailures == 1 && CheckpointCause.IsRetryable(outcome.Error);

@@ -14,7 +14,7 @@ namespace Truedat.Edges
         public int Slices;
     }
 
-    /// <summary>S2 C4 — the truedat-side PCM pass over one edge: one ffmpeg pipe (mono f32le at 44.1 kHz, same machinery as
+    /// <summary>The truedat-side PCM pass over one edge: one ffmpeg pipe (mono f32le at 44.1 kHz, same machinery as
     /// bitUsage / HF), 100 ms slices, three scalars; the slice series is never stored. Null without ffmpeg (never the spectral
     /// pool approximation), null when the window is under 1 s or the decode fails. Reads whatever path it is given — the caller
     /// hands it the staged copy so a network source is read once.</summary>
@@ -67,9 +67,9 @@ namespace Truedat.Edges
 
         /// <summary>One ffmpeg pipe over [startSec, startSec + lengthSec): mono f32le at 44.1 kHz, folded slice by slice; the
         /// decoded audio never touches disk. Null without ffmpeg, on a decode failure, or when under 1 s decodes.</summary>
-        /// <summary>How long the pipe may go without reaching EOF before ffmpeg is killed and the window reported null. The read
-        /// used to run to EOF with the 60 s WaitForExit after it, so an ffmpeg that stalled with stdout open (a NAS read that
-        /// never returns) blocked the worker, the scan's end and a graceful Ctrl+C for good (codex review 2026-10-20 #9).
+        /// <summary>How long the pipe may go without reaching EOF before ffmpeg is killed and the window reported null. An ffmpeg
+        /// that stalls with stdout open (a network read that never returns) would otherwise block the worker, the scan's end
+        /// and a graceful Ctrl+C for good.
         /// Static, not const, so the self-test can shorten it.</summary>
         internal static int StallTimeoutMs = 60_000;
 
@@ -78,9 +78,9 @@ namespace Truedat.Edges
         /// did not measure the window it was asked for.</summary>
         internal const double MinWindowCoverage = 0.8;
 
-        /// <summary>codex 2026-10-23 F7: a failed decode is not a measurement however many samples came out before it failed — accepted,
-        /// the truncated prefix's end became the track's "tail" and plausible silence/transition values went to the store for the wrong
-        /// ending. Likewise a decode that delivered materially less than the window. Either leaves the EBU answer standing (null).</summary>
+        /// <summary>A failed decode is not a measurement however many samples came out before it failed: accepted,
+        /// the truncated prefix's end would become the track's "tail" and plausible silence/transition values would go to the store for
+        /// the wrong ending. Likewise a decode that delivered materially less than the window. Either leaves the EBU answer standing (null).</summary>
         internal static bool Covers(int exitCode, int samples, double lengthSec)
             => exitCode == 0 && samples >= (long)(lengthSec * SampleRate * MinWindowCoverage);
 

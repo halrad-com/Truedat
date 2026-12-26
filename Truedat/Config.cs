@@ -48,10 +48,8 @@ namespace Truedat
             /// <summary>
             /// What this key does when nothing sets it, as the operator would see it.
             ///
-            /// The listing enumerated every settable key without ever saying what its default
-            /// WAS, so "no settings in force - every flag uses its built-in default" named a
-            /// state it then declined to show. A settings screen that cannot answer "what is
-            /// it now, and is that the default" is a list of spellings.
+            /// The listing shows it, so a reader can tell what a key is now and whether that is
+            /// the default; without it the listing is only a list of spellings.
             ///
             /// Text, not a typed value, because two of these are not constants: `parallel` is
             /// derived from the core count at runtime and `stage-dir` from %TEMP%. Rendering
@@ -70,7 +68,7 @@ namespace Truedat
             new Setting { Key = "no-quick-cache",  Kind = Kind.Bool, Default = "false", Help = "skip the head-64k cache check" },
             new Setting { Key = "no-bitusage",     Kind = Kind.Bool, Default = "false", Help = "skip the bitUsage signal" },
             new Setting { Key = "no-hf-analysis",  Kind = Kind.Bool, Default = "false", Help = "skip the HF signals" },
-            // SMFM is parked dark (operator 2026-10-14): off unless `smfm` or --smfm turns it on. `no-smfm` stays as the
+            // SMFM is off unless `smfm` or --smfm turns it on. `no-smfm` stays as the
             // override that beats `smfm`, and so an existing config carrying it still loads.
             new Setting { Key = "smfm",            Kind = Kind.Bool, Default = "false", Help = "read Sony SMFM tags" },
             new Setting { Key = "no-smfm",         Kind = Kind.Bool, Default = "false", Help = "never read SMFM tags (beats smfm)" },
@@ -83,10 +81,10 @@ namespace Truedat
             new Setting { Key = "audit",           Kind = Kind.Bool, Default = "false", Help = "per-track diagnostics to stderr" },
             new Setting { Key = "parallel",        Kind = Kind.Int,  Min = 1, Max = 1024,    Default = "cores-2", Help = "worker count" },
             new Setting { Key = "cpu-limit",       Kind = Kind.Int,  Min = 1, Max = 100,     Default = "none", Help = "CPU % cap for subprocesses" },
-            // Operator 2026-12-11: "i need size per run metrics. and probably cap number of runs as a setting". Every full pass adds a run per
-            // track per producer and nothing removed them. 0 = keep all, the default, so nothing is removed until a number is set.
-            // Operator 2026-12-13: "im less concerned with count as i am with size"; "200MB was my default gut". The log grows
-            // only when files are analysed again, so a library rescanned six times carries six lines a file where one is current.
+            // log-max-mb: the log grows only when files are analyzed, so a library analyzed again and again carries old lines
+            // beside the current one for each file.
+            // keep-runs: every full pass adds a run per track per producer. 0 = keep all, the default, so nothing is removed
+            // until a number is set.
             new Setting { Key = "log-max-mb",      Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "200", Help = "the store's log may use this many MB (0 = no cap)" },
             new Setting { Key = "keep-runs",       Kind = Kind.Int,  Min = 0, Max = 1000000, Default = "0", Help = "scan runs kept per track in the store (0 = all)" },
             new Setting { Key = "keep-backups",    Kind = Kind.Int,  Min = 0, Max = 10000,   Default = "1", Help = "backups of the catalog and of the store kept (0 = all)" },
@@ -96,19 +94,16 @@ namespace Truedat
             // A directory, not a target: it says WHERE store files live (<dir>\<library-id>\truedat.db),
             // never WHICH store a run uses — that is still derived from the catalog the run is pointed at.
             new Setting { Key = "store-dir",       Kind = Kind.Text, Default = "beside catalog", Help = "where store files go" },
-            // A directory, not a target (WorkFolder, operator 2026-11-21): where truedat's WORKING files go — error and skip lists, scan
-            // summaries, logs, backups, archives. The hub's files and the operator's rules stay beside the catalog whatever this says.
-            // Standing policies, not targets (operator, 2026-10-12: "both of those should be config keys that can be set as
-            // the default per instance"): WHICH store is still derived from the catalog the run is pointed at; these only say
+            // Standing policies, not targets: WHICH store is still derived from the catalog the run is pointed at; these only say
             // that every scan on this instance also writes it, and folds edges. --no-store / --no-edges override for one run.
             new Setting { Key = "store",           Kind = Kind.Bool, Default = "false", Help = "write the store every scan" },
             new Setting { Key = "edges",           Kind = Kind.Bool, Default = "true", Help = "fold edge rows into the store" },
-            // store-v3 T05 (operator, 2026-10-15: "opt in for the arrays. just keep the minimal mvp by default"): with edges on, also keep the
+            // With edges on, also keep the
             // edge arrays (series, beats, sub-window summaries, MFCC/spectral vectors) in the store. Off = the default row (scalars + HPCP).
             // Sticky per track: a track that already holds arrays keeps them whatever this says; --edge-arrays-drop is the only discard.
             new Setting { Key = "edge-arrays",     Kind = Kind.Bool, Default = "false", Help = "also keep the edge arrays" },
-            // What a store keeps beyond the analysis is asked for (operator 2026-12-10: "the default is just get the mood data. the other
-            // things are options"). Off stops the capture; what a store already holds stays. --no-chromaprint / --no-tag-capture override for one run.
+            // What a store keeps beyond the analysis is opt-in. Off stops the capture; what a store already holds stays.
+            // --no-chromaprint / --no-tag-capture override for one run.
             new Setting { Key = "chromaprint",     Kind = Kind.Bool, Default = "false", Help = "keep the Chromaprint fingerprint in the store" },
             new Setting { Key = "tag-capture",     Kind = Kind.Bool, Default = "false", Help = "keep what the files' tags declare in the store" },
             // The one entry that is not purely a knob: it makes a scan run --fixup afterwards
@@ -116,17 +111,15 @@ namespace Truedat
             // is on disk" is a standing policy, not a per-invocation decision — and it removes
             // nothing a hand-run --fixup would not, with the same guards and the same refusals.
             new Setting { Key = "fixup-after-scan",Kind = Kind.Bool, Default = "false", Help = "run --fixup after a full scan" },
-            // Operator 2026-10-23: the end-of-scan summary is what gets saved and compared; saving it by hand was a copy, a notepad
-            // and a file name every run. Beside the catalog as mbxmoods-scan-<start date>-<n>.txt (Program.ScanSummaryFileName).
-            // Every one is kept: a few KB, and the record that a scan happened (operator 2026-12-13: "i like those as a marker.
-            // like a tag. cheap"). They were rotated by keep-backups until then, which at its default left exactly one.
+            // The end-of-scan summary, saved beside the catalog as mbxmoods-scan-<start date>-<n>.txt (Program.ScanSummaryFileName).
+            // Every one is kept: a few KB, and the record that a scan happened. keep-backups does not rotate them.
             new Setting { Key = "scan-summary",    Kind = Kind.Bool, Default = "true", Help = "save the scan summary to a file beside the catalog (every one is kept)" },
-            // Operator 2026-10-25: "there should be a size split setting" ... "lets use the current split 1.9". The catalog (scan writer and store
-            // publication alike) rolls into numbered parts past this size. Max stays under the load ceiling (Program.CatalogLoadMaxBytes).
-            // Operator 2026-10-25: a store-only install. With a store in force, false writes the store only — no catalog, sidecar or
-            // edges file (files already there are kept once in a .retired zip and removed). Default true: today's behaviour.
+            // split-mb: the catalog (scan writer and store publication alike) rolls into numbered parts past this size. Max stays
+            // under the load ceiling (Program.CatalogLoadMaxBytes).
+            // publish: a store-only install. With a store in force, false writes the store only — no catalog, sidecar or
+            // edges file (files already there are kept once in a .retired zip and removed). Default true.
             new Setting { Key = "publish",         Kind = Kind.Bool, Default = "true", Help = "write catalog files beside the store" },
-            // Operator 2026-12-06: .txt lyrics parked; adding an extension later should not need a build.
+            // A list, so adding an extension does not need a build.
             new Setting { Key = "lyrics-files",    Kind = Kind.Text, Default = "lrc", Help = "extensions of a lyrics file beside a track (e.g. lrc,txt)" },
             new Setting { Key = "split-mb",        Kind = Kind.Int,  Min = 16, Max = 1900, Default = "1900", Help = "catalog part size (MB)" },
         };

@@ -7,7 +7,7 @@ using System.Text;
 namespace Truedat
 {
     /// <summary>What an error nothing handled leaves behind. The runtime prints such an error on the console and ends the
-    /// process, and that text scrolls away or closes with the window (operator, 2026-12-08: "its kind of lost at the console"),
+    /// process, and that text scrolls away or closes with the window,
     /// while <c>store-result.json</c> keeps only its message. This writes the whole of it — time, build, command line, the
     /// error with its stack — as one block in <c>truedat.log</c> beside the catalog, added to what the file holds.</summary>
     internal static class CrashReport

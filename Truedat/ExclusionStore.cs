@@ -284,9 +284,9 @@ namespace Truedat
             // tmp + atomic replace, the same discipline every other file truedat owns uses
             // (SaveResults, RunMigrate, RunMergeMoods). This file is the ONE artefact in the
             // system that is pure operator judgement and cannot be regenerated from anything
-            // else, and it was the only one still going out through a plain WriteAllText — a
-            // kill or a full disk mid-write left it truncated, and the next scan then refuses
-            // to run (correct fail-safe) with the operator's rules gone.
+            // else. A plain WriteAllText would leave it truncated by a kill or a full disk
+            // mid-write, and the next scan would then refuse to run (correct fail-safe) with
+            // the operator's rules gone.
             var tmpPath = TempWritePath(path);
             try
             {

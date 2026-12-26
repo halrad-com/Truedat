@@ -16,11 +16,11 @@ namespace Truedat
     /// These are the verbs for "measure all of it again": not a flag on the cache, a clean start, with the old state kept
     /// in one file.
     ///
-    /// <c>--clear</c> (operator 2026-11-21: "clear keeps what you have but clears the truedat db") keeps the operator's own
-    /// files — the exclusion rules, <c>apply-result.json</c>, the duplicate verdicts — and carries the review list's ignore
-    /// decisions into a fresh list ("give me a clean slate but i dont want to resetup how its working now"). <c>--reset</c>
-    /// ("reset is a full reset") takes all of that too, and the config file (operator 2026-11-22: "im not seeing a reset reset the
-    /// truedat config"). Both keep the field registry, snapshots and every earlier clear or reset archive.
+    /// <c>--clear</c> clears truedat's own data and keeps the setup: the operator's own
+    /// files — the exclusion rules, <c>apply-result.json</c>, the duplicate verdicts — stay, and the review list's ignore
+    /// decisions are carried into a fresh list. <c>--reset</c>
+    /// is a full reset: it takes all of that too, and the config file.
+    /// Both keep the field registry, snapshots and every earlier clear or reset archive.
     ///
     /// What makes them safe to offer: nothing is removed until the archive has been written and read back; a file another
     /// program holds stops the run before the archive is written; and the scan entry refuses to begin unless it can also
@@ -112,7 +112,7 @@ namespace Truedat
             bool Is(string other) => string.Equals(name, other, StringComparison.OrdinalIgnoreCase);
             if (Starts("mbxmoods-snapshot-") || Starts(ArchivePrefix) || Starts(ClearArchivePrefix)) return true;
             if (Is("mbxmoods-schema.json") || IsRulesLock(name)) return true;
-            // --clear keeps the config and the log (operator 2026-11-22: "clear should leave the log but reset is reset").
+            // --clear keeps the config and the log; --reset takes both.
             return verb == Verb.Clear && (IsOperatorFile(name) || Is(TruedatConfig.FileName) || Is(LogFileName));
         }
 
@@ -199,7 +199,7 @@ namespace Truedat
                         Add(f, name);
                 }
 
-            // The exclusion playlist in the library's Playlists folder (review #10): the scan finds it there as well as beside the library
+            // The exclusion playlist in the library's Playlists folder: the scan finds it there as well as beside the library
             // (PlaylistReader), so a reset that left it would rebuild with the rules it was asked to remove. Every name the scan would
             // try, not only the first: with that one gone the next would take its place. Under its relative name, so a restore puts it
             // back where it was. --clear keeps it, as it keeps the other rule files.
@@ -308,8 +308,8 @@ namespace Truedat
             internal StoppedBeforeRemovalException(string message) : base(message) { }
         }
 
-        /// <param name="beforeRemove">Runs after the archive is written and read back and BEFORE the first file is removed (review #18:
-        /// --clear reads the decisions it carries out of the archive here). A non-null return stops the run with
+        /// <param name="beforeRemove">Runs after the archive is written and read back and BEFORE the first file is removed
+        /// (--clear reads the decisions it carries out of the archive here). A non-null return stops the run with
         /// <see cref="StoppedBeforeRemovalException"/>: the archive is kept and nothing is removed.</param>
         internal static Result Execute(IReadOnlyList<(string Path, string EntryName)> files, string archivePath, string? storeName = null,
             Func<string?>? beforeRemove = null)
@@ -345,7 +345,7 @@ namespace Truedat
         internal static string ArchivePathFor(Verb verb, string catalogPath, DateTime nowLocal)
             => WorkFolder.Write(Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? ".", ArchiveNameFor(verb, nowLocal));
 
-        /// <summary>Where the archive WOULD go, with nothing created: the inventory before the confirmation shows this (review #9).</summary>
+        /// <summary>Where the archive WOULD go, with nothing created: the inventory before the confirmation shows this.</summary>
         internal static string ArchivePathPreview(Verb verb, string catalogPath, DateTime nowLocal)
             => Path.Combine(WorkFolder.For(Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? "."), ArchiveNameFor(verb, nowLocal));
 
@@ -363,12 +363,12 @@ namespace Truedat
             return carried.Count > 0 || carried.HasHistory ? carried : null;
         }
 
-        /// <summary>Review #18: the ignore decisions <c>--clear</c> carries, taken from the review list that was actually ARCHIVED — not
+        /// <summary>The ignore decisions <c>--clear</c> carries, taken from the review list that was actually ARCHIVED — not
         /// from the copy read before the confirmation prompt. A decision changed in the hub while the prompt waited is then the one
         /// carried, and the new list can never disagree with the archive it came out of. <paramref name="entryName"/> is the
         /// ledger's name inside the archive (<c>review/&lt;name&gt;</c>, or the bare name beside the catalog). Null carried and null error
         /// when the archive holds no review list or it has no decisions or history; an error when the archived list cannot be read.</summary>
-        /// <summary>The one decision of review #18: what --clear carries, given the list it read before the prompt and the archive it
+        /// <summary>What --clear carries, given the list it read before the prompt and the archive it
         /// wrote. Always the ARCHIVED list's ignore decisions; <paramref name="readBeforePrompt"/> never contributes — a review list
         /// that was not in the archive (gone during the prompt) carries nothing, whatever the earlier read held.</summary>
         internal static ReviewLedger? CarriedForClear(Verb verb, ReviewLedger? readBeforePrompt, string archivePath, string? archivedEntry, out string? error)
@@ -433,7 +433,7 @@ namespace Truedat
         /// <summary>The entries of a zip whose names could steer a restore out of the folder it writes into: anything that is not a
         /// plain name or one of our own <c>folder/name</c> paths built from plain names (<c>work/</c>, <c>store/</c>, <c>review/</c>).
         /// truedat's own writers never make one; a name with a backslash, a <c>..</c>, a drive or a root is somebody else's archive,
-        /// and the restore refuses the WHOLE archive before it writes anything (review #4). Empty for a gzip or plain file, and for a
+        /// and the restore refuses the WHOLE archive before it writes anything. Empty for a gzip or plain file, and for a
         /// zip that cannot be read (the restore's own read reports that).</summary>
         internal static List<string> UnsafeEntries(string archivePath)
         {
@@ -455,7 +455,7 @@ namespace Truedat
             return bad;
         }
 
-        /// <summary><c>Playlists/&lt;the exclusion playlist&gt;</c>: the one rule file that lives in a folder of its own (review #10).</summary>
+        /// <summary><c>Playlists/&lt;the exclusion playlist&gt;</c>: the one rule file that lives in a folder of its own.</summary>
         internal static bool IsPlaylistsEntry(string name)
         {
             var slash = name.IndexOf('/');
@@ -485,7 +485,7 @@ namespace Truedat
             return dest;
         }
 
-        /// <summary>The rule destinations that are not a place a file can be written (review #11): a FOLDER at the rule file's name, or a
+        /// <summary>The rule destinations that are not a place a file can be written: a FOLDER at the rule file's name, or a
         /// file where its folder goes (a Playlists that is a file). Asked before the first write of a restore, so a restore never
         /// installs the store and the catalog and then fails on the rules.</summary>
         internal static List<string> RuleDestinationsBlocked(IEnumerable<string> entries, string catalogDir)

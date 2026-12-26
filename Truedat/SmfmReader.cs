@@ -18,24 +18,19 @@ namespace Truedat
             public float Bpm;      // GBPM big-endian float32
         }
 
-        // ── SMFM slot "channel" labels: REMOVED (device-refuted) ─────────────
-        // An earlier hardcoded slot->name table ("Energetic", "Lounge", …) is
-        // REFUTED and no longer emitted. A 2026-06-27 live Walkman device test
-        // (52 tracks) proved the device's mood channels are REGIONS on a 2-D
+        // ── SMFM slots have no "channel" labels ──────────────────────────────
+        // A slot->name table ("Energetic", "Lounge", …) would be wrong. Tests on a
+        // Walkman show the device's mood channels are REGIONS on a 2-D
         // arousal×valence canvas a track lands in SEVERAL of at once — they are
         // NOT 1:1 with STMO slots, and STMO argmax does NOT predict the device
-        // channel. Specific refutations: ch2 ≠ "Emotional" (not a device channel
-        // at all), ch6 ≠ "Extreme" (those were junk 254-valued LIVE recordings).
-        // The labels were geometry/hand-audit guesses, never device-validated.
-        //   Evidence (smfm repo): docs/2026-06-27-device-test-rederivation.md,
-        //   docs/2026-06-27-canvas-rederivation-round2.md (+ the schema-v4 channel record).
+        // channel.
         // The meaningful derived signal is (arousal, valence), computed DOWNSTREAM
         // (AutoQ / SmfmVaProjector), NOT here. truedat emits only the raw Scores +
         // Bpm + the dominant raw STMO slot index (SmfmResult.Channel).
 
-        /// <summary>Slot "channel" names are device-refuted (slots ≠ mood channels) and no
-        /// longer emitted — always returns null. Kept for call-site/back-compat; the property
-        /// it feeds is omit-when-null. See the comment block above for the device-test finding.</summary>
+        /// <summary>Slots are not mood channels (see the comment above), so no name is
+        /// emitted: always returns null. Kept for call-site/back-compat; the property
+        /// it feeds is omit-when-null.</summary>
         internal static string? ChannelName(int index) => null;
 
         /// <summary>Returns null if the file has no SMFM payload or parse fails.
@@ -89,7 +84,7 @@ namespace Truedat
             while (p + 20 <= payload.Length && HasKnownMagic(payload, p))
             {
                 int plen = (payload[p + 16] << 24) | (payload[p + 17] << 16) | (payload[p + 18] << 8) | payload[p + 19];
-                if (plen < 0 || plen > payload.Length - p - 20) break;   // by subtraction: a stated length near 2^31 overflowed the sum and passed (review 2026-12-11 N4)
+                if (plen < 0 || plen > payload.Length - p - 20) break;   // by subtraction: a stated length near 2^31 would overflow the sum and pass
                 var b = new Block { Tag = Encoding.ASCII.GetString(payload, p, 4), Head = new byte[12], Data = new byte[plen] };
                 Buffer.BlockCopy(payload, p + 4, b.Head, 0, 12);
                 Buffer.BlockCopy(payload, p + 20, b.Data, 0, plen);

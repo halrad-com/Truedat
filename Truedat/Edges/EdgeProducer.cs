@@ -6,11 +6,11 @@ using System.Text;
 
 namespace Truedat.Edges
 {
-    /// <summary>S2 C4 — the <c>edges</c> producer's orchestration around one analysed track: the extractor profile that asks
-    /// the .5 build for a curated binary frames file, then frames file → fold → PCM pass → one <see cref="EdgeFoldResult"/>.
+    /// <summary>The <c>edges</c> producer's orchestration around one analysed track: the extractor profile that asks
+    /// the extractor for a curated binary frames file, then frames file → fold → PCM pass → one <see cref="EdgeFoldResult"/>.
     /// Pure with respect to the store (the sink writes it at the flush) and the catalog (nothing is written to mbxmoods.json).
     ///
-    /// Staging rules (operator, 2026-10-12): the profile and the frames file live in the STAGE dir beside the extractor's temp
+    /// Staging rules: the profile and the frames file live in the STAGE dir beside the extractor's temp
     /// JSON (ASCII by construction — the extractor's writers open output paths narrow, so a non-ASCII path lands under a
     /// mojibake name with exit 0), both are deleted in the caller's finally, and the startup sweep covers a killed scan. The
     /// PCM pass reads the path the extractor read (the staged copy), so a network source is still read once.</summary>
@@ -27,7 +27,7 @@ namespace Truedat.Edges
         };
 
         /// <summary>The extractor builds that carry the binary frames writer (<c>--frames-bin</c> + <c>framesInclude</c>) the edges
-        /// path reads — a capability set, not one exact string (plan B6 [c1]). Format compatibility lives here; measurement provenance
+        /// path reads — a capability set, not one exact string. Format compatibility lives here; measurement provenance
         /// (which edges an extractor change invalidates) is the edge producer version, never the build id.</summary>
         internal static readonly string[] SupportedBuilds = { "output-x64.5", "output-x64.6", "output-x64.7", "output-x64.8", "output-x64.9", "output-x64.10" };
         internal static string SupportedBuildsText => string.Join(" or ", SupportedBuilds);
@@ -44,12 +44,12 @@ namespace Truedat.Edges
             return sb.ToString();
         }
 
-        /// <summary>The SCAN profile (extractor .6 drop 2, 02d1115: <c>essentia-build/spike-x6/scan-profile.yaml</c> verbatim, comments
-        /// dropped): the extractor computes and emits only the statistics truedat reads (<c>scan-allowlist.txt</c> — lowlevel .mean on
+        /// <summary>The SCAN profile (extractor .6 and later):
+        /// the extractor computes and emits only the statistics truedat reads (lowlevel .mean on
         /// every descriptor and .stdev on six, tonal .mean + hpcp_entropy.stdev, rhythm .mean, mfcc mean + cov, gfcc mean) and skips the
         /// 128-band mel branch and the per-frame band storage, which nothing reads. <c>x6.md5</c> stays ON: cutting it changes the edges
-        /// frames file's descriptor set for a cost that did not measure. The output falls from 599 keys to 187 (94 read); the extractor's
-        /// time by about 3 % (cpu-table.txt — the heavy branches all feed keys truedat reads). The 2-arg call stays the FULL extractor.</summary>
+        /// frames file's descriptor set and saves no measurable time. The gain is mostly a much smaller output; the extractor's
+        /// time falls only a little, because the heavy branches all feed keys truedat reads. The 2-arg call stays the FULL extractor.</summary>
         internal const string ScanProfileKeys =
             "lowlevel.stats: [mean, stdev]\ntonal.stats: [mean, stdev]\nrhythm.stats: [mean]\nlowlevel.mfccStats: [mean, cov]\nlowlevel.gfccStats: [mean]\n" +
             "x6.melbands128: 0\nx6.bandsStorage: 0\nx6.md5: 1\n";

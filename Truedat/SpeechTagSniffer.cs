@@ -9,7 +9,7 @@ namespace Truedat
     /// Everything a bounded header sniff found in one file, graded by what each
     /// marker actually asserts. These are speech evidence — the tags a podcast
     /// app writes are the strongest file-level hint that content is talk, not
-    /// music. Three different claims used to be flattened into one
+    /// music. Three different claims, never flattened into one
     /// "first marker wins" verdict:
     ///   strong      — ID3 PCST / MP4 pcst: an app asserting "this IS a podcast".
     ///   provenance  — ID3 WFED / TGID, MP4 purl: "this came from a feed", which

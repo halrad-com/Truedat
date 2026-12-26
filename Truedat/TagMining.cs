@@ -17,7 +17,7 @@ namespace Truedat
         internal const long FileLimit = 1024 * 1024;   // a larger file beside the audio is recorded by its size alone
 
         /// <summary>The extensions of a lyrics file beside the audio file. .lrc alone by default; --lyrics-files (also a config key)
-        /// adds others, such as .txt, without a new build (operator 2026-12-06: .txt parked until it is known to be needed).</summary>
+        /// adds others, such as .txt, without a new build.</summary>
         internal static string[] LyricsFileExtensions = { ".lrc" };
 
         /// <summary>Sets <see cref="LyricsFileExtensions"/> from a comma-separated list ("lrc,.txt"). A list that is empty or names

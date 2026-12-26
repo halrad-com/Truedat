@@ -20,7 +20,7 @@ namespace Truedat
     /// Every scan mode stats each work-list file once (<c>new FileInfo(path)</c>). On local
     /// NTFS that is free out of the OS metadata cache; over SMB it is one network round trip
     /// per ALREADY-CACHED track, which is the dominant cost of an incremental scan against a
-    /// NAS (MoodsMode's own comment at the stat site says so). A single
+    /// NAS. A single
     /// <c>QUERY_DIRECTORY</c> returns name + size + mtime for every file in a folder in a
     /// handful of responses, so an album's worth of stats collapses to ~one round trip.
     ///
@@ -31,12 +31,12 @@ namespace Truedat
     ///
     /// FAIL-SAFE IS THE LOAD-BEARING PROPERTY. If a directory cannot be enumerated (gone,
     /// access denied, share dropped mid-scan) it is remembered as failed and every file in it
-    /// goes to a direct <c>FileInfo</c>, exactly as before this class existed. So the
-    /// reachability path is unchanged — a dead share still reads as missing, the caller still
-    /// re-probes the root, the scan still STOPS — and a failed directory costs the same round
-    /// trips it always cost, never more. <see cref="Disabled"/> (<c>--no-dir-batch</c>) routes
+    /// goes to a direct <c>FileInfo</c>, as if this class did not exist. So the
+    /// reachability path is the same — a dead share still reads as missing, the caller still
+    /// re-probes the root, the scan still STOPS — and a failed directory costs the direct round
+    /// trips, never more. <see cref="Disabled"/> (<c>--no-dir-batch</c>) routes
     /// every call direct, for the same reason <c>--no-stage</c> exists: the operator can
-    /// revert the behaviour without a rebuild.
+    /// turn the behavior off without a rebuild.
     ///
     /// The counters are the proof surface. Round-trip COUNT is deterministic and needs no
     /// slow network to demonstrate, so the end-of-scan line reports them.

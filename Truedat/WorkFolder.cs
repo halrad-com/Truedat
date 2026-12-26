@@ -8,13 +8,13 @@ namespace Truedat
 {
     /// <summary>
     /// truedat's WORKING files — the error and skip lists, scan summaries, the audit log, catalog and store backups,
-    /// snapshots, clear and reset archives, the reports a verb emits — live beside the catalog, as they always did.
+    /// snapshots, clear and reset archives, the reports a verb emits — live beside the catalog: with several libraries,
+    /// one shared folder would mix their files.
     ///
-    /// For one release (0.5.5.4-EV6.2) they were moved to a folder derived from the exe. That was removed (operator
-    /// 2026-11-22: "if you have multiple libraries the files dont make sense in 1 location"). What is left here is the move
+    /// One release (0.5.5.4-EV6.2) kept them in a folder derived from the exe. What is here is the move
     /// BACK: a writing run takes the working files out of the folder that release used for this library and puts them beside
     /// the catalog again (<see cref="MoveBack"/>), and a reading run, which moves nothing, still finds them there
-    /// (<see cref="Read"/>, <see cref="Folders"/>), so an install that has not scanned since answers as it did.
+    /// (<see cref="Read"/>, <see cref="Folders"/>), so an install that has not scanned since still finds its files.
     ///
     /// The folder that release used is found from what it left behind, never guessed: the exe's own folder when truedat is
     /// installed in the library (<c>Library\truedat\truedat.exe</c>), <c>&lt;exe&gt;\libraries\&lt;library id&gt;</c>
@@ -25,7 +25,7 @@ namespace Truedat
     {
         /// <summary>The suffix a file takes when it cannot be the live one at its name (both folders held one).</summary>
         internal const string MovedSuffix = ".moved-";
-        /// <summary>The dedupe verdicts sidecar (restfulbee's intake-dedupe spec): written by a person or by
+        /// <summary>The dedupe verdicts sidecar: written by a person or by
         /// <c>tools/init-dedupe-verdicts.ps1</c>, never by the exe.</summary>
         internal const string DedupeVerdictsFileName = "mbxmoods-duplicates.verdicts.json";
         /// <summary>Every file <c>--duplicates</c> writes, and the operator's verdicts keyed against them, start with this.</summary>
@@ -48,11 +48,11 @@ namespace Truedat
         /// <summary>The folders this run moved files back from, per catalog folder: a store keys the ledger rows it imported on the
         /// ledger's PATH, so <see cref="OtherPlace"/> still answers with the old path after the folder has been emptied.</summary>
         static readonly Dictionary<string, List<string>> MovedFrom = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        /// <summary>Files a run was HANDED (a --restore's archive): never moved, whatever they are called (review #8).</summary>
+        /// <summary>Files a run was HANDED (a --restore's archive): never moved, whatever they are called.</summary>
         static readonly HashSet<string> Kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The move leaves this file where it is. For a run's own input, resolved to a full path before the folder is
-        /// settled, so a --restore handed an archive in the old folder can still open the path it was given (review #8).</summary>
+        /// settled, so a --restore handed an archive in the old folder can still open the path it was given.</summary>
         internal static void Keep(string path)
         {
             try { var full = Path.GetFullPath(path); lock (Gate) Kept.Add(full); } catch { }
@@ -312,7 +312,7 @@ namespace Truedat
             if (Starts(DuplicatesPrefix)) return true;
             // The field registry: a decision about what the catalog carries.
             if (Is("mbxmoods-schema.json")) return true;
-            // A verify shard's coverage receipt (review #16): small, named per host and shard, and read by --verify-coverage on ANY
+            // A verify shard's coverage receipt: small, named per host and shard, and read by --verify-coverage on ANY
             // host — so it lives with the shared catalog.
             if (IsVerifyReceipt(name, catalogName)) return true;
             // What truedat writes for the hub to render: the review ledger and the preview page. Normally in the hub's
@@ -481,9 +481,9 @@ namespace Truedat
         /// <summary>Rename on one volume, copy-verify-publish-delete across two. False when the file cannot be moved at all —
         /// another program holds it, the copy did not read back as written, or another writer made the destination first; the
         /// original is then left untouched.</summary>
-        /// <remarks>Review #13: the copy used to go straight to the destination, and when it failed because another writer had created
-        /// that name after the existence check, the cleanup deleted the destination — the OTHER writer's file — because both files
-        /// existed. Now the copy goes to a staging name in the destination folder that only this process could have chosen, is
+        /// <remarks>The copy never goes straight to the destination: another writer can create that name after the existence
+        /// check, and a cleanup after the failed copy would then delete the OTHER writer's file. So the copy goes to a staging
+        /// name in the destination folder that only this process could have chosen, is
         /// verified there (length and SHA-256), and is published with a move that never writes over a name; the source is deleted
         /// last. The only file this ever deletes on failure is its own staging file, so a collision keeps both writers' data: theirs
         /// at the name, ours where it was.</remarks>
@@ -547,9 +547,9 @@ namespace Truedat
 
         /// <summary>The folder exists and a file can be written in it. Remembered once true.</summary>
 
-        /// <summary>A folder's full path without a trailing separator — except a drive root, which keeps its own (review #6): "C:" is
-        /// not the root of C but the current directory OF drive C, so a trimmed root sent the move and every path built on it into
-        /// whatever folder the process happened to stand in.</summary>
+        /// <summary>A folder's full path without a trailing separator — except a drive root, which keeps its own: "C:" is
+        /// not the root of C but the current directory OF drive C, so a trimmed root would send the move and every path built on it
+        /// into whatever folder the process happens to stand in.</summary>
         static string Norm(string path)
         {
             if (string.IsNullOrEmpty(path)) path = ".";   // GetDirectoryName of a bare relative name: the current directory
@@ -569,11 +569,11 @@ namespace Truedat
 
         static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-        // ---- identity (review #14) --------------------------------------------------------------------------
+        // ---- identity --------------------------------------------------------------------------
 
         /// <summary>The same folder or file, whatever it is called: equal names, or the same volume serial and file index (a junction,
-        /// a subst drive, a mapped name and its target). Strings alone took a junction and its target for two folders, so the move
-        /// collided every working file with itself and renamed the only copy aside.</summary>
+        /// a subst drive, a mapped name and its target). Strings alone take a junction and its target for two folders, and the move
+        /// would collide every working file with itself and rename the only copy aside.</summary>
         internal static bool SameEntry(string a, string b)
         {
             if (Same(Norm(a), Norm(b))) return true;

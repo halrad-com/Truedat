@@ -21,21 +21,16 @@
        ContinueOnError keeps a missing-git / detached-HEAD build working (branch falls
        back to "unknown" and VersionInfo treats that the same as main — branch omitted).
 
-       This used to stamp a BUILD EPOCH (UtcNow). That was changed 2026-07-25 because a
-       build clock answers the wrong question and answered it unreliably: the dist binary
-       reported the same epoch across two builds with different code in them, so the stamp
-       could not be trusted to tell you what a binary contained — the only reliable check
-       was counting self-test assertions. A commit stamp answers the question that actually
-       matters ("what source is in this exe?") and cannot go stale, because it is read from
-       git rather than from the clock.
+       The stamp is the COMMIT, not a build clock: a clock does not say what source is in
+       this exe, and a commit read from git cannot go stale.
 
        The +dirty suffix is load-bearing: a build from a modified tree is NOT identified by
        its commit, and silently labelling one with a clean SHA is how a "verified" binary
        ends up containing something nobody reviewed. -->
   <!-- BeforeTargets includes GetAssemblyVersion so the InformationalVersion set below is in
        place before the SDK writes the assembly attributes — that attribute becomes the exe's
-       win32 "Product version" (Explorer > Properties > Details). Until 2026-10-20 that field
-       showed the SDK default "1.0.0.0+sha" while the version switch showed the release stamp. -->
+       win32 "Product version" (Explorer > Properties > Details). Without it that field
+       shows the SDK default "1.0.0.0+sha" while the version switch shows the release stamp. -->
   <Target Name="GenerateBuildInfo" BeforeTargets="GetAssemblyVersion;CoreCompile">
     <Exec Command="git rev-parse --abbrev-ref HEAD"
           ConsoleToMSBuild="true"
@@ -64,8 +59,8 @@
     </Exec>
     <!-- Scoped to the ACTUAL build inputs — the C# sources, this project file, the embedded
          schema SQL and the parent-directory mbxmoods-schema.json — untracked files INCLUDED
-         (codex perf review 2026-10-23 F11: the SDK's compile glob picks up a new .cs before
-         Git tracks it, and `untracked-files=no` let such a build stamp itself clean). Not
+         (the SDK's compile glob picks up a new .cs before Git tracks it, and
+         `untracked-files=no` would let such a build stamp itself clean). Not
          every untracked file under Truedat/ (a stray .orig or a scratch note would stamp
          +dirty), and deliberately not dist/: dist/truedat/truedat.exe is a TRACKED file, so
          an already-rebuilt but not-yet-committed exe would otherwise mark the next build

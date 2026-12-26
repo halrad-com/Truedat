@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace Truedat
 {
-    /// <summary>One writer of a library at a time (operator 2026-12-12: "only one writer"). A scan and every verb that changes the
+    /// <summary>One writer of a library at a time. A scan and every verb that changes the
     /// catalog, the store or the review list read the library's files, work, and write them back whole, so two at once lose one
     /// of the two results: the catalog and its parts, the sidecar, the companion, the error lists, the review list, the store.
     ///

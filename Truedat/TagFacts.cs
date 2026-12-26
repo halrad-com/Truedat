@@ -6,7 +6,7 @@ namespace Truedat
 {
     /// <summary>What a file's own tags declare, under one name per fact whatever the container. The names are MusicBrainz
     /// Picard's tag names, and each container's spelling is Picard's too. A fact is what the file says; nothing here checks it.
-    /// The spellings follow Picard's published tag mapping (its documentation's "Appendix A: Tag Mapping", read 2026-12-05).
+    /// The spellings follow Picard's published tag mapping (its documentation's "Appendix A: Tag Mapping").
     /// Left to the item's own name: ID3v2's people-list frames (TIPL, TMCL, IPLS).
     /// <c>acoustid_fingerprint</c>, the fingerprint a tagger wrote into the file, is one of them; it is kept apart from the
     /// fingerprint truedat computes (<see cref="Fpcalc"/>).</summary>
@@ -243,18 +243,18 @@ namespace Truedat
             // what ID3v1 and the common-field blocks call their fields
 
             // A WAV's INFO list, by the ids the file holds. Sources: the RIFF specification's INFO list ids, and Mp3tag's published
-            // mapping (docs.mp3tag.de/mapping, read 2026-12-14), which gives these ids for the same fields. ICMT is a comment, so it
+            // mapping (docs.mp3tag.de/mapping), which gives these ids for the same fields. ICMT is a comment, so it
             // is free text and mined rather than a fact.
             ("INAM", null, "title"), ("IART", null, "artist"), ("IPRD", null, "album"), ("ICRD", null, "date"),
             ("IGNR", null, "genre"), ("ITRK", null, "tracknumber"), ("ICOP", null, "copyright"), ("ILNG", null, "language"),
             // ISFT is the RIFF specification's "software": the program that made the file, which is what an encoder is. Mp3tag's
             // page leaves the INFO column of its own ENCODEDBY row empty, so this one rests on the specification alone.
             ("ISFT", null, "encodedby"),
-            // The rest of ExifTool's published RIFF INFO table (exiftool.org/TagNames/RIFF.html, read 2026-12-14), where a name it
+            // The rest of ExifTool's published RIFF INFO table (exiftool.org/TagNames/RIFF.html), where a name it
             // gives lands on a fact truedat already keeps. Left out on purpose: IWRI is "WrittenBy", which is the composer in one
             // file and the lyricist in the next, and IKEY, ISBJ and IRTD have no fact to go to. The film-making ids are not audio.
-            // The fields the references name that truedat had nowhere to put: from Mp3tag's mapping, ExifTool's RIFF, QuickTime and
-            // Vorbis tables, Xiph's own field list and MusicBee's forum mapping, all read 2026-12-14. A POPM frame carries
+            // More fields those references name: from Mp3tag's mapping, ExifTool's RIFF, QuickTime and
+            // Vorbis tables, Xiph's own field list and MusicBee's forum mapping. A POPM frame carries
             // "email|rating|counter" rather than a number, and an ASF rating is a number, so the rating fact keeps the text each
             // writes. A description stays free text, mined and not kept, so TDES joins that list rather than becoming a fact.
             ("TDEN", null, "encodingtime"), ("WM/EncodingTime", null, "encodingtime"), ("TOWN", null, "fileowner"),
@@ -263,7 +263,7 @@ namespace Truedat
             ("TMCL", null, "musiciancredits"), ("MUSICIANCREDITS", null, "musiciancredits"), ("©nrt", null, "narrator"),
             ("TRSO", null, "netradioowner"), ("TRSN", null, "netradiostation"),
             // The ASF attributes for those two, from the Hydrogenaudio knowledgebase's mapping table, which pairs them with the
-            // ID3 frames above (wiki.hydrogenaud.io, Tag Mapping, read 2026-12-14).
+            // ID3 frames above (wiki.hydrogenaud.io, Tag Mapping).
             ("WM/RadioStationName", null, "netradiostation"), ("WM/RadioStationOwner", null, "netradioowner"), ("TOLY", null, "origlyricist"),
             ("WM/OriginalLyricist", null, "origlyricist"), ("PERFORMER", null, "performer"), ("PCST", null, "podcast"),
             ("pcst", null, "podcast"), ("TCAT", null, "podcastcategory"), ("catg", null, "podcastcategory"),
@@ -285,21 +285,21 @@ namespace Truedat
             ("gnre", null, "genre"), ("©con", null, "conductor"), ("©enc", null, "encodedby"),
 
             // The label, where a container spells it differently. ORGANIZATION: the Vorbis comment specification
-            // (xiph.org/vorbis/doc/v-comment.html, read 2026-12-14) - "Name of the organization producing the track (i.e. the record
+            // (xiph.org/vorbis/doc/v-comment.html) - "Name of the organization producing the track (i.e. the record
             // label)". ©pub: Mp3tag's published mapping, which gives its PUBLISHER field as TPUB in ID3, this atom in MP4
             // and WM/Publisher in ASF; the first and last are already above.
             // PUBLISHER: the same Mp3tag page, which says a Vorbis comment or APEv2 field is not mapped internally but shown under
             // its actual name - so its PUBLISHER field is PUBLISHER in both. No container spells another fact that way.
             ("ORGANIZATION", null, "label"), ("©pub", null, "label"), ("PUBLISHER", null, "label"),
 
-            // MusicBee's own fields, from its wiki's tagging tables (musicbee.fandom.com/wiki/Tagging, supplied 2026-12-14 - the site
-            // refuses an automated read). The display fields are a presentation of several names, not a list: "The Artist and
+            // MusicBee's own fields, from its wiki's tagging tables (musicbee.fandom.com/wiki/Tagging).
+            // The display fields are a presentation of several names, not a list: "The Artist and
             // Composer fields allow you to enter a special Display tag, which is shown in the Tag Editor and the corresponding fields
             // in your library, while preserving split tag values in the file" - so they are facts of their own and never artist or
             // composer. The tables give the ID3 and Vorbis spellings and leave the WMA column blank; the two WM/ attributes below are
-            // not on any published page and are read on the operator's exception of 2026-12-14, on the evidence of the files
+            // not on any published page and rest on the files
             // themselves, where MusicBee shows the full list from WM/DISPLAY COMPOSER while the composer field holds fewer names.
-            // The exception is for these two fields alone.
+            // Only these two fields are read without a published source.
             ("TXXX", "DISPLAY ARTIST", "displayartist"), ("DISPLAY ARTIST", null, "displayartist"),
             ("WM/DISPLAY ARTIST", null, "displayartist"),
             ("TXXX", "DISPLAY COMPOSER", "displaycomposer"), ("DISPLAY COMPOSER", null, "displaycomposer"),
@@ -307,11 +307,11 @@ namespace Truedat
             // The same tables: grouping in a Vorbis comment, and the website a track came from.
             ("CONTENTGROUP", null, "grouping"), ("WOAS", null, "website"), ("WWWAUDIOSOURCE", null, "website"),
             ("WM/AudioSourceURL", null, "website"),
-            // What MusicBee expects to read in a Vorbis comment or an APEv2 tag, from the tag-mapping script published on its forum
-            // (hiccup, 2024, last edited 2026-07), whose stated purpose is to map fields "that would otherwise not show up in
+            // What MusicBee expects to read in a Vorbis comment or an APEv2 tag, from the tag-mapping script published on its forum,
+            // whose stated purpose is to map fields "that would otherwise not show up in
             // MusicBee correctly". It agrees with the wiki wherever the two overlap, and names the label as PUBLISHER in an APEv2
             // tag, which is the container Mp3tag's page covers in the same sentence.
-            // ExifTool's published list of Vorbis comment names (exiftool.org/TagNames/Vorbis.html, read 2026-12-14), which names
+            // ExifTool's published list of Vorbis comment names (exiftool.org/TagNames/Vorbis.html), which names
             // ENCODED_BY as EncodedBy and ENCODER_OPTIONS as EncoderOptions. Its plain ENCODER is "Encoder" and the page does not say
             // whether that is the program or its settings, so that one stays unmapped and keeps its own name.
             ("ENCODED_BY", null, "encodedby"), ("ENCODER_OPTIONS", null, "encodersettings"),
@@ -346,9 +346,8 @@ namespace Truedat
         /// <summary>Whether a frame's detail says WHICH field this is, so a plain spelling of the frame must not claim it. It does
         /// for a user-defined frame (TXXX, WXXX) and for an owner-keyed identifier (UFID), where the description is the field's name
         /// and two of them in one file are two different fields. It does not for POPM, whose detail is the person who rated the
-        /// track, not the thing being recorded: measured on a real library, where hundreds of files carry a POPM with a user that
-        /// read as nothing (restfulbee, 2026-12-14). The source still carries the full spelling either way, POPM:MusicBee
-        /// included.</summary>
+        /// track, not the thing being recorded: a POPM with a user must not read as nothing.
+        /// The source still carries the full spelling either way, POPM:MusicBee included.</summary>
         internal static bool DetailNamesTheField(string id)
             => string.Equals(id, "TXXX", StringComparison.OrdinalIgnoreCase)
             || string.Equals(id, "WXXX", StringComparison.OrdinalIgnoreCase)
@@ -361,8 +360,7 @@ namespace Truedat
         {
             var all = items as IList<FileInspect.Item> ?? items.ToList();
             // ID3v1 holds the same facts cut to 30 letters and its genre from a fixed list, so where any other block says the same
-            // thing the old value is the inventory's, not a fact (measured on a real library, restfulbee 2026-12-14: 49,160 files
-            // carry both and the old value differs on thousands - and a cut-off name reached a consumer as if it were a name).
+            // thing the old value is the inventory's, not a fact: a cut-off name must not reach a consumer as if it were a name.
             // Where ID3v1 is all a file has, it stays a fact.
             var saidElsewhere = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var it in all)
@@ -380,8 +378,8 @@ namespace Truedat
                            : it.Values != null && it.Values.Length > 0 ? it.Values : new[] { it.Value };
                 foreach (var v in values)
                 {
-                    // A tagger that writes a NUL-terminated string leaves the NUL in the value: measured on thousands of M4A files
-                    // (restfulbee, 2026-12-14), where an Apple data box's text carries it and the catalog's own fields, which come
+                    // A tagger that writes a NUL-terminated string leaves the NUL in the value: an Apple data box's text
+                    // in an M4A file can carry it, and the catalog's own fields, which come
                     // from TagLib's typed getters, do not. It is a terminator, never part of the value a reader joins on. The raw
                     // text is still what --inspect shows: there the byte is information about the file.
                     string value = (v ?? "").Trim('\0');

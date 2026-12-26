@@ -17,7 +17,7 @@ namespace Truedat.Edges
         public string Name = ""; public string Code = ""; public string Scale = ""; public double Strength; public int Agreement; public int VotesPresent;
     }
 
-    /// <summary>S2 C4 — a key estimate over a window's HPCP, ported from the extractor's Key algorithm
+    /// <summary>A key estimate over a window's HPCP, ported from the extractor's Key algorithm
     /// (<c>essentia-src/src/algorithms/tonal/key.cpp</c>) with the exact parameters the music extractor votes with
     /// (<c>MusicTonalDescriptors.cpp</c>: numHarmonics 4, slope 0.6, usePolyphony, useThreeChords, pcpSize 36; profiles
     /// krumhansl, temperley, edma). truedat's KeyVote only PARSES the extractor's whole-track tonal.key_*; this is the
@@ -72,8 +72,8 @@ namespace Truedat.Edges
         /// <summary>What the STREAMING Key does to the mean HPCP before the standard estimator sees it (key.cpp, streaming
         /// <c>Key::process</c>), with the defaults the music extractor leaves in place: <c>pcpThreshold</c> 0.2 — normalise to the
         /// peak and zero every bin under it — then <c>averageDetuningCorrection</c> — normalise again and rotate so the peak sits
-        /// on a tempered bin (its offset within the semitone, a right-rotation when it is above the midpoint). The port skipped
-        /// both, so a triad a third of a semitone flat read as the key a semitone down (codex review 2026-10-20 #10).</summary>
+        /// on a tempered bin (its offset within the semitone, a right-rotation when it is above the midpoint). Without
+        /// both, a triad a third of a semitone flat reads as the key a semitone down.</summary>
         internal static double[] Preprocess(double[] pcp)
         {
             const double PcpThreshold = 0.2;

@@ -13,7 +13,7 @@ namespace Truedat
     /// Compression + snapshot/restore for mbxmoods.json BACKUPS and deliberate
     /// snapshots. The LIVE catalog stays plain JSON — MBXHub's tolerant reader
     /// consumes it as plain JSON, so compressing it is a cross-repo contract change
-    /// (the gated "compressed live catalog" stretch in BACKLOG). This half touches
+    /// and is not made here. This class touches
     /// only backups and snapshots.
     ///
     /// Write: ZIP (DEFLATE), because Windows Explorer opens .zip natively and a ZIP
@@ -38,7 +38,7 @@ namespace Truedat
         internal const string ExcludeEntryName = "mbxmoods-exclude.json";
         internal const string ManifestEntryName = "manifest.json";
 
-        /// <summary>store-v3 T09: a snapshot taken with a store in force carries the STORE as well, so the archive
+        /// <summary>A snapshot taken with a store in force carries the STORE as well, so the archive
         /// restores the authority and not just the files derived from it. The member is produced by
         /// <c>StoreTransfer.VacuumInto</c> — a consistent SQLite copy, never a file copy of a live WAL store.</summary>
         internal readonly struct StoreMember
@@ -91,8 +91,8 @@ namespace Truedat
 
         /// <summary>The multi-file form: each (path, entry name) pair becomes one entry, staged and swapped the same way. A split
         /// catalog (mbxmoods.json.1, .2, …) is pinned as one zip holding every part under its own file name.</summary>
-        /// <remarks>Fail-safe (operator 2026-11-06: "make sure a backup is never overwritten with a corrupted file. like its clobbered
-        /// with a zero or 2k file"), three guards, in order: every JSON entry must be a WHOLE document (non-empty, opens with '{',
+        /// <remarks>Fail-safe: a backup is never overwritten with a corrupted, empty or truncated file. Three guards, in order: every
+        /// JSON entry must be a WHOLE document (non-empty, opens with '{',
         /// closes with '}' — a zeroed, emptied or truncated catalog is refused with <see cref="BackupRefusedException"/>, and since
         /// every verb backs up before it rewrites, the verb stops with nothing changed); the zip is read back and each entry's bytes
         /// compared by SHA-256 with what was read from the source, so a short write never becomes a backup; and the finished file is
@@ -226,8 +226,8 @@ namespace Truedat
         /// <summary>The files a catalog path means on disk: the single file when it exists, otherwise the numbered parts
         /// <c>&lt;catalog&gt;.1</c>, <c>.2</c>, … exactly as the reader stitches them (<see cref="Program.EnumerateCatalogParts"/>: every
         /// numbered part present, in order, a missing number tolerated — the INVARIANT is one file or parts, never both). Empty when
-        /// neither exists. One rule for the reader, the import's hash and its pin: a contiguous-only rule here pinned fewer parts than
-        /// the import had loaded, and publication then deleted the unpinned one (codex 2026-10-25, gapped split catalog).</summary>
+        /// neither exists. One rule for the reader, the import's hash and its pin: a contiguous-only rule here would pin fewer parts
+        /// than the import loads, and publication would then delete the unpinned one (a split catalog with a gap).</summary>
         internal static List<string> CatalogFiles(string catalogPath)
         {
             if (File.Exists(catalogPath)) return new List<string> { catalogPath };
@@ -286,13 +286,13 @@ namespace Truedat
             finally { foreach (var d in docs) d.Dispose(); }
         }
 
-        /// <summary>The fail-safe for a catalog a store imports (operator 2026-10-25): once the store holds it, every scan publishes over
+        /// <summary>The fail-safe for a catalog a store imports: once the store holds it, every scan publishes over
         /// mbxmoods.json from the store with no backup, and the editing verbs' zips rotate out after keep-backups. So the imported file is
         /// zipped beside itself first as <c>&lt;catalog&gt;.imported.&lt;sha256 prefix&gt;.zip</c>: named by content, so importing the same
         /// bytes again writes nothing new, and never matched by <see cref="RotateBackups"/> (its prefix is ".bak."). Restores with --restore
         /// like any backup. A split catalog (numbered parts) is pinned whole — every part in the one zip, each under its own file
-        /// name — because publication deletes the parts (one file OR parts, never both); codex 2026-10-25 N1 reproduced the parts
-        /// being deleted with no copy kept. Returns the pin's path (existing or new); null when there is no catalog file to pin.</summary>
+        /// name — because publication deletes the parts (one file OR parts, never both).
+        /// Returns the pin's path (existing or new); null when there is no catalog file to pin.</summary>
         internal static string? PinImported(string catalogPath, string sha256)
         {
             if (string.IsNullOrEmpty(sha256)) return null;
@@ -307,8 +307,8 @@ namespace Truedat
             if (File.Exists(besideCatalog) && BackupCatalogBytes(besideCatalog) == sourceBytesBeside) return besideCatalog;
             var stem = WorkFolder.Write(catalogDir, pinName);
             var pin = stem + ".zip";
-            // An existing pin is trusted only if it holds this catalog's bytes (fail-safe, operator 2026-11-06): a damaged file at the
-            // name used to be returned as the pin forever. A damaged one is left where it is and a good pin is written beside it.
+            // An existing pin is trusted only if it holds this catalog's bytes (fail-safe). A damaged file at the
+            // name is left where it is and a good pin is written beside it.
             long sourceBytes = files.Sum(f => new FileInfo(f).Length);
             for (int n = 2; File.Exists(pin); n++)
             {
@@ -335,8 +335,8 @@ namespace Truedat
             // "mbxmoods.json.bak." — the trailing dot excludes the transient
             // "mbxmoods.json.bak" and the live "mbxmoods.json".
             var prefix = Path.GetFileName(catalogPath) + ".bak.";
-            // Fail-safe (operator 2026-11-06): a run of tiny or emptied catalogs must not rotate the real ones out — with keep 2 that
-            // took two bad runs. So rotation keeps the newest N AND the newest N whose catalog is at least half the largest one held:
+            // Fail-safe: a run of tiny or emptied catalogs must not rotate the real ones out (with keep 2, two bad runs would
+            // do it). So rotation keeps the newest N AND the newest N whose catalog is at least half the largest one held:
             // a bounded 2N, and the full backups survive any number of small ones. A backup it cannot read is never deleted and never
             // counted, so it cannot use up the quota either.
             // Both folders (WorkFolder): backups are written to the work folder, and one written beside the catalog before the
@@ -380,9 +380,8 @@ namespace Truedat
         /// <summary>The names a zip's catalog member can have, in the order they are looked for: the canonical name; the destination
         /// catalog's own name (a reset of a catalog <c>--moods</c> named keeps it under that name); and the name the archive's own file
         /// name declares — <c>&lt;catalog&gt;.bak.</c>, <c>.retired.</c>, <c>.imported.</c>, <c>.damaged.</c>, which is how a retired or pinned
-        /// custom-named catalog is found when it is restored somewhere else. Nothing else is a catalog. Until 2026-11-22 an archive
-        /// holding none of these restored its FIRST entry as the catalog: a reset archive holding only the exclusion rules installed
-        /// the rules as mbxmoods.json and exited 0, and a custom catalog's reset archive installed apply-result.json (review #1).
+        /// custom-named catalog is found when it is restored somewhere else. Nothing else is a catalog: an archive holding none of
+        /// these restores no catalog, and never its first entry, which can be the exclusion rules or apply-result.json.
         /// A name that is one of the operator's files, the manifest or the edges companion is never a candidate.</summary>
         internal static List<string> CatalogEntryCandidates(string archivePath, string? destCatalogName)
         {
@@ -637,7 +636,7 @@ namespace Truedat
                     jw.WriteString("catalogEntry", CatalogEntryName);
                     jw.WriteBoolean("hasExclusions", !string.IsNullOrEmpty(excludePath) && File.Exists(excludePath));
                     jw.WriteString("truedatVersion", toolVersion ?? "");
-                    // store-v3 T09: the store's own facts, so a restore can say what it is about to install before
+                    // The store's own facts, so a restore can say what it is about to install before
                     // it opens it, and a transfer between machines is verifiable by hash like the catalog is.
                     if (store.HasValue)
                     {
@@ -661,7 +660,7 @@ namespace Truedat
                     exsrc.CopyTo(exs);
                 }
 
-                // 4) the store (T09), when one is in force — the consistent copy the caller already made.
+                // 4) the store, when one is in force — the consistent copy the caller already made.
                 if (store.HasValue)
                 {
                     var stEntry = zip.CreateEntry(store.Value.EntryName, CompressionLevel.Optimal);

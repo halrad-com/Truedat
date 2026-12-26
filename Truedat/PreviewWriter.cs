@@ -9,13 +9,11 @@ namespace Truedat
     /// not preference:
     ///
     /// 1. preview.json IS the review-surface manifest MBXHub serves via GET /review/manifest/{id}
-    ///    — their asset route (GET /review/asset/{id}) serves only .html and no route serves an
+    ///    — its asset route (GET /review/asset/{id}) serves only .html and no route serves an
     ///    arbitrary sibling JSON, so the plan payload has to ride inside the manifest envelope
     ///    rather than living beside it. The page POSTs its decisions delta to
-    ///    POST /review/decisions/{id}. Those three route shapes are restfulbee's C4 route table
-    ///    (TOOL-LIFECYCLE-SERVICE.md) and are what the emitted page actually calls; earlier
-    ///    drafts of this comment and of the design spec said GET /review/{id} and
-    ///    POST /review/{id}/decisions, which were never what shipped.
+    ///    POST /review/decisions/{id}. Those three route shapes are the hub's, and are what the
+    ///    emitted page calls.
     /// 2. An unestimable ETA is OMITTED, never written as the -1 sentinel. A consumer that
     ///    reads -1 as a number would render "-1 seconds"; absent is unambiguous.
     /// </summary>
@@ -213,7 +211,7 @@ namespace Truedat
                     w.WriteString("action", r.Action);
                     w.WriteNumber("matchCount", r.MatchCount);
                     // state qualifies a zero matchCount: "live" means the count is meaningful,
-                    // "moved-or-deleted" / "path-unreachable" mean it is not (I-2). Always
+                    // "moved-or-deleted" / "path-unreachable" mean it is not. Always
                     // written so a consumer never has to infer it from absence; candidates only
                     // when there are some.
                     w.WriteString("state", r.State);
@@ -425,7 +423,7 @@ function ancestors(p){const parts=folderOf(p).split(/[\\/]/).filter(Boolean);con
 // I want' and diffed it against a freshly loaded manifest, then any rule ANOTHER author added
 // while this page sat open - a hand-edit, a second browser, MBXHub - would be absent from our
 // remembered set and would land in remove[], silently deleted on the next Save. That is exactly
-// what the delta design exists to prevent (spec 4.3: a delta, not a whole file, so concurrent
+// what the delta design exists to prevent (a delta, not a whole file, so concurrent
 // hand-edits survive), and a page that diffs absolute state is a whole-file writer wearing a
 // delta's clothes.
 // INVARIANT: a rule the operator never touched appears in neither add[] nor remove[].
@@ -456,8 +454,8 @@ recompute();
 // Adopt the current manifest as the baseline and drop this session's actions. Called after a
 // successful apply so the page stops reporting as pending a change the hub has already made.
 function rebase(){indexRules();sAdd=new Set();sRem=new Set();recompute();persist();}
-// SKEY (the old absolute-state key) is removed on every write so a page left over from the
-// previous build cannot resurrect a remembered rule set and start authoring removals again.
+// SKEY holds the absolute rule set a page from an earlier build saved. It is removed on every write so
+// such a page cannot resurrect a remembered rule set and start authoring removals again.
 function persist(){try{localStorage.setItem(SKEY+':add',JSON.stringify([...sAdd]));localStorage.setItem(SKEY+':rem',JSON.stringify([...sRem]));const m={};byId.forEach((v,k)=>m[k]=v);localStorage.setItem(SKEY+':rules',JSON.stringify(m));localStorage.removeItem(SKEY);}catch(e){}}
 function setDesired(id,on){if(on){sAdd.add(id);sRem.delete(id);}else{sRem.add(id);sAdd.delete(id);}recompute();}
 function desiredHas(rule){return desired.has(idOf(rule));}
@@ -478,16 +476,16 @@ const offlineHost={mode:'offline',
   load(){console.log('[preview] offline: using embedded manifest');return Promise.resolve(D);},
   save(delta){console.log('[preview] offline save: downloading delta',delta);download('preview-decisions.json',JSON.stringify(delta,null,2));banner('Decisions saved as `preview-decisions.json`, wherever your browser puts downloads. Apply it with the full path, for example:  `truedat --apply-exclusions %USERPROFILE%\\Downloads\\preview-decisions.json`',true);return Promise.resolve({offline:true});},
   rescan(){banner('Offline: re-run  `truedat --preview`  to refresh this page.',false);return Promise.resolve();}};
-// Served host: the MBXHub review-service contract (TOOL-LIFECYCLE-SERVICE.md §5-7).
-//   load  -> GET  /review/manifest/{id}   (LIVE)
-//   save  -> POST /review/decisions/{id}  (PLANNED) — response body IS apply-result.json
+// Served host: MBXHub's review routes.
+//   load  -> GET  /review/manifest/{id}
+//   save  -> POST /review/decisions/{id} — response body IS apply-result.json
 //            {ok,added,removed,alreadyPresent,notFound,changed,backupPath,error}; the POST
 //            also re-runs --preview, so a follow-up load() picks up fresh counts.
-//   rescan-> no standalone trigger yet (planned); re-load to pull the latest manifest.
+//   rescan-> re-load to pull the latest manifest.
 // Every path ALWAYS degrades to embedded / offline on failure — the page never blanks out
-// because a route is not live yet or the hub was slow.
+// because the hub lacks a route or is slow.
 function ep(kind){return '/review/'+kind+'/'+encodeURIComponent(D.id||'preview');}
-// Abortable fetch: a hub route that hangs (or is not live yet) must never hang the page.
+// Abortable fetch: a hub route that hangs must never hang the page.
 // On timeout we abort, which rejects the promise so the existing .catch routes to the
 // offline fallback (embedded manifest for load, delta download for save).
 function fetchT(url,opts,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms||8000);return fetch(url,Object.assign({signal:c.signal},opts||{})).finally(()=>clearTimeout(t));}
@@ -495,8 +493,7 @@ const servedHost={mode:'served',
   load(){return fetchT(ep('manifest'),{headers:{'accept':'application/json'}},6000).then(r=>r.ok?r.json():Promise.reject(r.status)).then(fresh=>{console.log('[preview] served: refreshed manifest');Object.assign(D,fresh);return D;}).catch(e=>{console.log('[preview] served load failed, using embedded:',e);return D;});},
   // A successful apply kicks off a hub-side re-preview that takes seconds-to-minutes,
   // so an immediate load() gets the PRE-apply manifest. Rebasing on that stale state
-  // made every applied rule vanish from the page (and pre-UTF8-fix, the re-add loop it
-  // provoked minted duplicate rules). Poll `generated` until it advances; only a FRESH
+  // would make every applied rule vanish from the page. Poll `generated` until it advances; only a FRESH
   // manifest is adopted as the baseline. On timeout the session's actions stay pending —
   // honest, and idempotent to re-apply.
   awaitFresh(prevGen,summary){const tryOnce=n=>this.load().then(()=>{
@@ -505,7 +502,7 @@ const servedHost={mode:'served',
     return new Promise(r=>setTimeout(r,2000)).then(()=>tryOnce(n-1));});
     return tryOnce(20);},
   save(delta){console.log('[preview] served save: POST decisions',delta);const prevGen=D.generated;return fetchT(ep('decisions'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(delta)},8000).then(r=>r.json().then(res=>({ok:r.ok,res}))).then(o=>{const res=o.res||{};if(o.ok&&res.ok!==false&&res.success!==false){const bits=['added '+(res.added||0),'removed '+(res.removed||0)];if(res.alreadyPresent)bits.push(res.alreadyPresent+' already present');if(res.notFound)bits.push(res.notFound+' not found');banner('Applied: '+bits.join(', ')+'. Refreshing preview…',true);return this.awaitFresh(prevGen,'Applied: '+bits.join(', ')+'.');}banner('Apply rejected: '+((res.error&&res.error.message)||res.error||'hub returned an error')+' — delta downloaded as a fallback.',false);return offlineHost.save(delta);}).catch(e=>{console.log('[preview] POST failed, falling back to download:',e);return offlineHost.save(delta);});},
-  rescan(){console.log('[preview] served: re-loading manifest');return this.load().then(refresh).then(()=>banner('Counts refreshed from the hub. A standalone re-preview trigger is planned; Apply decisions already re-runs the preview.',true));}};
+  rescan(){console.log('[preview] served: re-loading manifest');return this.load().then(refresh).then(()=>banner('Counts refreshed from the hub. Apply decisions re-runs the preview.',true));}};
 let host=OFFLINE?offlineHost:servedHost;
 
 // ---- rendering -------------------------------------------------------------
@@ -539,7 +536,7 @@ function renderBulk(){
   const rules=(D.rules||[]).map(r=>{const ro=parseRuleStr(r.rule,r.action);const rm=!desired.has(idOf(ro));return `<div class='rule${rm?' pending-rm':''}'><span class='rn'>${esc(r.rule)}</span> <span class='n'>${esc(r.action)}</span>${ruleNote(r)}<button class='sec' data-rmrule='${esc(r.rule)}' data-rmact='${esc(r.action)}'>${rm?'keep':'remove'}</button></div>`;}).join('');
   // The rules list folds away: on a granular library it is the longest thing on the page, and
   // what the operator comes here to read is what the CURRENT rules would act on. Closed to begin
-  // with, and whatever he left it as survives the next render — every keep/remove click calls
+  // with, and its open or closed state survives the next render — every keep/remove click calls
   // refresh(), which rebuilds this whole block.
   const rd=document.querySelector('details.rulesd');
   const rulesOpen=!!(rd&&rd.open);

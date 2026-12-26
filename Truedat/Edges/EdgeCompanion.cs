@@ -8,14 +8,14 @@ namespace Truedat.Edges
 {
     internal sealed class EdgeCompanionReport { public int Tracks, OmittedNoSha; public long Bytes; public string Path = ""; }
 
-    /// <summary>S2 C7 — <c>mbxedges.v1.json</c>, the hub-facing companion file beside <c>mbxmoods.json</c>: the agreed shape
-    /// (restfulbee 2026-10-11, fixture S:/mbxedges.v1.fixture.json, RMS option D 2026-10-12), keyed by audioStreamSha256, scalars
+    /// <summary><c>mbxedges.v1.json</c>, the hub-facing companion file beside <c>mbxmoods.json</c>: a shape agreed
+    /// with the hub, keyed by audioStreamSha256, scalars
     /// only — the 10/s series, beats, HPCP means and sub-window summaries stay in the store. Written from the store, streamed
-    /// through Utf8JsonWriter (72k tracks ≈ 115 MB, never a DOM), to a .tmp beside the target and swapped in. Media without a
+    /// through Utf8JsonWriter (the file can be large, so never a DOM), to a .tmp beside the target and swapped in. Media without a
     /// sha have no key in this contract and are counted, not written.
     ///
-    /// Rounding: LUFS and crest 1 dp, bpm 1 dp, strengths/regularity/divergence 2 dp, MFCC 1 dp, spectral 4 dp (spectralFlux
-    /// and the energies live below 0.1). Null where the fold declined: key (estimator declined), bpm (under five beats), rms (no
+    /// Rounding: the places in <see cref="Dp"/>; the spectral values keep 4 because spectralFlux
+    /// and the energies live below 0.1. Null where the fold declined: key (estimator declined), bpm (under five beats), rms (no
     /// PCM pass), fadeMs (a cut); every per-edge block null when the edge is not ok / short-context; the track divergence null
     /// unless both edges folded.</summary>
     internal static class EdgeCompanion
@@ -87,8 +87,8 @@ namespace Truedat.Edges
         }
 
         /// <summary>Write the companion to <paramref name="path"/> atomically (temp + swap). <paramref name="generation"/>, when
-        /// given, is the store's publication generation (store-v3 T07): it lands as <c>origin.generation</c> in the root, which an
-        /// upgraded hub matches against the catalog's and an old hub ignores (unknown root key). Null keeps the pre-T07 shape.</summary>
+        /// given, is the store's publication generation: it lands as <c>origin.generation</c> in the root, which an
+        /// upgraded hub matches against the catalog's and an old hub ignores (unknown root key). Null writes no origin.</summary>
         internal static EdgeCompanionReport WriteFromStore(StoreDal dal, string path, string producerVersion, string extractor, long? generation = null)
         {
             var tmp = path + ".tmp";
@@ -100,21 +100,21 @@ namespace Truedat.Edges
             return rep;
         }
 
-        /// <summary>Write the companion to <paramref name="tmpPath"/> and leave it there: the store-v3 publisher
-        /// (<c>Publication</c>) performs the rename in the ruled order (companion aside, catalog, companion, sidecar LAST).
+        /// <summary>Write the companion to <paramref name="tmpPath"/> and leave it there: the store's publisher
+        /// (<c>Publication</c>) performs the rename in its own order (companion aside, catalog, companion, sidecar LAST).
         /// Never leaves a half-written temp (deleted on failure).</summary>
         internal static EdgeCompanionReport WriteTempFromStore(StoreDal dal, string tmpPath, string producerVersion, string extractor, long? generation = null)
         {
             var rep = new EdgeCompanionReport { Path = tmpPath };
             var keys = dal.ContentKeysWithEdges(producerVersion);
-            // The header names the extractor the ROWS record (review M4), falling back to what the caller resolved.
+            // The header names the extractor the ROWS record, falling back to what the caller resolved.
             var recorded = dal.EdgesExtractorBuild(producerVersion);
             if (!string.IsNullOrEmpty(recorded)) extractor = "essentia_streaming_extractor_music " + recorded;
             var tmp = tmpPath;
             try
             {
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-            using (var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = false }))   // compact, like mbxmoods.json: indented measured 2x the bytes (3.3 KB/track vs the plan's ~1.6)
+            using (var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = false }))   // compact, like mbxmoods.json: indented is about twice the bytes
             {
                 w.WriteStartObject();
                 w.WriteString("contract", Contract);
@@ -149,7 +149,7 @@ namespace Truedat.Edges
                 w.Flush();
             }
             }
-            catch { try { File.Delete(tmp); } catch { } throw; }   // never leave a half-written .tmp beside the catalog (review M6)
+            catch { try { File.Delete(tmp); } catch { } throw; }   // never leave a half-written .tmp beside the catalog
             rep.Bytes = new FileInfo(tmp).Length;
             return rep;
         }
@@ -210,7 +210,7 @@ namespace Truedat.Edges
                 w.WriteEndObject();
             }
             else w.WriteNullValue();
-            // A04 (d) — ruled by the operator 2026-10-16 ("yes to A04 (d)"): the window's spectral centroid and dissonance as DIRECT keys, on
+            // The window's spectral centroid and dissonance as DIRECT keys, on
             // every folded edge (default and opt-in capture alike), so a hub has the regional values without the texture block. Same summary
             // and 4 dp as texture.spectralMean[0] / [5]. The v1 reader ignores unknown keys, so the file stays v1-valid.
             bool hasSummary = folded && e.Whole != null && e.Whole.SpectralMean.Length >= 6;
@@ -238,8 +238,8 @@ namespace Truedat.Edges
             w.WriteStartObject(); Num(w, "loudness", d.Loudness, Dp.Divergence); Num(w, "texture", d.Texture, Dp.Divergence); Num(w, "harmony", d.Harmony, Dp.Divergence); w.WriteEndObject();
         }
 
-        /// <summary>TDA 086 (6): EVERY decimal-place count the companion writes, in one table — the companion's write-time rounding rule,
-        /// the one place a store-backed reader (hub:H02) mirrors and cites, so its values equal the companion's exactly rather than
+        /// <summary>EVERY decimal-place count the companion writes, in one table — the companion's write-time rounding rule,
+        /// the one place a store-backed reader mirrors and cites, so its values equal the companion's exactly rather than
         /// within a tolerance. Each value goes through <see cref="Dec"/> (Math.Round, then a decimal of it); NaN/Infinity write JSON null.
         /// Integers (startMs, endMs, durationMs, fadeMs, silenceMs, transitionMs, beats, agreement, votesPresent) are written as stored.</summary>
         internal static class Dp
@@ -250,8 +250,8 @@ namespace Truedat.Edges
             internal const int Lufs = 1;             // loudness.startLufs / endLufs / meanLufs
             internal const int Mfcc = 1;             // texture.mfccMean / mfccSpread (opt-in arrays only)
             internal const int Spectral = 4;         // texture.spectralMean / spectralSpread (opt-in arrays only)
-            internal const int Centroid = 4;         // centroid (A04 (d) direct key)
-            internal const int Dissonance = 4;       // dissonance (A04 (d) direct key)
+            internal const int Centroid = 4;         // centroid (direct key)
+            internal const int Dissonance = 4;       // dissonance (direct key)
             internal const int CrestDb = 2;          // rms.crestDb
             internal const int Divergence = 2;       // divergence.loudness / texture / harmony, edge and head<->tail
         }

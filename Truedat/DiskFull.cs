@@ -5,9 +5,8 @@ using System.Text;
 
 namespace Truedat
 {
-    /// <summary>A full disk, said in words a person can act on. It used to end a run as "an unexpected error" with
-    /// the runtime's stack: the operator saw four runs end "exited with code 1" and had to ask what that meant.
-    /// So it has its own exit code (his ruling, 2026-12-15), its own id in the run record, and a report that names
+    /// <summary>A full disk, said in words a person can act on rather than as an unexpected error with the runtime's
+    /// stack. It has its own exit code, its own id in the run record, and a report that names
     /// the volume that ran out, what of truedat's sits there, and how much room was left when it was read.</summary>
     internal static class DiskFull
     {
@@ -16,9 +15,8 @@ namespace Truedat
         internal const int Exit = 4;
 
         /// <summary>The id in <c>store-result.json</c>'s messages, so a hub can say what happened instead of
-        /// "the last scan stopped".</summary>
-        /// Every kind of failure carries an id under one prefix, so a hub admits the family once rather than being
-        /// told about a kind at a time (restfulbee, 2026-12-15).
+        /// "the last scan stopped". Every kind of failure carries an id under one prefix, so a hub admits the
+        /// family once rather than being told about a kind at a time.</summary>
         internal const string Family = "failure:";
         internal const string MessageId = Family + "disk-full";
 
@@ -31,7 +29,7 @@ namespace Truedat
         /// <summary>The report: a headline, then one line per volume naming what of truedat's sits on it and how
         /// much room it had, then what to do. A volume truedat cannot name is left out rather than guessed at, and
         /// a reading is stamped with the moment it was taken — it is read here and looked at minutes or hours
-        /// later, where an unstamped figure reads as a current fact and is not one (restfulbee, 2026-12-15).</summary>
+        /// later, where an unstamped figure reads as a current fact and is not one.</summary>
         internal static string Report(IEnumerable<(string Role, string? Path)> places, string? detailsAt)
         {
             var sb = new StringBuilder();

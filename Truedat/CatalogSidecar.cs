@@ -13,12 +13,12 @@ namespace Truedat
     /// canonical, human-readable source of truth; the sidecar is a rebuildable derived cache.
     /// truedat owns the WRITER; MBXHub owns the reader.
     ///
-    /// ============================ .mbxs FORMAT v3 (little-endian) ============================
-    /// v3 appends the 9 remaining raw model-input scalars (the "grow list") + a per-row JSON
-    /// offset/length seek table to the v2 record; every v2 offset is unchanged (append-only). With
-    /// v3 the sidecar carries ALL 21 raw scalars the AutoQ mood model reads, so MBXHub loads the
-    /// mood cache from the ~24 MB sidecar (~0.2 s) instead of parsing the ~540 MB JSON (~23.6 s),
-    /// deriving V/A byte-identically. v2 widened the Rec from v1's 5 fields to MBXHub's
+    /// ============================ .mbxs FORMAT v4 (little-endian) ============================
+    /// v3 appends the 9 remaining raw model-input scalars + a per-row JSON offset/length seek
+    /// table to the v2 record, and v4 appends two tempo floats; every earlier offset is unchanged
+    /// (append-only). The sidecar carries ALL 21 raw scalars the AutoQ mood model reads, so MBXHub
+    /// loads the mood cache from it instead of parsing the much larger JSON, deriving V/A
+    /// byte-identically. The Rec holds MBXHub's
     /// ContinuityScorer PfsPoint set, EXCEPT what truedat does not author. Valence and Arousal are
     /// NOT stored — they are the output of MBXHub's mood-model (a hub-side setting the operator
     /// retrains WITHOUT a rescan), so baking them in would make the file wrong the instant the model
@@ -44,7 +44,7 @@ namespace Truedat
     ///   (u16 byteLen + UTF-8 bytes)[G]       deduped genre strings; Rec.GenreId indexes this,
     ///                                        0xFFFF = no genre.
     ///
-    /// Rec[N]  — fixed 186-byte stride (v2 was 85, first v3 cut was 133, sha/speech amend was 166, v3 is 178), SORTED ASCENDING by PathHash
+    /// Rec[N]  — fixed 186-byte stride (v3 is 178), SORTED ASCENDING by PathHash
     ///           (O(log N) binary-search random access with no parsing):
     ///   i64  PathHash          FNV-1a 64-bit over the UTF-16 chars of the catalog key (the file
     ///                          path, exactly the JSON "tracks" key). See FnvPathHash.
@@ -53,7 +53,7 @@ namespace Truedat
     ///   f32  RawBpmAltWeight   bpm_histogram_second_peak_weight (NaN if absent)
     ///   f32  DynCx             dynamicComplexity                (NaN if absent)
     ///   i32  KeyCode           pitchClass(0..11)*2 + (minor?1:0) -> 0..23; -1 absent/unrecognised.
-    ///                          (Replaces the labs prototype's string.GetHashCode(), which is NOT
+    ///                          (Not string.GetHashCode(), which is NOT
     ///                          portable across runtimes — this code is both stable and decodable.)
     ///   i16  KeyAgreement      # of the 3 key profiles (krumhansl/temperley/edma) whose (key,scale)
     ///                          matches the FLAT key/mode camelot derives from; -1 when no votes.
@@ -74,20 +74,20 @@ namespace Truedat
     ///   u8   HasHpcp           1 if this row's hpcp12 chroma is real, 0 if the 12 floats are NaN.
     ///   u8   HasThpcp          1 if this row's thpcp12 chroma is real, 0 otherwise.
     ///   u8   HasSmfm           1 if this row's SMFM slot scores are real, 0 if NaN filler.
-    ///   ---- v3 append (RecBytesV3 = 133) ----
-    ///   f32  SpectralSkewness  } the 9 remaining raw model-input scalars ("grow list") the AutoQ
-    ///   f32  SpectralEntropy   } mood model reads. NaN = absent. All already emitted to mbxmoods.json
-    ///   f32  SpectralComplexity} today (nullable extended fields) -> writer projection, NO rescan.
+    ///   ---- v3 append (to 133 bytes) ----
+    ///   f32  SpectralSkewness  } the 9 remaining raw model-input scalars the AutoQ
+    ///   f32  SpectralEntropy   } mood model reads. NaN = absent. All are nullable extended fields
+    ///   f32  SpectralComplexity} of mbxmoods.json, projected here by the writer.
     ///   f32  HpcpCrest         } Carried so MBXHub derives V/A from the sidecar byte-identical to the
     ///   f32  HpcpEntropy       } JSON path with no mean-imputation. For spectralFlatness (above) see
-    ///   f32  Hfc               } FIELD-CATALOG.md: a real Bark-band flatness, phantom 0 pre-2026-08-11.
+    ///   f32  Hfc               } FIELD-CATALOG.md: a real Bark-band flatness; 0 in catalogs from older builds.
     ///   f32  BeatsLoudness     }
     ///   f32  ChordsStrength    }
     ///   f32  DynamicRange      }  (distinct from DynCx = dynamicComplexity above)
     ///   i64  JsonOffset        byte offset of this row's JSON object in the co-written mbxmoods.json.
     ///   i32  JsonLength        byte length of that object — the lazy cold-read seek table; 0 until
     ///                          populated by the writer (offsets valid only against the plain live JSON).
-    ///   ---- v3 amend (166-byte stride, version STAYS 3 — amended in place, pre-first-consumption) ----
+    ///   ---- v3, continued (to 166 bytes) ----
     ///   u8[32] Sha             audioStreamSha256 as 32 RAW bytes (the SHA-256 decoded from the 64-hex
     ///                          JSON string). ALL-ZERO (32 zero bytes) when absent (null / not 64 hex).
     ///                          MBXHub builds its boot hash index (cross-box / moved-file resolution +
@@ -95,7 +95,7 @@ namespace Truedat
     ///   u8   SpeechLikely      AutoQ's per-pick speech-exclude gate. 0 = absent/none, 1 = yes, 2 = no,
     ///                          3 = unknown, 4 = n/a. Computed at write time from the SAME verdict path
     ///                          the JSON uses (Program.ComputeTruedatVerdict), so it is carry-not-compute.
-    ///   ---- v3 amend #2 (178-byte stride, version STAYS 3 — amended in place, pre-first-consumption) ----
+    ///   ---- v3, continued (to 178 bytes) ----
     ///   f32  AverageLoudness   averageLoudness (loudness continuity term)      (NaN if absent) — carry, no compute.
     ///   f32  ChordsConcentration  the SUMMARY of chordsHistogram[24] (max/sum), matching MBXHub
     ///                          MoodCacheEntry.ChordsConcentration byte-for-byte. NaN when the histogram
@@ -103,7 +103,7 @@ namespace Truedat
     ///   f32  ChordsEntropy     the SUMMARY of chordsHistogram[24] (normalized Shannon /ln(bins)), matching
     ///                          MBXHub MoodCacheEntry.ChordsEntropy byte-for-byte. NaN when the histogram is
     ///                          absent / <2 bins / all-nonpositive. We carry the leaner summary, not the raw array.
-    ///   ---- v4 (186-byte stride, 2026-12-08: v3 is consumed, so this is a new version, not an amend) ----
+    ///   ---- v4 (186-byte stride) ----
     ///   f32  Tempo             tempo: TempoCNN's tempo (extractor output-x64.9 and later), beside bpm.   (NaN if absent)
     ///   f32  TempoAgreement    tempoAgreement: the share of TempoCNN's patches that voted for it, 0..1.   (NaN if absent)
     ///                          The first 178 bytes are v3's, unchanged. A reader that knows only v3 declines a v4 file and
@@ -271,9 +271,9 @@ namespace Truedat
             Program.AtomicReplace(tmp, sidecarPath, null);
         }
 
-        /// <summary>Build the sidecar into <paramref name="tmpPath"/> and leave it there: the store-v3
+        /// <summary>Build the sidecar into <paramref name="tmpPath"/> and leave it there: the store's
         /// publisher (<c>Publication</c>) hashes the temp into the catalog header and performs the
-        /// rename itself, in the ruled order (sidecar LAST). Same bytes as <see cref="Write"/>.</summary>
+        /// rename itself, in its own order (sidecar LAST). Same bytes as <see cref="Write"/>.</summary>
         internal static void WriteTemp(string tmpPath, ICollection<KeyValuePair<string, TrackEntry>> tracks)
         {
             int n = tracks.Count;
@@ -291,8 +291,8 @@ namespace Truedat
             {
                 var f = kv.Value?.Features;
                 paths[idx] = kv.Key;
-                // JsonOffset/JsonLength: reserved for the lazy-read phase; contractually 0 until then
-                // (the writer still emits their bytes — part of the frozen 178-byte v3 stride).
+                // JsonOffset/JsonLength: reserved for lazy reads; contractually 0 while the writer does not fill them
+                // (their bytes are still written — part of the frozen 178-byte v3 stride).
                 var r = new Rec { PathHash = FnvPathHash(kv.Key), JsonOffset = 0, JsonLength = 0 };
                 int chOff = idx * ChromaFloats;
                 int smOff = idx * SmfmSlots;
@@ -320,7 +320,7 @@ namespace Truedat
                     r.PitchSalience = F(f.PitchSalience);
                     r.ChordsChanges = F(f.ChordsChangesRate);
                     // The catalog writer emits smfmBpm only inside the smfmScores block, so the sidecar — an index of the catalog — applies the same
-                    // gate (restfulbee 053): no scores, no SMFM, NaN. Layout unchanged (NaN already means "no SMFM tag").
+                    // gate: no scores, no SMFM, NaN. Layout unchanged (NaN already means "no SMFM tag").
                     r.SmfmBpm = f.SmfmScores != null ? FN(f.SmfmBpm) : float.NaN;
                     r.GenreId = GenreId(f.Genre, genreIndex, genres);
                     r.SpectralSkewness = FN(f.SpectralSkewness);
@@ -396,10 +396,10 @@ namespace Truedat
                     bw.Write(r.HpcpCrest); bw.Write(r.HpcpEntropy); bw.Write(r.Hfc);
                     bw.Write(r.BeatsLoudness); bw.Write(r.ChordsStrength); bw.Write(r.DynamicRange);
                     bw.Write(r.JsonOffset); bw.Write(r.JsonLength);
-                    // v3 amend (r+133..r+165 -> 166 B stride): audioStreamSha256 (32 raw bytes, all-zero
+                    // v3, continued (r+133..r+165 -> 166 B stride): audioStreamSha256 (32 raw bytes, all-zero
                     // when absent) + speechLikely (u8 enum). Carried for a sidecar-only hub boot.
                     bw.Write(r.Sha ?? ZeroSha); bw.Write(r.SpeechLikely);
-                    // v3 amend #2 (r+166..r+177 -> 178 B stride): averageLoudness + chords-density summary
+                    // v3, continued (r+166..r+177 -> 178 B stride): averageLoudness + chords-density summary
                     // (concentration, entropy) — carry-not-compute; chords fields match MoodCacheEntry byte-for-byte.
                     bw.Write(r.AverageLoudness); bw.Write(r.ChordsConcentration); bw.Write(r.ChordsEntropy);
                     // v4 (r+178..r+185 -> 186 B stride): TempoCNN's tempo and its agreement, NaN = absent.
@@ -487,17 +487,17 @@ namespace Truedat
             public float Centroid, Flux, Loudness, Dance, Onset, Zcr, Rms, Flatness, Dissonance, PitchSalience, ChordsChanges, SmfmBpm;
             public ushort GenreId;
             public byte HasHpcp, HasThpcp, HasSmfm;
-            // v3 model-input scalars (the grow list) — NaN = absent, mirroring FN().
+            // v3 model-input scalars — NaN = absent, mirroring FN().
             public float SpectralSkewness, SpectralEntropy, SpectralComplexity, HpcpCrest, HpcpEntropy, Hfc, BeatsLoudness, ChordsStrength, DynamicRange;
             // v3 per-row JSON object span into the co-written mbxmoods.json (the lazy-read seek table); 0 until populated.
             public long JsonOffset;
             public int JsonLength;
-            // v3 amend (hot non-model fields carried for a sidecar-only boot):
+            // v3, continued (hot non-model fields carried for a sidecar-only boot):
             // Sha = audioStreamSha256 as 32 raw bytes, null meaning all-zero (absent). SpeechLikely = u8 enum
             // (0 none, 1 yes, 2 no, 3 unknown, 4 n/a) from Program.ComputeTruedatVerdict.
             public byte[]? Sha;
             public byte SpeechLikely;
-            // v3 amend #2 (178-byte stride): averageLoudness + chords-density summary (both NaN = absent).
+            // v3, continued (178-byte stride): averageLoudness + chords-density summary (both NaN = absent).
             public float AverageLoudness, ChordsConcentration, ChordsEntropy;
             // v4 (186-byte stride): TempoCNN's tempo and its agreement (both NaN = absent).
             public float Tempo, TempoAgreement;

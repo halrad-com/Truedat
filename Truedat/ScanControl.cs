@@ -9,7 +9,7 @@ namespace Truedat
     /// the file; the scan reads it between tracks and acts. The same drain Ctrl+C gives: new tracks stop starting, the
     /// in-flight ones finish and save, nothing is killed mid-analysis — a stop that cancels an extractor records those
     /// tracks as failures, and later scans then skip them until --retry-errors.
-    /// The file is not needed after it has been read (the hub may write stop and leave at once, restfulbee 2026-12-12):
+    /// The file is not needed after it has been read (the hub may write stop and leave at once):
     /// the word is acted on once and the file removed. A word older than this process is an earlier run's: it is the baseline and
     /// is never acted on — only a change is — so a stale "stop" cannot end the next scan before it starts; the baseline is the text AND
     /// its time, so the caller writing the same word again is a fresh ask rather than an echo.</summary>
@@ -72,7 +72,7 @@ namespace Truedat
                 if (!File.Exists(_path)) return;
                 _staleAt = File.GetLastWriteTimeUtc(_path);
                 // Written since this run began, while its catalog was still loading: meant for this scan, not left by another
-                // (restfulbee 2026-12-12: the program that started it can close, and ask for a stop, in that time).
+                // (the program that started it can close, and ask for a stop, in that time).
                 if (_staleAt >= startedUtc) return;
                 _staleText = ReadAll();
             }
@@ -152,9 +152,9 @@ namespace Truedat
     }
 
     /// <summary>The scan's one door: a worker is let in and counted in the same step, so a pause or a stop that has shut the
-    /// door and reads nobody inside knows nobody is about to start. Waiting and counting as two steps left a gap: a worker past
-    /// the wait and not yet counted was cancelled mid-analysis and its track recorded as a failure (review 2026-12-12,
-    /// TD-CONTROL-1). Whoever comes in must leave, also when it finds the scan is over.</summary>
+    /// door and reads nobody inside knows nobody is about to start. Waiting and counting as two steps would leave a gap: a worker
+    /// past the wait and not yet counted would be cancelled mid-analysis and its track recorded as a failure.
+    /// Whoever comes in must leave, also when it finds the scan is over.</summary>
     internal sealed class ScanAdmission
     {
         readonly object _door = new object();

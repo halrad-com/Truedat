@@ -142,9 +142,9 @@ namespace Truedat
         /// Why this file is not an iTunes library XML, or null when it looks like one.
         ///
         /// The library path is whatever landed in the positional argument slot, and
-        /// <c>ResolveITunesXml</c> returns an explicit one verbatim — so the only gate used to be
-        /// <c>File.Exists</c>. Field report 2026-10-26: a stray <c>.\truedat.db</c> on a scan's
-        /// command line passed that gate and a SQLite store went into the XML reader. Any
+        /// <c>ResolveITunesXml</c> returns an explicit one verbatim. <c>File.Exists</c> alone is
+        /// not enough: a stray <c>.\truedat.db</c> on a scan's command line passes it, and a
+        /// SQLite store would go into the XML reader. Any
         /// XML document begins with '&lt;' once a BOM and leading whitespace are stepped over, so
         /// sniffing the first bytes costs nothing and cannot reject a real library.
         ///
@@ -457,8 +457,7 @@ namespace Truedat
                             // Episode Date is deliberately NOT consulted: MusicBee maps
                             // ID3v2.4 TDRL (a RELEASE date per spec, repurposed by Apple
                             // for podcast episodes) into that key, so it rides on ordinary
-                            // music. Removed 050868f, briefly returned as a vote anchor,
-                            // deleted for good 2026-07-24. Do not reinstate.
+                            // music. Do not use it as a speech signal.
                             if (reader.Name == "true")
                             {
                                 track.IsSpeech = true;
@@ -487,8 +486,7 @@ namespace Truedat
             // MusicBee's iTunes XML export has no Podcast boolean, no podcast Kind,
             // and no Track Type marker — a Genre=Podcast tag is the speech label it
             // does carry (the same rule ReportCatalog's speech class stat applies to
-            // stored entries, Program.cs — --migrate uses no such rule, it only strips
-            // legacy fields, see CLAUDE.md's Scan exclusions section).
+            // stored entries, Program.cs; --migrate uses no such rule).
             // Checked after the dict so key order doesn't matter.
             if (!track.IsSpeech && string.Equals(track.Genre, "Podcast", StringComparison.OrdinalIgnoreCase))
             {

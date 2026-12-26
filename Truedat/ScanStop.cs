@@ -5,7 +5,7 @@ using System.Threading;
 namespace Truedat
 {
     /// <summary>
-    /// Operator 2026-10-23: "a pause and exit, even a terminate, still writes what it has — the rule is never lose more than 5 minutes".
+    /// The rule: a scan that ends early, even terminated, loses at most about one save period of work.
     /// The periodic checkpoint keeps that rule for what no code can see coming (TerminateProcess, power loss): at most one period of
     /// completed analyses plus the tracks in flight. Everything that CAN be seen saves now instead: the console window closed (End task,
     /// the X button), logoff, shutdown, and a second Ctrl+C. One save, through the scan's own checkpoint (<see cref="PeriodicSave.SaveNow"/>),
@@ -13,14 +13,14 @@ namespace Truedat
     /// store the authority commits first and the files republish from it on the next scan, so the catalog write finishing is not what the
     /// bound rests on.
     ///
-    /// One SESSION per scan (codex rescan 2026-10-23 R4/R5): persistence at the end has exactly one owner — the first stop signal, or the
-    /// scan's own final writes — and every other party waits for that owner and takes its answer. A `fired` latch used to let a second
-    /// terminating signal return at once while the first was still saving (Ctrl+C then passed to termination; close/shutdown returned
-    /// "handled" and the system ended the process under the save), and the loop's end disarmed the hook and started the final writes
-    /// while a close handler could still be saving — two writers on the same temp paths. States: Active → StopOwned → Settled, or
+    /// One SESSION per scan: persistence at the end has exactly one owner — the first stop signal, or the
+    /// scan's own final writes — and every other party waits for that owner and takes its answer. A second terminating signal that
+    /// returned while the first was still saving would let the system end the process under the save, and final writes started
+    /// while a close handler could still be saving would put
+    /// two writers on the same temp paths. States: Active → StopOwned → Settled, or
     /// Active → FinalOwned → Settled. The save itself runs outside the gate; the gate holds only the state. A stop that joins or follows
     /// the final writes gets the scan's record SEALED before it is released (the process ends past Main's finally after it), and a second
-    /// caller arriving while that seal is being written waits for it too (codex ConcurrentSeal acceptance).
+    /// caller arriving while that seal is being written waits for it too.
     /// </summary>
     internal static class ScanStop
     {
@@ -44,17 +44,17 @@ namespace Truedat
         static bool _stopJoinedFinal; static int? _joinedExit;   // a stop that arrived during FinalOwned, and the exit code it knows
         static bool _finalSettled, _sealed;                      // the final writes settled the session; the record was sealed for a stop
         static string _finalResult = FinalSavedIt;               // what the final writes did, for every stop that joins or follows them
-        static Exception? _finalError;                           // the final writes' failure, so a later seal says FAILED with its cause (C4)
+        static Exception? _finalError;                           // the final writes' failure, so a later seal says FAILED with its cause
         static ManualResetEventSlim? _sealEvent;                 // set when a seal started AFTER the final writes has been written
         static bool _stopSaveFailed, _finalSaveFailed;           // the stop's own save, or the final writes, did not reach the disk
-        /// <summary>Self-test seams: fired between EndFinal's two gate holds (the window codex recheck C3 names); seals attempted so far.</summary>
+        /// <summary>Self-test seams: fired between EndFinal's two gate holds; seals attempted so far.</summary>
         internal static Action? BetweenFinalLocksForTest;
         internal static int SealsForTest;
 
         /// <summary>Arm for one scan. <paramref name="saveNow"/> takes the exit code the caller knows (130 from the scan's own Ctrl+C
         /// handler; null for a native close, which the OS ends) and returns what happened, for the console. <paramref name="handleCtrlC"/>
         /// is for a mode with no Ctrl+C handler of its own (the per-file modes): save, then let the runtime end the process as it did.
-        /// The library scan keeps its pause prompt and calls <see cref="Fire"/> itself where it used to abort without saving.</summary>
+        /// The library scan keeps its pause prompt and calls <see cref="Fire"/> itself.</summary>
         internal static void Arm(Func<int?, string?> saveNow, bool handleCtrlC)
         {
             lock (_gate)
@@ -68,7 +68,7 @@ namespace Truedat
                 _routine = OnCtrl;
                 try
                 {
-                    // The registration's Boolean is a failure mode too, not only a throw (plan v1 Task 3).
+                    // The registration's Boolean is a failure mode too, not only a throw.
                     if (!SetConsoleCtrlHandler(_routine, true))
                         Console.Error.WriteLine($"  note: the console close / shutdown hook could not be registered (error {Marshal.GetLastWin32Error()}); the periodic save still bounds a loss.");
                 }
@@ -84,20 +84,20 @@ namespace Truedat
             ManualResetEventSlim? done; State s;
             lock (_gate)
             {
-                if (_done == null) return true;   // never armed (codex Cli.Unarmed): no session, the caller owns its writes
+                if (_done == null) return true;   // never armed: no session, the caller owns its writes
                 s = _state; done = _done;
                 if (s == State.Active) { _state = State.FinalOwned; return true; }
             }
             if (s == State.StopOwned) { done?.Wait(); return false; }
             // FinalOwned again: true, because each scan mode calls BeginFinal exactly once (library and per-file), so a second call in one
-            // session cannot come from a second writer — only from the same caller re-asking. Settled: nothing to redo (labs 026).
+            // session cannot come from a second writer — only from the same caller re-asking. Settled: nothing to redo.
             return s == State.FinalOwned;
         }
 
         /// <summary>The final writes are done — or threw (<paramref name="error"/>): the session settles and a stop arriving now (or later)
         /// gets that answer. A stop that JOINED the final writes is about to end the process without Main's finally, so the scan's record
         /// is sealed here first — the final flush's facts and publication, interrupted (failed when the writes failed or the scan noted a
-        /// failure), the exit code the stop knows — and only then is that caller released (codex R7 acceptance). The seal happens while
+        /// failure), the exit code the stop knows — and only then is that caller released. The seal happens while
         /// the session is still FinalOwned, so a stop arriving mid-seal waits for it as well. <paramref name="saveFailed"/> says the
         /// final writes, or a checkpoint before them, did not reach the disk: a stop that joins or follows them leaves the progress
         /// file saying failed.</summary>
@@ -108,14 +108,14 @@ namespace Truedat
             {
                 if (_done == null) return;   // never armed
                 if (_state != State.FinalOwned) { _save = null; return; }   // a stop owned it, or already ended
-                _finalError = error;   // kept for a stop that arrives after the settle (codex recheck C4)
+                _finalError = error;   // kept for a stop that arrives after the settle
                 _finalSaveFailed = error != null || saveFailed;
                 _finalResult = error == null ? FinalSavedIt : $"the scan's final writes failed ({error.Message}); the periodic saves hold what they wrote";
             }
             BetweenFinalLocksForTest?.Invoke();
             // Seal for every stop that joined — including one that joins while a seal is being written — and only then settle. The
-            // decision "nothing to seal" and the transition out of FinalOwned happen under ONE gate hold (codex recheck C3: a snapshot
-            // taken earlier let a stop that joined in between be released without its record).
+            // decision "nothing to seal" and the transition out of FinalOwned happen under ONE gate hold (on a snapshot
+            // taken earlier, a stop that joined in between would be released without its record).
             while (true)
             {
                 bool sealForStop; int? exit;
@@ -174,13 +174,13 @@ namespace Truedat
                 if (s == State.Active) { _state = State.StopOwned; save = _save; }
                 // The strongest known exit stays. A stop that joins while the record is ALREADY being sealed does not reopen it: the seal
                 // writes the exit known when it started, and that later caller's code — 130 after a native null — is not recorded
-                // (codex recheck-2 P3, a documented limit: the termination that follows is decided by whichever signal wins; the save
+                // (a limit: the termination that follows is decided by whichever signal wins; the save
                 // facts in the record are right either way).
                 else if (s == State.FinalOwned) { _stopJoinedFinal = true; _joinedExit ??= exitCode; }
                 else if (s == State.Settled && _finalSettled)
                 {
                     // A stop AFTER the final writes, before Main's finally: the first one seals the record; a second one arriving while
-                    // that seal is being written waits for it (codex ConcurrentSeal.AfterFinal) — never returns ahead of the disk.
+                    // that seal is being written waits for it — never returns ahead of the disk.
                     if (!_sealed) { _sealed = true; _sealEvent = new ManualResetEventSlim(false); sealNow = true; }
                     else sealWait = _sealEvent;
                 }
@@ -200,7 +200,7 @@ namespace Truedat
                 // The process ends past Main's finally after this returns, so the record is sealed here with the final flush's facts and the
                 // exit code the stop knows.
                 Exception? finalError; lock (_gate) finalError = _finalError;
-                SealAfterFinal(exitCode, finalError, "after");   // C4: a final write that threw seals FAILED with its cause, not "saved it"
+                SealAfterFinal(exitCode, finalError, "after");   // a final write that threw seals FAILED with its cause, not "saved it"
                 _sealEvent?.Set();
             }
             else if (sealWait != null) sealWait.Wait();
@@ -209,18 +209,18 @@ namespace Truedat
         }
 
         /// <summary>What a stop saves: ONE forced checkpoint — the completed analyses the periodic checkpoint has not written yet AND the
-        /// cache-only updates no counter sees (codex rescan R6: "nothing completed since the last save" skipped a tag-refresh pass's
-        /// changes). A checkpoint already running is waited for; a persistently failed stage is not retried. Then the scan's record is
-        /// sealed with what happened (<paramref name="seal"/>, codex R7) before the process ends. The report is what THIS save did,
-        /// read under the lock from its own attempt — never a count sampled before the wait or written by another checkpoint after it (labs 2026-10-24 finding 3; review #8).</summary>
+        /// cache-only updates no counter sees (a tag-refresh pass completes no analysis, so a "nothing completed since the last
+        /// save" test would skip its changes). A checkpoint already running is waited for; a persistently failed stage is not retried. Then the scan's record is
+        /// sealed with what happened (<paramref name="seal"/>) before the process ends. The report is what THIS save did,
+        /// read under the lock from its own attempt — never a count sampled before the wait or written by another checkpoint after it.</summary>
         internal static string? SaveNow(PeriodicSave p, Func<CheckpointOutcome> checkpoint, int? exitCode, Action<int?, string>? seal)
         {
             var outcome = p.SaveNow(checkpoint, force: true, out int pending);
             string report;
             if (outcome == null)
             {
-                // force: null only on a persistent failure. The record says FAILED with the checkpoint's own cause (codex StoreStop
-                // acceptance): the pending work is not on disk, and "interrupted" would read as saved.
+                // force: null only on a persistent failure. The record says FAILED with the checkpoint's own cause:
+                // the pending work is not on disk, and "interrupted" would read as saved.
                 var pf = p.PersistentFailure;
                 report = "not saved: checkpoints stopped on an earlier failure" + (pf != null ? $" (stage {pf.Stage}: {CheckpointCause.Describe(pf.Error)})" : " (see above)");
                 global::Truedat.Store.StoreResult.NoteScanOutcome(global::Truedat.Store.StoreResult.OutcomeFailed, report);
@@ -228,7 +228,7 @@ namespace Truedat
             }
             else if (outcome.IsDurable)
             {
-                int n = pending;   // this save's own count, read under the lock (review 2026-10-24 #8)
+                int n = pending;   // this save's own count, read under the lock
                 report = n > 0 ? $"saved {n} completed analyses" : "saved: completed cache updates (no new analyses since the last save)";
             }
             else

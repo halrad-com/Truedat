@@ -3,19 +3,19 @@ using System.Collections.Generic;
 
 namespace Truedat.Edges
 {
-    /// <summary>Producer settings (operator, 2026-10-11): ride on the producer version so artifacts made under different
+    /// <summary>Producer settings: ride on the producer version so artifacts made under different
     /// settings coexist. Turning a knob DOWN is arithmetic on what is stored; turning it UP is a re-extraction.</summary>
     internal sealed class EdgeSettings
     {
         public int EdgeSeconds = 30;
         public int PoolHz = 10;
-        /// <summary>Tracks shorter than this (seconds) get no edge rows at all: whole-track only (RS02).</summary>
+        /// <summary>Tracks shorter than this (seconds) get no edge rows at all: whole-track only.</summary>
         public int MinTrackSeconds = 20;
-        /// <summary>The algorithm generation precedes the settings: v1 = the first fold; v2 (2026-10-12) = texture divergence over
-        /// MFCC 1..12 and tempo from the interquartile mean interval; v3 (2026-10-21) = the edge key estimated with the extractor's own
-        /// preprocessing (normalise, gate bins under 0.2, rotate for detuning — 969086f), which v2 rows lack. A fold-rule change is a
+        /// <summary>The algorithm generation precedes the settings: v1 = the first fold; v2 = texture divergence over
+        /// MFCC 1..12 and tempo from the interquartile mean interval; v3 = the edge key estimated with the extractor's own
+        /// preprocessing (normalise, gate bins under 0.2, rotate for detuning), which v2 rows lack. A fold-rule change is a
         /// new version so stored rows are never mistaken for current ones: rows under an older version are on the lacking-edges list
-        /// (--refresh re-folds them, which needs the audio) and out of the companion until then (operator, 2026-10-21: "fix it").</summary>
+        /// (--refresh re-folds them, which needs the audio) and out of the companion until then.</summary>
         public string ProducerVersion => $"edges@v3;e{EdgeSeconds};p{PoolHz}";
     }
 
@@ -40,7 +40,7 @@ namespace Truedat.Edges
     /// <summary>RMS option D from the PCM pass; null on the edge when the pass did not run.</summary>
     internal sealed class EdgeRms { public double? CrestDb; public int TransitionMs; }
 
-    /// <summary>One edge of the ruled 6 KB row: status word, window, the stored series (EBU pair as centi-dB, beats), the
+    /// <summary>One edge's row, about 6 KB with its arrays: status word, window, the stored series (EBU pair as centi-dB, beats), the
     /// summaries over the edge and its three sub-windows, and the hub-facing scalars.</summary>
     internal sealed class EdgeRow
     {
@@ -73,11 +73,11 @@ namespace Truedat.Edges
         public string Status => Head.Status == "failed" || Tail.Status == "failed" ? "failed" : Head.Status == "unavailable" ? "unavailable" : "ok";
     }
 
-    /// <summary>S2 C4 — folds a frames file into the ruled row. Time-addressed only (constraint 1): low-level frames at
+    /// <summary>Folds a frames file into the edge row. Time-addressed only: low-level frames at
     /// 1024/44100 s, tonal frames at 2048/44100 s, EBU at 0.1 s hops, beats by their positions; never a frame index shared
-    /// across arrays. Loudness from the EBU series only (constraint 4). Key per window through <see cref="EdgeKey"/>
-    /// (constraint 5). Tempo from in-window beat intervals, sparse beats reported as sparse (constraint 6). A descriptor
-    /// the fold needs but the file lacks fails the edge ("failed", with the name), never substitutes (constraint 2).
+    /// across arrays. Loudness from the EBU series only. Key per window through <see cref="EdgeKey"/>.
+    /// Tempo from in-window beat intervals, sparse beats reported as sparse. A descriptor
+    /// the fold needs but the file lacks fails the edge ("failed", with the name), never substitutes.
     /// Pure: reads the frames file and returns the row; nothing here touches the store or the audio.</summary>
     internal static class EdgeFold
     {
@@ -85,12 +85,12 @@ namespace Truedat.Edges
         internal const double TonalHop = 2048.0 / 44100.0;
         internal const double EbuHop = 0.1;
         internal const double SilenceLufs = -60;       // the EBU fallback floor for silenceMs (the PCM pass uses -60 dBFS slice peaks)
-        // T02: "no level" is the extractor's OWN silence floor, exactly, not a gate. The momentary and short-term series are NOT
+        // "No level" is the extractor's OWN silence floor, exactly, not a gate. The momentary and short-term series are NOT
         // gated (loudnessebur128.cpp description); a digitally silent window has its power clipped to 1e-30 before log10
         // (unaryoperator.cpp:83-84 / unaryoperatorstream.cpp:83) and is shifted by -0.691 (loudnessebur128.cpp:157-162):
-        // 10*log10(1e-30) - 0.691 = -300.691 LUFS. Any representable non-zero power is a reading (1e-22 -> -220.691 stays finite;
-        // keeper, dbd20a0 probe). The -70 absolute gate applies to INTEGRATED loudness only and must not erase a genuine -75
-        // momentary reading (keeper P2 on 24020d1). The series carry the floor as float32, hence the tolerance.
+        // 10*log10(1e-30) - 0.691 = -300.691 LUFS. Any representable non-zero power is a reading (1e-22 -> -220.691 stays finite).
+        // The -70 absolute gate applies to INTEGRATED loudness only and must not erase a genuine -75
+        // momentary reading. The series carry the floor as float32, hence the tolerance.
         internal static readonly double ExtractorSilenceLufs = 10 * Math.Log10(1e-30) - 0.691;
         internal const double ExtractorSilenceToleranceLu = 1e-3;   // float32 ulp at 300 is ~3e-5; 1e-3 covers it with margin
         internal const double FadeMinLu = 10;          // a fade is a departure from the edge's plateau of at least this much ...
@@ -100,7 +100,7 @@ namespace Truedat.Edges
         /// <summary>EBU frames are TRAILING windows (400 ms momentary, 3 s short-term) emitted every 0.1 s, so a series has
         /// fewer frames than duration/0.1 and its first frame does not sit at t = 0 (a 60 s track: 597 and 571 frames). Frame i
         /// is therefore addressed by the time its window ENDS, anchored to the decoded length: the last frame ends at the end of
-        /// the audio, which is the splice point. Measured on the .5 spike's five real files; a frame-i-at-0.1·i rule left the
+        /// the audio, which is the splice point. A frame-i-at-0.1·i rule would leave the
         /// last 3 and 29 bins of every real tail undefined.</summary>
         internal static double EbuTimeOf(int n, double durationSec, int i) => durationSec - (n - 1 - i) * EbuHop;
 
@@ -252,12 +252,12 @@ namespace Truedat.Edges
         }
 
         /// <summary>Tempo from the in-window beat intervals. The beat tracker places beats on a 512-sample hop (11.6 ms at 44.1 kHz),
-        /// so a MEDIAN interval is quantised to a hop multiple and unrelated tracks collide on one value (restfulbee, 2026-10-12:
-        /// 101.4 bpm = 51 hops on four edges of three tracks). The interquartile mean (intervals between the 25th and 75th
+        /// so a MEDIAN interval is quantised to a hop multiple and unrelated tracks collide on one value
+        /// (51 hops = 101.4 bpm). The interquartile mean (intervals between the 25th and 75th
         /// percentile) keeps the median's outlier resistance and averages the quantisation away.</summary>
         static EdgeBpm? BpmFrom(int[] beatsMs)
         {
-            if (beatsMs.Length < 5) return null;          // under 4 intervals: sparse, say so with null (constraint 6)
+            if (beatsMs.Length < 5) return null;          // under 4 intervals: sparse, say so with null
             var iv = new double[beatsMs.Length - 1];
             for (int i = 1; i < beatsMs.Length; i++) iv[i - 1] = (beatsMs[i] - beatsMs[i - 1]) / 1000.0;
             var sorted = (double[])iv.Clone(); Array.Sort(sorted);
@@ -308,7 +308,7 @@ namespace Truedat.Edges
         /// departure from the edge's PLATEAU — the median non-silent level — by more than <see cref="FadePlateauLu"/>, measured to
         /// the silence boundary (or the window's outer end when there is no silence), kept when it spans ≥ FadeMinMs and the
         /// level at the boundary sits ≥ FadeMinLu under the plateau. Real momentary loudness wobbles frame to frame, so a
-        /// monotonic-ramp rule found no fade on tracks that audibly fade; this one is measured against the .5 spike's real files.</summary>
+        /// monotonic-ramp rule finds no fade on tracks that audibly fade.</summary>
         static EdgeLoudness LoudnessFrom(float[] momentary, double durationSec, double start, double end, bool outerAtStart)
         {
             EbuRange(momentary.Length, durationSec, start, end, out int i0, out int i1);
@@ -366,11 +366,11 @@ namespace Truedat.Edges
             return m > 0 ? 10 * Math.Log10(m) : -300;
         }
 
-        /// <summary>The loudness SCALAR of a range (T02, F6.4): NULL when every window in it sits at the extractor's silence floor
+        /// <summary>The loudness SCALAR of a range: NULL when every window in it sits at the extractor's silence floor
         /// (<see cref="ExtractorSilenceLufs"/>) — digital silence has no measurable level, and the -300.691 sentinel stored as if it
-        /// were LUFS put a +276 LU head-to-tail step and a 1.00 loudness divergence on 23.5 % of one library's tracks. Otherwise the
+        /// were LUFS would give a head-to-tail step of hundreds of LU and a 1.00 loudness divergence. Otherwise the
         /// ungated energy mean: a -75 LUFS tail is a genuine finite reading (momentary is not gated — the -70 absolute gate belongs
-        /// to integrated loudness; keeper P2), a -65 one is "quiet but measurable", and one sounding window among silent ones lifts
+        /// to integrated loudness), a -65 one is "quiet but measurable", and one sounding window among silent ones lifts
         /// the mean only as far as the energy says. The int16 series keep their raw centi-dB readings — a silent bin there is a
         /// reading, not a level claim.</summary>
         static double? LevelOrNull(float[] v, int from, int to)
@@ -382,13 +382,13 @@ namespace Truedat.Edges
 
         /// <summary>Loudness: |Δ| over 20 LU clamped to 0..1. Harmony: cosine distance of the HPCP means. Texture: cosine distance
         /// of MFCC coefficients 1..12 — coefficient 0 is the frame energy (about -800 on real audio) and swamps the rest, so a
-        /// cosine over all 13 read 0.00 on every real edge (restfulbee, 2026-10-12); the spectral-shape coefficients are what
+        /// cosine over all 13 reads 0.00 on real edges; the spectral-shape coefficients are what
         /// "texture" means.</summary>
         static EdgeDivergence Diverge(double[] mfccA, double[] mfccB, double[] hpcpA, double[] hpcpB, double? lufsA, double? lufsB)
         {
             var d = new EdgeDivergence();
             if (lufsA.HasValue && lufsB.HasValue && !double.IsNaN(lufsA.Value) && !double.IsNaN(lufsB.Value) && !double.IsInfinity(lufsA.Value) && !double.IsInfinity(lufsB.Value))
-                d.Loudness = Math.Max(0, Math.Min(1, Math.Abs(lufsA.Value - lufsB.Value) / 20.0));   // no level on either side = no divergence, never 1.00 (T02)
+                d.Loudness = Math.Max(0, Math.Min(1, Math.Abs(lufsA.Value - lufsB.Value) / 20.0));   // no level on either side = no divergence, never 1.00
             d.Texture = CosineDistance(mfccA, mfccB, from: 1);
             d.Harmony = CosineDistance(hpcpA, hpcpB);
             return d;

@@ -14,7 +14,7 @@ namespace Truedat
     /// travels with the store. It starts from the reference, <c>truedat-tag-names.json</c>: MusicBrainz Picard's published tag
     /// mapping, embedded in the exe and shipped beside it.</para>
     ///
-    /// <para>Names never come from what a library happens to hold (operator, 2026-12-08): a field added later takes its spellings
+    /// <para>Names never come from what a library happens to hold: a field added later takes its spellings
     /// from the tagger's own published documentation.</para></summary>
     internal sealed class TagMap
     {
@@ -53,7 +53,7 @@ namespace Truedat
         internal static string OwnName(string block, string itemId, string? detail)
             => block.StartsWith("ID3v2", StringComparison.Ordinal) && !string.IsNullOrEmpty(detail) ? itemId + ":" + detail : itemId;
 
-        /// <summary>The key a tag item is kept under, or null when no spelling names it. The rule, unchanged from the compiled table:
+        /// <summary>The key a tag item is kept under, or null when no spelling names it. The rule is the compiled table's:
         /// matched without regard to case; a spelling with a detail needs that detail; a spelling with none never matches a frame
         /// whose detail names the field, which is the same question <see cref="TagFacts.DetailNamesTheField"/> answers for the
         /// compiled table, asked here through that one definition; the first matching spelling wins.</summary>
@@ -193,7 +193,7 @@ namespace Truedat
         }
 
         // Absent and null both mean "not given" (the default applies); a value of any other kind is an error, never a default:
-        // read as absent, "enabled": "false" would switch a field ON (code review 2026-12-08, TD-4).
+        // read as absent, "enabled": "false" would switch a field ON.
         static string? Str(JsonElement e, string name, List<string> kinds)
         {
             if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return null;

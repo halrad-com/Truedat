@@ -17,7 +17,7 @@ namespace Truedat
         public string? Error;
     }
 
-    /// <summary>Reads .m3u/.m3u8 playlists as exclusion sources (2026-07-30).
+    /// <summary>Reads .m3u/.m3u8 playlists as exclusion sources.
     /// The operator maintains a playlist named "mbxmoods-exclude" in MusicBee;
     /// scans discover it by convention (beside the XML/moods file, or in the
     /// Playlists subfolder) or take an explicit path via --exclude-playlist.
@@ -37,7 +37,7 @@ namespace Truedat
 
         /// <summary>Every convention location, in the order the scan tries them: <c>&lt;dir&gt;\mbxmoods-exclude.m3u8</c>, <c>.m3u</c>,
         /// then the same pair under <c>&lt;dir&gt;\Playlists\</c>. One list for the scan's discovery and for what <c>--reset</c> takes,
-        /// so the two cannot disagree about where the playlist is (review #10).</summary>
+        /// so the two cannot disagree about where the playlist is.</summary>
         public static IEnumerable<string> Candidates(string baseDir)
         {
             foreach (var ext in Extensions) yield return Path.Combine(baseDir, ConventionName + ext);

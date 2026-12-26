@@ -6,22 +6,21 @@ using Truedat.Store;
 
 namespace Truedat.Edges
 {
-    /// <summary>S2 C4 / store-v3 T05 — the edge in the store (schema v4). Per track: 2 <c>segment</c> rows (head and tail, <c>set_key</c>
+    /// <summary>The edge in the store. Per track: 2 <c>segment</c> rows (head and tail, <c>set_key</c>
     /// = the producer version), ONE typed <c>edge</c> row per edge — the DEFAULT row is the scalars the readers use plus the edge's
     /// whole-summary HPCP (36 × float32); the opt-in capture (series, beats, sub-window summaries, MFCC/spectral vectors) rides in the
     /// row's <c>arrays</c> column as the edge-row/1 blob below — plus whole-track <c>value</c> rows (status, duration, extractor,
-    /// head-vs-tail divergence). Keyed by content hash so a second copy of the same audio costs nothing. Capture is STICKY per track
-    /// (operator, 2026-10-15: "sticky per track. keep what we captured"): a row that holds arrays keeps getting them on every later
+    /// head-vs-tail divergence). Keyed by content hash so a second copy of the same audio costs nothing. Capture is STICKY per
+    /// track: a row that holds arrays keeps getting them on every later
     /// write whatever the flag says; only <see cref="DropArrays"/> (the explicit discard verb) clears them. The flag gates
     /// PERSISTENCE only — the fold computes the same arrays either way, because the scalars derive from them.
     ///
-    /// (Before v4 the whole edge was one packed <c>value</c> row, <c>edge.row</c>; SchemaV4Migration moves each into this table.)
+    /// (Before schema v4 the whole edge was one packed <c>value</c> row, <c>edge.row</c>; SchemaV4Migration moves each into this table.)
     ///
-    /// Why packed, not one row per field — measured 2026-10-12 in a vacuumed store: one value row per field (131 rows)
-    /// cost 43 KB/track; one packed row per segment with 8 segments (sub-windows as rows) cost 11.5 KB; the plan's budget
-    /// is 6.6 KB. Every row repeats the 64-char hash, the kind, the field and the version in the row and again in its
-    /// primary-key index, ~270 bytes before any payload, so the row COUNT is the cost. The operator's ruling is a 6 KB edge
-    /// row, so the sub-windows ride inside the edge blob (their bounds are the edge's thirds) and a track is 5 rows.
+    /// Why packed, not one row per field: every <c>value</c> row repeats the 64-char hash, the kind, the field and the version
+    /// in the row and again in its primary-key index, ~270 bytes before any payload, so the row COUNT is the cost. One row per
+    /// field would be 131 rows a track, several times the size. So the sub-windows ride inside the edge blob (their bounds are
+    /// the edge's thirds).
     ///
     /// Blob layout <c>edge-row v1</c>, little-endian, written by <see cref="PackEdge"/>:
     /// <code>
@@ -36,10 +35,10 @@ namespace Truedat.Edges
     ///                 u8 agreement, u8 votesPresent].
     /// </code>
     /// Rows are upserted: the same producer version rewrites itself; a different version (a settings change, a corrected fold) REPLACES
-    /// the track's rows — the other versions' edge/segment/value rows are pruned once the new one holds the track (operator 2026-10-22,
-    /// <see cref="PruneSupersededVersions"/>; the run rows stay as history). An
-    /// unavailable track writes no edge rows, only the whole-track status; a failed edge writes nothing at all (constraint
-    /// 2 — no partial row) and the caller records the failed run.</summary>
+    /// the track's rows — the other versions' edge/segment/value rows are pruned once the new one holds the track
+    /// (<see cref="PruneSupersededVersions"/>; the run rows stay as history). An
+    /// unavailable track writes no edge rows, only the whole-track status; a failed edge writes nothing at all
+    /// (no partial row) and the caller records the failed run.</summary>
     internal static class EdgeStore
     {
         internal const string ProducerKey = "edges";
@@ -60,7 +59,7 @@ namespace Truedat.Edges
             => Write(dal, contentKey, contentKeyKind, runId, r, captureArrays, out _);
 
         /// <summary>As <see cref="Write(StoreDal, string, string, long?, EdgeFoldResult, bool?)"/>, also reporting the edge rows THIS call
-        /// wrote with arrays (keeper 109: a count of rows that merely exist overcounted an 'unavailable' fold, which never touches them).</summary>
+        /// wrote with arrays (not the rows that merely exist: an 'unavailable' fold never touches those).</summary>
         internal static int Write(StoreDal dal, string contentKey, string contentKeyKind, long? runId, EdgeFoldResult r, bool? captureArrays, out int arrayRowsWritten)
             => Write(dal, contentKey, contentKeyKind, runId, r, captureArrays, out arrayRowsWritten, out _);
 
@@ -75,7 +74,7 @@ namespace Truedat.Edges
             { dal.UpsertValue(contentKey, contentKeyKind, seg, field, ProducerKey, r.ProducerVersion, runId, num, txt, vec, dims, unit, dtype); n++; }
             Put(WholeTrack, "edges.status", null, r.Status, null, null, null);
             Put(WholeTrack, "edges.durationMs", r.DurationMs, null, null, null, null);
-            // the frames depend on the build (review M4); a fold naming none leaves no earlier fold's name standing beside it
+            // the frames depend on the build; a fold naming none leaves no earlier fold's name standing beside it
             if (!string.IsNullOrEmpty(r.Extractor)) Put(WholeTrack, "edges.extractor", null, r.Extractor, null, null, null);
             else dal.ExecBound("DELETE FROM value WHERE content_hash = ? AND producer_key = ? AND producer_version = ? AND segment_id = 0 AND field = 'edges.extractor';", contentKey, ProducerKey, r.ProducerVersion);
             if (r.Status == "unavailable") { supersededPruned = (int)PruneSupersededVersions(dal, r.ProducerVersion, contentKey); return n; }
@@ -85,7 +84,7 @@ namespace Truedat.Edges
                 Put(WholeTrack, "edges.headTail", null, null, F32Bytes(new[] { (float)(d.Loudness ?? double.NaN), (float)(d.Texture ?? double.NaN), (float)(d.Harmony ?? double.NaN) }), 3, "loudness,texture,harmony", "f32");
             }
             bool capture = captureArrays ?? CaptureArraysDefault;
-            // "sticky per track. keep what we captured" — per TRACK, not per producer version (keeper 019): a track whose rows hold arrays at ANY
+            // Sticky per TRACK, not per producer version: a track whose rows hold arrays at ANY
             // version keeps getting them when it is re-folded under a new one, with the new fold's values.
             bool sticky = !capture && TrackHoldsArrays(dal, contentKey);
             var now = DateTime.UtcNow.ToString("o");
@@ -139,7 +138,7 @@ namespace Truedat.Edges
             => dal.ScalarLong("SELECT count(*) FROM edge WHERE content_hash = ? AND arrays IS NOT NULL;", contentKey) > 0;
 
         /// <summary>True when any edge row of ANY content hash this media has had (its content-hash facets, current or superseded, and its
-        /// entity key) holds the opt-in arrays — "sticky per track" is per media, so a content-key move keeps the capture (TDA F8).</summary>
+        /// entity key) holds the opt-in arrays — sticky is per media, so a content-key move keeps the capture.</summary>
         internal static bool MediaHoldsArrays(StoreDal dal, string entityId)
             => dal.ScalarLong("SELECT count(*) FROM edge WHERE arrays IS NOT NULL AND (content_hash = 'entity:' || ?1 OR content_hash IN " +
                               "(SELECT value FROM identity_facet WHERE entity_id = ?1 AND substr(kind, 1, 13) = 'content_hash:'));", entityId) > 0;
@@ -148,7 +147,7 @@ namespace Truedat.Edges
         internal static bool ArraysCaptured(StoreDal dal, string contentKey, string producerVersion)
             => dal.ScalarLong("SELECT count(*) FROM edge WHERE content_hash = ? AND producer_version = ? AND arrays IS NOT NULL;", contentKey, producerVersion) > 0;
 
-        /// <summary>hub:H02 (TDA 086, keeper 108, RBA 068/069): the store_meta row naming the store's SELECTED edge producer version — the
+        /// <summary>The store_meta row naming the store's SELECTED edge producer version — the
         /// one version whose rows a store reader serves, exactly the version the companion is built with. It is the authoritative
         /// selected/current version, NOT evidence that a companion file was published: it is committed before the publish, which can
         /// still fail. The value is the producer_version string byte for byte (today 'edges@v3;e30;p10'), compared, never parsed.
@@ -160,8 +159,8 @@ namespace Truedat.Edges
         /// only a store that holds edge results at all (any version): a store that never captured edges stays unstamped, while a store
         /// holding only older-version rows is restamped to the current version, so a reader serves exactly what that companion would
         /// (nothing). A CHANGED value is written with a generation advance in one write transaction (a different version changes the
-        /// rows a reader serves — a visible mutation, T07); an unchanged value writes nothing. Returns true when it changed.
-        /// <para>Proof limit (keeper 111, TDA 091): the caller builds its companion from its own <paramref name="producerVersion"/> and does
+        /// rows a reader serves — a visible mutation); an unchanged value writes nothing. Returns true when it changed.
+        /// <para>Proof limit: the caller builds its companion from its own <paramref name="producerVersion"/> and does
         /// not re-read the stamp inside its later snapshot, so "stamp, generation and rows agree in one snapshot" holds under truedat's
         /// single-writer invariant (one truedat per library — concurrent same-library runs are unsupported). Every truedat build stamps
         /// its own fixed EdgeSettings default, so the only way to see a different value in between is a second concurrent writer.</para></summary>
@@ -179,12 +178,12 @@ namespace Truedat.Edges
             return true;
         }
 
-        /// <summary>Operator 2026-10-22 ("prune, we don't want to keep dead wood"): the rows of every OTHER producer version for each track
+        /// <summary>The rows of every OTHER producer version for each track
         /// that holds <paramref name="currentVersion"/> — its whole-track <c>edges.status</c> value row is the mark of a completed fold,
         /// 'unavailable' included — are removed: <c>edge</c>, <c>segment</c> (set_key = the version) and the whole-track <c>value</c> rows.
         /// No reader selects them (the companion, <c>--store-info</c> and the hub serve the selected version only), so once the
-        /// current fold holds the track they are dead weight: the edges@v3 bump left MB3 carrying its whole edges@v2 set, 27% of the
-        /// file. A track that holds ONLY an older version keeps it — nothing current has replaced it; <c>--refresh</c> will. Run rows are
+        /// current fold holds the track they are dead weight.
+        /// A track that holds ONLY an older version keeps it — nothing current has replaced it; <c>--refresh</c> will. Run rows are
         /// history and stay. <paramref name="contentKey"/> scopes it to one track (the per-write call from <see cref="Write"/>); null is the
         /// store-wide sweep the scan runs at its end for stores that already carry the residue. Returns the rows removed. The caller
         /// owns the transaction. The freed pages go to the freelist (<c>--store-info</c> shows them); <c>--store-vacuum</c> compacts the file.</summary>
@@ -285,13 +284,13 @@ namespace Truedat.Edges
             row.BeatsMs = Array.Empty<int>(); row.BeatsLoudness = Array.Empty<float>(); row.Sub = Array.Empty<EdgeWindowSummary>();
         }
 
-        // ---------------------------------------------------------------- the whole result as bytes (the sink's spill, review I3)
+        // ---------------------------------------------------------------- the whole result as bytes (the sink's spill)
 
         static readonly byte[] ResultMagic = { (byte)'E', (byte)'D', (byte)'R', 1 };
 
         /// <summary>A whole fold result as one blob: status words, duration, producer version, extractor, stopwatch, errors,
         /// head-vs-tail divergence and the two packed edges. The scan sink writes this to disk per analysed track instead of
-        /// holding ~11 KB of objects per track until the flush (72k tracks would have been ~800 MB resident).</summary>
+        /// holding ~11 KB of objects per track until the flush.</summary>
         internal static byte[] PackResult(EdgeFoldResult r)
         {
             var ms = new MemoryStream(16384); var w = new BinaryWriter(ms);
