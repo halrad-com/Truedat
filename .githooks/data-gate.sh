@@ -2,9 +2,9 @@
 # data-gate - refuse commits and pushes that carry generated data or a local user-profile path.
 #
 # Truedat is a public repository. Scan output (mbxmoods-*.json, mbxmoods-*.csv) records absolute
-# paths from the machine it ran on, and a committed review file once published an account name
-# that way. .gitignore keeps new output out of `git add .`, but it cannot stop a forced add, a file
-# that is already tracked, or an old local commit that only leaves the machine when it is pushed.
+# paths from the machine it ran on, account names included. .gitignore keeps new output out of
+# `git add .`, but it cannot stop a forced add, a file that is already tracked, or an old local
+# commit that only leaves the machine when it is pushed.
 # This gate covers those, at commit time and again at push time.
 #
 # Usage:

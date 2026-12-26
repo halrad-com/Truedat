@@ -6,8 +6,7 @@
 # upsert, whether `auto` fires on silence, whether the envelope declares its kind. What it
 # cannot see is the WIRING. If someone deleted a RecordReviewFailure call from a failure
 # site, every one of those asserts would still pass and the ledger would quietly stop
-# recording that class of failure. Same shape as a fake assert that pins a gate's behaviour
-# while the bug is in the producer that never sets the gate's input.
+# recording that class of failure.
 #
 # So this rig drives the REAL exe against real files on disk and asserts on the artefacts
 # it produces. Fixtures are synthetic and generated here: a zero-byte file and a garbage
@@ -128,9 +127,8 @@ try {
     }
 
     # ── Run 3: the OPERATOR'S state must survive a scan ──────────────────────
-    # This is the property the whole design rests on, and the one the old error CSV
-    # failed: it was deleted wholesale by the very command the advisor recommended,
-    # so a decision never survived a retry.
+    # This is the property the whole design rests on: a decision survives a retry, which a
+    # list deleted by the command that retries could never give.
     $j3 = Get-Content $ledger -Raw | ConvertFrom-Json
     foreach ($r in $j3.records) { if ($r.path -eq $empty) { $r.state = 'ignore' } }
     $j3 | ConvertTo-Json -Depth 12 | Set-Content -Path $ledger -Encoding UTF8
@@ -163,12 +161,9 @@ try {
     Assert ($listed -notmatch '--refresh') '--list-review: does not recommend a refresh that cannot help'
 
     # ── --verify --backfill must consult AND feed the ledger ─────────────────
-    # 461b905 made a record stop the attempt in every SCAN mode, and the commit message,
-    # the changelog and a cross-repo note all said "every mode". Backfill was never wired —
-    # and backfill is the exact case cited as motivating it, because an entry with no
-    # fingerprint.v1 passes the re-extract canary, so the tier-1 cache pins it and backfill
-    # is the ONLY path that can fill it. A file TagLib refuses therefore failed identically
-    # on every pass, forever, re-reading the whole file each time.
+    # An entry with no fingerprint.v1 passes the re-extract canary, so the tier-1 cache pins it
+    # and backfill is the ONLY path that can fill it. Without the ledger a file TagLib refuses
+    # fails identically on every pass, re-reading the whole file each time.
     #
     # Its own library dir: this drives --verify over a hand-written catalog, and must not
     # inherit or disturb the --file-list fixtures above.
@@ -215,8 +210,7 @@ try {
 
     # Pass 2: the record must stop the attempt BEFORE the read. Errored going to 0 is the
     # load-bearing assertion — it is what proves the file was not re-read. Asserting only
-    # that "Review-skipped" appears would also pass if the gate sat after the sha read,
-    # which is where the first version of this fix put it.
+    # that "Review-skipped" appears would also pass if the gate sat after the sha read.
     $bf2 = Invoke-Truedat @("--verify", "--backfill", "--moods", $bfMoods)
     Assert ($bf2 -match 'Review-skipped:\s+1') 'backfill pass 2: the record stops the attempt and is reported'
     Assert ($bf2 -match 'Errored:\s+0') 'backfill pass 2: the file is NOT re-read — the loop is closed'

@@ -13,9 +13,7 @@ dist/truedat/ffprobe.exe
 dist/truedat/ffplay.exe
 
 # Release bundles — too large for GitHub (>100MB), ship via Releases instead.
-# Any .zip anywhere under dist/: dist/truedat.zip, dist/truedat<ver>.zip,
-# dist/truedat/truedat.zip. The old dist/truedat/truedat.zip rule missed the
-# top-level bundles the packaging step actually writes.
+# Any .zip anywhere under dist/, the top-level bundles the packaging step writes included.
 dist/**/*.zip
 
 # Synthetic library data (large downloads)
@@ -26,8 +24,7 @@ data/
 # The tracked mbxmoods.json fixture is .json, so it is unaffected.
 mbxmoods-*.csv
 
-# Scan-output JSON has the same problem: mbxmoods-review.json published a local
-# path on 2026-09-12. The schema is documentation, not output, and stays tracked;
+# Scan-output JSON has the same problem. The schema is documentation, not output, and stays tracked;
 # the mbxmoods.json fixture has no dash, so neither rule touches it.
 # .githooks/data-gate.sh backstops forced adds and already-tracked files.
 mbxmoods-*.json
@@ -66,12 +63,8 @@ essentia-build/**/*.log
 # build recipes; only the curated extractor binaries ship, hand-copied into a
 # deploy. Never tracked.
 essentia-build/output-x64/
-# Extractor build spikes — a workspace, not product. The .5 and .6/.7 spikes grew to
-# 7.1 GB in the working tree (whole-track PCM dumps under pcm/, a full build tree per
-# accepted drop under out/) with nothing bounding them, and their text evidence was
-# tracked while the data they prove was not. Archived off-box instead; the fixtures the
-# suite needs are committed under tests/edges/fixtures. The glob covers the NEXT spike,
-# so this cannot grow back into the repo by default.
+# Extractor build spikes — a workspace, not product: whole-track PCM dumps and full build
+# trees, several GB each. The fixtures the suite needs are committed under tests/edges/fixtures.
 essentia-build/spike-*/
 essentia-build/spike-*.zip
 
@@ -81,9 +74,8 @@ essentia-build/spike-*.zip
 # committed bytes; the generated source is derived and would only be a large
 # diff nobody can read.
 essentia-build/essentia-src/src/essentia/utils/tempocnn_models/*.inc
-# deepsquare's weights (4.8 MB) are measurement-only: output-x64.9 ships
-# deeptemp, and deepsquare exists to answer "what would the bigger model cost?".
-# Fetch it from Essentia's published models if that question comes up again.
+# deepsquare's weights are measurement-only: the shipped extractor uses deeptemp.
+# Fetch them from Essentia's published models to compare the two.
 essentia-build/tempocnn/deepsquare.bin
 
 # Release packages and store run records stay out of the repo.

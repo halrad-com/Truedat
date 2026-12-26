@@ -24,7 +24,7 @@ $keyMulti    = '3333cccc4444dddd'
 $keyConflict = '5555eeee6666ffff'
 $keyBad      = '7777111188882222'
 
-# ── Task 1: init + merge ──
+# ── init + merge ──
 # This fixture also carries the top-level version/generated/moodsFile/skipped
 # fields (and extra per-member metadata) to prove tolerant reading: the scripts
 # under test must ignore all of it and only look at key/tier/members[].path/keeper.
@@ -78,7 +78,7 @@ Assert (($v2.verdicts | Where-Object { $_.key -eq $keyExact }).verdict -eq 'expe
 Assert ((@($v2.verdicts | Where-Object { $_.key -eq $keyNew }).Count) -eq 1) 'merge: new group appended'
 Assert ((@($v2.verdicts | Where-Object { $_.key -eq $keyProb }).Count) -eq 1) 'merge: vanished key kept as history'
 
-# ── Task 2: apply dry-run ──
+# ── apply dry-run ──
 $root = Join-Path $work 'lib'
 foreach ($rel in 'a\t.flac','dupe\t.flac','b\t.mp3','b\t.flac','c\n.flac') {
     $p = Join-Path $root $rel
@@ -103,7 +103,7 @@ Assert ($mv[0].to -eq (Join-Path ($root + '-quarantine') 'dupe\t.flac')) 'dryrun
 Assert (@($plan | Where-Object { $_.action -eq 'skip-keeper-missing' }).Count -ge 1) 'dryrun: keeper missing on disk -> group skipped'
 Assert ((Test-Path (Join-Path $root 'dupe\t.flac'))) 'dryrun: no file moved without -Apply'
 
-# ── Task 3: apply + idempotency + expected-under-Apply + skip-single-copy ──
+# ── apply + idempotency + expected-under-Apply + skip-single-copy ──
 # Extend manifest with h-exp (expected, untouched) and h-solo (skip-single-copy)
 $manifest3 = @{ groups = @(
     @{ id=1; key=$keyExact; tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\a\t.flac';keeper=$true},@{path='R:\lib\dupe\t.flac'}) },
@@ -156,13 +156,12 @@ $re = & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $mPath -Verdict
 Assert (@($re | Where-Object { $_.action -eq 'move' }).Count -eq 0) 'idempotent: second apply plans zero moves'
 Assert (@($re | Where-Object { $_.action -eq 'skip-already-moved' }).Count -ge 1) 'idempotent: quarantined loser reported as already-moved'
 
-# ── Task 3 (regression, Finding 1): multi-loser group survives partial quarantine ──
+# ── multi-loser group survives partial quarantine ──
 # h-multi: keeper + 2 losers, both losers under $root. First apply quarantines
 # both. Then loser2 is restored to $root (a re-scan turning the file up again)
-# while loser1 stays quarantined - this is exactly the state that tripped the
-# old group-level short-circuit (any loser in quarantine => continue), which
-# silently left loser2 live in the tree. Per-path classification must still
-# plan and execute the move for loser2.
+# while loser1 stays quarantined. A group-level check (any loser in quarantine
+# => continue) would leave loser2 live in the tree without a word. Per-path
+# classification must plan and execute the move for loser2.
 $manifestMulti = @{ groups = @(
     @{ id=1; key=$keyExact; tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\a\t.flac';keeper=$true},@{path='R:\lib\dupe\t.flac'}) },
     @{ id=2; key=$keyNew;   tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\c\n.flac';keeper=$true},@{path='R:\lib\d\n.flac'}) },
@@ -196,17 +195,15 @@ $re2 = & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $mPath -Verdic
     -ManifestRoot 'R:\lib' -Root $root -Apply -LogCsv $log
 $multiEntries = @($re2 | Where-Object { $_.key -eq $keyMulti })
 # Loser2 reappeared at a root path whose quarantine mirror is already occupied
-# (from the first apply). Per-path classification still surfaces it (the
-# original masking bug this test guards against - the group-level short
-# circuit that silently skipped the whole group) but the N1 clobber guard
-# means it is now a conflict, not a blind overwrite-move: the existing
+# (from the first apply). Per-path classification still surfaces it, but the
+# clobber guard makes it a conflict, not a blind overwrite-move: the existing
 # quarantine copy is never known to be identical, so it must not be clobbered.
 Assert ((@($multiEntries | Where-Object { $_.action -eq 'conflict-dest-exists' -and $_.from -eq $restoredPath }).Count) -eq 1) 'multi-loser: loser2 surfaced as conflict-dest-exists (partial quarantine does not mask it, and the existing quarantine copy is not clobbered)'
 Assert (Test-Path $restoredPath) 'multi-loser: loser2 left in root untouched (move refused rather than overwriting the existing quarantine copy)'
 Assert ((@($multiEntries | Where-Object { $_.action -eq 'skip-already-moved' -and $_.from -eq (Join-Path $root 'j\loser1.flac') }).Count) -eq 1) 'multi-loser: loser1 still reported skip-already-moved'
 Assert (Test-Path (Join-Path $root 'i\keep.flac')) 'multi-loser: keeper untouched'
 
-# ── Task 4: replay against a second root (prod simulation) ──
+# ── replay against a second root ──
 $prod = Join-Path $work 'prodlib'
 foreach ($rel in 'a\t.flac','dupe\t.flac') {
     $p = Join-Path $prod $rel
@@ -219,9 +216,9 @@ Assert (-not (Test-Path (Join-Path $prod 'dupe\t.flac'))) 'replay: same sidecar 
 Assert (Test-Path (Join-Path $prod 'a\t.flac')) 'replay: prod keeper untouched'
 Assert (Test-Path (Join-Path ($prod + '-quarantine') 'dupe\t.flac')) 'replay: prod quarantine mirrored'
 
-# ── Task 5 (final review): N1 quarantine-clobber guard, N2 dry-run LogCsv dir, E unknown verdict ──
+# ── quarantine-clobber guard, dry-run LogCsv folder, unknown verdict ──
 
-# N1: conflict-dest-exists must never let -Force overwrite a quarantined file.
+# conflict-dest-exists must never let -Force overwrite a quarantined file.
 $manifest5 = @{ groups = @(
     @{ id=1; key=$keyExact;    tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\a\t.flac';keeper=$true},@{path='R:\lib\dupe\t.flac'}) },
     @{ id=2; key=$keyNew;      tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\c\n.flac';keeper=$true},@{path='R:\lib\d\n.flac'}) },
@@ -267,7 +264,7 @@ Assert (Test-Path $loserPath) 'conflict: root file NOT moved - still present'
 Assert ((Get-Content -Path $loserPath -Raw) -eq $differentContent) 'conflict: root file content is the reappeared (different) content, untouched'
 Assert ((Get-Content -Path $quarantinedPath -Raw) -eq $originalContent) 'conflict: quarantined file content UNCHANGED (not clobbered by -Force)'
 
-# ── N2: dry-run with -LogCsv pointing into a not-yet-created directory must not throw ──
+# ── dry-run with -LogCsv pointing into a not-yet-created directory must not throw ──
 $newLogDir = Join-Path $work 'newlogs\nested'
 $newLog = Join-Path $newLogDir 'plan.csv'
 Assert (-not (Test-Path $newLogDir)) 'logcsv-dir: target directory does not exist before dry-run'
@@ -276,7 +273,7 @@ $dryPlan = & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $mPath -Ve
 Assert ($null -ne $dryPlan -and @($dryPlan).Count -gt 0) 'logcsv-dir: dry-run with missing LogCsv parent returns plan objects (does not throw)'
 Assert (Test-Path $newLog) 'logcsv-dir: CSV file created despite missing parent directory'
 
-# ── E: unknown/typo verdict must be surfaced, never silently dropped ──
+# ── unknown/typo verdict must be surfaced, never silently dropped ──
 $manifest6 = @{ groups = @(
     @{ id=1; key=$keyExact;    tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\a\t.flac';keeper=$true},@{path='R:\lib\dupe\t.flac'}) },
     @{ id=2; key=$keyNew;      tier='exact'; scope='same-folder'; members=@(@{path='R:\lib\c\n.flac';keeper=$true},@{path='R:\lib\d\n.flac'}) },

@@ -1,5 +1,5 @@
 # Contract replay for truedat: scan committed fixtures, validate outputs against
-# the MBX contracts, verify identity determinism. Invoked by huddle 'replay truedat'.
+# the MBX contracts, verify identity determinism.
 param(
     [Parameter(Mandatory)][string]$OutputSummary,
     [string]$TruedatExe   = "",
@@ -85,12 +85,12 @@ try {
     # --- exclusion + arc gates G1-G8 (property assertions, invariant-style) ----------
     # Each gate scans into its OWN fresh moods dir: exclusions never PRUNE existing
     # entries, so a shared moods would leave excluded tracks in place and false-red.
-    # --exclusions is passed explicitly (mail setup note) so the gates are independent
+    # --exclusions is passed explicitly so the gates are independent
     # of default resolution beside the moods file. mbxmoods.json is the fixed base name
     # in every gate dir, so the skipped sidecar is unambiguously mbxmoods-skipped.csv.
-    # G1-G6 pin the exclusion FILE mechanism; G7-G9 pin the 2026-07-25 scan-exclusions
-    # arc walk-back (heuristics no longer decide) - G7 the --file-list path, G9 the MoodsMode
-    # path, G8 the apply-exclusions refusal - see the block comments on each.
+    # G1-G6 pin the exclusion FILE mechanism; G7-G9 pin that heuristics decide nothing -
+    # G7 the --file-list path, G9 the MoodsMode path, G8 the apply-exclusions refusal -
+    # see the block comments on each.
     Write-Host "replay: exclusion + arc gates G1-G9..."
 
     # Build a proper JSON array by hand: ConvertTo-Json in PS 5.1 collapses a single-
@@ -150,10 +150,10 @@ try {
     # ("this IS a podcast") and a TCON genre of "Podcast" — from a committed .mp3 fixture:
     # strip any leading ID3v2 tag, prepend one clean tag, keep the MPEG audio frames intact
     # so Essentia still analyzes it. No new binary is committed. Shared by G7 (--file-list)
-    # and G9 (MoodsMode/XML) so both pin the same walk-back against the same evidence.
+    # and G9 (MoodsMode/XML) so both pin the same rule against the same evidence.
     # NB: the class the gates guard is SPEECH; PCST and TCON=Podcast are REAL external ID3
-    # identifiers owned by other systems and keep their real names (operator taxonomy ruling
-    # 2026-07-25) — do not rename them to "speech".
+    # identifiers owned by other systems and keep their real names — do not rename them to
+    # "speech".
     function New-SpeechMarkedMp3($srcMp3, $destPath) {
         $bytes = [System.IO.File]::ReadAllBytes($srcMp3)
         # Skip a leading ID3v2 tag if present, so the crafted file has exactly one clean tag.
@@ -216,14 +216,14 @@ try {
 
     # G3 STRUCTURAL BEATS INCLUDE: an include folder rule cannot rescue a file the
     # --file-list path structurally cannot analyze. The structural skip is DSD by
-    # extension (.dsf/.dff, UnsupportedExtensions): Program.cs:2340 skips it and RETURNS
-    # before the include/exclude check at 2361, so include is never consulted. It counts
-    # as a skip (flDsdSkipped), not a failure, so the scan exits 0 (2651). A zero-byte
-    # .dsf suffices — skipped by extension, never read. NB a non-DSD unsupported ext like
-    # .mp4 is NOT structurally skipped on --file-list (the video filter is MoodsMode-only)
-    # — it reaches Essentia and FAILS (flFailed -> exit 6), which is why .dsf is used
-    # here. --max-duration is likewise MoodsMode-only (3449) and unusable here. A real
-    # fixture copied alongside (both under the include rule) proves the scan ran.
+    # extension (.dsf/.dff, UnsupportedExtensions): it RETURNS before the include/exclude
+    # check, so include is never consulted. It counts as a skip (flDsdSkipped), not a
+    # failure, so the scan exits 0. A zero-byte .dsf suffices — skipped by extension, never
+    # read. NB a non-DSD unsupported ext like .mp4 is NOT structurally skipped on
+    # --file-list (the video filter is MoodsMode-only) — it reaches Essentia and FAILS
+    # (flFailed -> exit 6), which is why .dsf is used here. --max-duration is likewise
+    # MoodsMode-only and unusable here. A real fixture copied alongside (both under the
+    # include rule) proves the scan ran.
     $g3 = Join-Path $work "g3"; New-Item -ItemType Directory -Path $g3 | Out-Null
     $g3moods = Join-Path $g3 "mbxmoods.json"; $g3ex = Join-Path $g3 "mbxmoods-exclude.json"
     $g3real = Join-Path $g3 $f0leaf; Copy-Item $f0 $g3real
@@ -287,19 +287,17 @@ try {
     ExGate "G6 broken-file-refuses" (($g6exit -eq 2) -and $g6noMoods) `
         "exit=$g6exit (expected 2) wroteNoMoods=$g6noMoods"
 
-    # G7 SPEECH-ANALYZED, --file-list path (arc walk-back, commits e320381 + 4b0c4fa +
-    # 8c029a2): a file carrying explicit speech evidence - an ID3v2 PCST flag ("this IS a
-    # podcast") AND a TCON genre of "Podcast" - is STILL ANALYZED. Phase 3 removed every
-    # mechanism that skipped work on a speech label or marker; the sniffer now runs only
-    # inside --preview as evidence, never in a scan path. Nothing but an operator-written
-    # exclusion RULE keeps a file out of analysis. Regression target: a reintroduced
-    # scan-path marker skip (the thing e320381 deleted) would drop this file from
-    # mbxmoods.json. Invariant-style, no data-dependent counts. The marked file is built at
+    # G7 SPEECH-ANALYZED, --file-list path: a file carrying explicit speech evidence - an
+    # ID3v2 PCST flag ("this IS a podcast") AND a TCON genre of "Podcast" - is STILL
+    # ANALYZED. The sniffer runs only inside --preview as evidence, never in a scan path.
+    # Nothing but an operator-written exclusion RULE keeps a file out of analysis. Regression
+    # target: a scan-path marker skip would drop this file from mbxmoods.json.
+    # Invariant-style, no data-dependent counts. The marked file is built at
     # runtime from the committed mp3 fixture by New-SpeechMarkedMp3 (strip leading ID3v2,
     # prepend a fresh ID3v2.3 PCST + TCON tag), so no new binary is committed and the audio
-    # stream (hence Essentia's analysis) is intact. G9 covers the same walk-back on the
-    # MoodsMode/XML path - the operator's primary scan - so a regression that reinstated the
-    # skip in only one call site cannot pass both gates.
+    # stream (hence Essentia's analysis) is intact. G9 covers the same rule on the
+    # MoodsMode/XML path - the operator's primary scan - so a skip in only one call site
+    # cannot pass both gates.
     $g7 = Join-Path $work "g7"; New-Item -ItemType Directory -Path $g7 | Out-Null
     $mp3src = $fixtures | Where-Object { $_ -match '\.mp3$' } | Select-Object -First 1
     $g7ok = $false; $g7why = "no .mp3 fixture to mark"
@@ -315,9 +313,8 @@ try {
         $g7exit = $LASTEXITCODE
         $g7analyzed = LeafInMoods $g7moods "speech-marked.mp3"
         # And it must not have been skipped for a speech/podcast/marker reason. The regex
-        # covers both the deleted code's literal "[skipped podcast] ... (file marker: ...)"
-        # wording AND a reinstatement renamed to "speech", so a walk-back regression cannot
-        # slip through by relabelling its skip message.
+        # covers "[skipped podcast] ... (file marker: ...)" wording AND the same skip named
+        # "speech", so a skip cannot slip through under another label.
         $g7skip = Join-Path $g7work "mbxmoods-skipped.csv"; $g7speechSkip = $false
         if (Test-Path $g7skip) {
             $g7csv = Get-Content $g7skip -Raw
@@ -328,7 +325,7 @@ try {
     }
     ExGate "G7 speech-analyzed (file-list)" $g7ok $g7why
 
-    # G8 APPLY-EXCLUSIONS BADFILE (arc, the final-review CRITICAL): --apply-exclusions with a
+    # G8 APPLY-EXCLUSIONS BADFILE: --apply-exclusions with a
     # VALID decisions delta but a canonical mbxmoods-exclude.json that PARTIALLY fails to parse
     # (one good rule + one of an unknown kind) must REFUSE - exit 2, canonical byte-identical,
     # NO .bak - rather than rewrite the file and silently drop the rule it could not read.
@@ -364,21 +361,20 @@ try {
     ExGate "G8 apply-exclusions-badfile" (($g8exit -eq 2) -and $g8unchanged -and $g8noBak -and $g8resultOk) `
         "exit=$g8exit (expected 2) canonicalUnchanged=$g8unchanged noBak=$g8noBak resultRefused=$g8resultOk"
 
-    # G9 SPEECH-ANALYZED, MoodsMode/XML path (arc walk-back, same commits as G7): the
-    # heuristic G7 pins had THREE independent call sites - MoodsMode (the default iTunes-XML
+    # G9 SPEECH-ANALYZED, MoodsMode/XML path: a skip like the one G7 guards against has
+    # THREE independent call sites - MoodsMode (the default iTunes-XML
     # scan), --file-list/--folder, and --analyze-file. G7 only exercises --file-list; a
-    # regression that reinstated the skip in ONLY MoodsMode would leave G7 green while
+    # skip in ONLY MoodsMode would leave G7 green while
     # breaking the operator's PRIMARY (zero-arg) path. This gate closes that hole. MoodsMode's
-    # own walk-back vector is the XML *label*: ITunesParser turns Genre=Podcast (MusicBee's
-    # export) into IsSpeech=true/SpeechReason="Genre=Podcast", which FilterPodcasts + the
-    # MoodsMode prune + SeedCommand's RemoveAll(IsSpeech) used to drop - all deleted in
-    # Phase 3. We drive MoodsMode with a hand-written iTunes Music Library.xml whose one
+    # own evidence is the XML *label*: ITunesParser turns Genre=Podcast (MusicBee's
+    # export) into IsSpeech=true/SpeechReason="Genre=Podcast", which must drop nothing.
+    # We drive MoodsMode with a hand-written iTunes Music Library.xml whose one
     # track is Genre=Podcast AND points at a New-SpeechMarkedMp3 file (so the entry carries
     # BOTH the XML label and the embedded PCST/TCON markers - a superset regression target
-    # covering a future MoodsMode marker skip too). MoodsMode writes mbxmoods.json beside the
+    # covering a MoodsMode marker skip too). MoodsMode writes mbxmoods.json beside the
     # XML (no --moods override in that path), so the gate reads $g9\mbxmoods.json. The track
-    # surviving to the catalog is the invariant: a speech LABEL, absent an operator rule, no
-    # longer keeps a file out of the default scan.
+    # surviving to the catalog is the invariant: a speech LABEL, absent an operator rule,
+    # does not keep a file out of the default scan.
     $g9 = Join-Path $work "g9"; New-Item -ItemType Directory -Path $g9 | Out-Null
     $g9ok = $false; $g9why = "no .mp3 fixture to mark"
     if ($mp3src) {

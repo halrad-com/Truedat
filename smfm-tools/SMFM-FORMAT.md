@@ -52,7 +52,7 @@ observed.
 | ------ | ----------- | ---------- | ------- |
 | `GBPM` | 4           | confirmed  | **G**lobal **BPM** — float32 big-endian |
 | `STMO` | 160         | confirmed (structure) | 10 whole-track mood-model scores, replicated 4× (sub-indices NOT temporal — see below). Slots do **not** map 1:1 to SensMe channels. |
-| `STBF` | 36          | partial    | NOT a 12-tone chroma (hypothesis falsified 2026-06-27). Fixed-axis spectral feature vector: 2 header scalars + 33-value body + `0xff` sentinel at offset 28. Largely redundant with open-source spectral descriptors (R² up to 0.77). |
+| `STBF` | 36          | partial    | NOT a 12-tone chroma. Fixed-axis spectral feature vector: 2 header scalars + 33-value body + `0xff` sentinel at offset 28. Largely redundant with open-source spectral descriptors (R² up to 0.77). |
 | `STHF` | 160         | partial    | 40 high-level feature scores, one per fixed feature id. Structure decoded; what each feature is, is not known. NOT a curve over time. |
 | `STSA` | 4 × values  | confirmed  | Chorus start times in milliseconds, big-endian uint32: the main chorus first, then every chorus in order, the main one included. They are the starts of the Chorus sections in `STMM`. |
 | `STMM` | 62 + 58 × zones + 10 × events | confirmed | The song's timeline: its keys, sections (Intro, Verse, Chorus, Interlude, Ending), chords and beats, each at a bar, a beat and a sample. See "STMM" below. |

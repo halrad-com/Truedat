@@ -7,7 +7,7 @@
 # contains 40 4-byte records: 01 SL SI SC where SL=slot(0-9), SI=sub-index(0-3),
 # SC=score(0-255). The 4 sub-indices per slot are always identical (raw-byte
 # verified; NOT temporal segments) — averaging them is a no-op. The 10 slots are
-# mood-model scores, not SensMe channels (device-refuted 2026-06-27).
+# mood-model scores, not SensMe channels.
 # Format docs: ../smfm-tools/SMFM-FORMAT.md and ../smfm-tools/SMFM-KNOWLEDGE.md.
 #
 # Usage:

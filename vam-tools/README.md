@@ -68,7 +68,7 @@ the file-shaped work, you just listen and tap keys.
 | `mbxvam-labels.json`        | MBXHub `/pages/annotate.html` (step 3)                          | Scalar V/A scores per track. **MBXHub writes this automatically** as you annotate — appears in MBXHub's AppData storage path.                      |
 | `mbxtune-pairs.json`        | MBXHub `/pages/tune.html` (step 3, optional)                    | Pairwise A/B comparisons for V/A. **MBXHub writes this automatically.** Optional supplemental signal for the trainer.                              |
 | `train-moods.json`          | MBXHub `GET /vam/train/moods` (step 4)                          | **The trainer's actual `--moods` input.** `mbxmoods.json` enriched with the plugin's SMFM→V/A projection (`smfmValence` / `smfmArousal` / `modeMajor`), keyed by `audioStreamSha256`. Raw `mbxmoods.json` lacks these keys. |
-| `my-baseline-model-vN.json` | `calibrate-valence-arousal.py` (step 4)                         | Trained Ridge model (raw standardised features; the PCA path was dropped 2026-06-16). Drop into `%AppData%\MBXHub\mood-model.json` (default; defer to MBXHub README for the canonical path). Regenerable from labels + pairs at any time. |
+| `my-baseline-model-vN.json` | `calibrate-valence-arousal.py` (step 4)                         | Trained Ridge model (raw standardised features, no PCA). Drop into `%AppData%\MBXHub\mood-model.json` (default; defer to MBXHub README for the canonical path). Regenerable from labels + pairs at any time. |
 
 Versioning is your call — bump `vN` on the model whenever you re-train.
 The trainer stamps every model with `trainedAt` and `anchorsUsed` so
@@ -252,13 +252,12 @@ sidecar files (10 raw STMO slot scores + BPM), and joins them to
 `mbxmoods.json` by filename. Output is a separate JSON useful as
 auxiliary labeled training data.
 
-Note: truedat itself now ships a C# Sony SMFM (12-TONE) reader wired into
+Note: truedat itself ships a C# Sony SMFM (12-TONE) reader wired into
 the scan path, which populates the
 `smfm*` fields (`smfmScores` / `smfmChannel` / `smfmBpm`) directly into
-`mbxmoods.json` per-track during a normal scan. (The per-slot channel
-*names* were device-refuted on 2026-06-27 and are no longer emitted —
-slots are raw STMO scores, not mood channels.) The Python script remains
-useful for one-shot bulk extraction outside the scan pipeline.
+`mbxmoods.json` per-track during a normal scan. (There are no per-slot
+channel *names*: slots are raw STMO scores, not mood channels.) The
+Python script is for one-shot bulk extraction outside the scan pipeline.
 
 The SMFM wire format, the full state of knowledge (including falsified
 claims), and an SMFM-vs-Essentia comparison are documented in
@@ -345,9 +344,8 @@ remaining fields are bookkeeping the trainer ignores.
 }
 ```
 
-Valence used to ride a PCA(K=6) latent bottleneck; as of 2026-06-16 the
-trainer fits raw-Ridge on both axes (the PCA path degraded LOO-CV vs raw
-in a bake-off). MBXHub's MoodModelLoader handles either
+The trainer fits raw-Ridge on both axes: a PCA latent bottleneck gives a
+worse LOO-CV than the raw features. MBXHub's MoodModelLoader handles either
 transform — older `transform=pca` model files still load.
 
 MBXHub consumes this at the path documented in the MBXHub README.

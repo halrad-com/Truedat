@@ -85,7 +85,7 @@ pwsh -File tools/init-dedupe-verdicts.ps1 `
 It adds one entry per duplicate group, keyed by the group's `key`, with an
 empty `verdict`. An exact group gets its keeper filled in; a probable group
 does not. A verdict you already wrote is never replaced, so an `expected`
-ruling survives every new report. Entries for groups no longer detected are
+verdict survives every new report. Entries for groups no longer detected are
 kept.
 
 ## apply-dedupe-verdicts.ps1

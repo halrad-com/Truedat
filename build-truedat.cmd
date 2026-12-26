@@ -30,7 +30,7 @@ set TD_DIRTY=
 for /f "delims=" %%d in ('git describe --tags --always 2^>nul') do set TD_DESC=%%d
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set TD_BRANCH=%%b
 REM The same inputs the exe's own dirty stamp watches (Truedat.csproj): sources, project, targets, schema SQL, resources, the
-REM parent-dir schema — untracked included, scratch files and dist/ excluded (codex recheck 2026-10-24 C6).
+REM parent-dir schema — untracked included, scratch files and dist/ excluded.
 for /f "delims=" %%s in ('git status --porcelain --untracked-files=all -- "Truedat/*.cs" "Truedat/*.csproj" "Truedat/*.targets" "Truedat/Store/Schema/*.sql" "Truedat/Resources/*" "mbxmoods-schema.json" "truedat-tag-names.json" 2^>nul') do set TD_DIRTY=1
 echo Source:  %TD_DESC%  (branch %TD_BRANCH%)
 if defined TD_DIRTY (
@@ -51,9 +51,9 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-REM The exe copy is checked like the doc copies below (codex perf review 2026-10-23 F10): unchecked, a locked or
-REM unwritable dist\truedat\ left the OLD exe in place while the script announced success, and a later doc copy's
-REM errorlevel 0 hid the failure for good.
+REM The exe copy is checked like the doc copies below: unchecked, a locked or
+REM unwritable dist\truedat\ leaves the OLD exe in place while the script announces success, and a
+REM later doc copy's errorlevel 0 hides the failure.
 copy /Y Truedat\bin\Release\net48\truedat.exe dist\truedat\ >nul
 if errorlevel 1 (
     echo ERROR: could not update dist\truedat\truedat.exe - is it open or locked?

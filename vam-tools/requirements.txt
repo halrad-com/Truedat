@@ -1,14 +1,13 @@
 # AutoQ V/A model trainer dependencies — pinned for reproducibility.
 #
-# Trainer entry: tools/calibrate-valence-arousal.py
+# Trainer entry: vam-tools/calibrate-valence-arousal.py
 #
 # Tested under: Python 3.12+
 #
-# Setup (one-time per machine):
-#   cd %USERPROFILE%\source\repos\MBX\restfulbee
-#   python -m venv .venv-trainer
-#   .venv-trainer\Scripts\activate
-#   pip install -r tools/requirements.txt
+# Setup (one-time per machine), from this folder:
+#   python -m venv .venv
+#   .venv\Scripts\activate
+#   pip install -r requirements.txt
 #
 # Verify:
 #   python -c "import numpy, sklearn, scipy; print(numpy.__version__, sklearn.__version__, scipy.__version__)"

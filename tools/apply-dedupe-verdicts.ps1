@@ -3,7 +3,7 @@
    NEVER deletes. Idempotent: already-quarantined losers report
    skip-already-moved. Verdicts are key-keyed, paths re-rooted from
    -ManifestRoot to -Root, so one curated sidecar replays against any tree that
-   holds the same content (ax1p first, prod later).
+   holds the same content (a test copy first, then the real library).
 
    Manifest shape (pinned contract): groups[{key, tier, members[{path, keeper?}]}].
    key is opaque group identity (exact: 16-hex sha256 prefix; probable: opaque

@@ -261,14 +261,13 @@ def _resolve_mb_date(mb_date):
         return None
 
 
-# Every entity kind MusicBrainz publishes in a JSON dump folder (listing checked
-# 2026-12-02 against snapshot 20261128-001001). The first three are the ones
+# Every entity kind MusicBrainz publishes in a JSON dump folder. The first three are the ones
 # --build reads; the other eight are downloaded so the whole catalog is on disk
 # (songwriters live in "work", the place hierarchy in "area"). The eight add
 # about 1.1 GB to the roughly 25 GB the first three take.
 # Smallest first, so a run that is interrupted - or that only wants the cheap entities -
-# has them on disk early. release is 22 of the 26 GB and comes last on purpose: fetching it
-# first means ~24 hours before anything else lands.
+# has them on disk early. release is most of the total and comes last on purpose: fetching it
+# first delays everything else by hours.
 MB_DUMP_KINDS = (
     "instrument", "series", "area", "recording", "event", "place", "label", "work",
     "release-group", "artist", "release",

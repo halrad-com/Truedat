@@ -8,8 +8,8 @@ FEATURES = [
     "spectralEntropy", "spectralComplexity", "hpcpCrest", "hpcpEntropy",
     "hfc", "beatsLoudness", "chordsStrength", "bpm", "loudness",
     "onsetRate", "zeroCrossingRate", "spectralRms", "dynamicRange",
-    # v3: Sony SMFM (SensMe) projected V/A as low-weight fusion features (validated 2026-07-06 —
-    # AutoQ stays the authority; the fit down-weights these). Present ONLY in the enriched
+    # v3: Sony SMFM (SensMe) projected V/A as low-weight fusion features (AutoQ stays the
+    # authority; the fit down-weights these). Present ONLY in the enriched
     # /vam/train/moods export (the plugin owns the SMFM->V/A projection; raw mbxmoods.json has
     # no such keys). Missing values are MEAN-IMPUTED: the column mean over present values is
     # stored in the model's "impute" block and MBXHub's MoodModelLoader substitutes the SAME
@@ -112,7 +112,7 @@ def build_lookup(moods):
 def join_labels(labels, moods, impute, resolve):
     # Join by audioStreamSha256 (the label's Key) — box-independent audio-bytes identity —
     # and fall back to Path when the Key is stale (a re-scan/re-encode after rating changes
-    # the sha). Path-only joins have been measured dropping a third of an anchor set.
+    # the sha). A path-only join can drop a large share of an anchor set.
     Xs, yV, yA = [], [], []
     for lbl in labels:
         tv = lbl.get("Valence"); ta = lbl.get("Arousal")
@@ -199,9 +199,8 @@ def main():
     Xs_l = scaler.transform(X)
     Zs_l = pca.transform(Xs_l)
 
-    # Raw-Ridge valence (skips the PCA-K=6 bottleneck; match arousal path).
-    # 2026-06-16: bake-off showed LOO-CV r 0.358 (PCA+Ridge) → 0.404 (raw) on
-    # 386 anchors. GBR / RF tested too — both underperform Ridge at this N.
+    # Raw-Ridge valence (skips the PCA-K=6 bottleneck; match arousal path). It scores better in
+    # LOO-CV than PCA+Ridge, and GBR / RF both underperform Ridge at a few hundred anchors.
     rmse_v, r_v = loo_cv(Xs_l, yV, args.alpha_v)
     print("  valence LOO-CV (raw Ridge): RMSE=" + format(rmse_v, ".3f") + " r=" + format(r_v, "+.3f"), file=sys.stderr)
     mv = Ridge(alpha=args.alpha_v); mv.fit(Xs_l, yV)

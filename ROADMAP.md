@@ -50,12 +50,11 @@ offline/static files, no DB/federation. L0 filesystem + SMFM/audio drift explain
 MVP; L1 tag-content diff is deferred. See the first item in [`BACKLOG.md`](BACKLOG.md).
 
 **5. Scan policy — shipped, expanding.**
-Truedat used to guess which files not to analyse: a podcast label, an embedded marker,
-a genre string. Every guess was wrong for someone, and two of them were walked back
-after they cost real music its catalog entries. That whole class is gone.
+A guess about which files not to analyse (a podcast label, an embedded marker, a genre
+string) is wrong for someone, so truedat makes none.
 `mbxmoods-exclude.json` — typed rules (`folder`/`genre`/`file`, `exclude`/`include`,
-include always wins) — is now the **only** thing that keeps a file out of a scan, and
-nothing removes a catalog entry on a verdict. The signals survive as *evidence* on the
+include always wins) — is the **only** thing that keeps a file out of a scan, and
+nothing removes a catalog entry on a verdict. The signals serve as *evidence* on the
 review surface: `--preview` reports what a scan would do without doing it, and emits a
 self-contained review page for turning that into rules. Next: a fourth rule kind,
 `speech`, with analyse-once-then-excluded semantics — a classification-derived rule
@@ -69,8 +68,8 @@ comedy, lecture, news, interview and talk-dominant are one class. It deliberatel
 not attempt the species — podcast vs audiobook is *provenance*, and provenance is not
 in the audio; a file that lost its feed registration lost that fact permanently. The
 open direction is transcription, for which detection is the selector. That inverts the
-tuning: today the thresholds favour precision because a false positive once drove a
-destructive prune; as a transcription selector a false negative costs more, so the
+tuning: the thresholds favour precision, because a false positive is the costly mistake
+for a verdict people act on; as a transcription selector a false negative costs more, so the
 gates want revisiting deliberately — with a method-tag bump, against a labelled set,
 not by drift.
 
@@ -80,10 +79,7 @@ not by drift.
 - **Offline-first.** No runtime network calls; self-contained outputs.
 - **The JSON is the contract.** Tolerant-reader boundary to any consumer; no shared lib.
 - **Report, don't decide.** Truedat surfaces the evidence; a human (or a downstream
-  tool) acts. This is the one that took the longest to actually mean: heuristics that
-  quietly decided what not to scan were removed twice before the principle was enforced
-  in the code rather than stated in a doc. A signal may inform a decision; it may not be
-  the decision.
+  tool) acts. A signal may inform a decision; it may not be the decision.
 - **Every build better than the last.** No release regresses the suite, the replay
   gates, or a documented behaviour. Coverage may shrink only when the behaviour it
   pinned is deliberately removed, and the removal is named.
