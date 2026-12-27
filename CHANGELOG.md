@@ -6,6 +6,14 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV5.2] — 2026-12-27
+
+### Changed
+
+- truedat now runs on .NET 10. Install the .NET 10 Runtime for Windows x64 before you update. MBXHub needs it too.
+- New extractor, `output-x64.11`. It gives the same values in about 12% less time. Tracks already analyzed stay current.
+- The bit-depth and high-frequency checks share one decode of each track. Before, each made its own.
+
 ## [0.5.5.5-EV5.1] — 2026-12-25
 
 ### Changed
