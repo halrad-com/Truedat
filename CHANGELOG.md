@@ -6,6 +6,12 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV6.1] — 2026-12-27
+
+### Fixed
+
+- Don't require an XML to clear the store.
+
 ## [0.5.5.5-EV6] — 2026-12-27
 
 ### Changed
