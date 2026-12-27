@@ -3,7 +3,8 @@
 #  em-dash misdecodes into a curly quote that breaks string parsing.)
 #
 #   truedat.zip         full bundle: the dist\truedat\ folder (exe + tools + docs),
-#                       zipped WITH the folder so it extracts to truedat\
+#                       zipped WITH the folder so it extracts to truedat\.
+#                       fpcalc.exe is left out: it belongs in the MusicBee folder.
 #   truedat_latest.zip  lightweight updater: truedat.exe + README.md + SBOM.md +
 #                       LICENSE at the zip root (drop-in over an existing install)
 #
@@ -86,7 +87,7 @@ if (!$bundle.PSIsContainer) { throw "Expected a bundle directory at $BundleDirec
 $source = $bundle.FullName.TrimEnd('\')
 $latestFiles = @('truedat.exe','README.md','SBOM.md','LICENSE')
 $fullFiles = $latestFiles + @('STORE.md','mbxmoods-schema.json','truedat-tag-names.json',
-    'essentia_streaming_extractor_music.exe','fpcalc.exe','ffmpeg.exe','ffprobe.exe')
+    'essentia_streaming_extractor_music.exe','ffmpeg.exe','ffprobe.exe')
 if (Test-Path -LiteralPath "$source\ffplay.exe" -PathType Leaf) { $fullFiles += 'ffplay.exe' }
 foreach ($name in $fullFiles) {
     if (!(Test-Path -LiteralPath "$source\$name" -PathType Leaf)) { throw "Missing $name in $source" }

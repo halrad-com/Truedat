@@ -175,8 +175,10 @@ try {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $update = @('truedat.exe','README.md','SBOM.md','LICENSE')
         $full = $update + @('STORE.md','mbxmoods-schema.json','truedat-tag-names.json',
-            'essentia_streaming_extractor_music.exe','fpcalc.exe','ffmpeg.exe','ffprobe.exe')
+            'essentia_streaming_extractor_music.exe','ffmpeg.exe','ffprobe.exe')
         if (Test-Path -LiteralPath "$PackageDirectory\ffplay.exe") { $full += 'ffplay.exe' }
+        # fpcalc.exe must be in the package folder, or its absence from the ZIP proves nothing.
+        if (!(Test-Path -LiteralPath "$PackageDirectory\fpcalc.exe")) { throw 'The package needs fpcalc.exe.' }
         Push-Location -LiteralPath "$run\unrelated cwd"
         try {
             Test-LooseAppHost $full

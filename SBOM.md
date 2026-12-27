@@ -10,7 +10,7 @@
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET 10 for Windows x64 |
 | Output       | `truedat.exe` (framework-dependent single-file SDK publication) |
-| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd` and `dist/sign-essentia.cmd`. The other binaries shipped beside them (`ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`) are not signed by Halrad. |
+| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd` and `dist/sign-essentia.cmd`. The other binaries (`ffmpeg.exe` and `ffprobe.exe` in the full ZIP, `fpcalc.exe` in the repository only) are not signed by Halrad. |
 
 ## Components
 

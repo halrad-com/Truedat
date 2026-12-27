@@ -2,7 +2,7 @@
 
 Binary dependencies not built by this project. Place alongside `truedat.exe` in `dist/truedat/`. truedat looks for each one beside `truedat.exe` first, then in the folders of PATH, and nowhere else.
 
-`fpcalc.exe` is in `dist/truedat/` and on the deps branch. The FFmpeg binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
+`fpcalc.exe` is in `dist/truedat/` and on the deps branch, not in the ZIPs. The FFmpeg binaries are `.gitignore`d — stored on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch via Git LFS.
 
 ## FFmpeg (Optional)
 
