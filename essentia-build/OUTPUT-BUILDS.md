@@ -789,6 +789,35 @@ under the figure most players write (89 dB).
 
 Not verified: the memory-safety builds `.9` had were not repeated; the tempo against full tracks with a published tempo.
 
+## output-x64.11 — `.10`'s values in less time (2026-12-26)
+
+Three changes to how values are computed, none to what they are:
+
+- **The frame cutter no longer measures every frame for silence when silent frames are kept.** The answer was not used. The
+  three loudness windows, one beat tracker and the onset rate all cut frames this way. Most of the saving is here.
+- **The complex onset function wraps its phases by comparing ranges**, without a division, for the phases an FFT gives. Any
+  other phase takes the old calculation.
+- **The fused pitch table keeps each harmonic's frequency factor** in place of a power for every peak.
+
+Two repairs beside them: the decoder uses FFmpeg's current calls (the 13 build warnings are gone), and audio too short for
+one loudness window is refused with the "too short" error in place of reading an empty list.
+
+MD5 `2744fca322581f8a9917e76cf4e7ed15`. Recipe: `run-x11-build.sh` (`.8`'s, unchanged), profile recorded on the same 29
+training files. The instrumented build and the training ran as separate steps; the optimized build took the recorded profile.
+
+Verified against `.10` with the random noise for silent frames turned off (`silentFrames: keep`), on 26 files in two profiles,
+one asking for every descriptor: 19,452 values and 26 frames files, all equal. `.9`, compared the same way, differs in every
+case. With the noise on, the differences are in the fields that also vary between two runs of `.10`. The committed sources fit
+the recorded profile: the changed files compile against it with no mismatch.
+
+Time, one extractor at a time in alternating pairs on a FLAC, an MP3 and an AAC file: 12% less than `.10`, less in all 12 pairs
+(5% to 20%). `.10` timed against itself the same way differs by about 0.1%.
+
+Known, and the same in `.10`: an extractor can fail to open a file while another program has it open for writing. TagLib opens
+a file for writing first, so two extractors started on one file at the same moment can do it to each other.
+
+Not verified: the memory-safety builds `.9` had were not repeated.
+
 ## Spikes
 
 - **x8 (2026-11-21): profile-guided, link-time-optimized and `-march` builds.** The

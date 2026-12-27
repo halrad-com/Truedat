@@ -15,12 +15,12 @@ no external dependencies. See
 differences between the two builds.
 
 Later builds of the music extractor alone live in `essentia-build/output-x64.3/` onward,
-one folder per build. **The current one is `essentia-build/output-x64.10/`**, built by
-`essentia-build/run-x10-build.sh` with the profile-guided, link-time-optimized recipe of
+one folder per build. **The current one is `essentia-build/output-x64.11/`**, built by
+`essentia-build/run-x11-build.sh` with the profile-guided, link-time-optimized recipe of
 `.8`. `OUTPUT-BUILDS.md` records what each build changed and how it was verified;
 `essentia-build/BUILD.md` describes the build steps.
 
-The deployed Truedat distribution is in [`dist/truedat/`](../dist/truedat/). It ships one extractor, the x64 `output-x64.10` build.
+The deployed Truedat distribution is in [`dist/truedat/`](../dist/truedat/). It ships one extractor, the x64 `output-x64.11` build.
 
 For a full list of all tools and what they do, see [`essentia-build/tools-summary.md`](tools-summary.md).
 
@@ -125,7 +125,7 @@ truedat/
 │   ├── build_config.sh         # x64 config: HOST, library versions, compiler flags
 │   ├── build_3rdparty.sh       # Master script: builds all deps in order
 │   ├── build_essentia.sh       # Builds Essentia + patches WAF for x64
-│   ├── run-x10-build.sh        # Builds the current extractor (output-x64.10)
+│   ├── run-x11-build.sh        # Builds the current extractor (output-x64.11)
 │   ├── bringup.md              # Full environment setup guide
 │   ├── tools-summary.md        # Summary of all 54 built tools
 │   ├── 3rdparty-x64-deps.tar.gz  # Pre-built deps archive (skip dep build)
@@ -143,11 +143,11 @@ truedat/
 
 ## Deploy
 
-Copy the extractor from the folder you gave `run-x10-build.sh` as its destination. For the
-shipped build that is `output-x64.10`:
+Copy the extractor from the folder you gave `run-x11-build.sh` as its destination. For the
+shipped build that is `output-x64.11`:
 
 ```cmd
-copy essentia-build\output-x64.10\essentia_streaming_extractor_music.exe dist\truedat\essentia_streaming_extractor_music.exe
+copy essentia-build\output-x64.11\essentia_streaming_extractor_music.exe dist\truedat\essentia_streaming_extractor_music.exe
 ```
 
 Truedat invokes the extractor as a subprocess — the CLI is identical between 32/64-bit.

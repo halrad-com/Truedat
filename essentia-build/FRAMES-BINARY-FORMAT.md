@@ -77,7 +77,7 @@ visible to anyone writing a producer.
 
 Both outputs carry the build id, so a reader never needs an MD5 table:
 
-- main JSON: `metadata.version.extractor_build` = `"output-x64.N"` (string; `"output-x64.10"` today; `.4` and older have no such key)
+- main JSON: `metadata.version.extractor_build` = `"output-x64.N"` (string; `"output-x64.11"` today; `.4` and older have no such key)
 - ESPB header: the `tag` field holds the same string
 
 The constant is `MUSIC_EXTRACTOR_BUILD_ID` in `essentia-src/src/essentia/utils/extractor_music/extractor_version.h`.

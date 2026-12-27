@@ -121,6 +121,7 @@ namespace Truedat
             int? Stamp(string json) => Program.ParseEssentiaOutput(json)?.ChromaFold;
             assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.9\"}}}") == 5, "tempo-marker: output from .9 carries 5");
             assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.10\"}}}") == 6, "tempo-marker: output from .10 carries 6 (a number, not a string compare)");
+            assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.11\"}}}") == 6, "tempo-marker: output from .11 carries 6, so a track .10 analyzed is current");
             assert(Stamp("{\"metadata\":{\"version\":{\"extractor_build\":\"output-x64.8\"}}}") == 4, "tempo-marker: output from .8 carries 4, so a later refresh can fill tempo");
             assert(Stamp("{}") == 4, "tempo-marker: output naming no build carries 4");
 

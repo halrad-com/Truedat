@@ -36,11 +36,11 @@ With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` be
 
 ## Essentia
 
-The x64 extractor is built from `essentia-build/` (see `bringup.md`). The current build, `output-x64.10`, is in [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat). The [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch carries the same signed file. Use it with truedat 0.5.5.5-EV5.1 or later: earlier versions do not recognize the signed file.
+The x64 extractor is built from `essentia-build/` (see `bringup.md`). The current build, `output-x64.11`, is in [`dist/truedat/`](https://github.com/halrad-com/Truedat/tree/main/dist/truedat). The [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch carries the signed `output-x64.10`, which gives the same values. Use that file with truedat 0.5.5.5-EV5.1 or later: earlier versions do not recognize it.
 
 | File | Build | SHA-256 before signing |
 |------|-------|---------|
-| `essentia_streaming_extractor_music.exe` | `output-x64.10` | `35b833c8958e4cfe6dcc1c71ed42ed5dcbdfe90e5b04826ff69a4cbdaa71b10d` |
+| `essentia_streaming_extractor_music.exe` | `output-x64.11` | `185ce6667409d6fded394f6fd4104bead8e3a0a069c62bb731d18222137b2112` |
 
 The copies in `dist/truedat/` and on the branch are signed by Halrad LLC, so their own hash differs. `SBOM.md` says how to check it.
 

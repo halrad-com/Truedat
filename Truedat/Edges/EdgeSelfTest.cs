@@ -58,19 +58,20 @@ namespace Truedat.Edges
         /// the two places would skip default edges and refuse --edges.</summary>
         static void TestExtractorBuild(Action<bool, string> assert)
         {
-            foreach (var build in new[] { "output-x64.5", "output-x64.6", "output-x64.7", "output-x64.8", "output-x64.9", "output-x64.10" })
+            foreach (var build in new[] { "output-x64.5", "output-x64.6", "output-x64.7", "output-x64.8", "output-x64.9", "output-x64.10", "output-x64.11" })
             {
                 var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", build, "essentia_streaming_extractor_music.exe"));
                 if (exe == null) { Console.WriteLine($"  SKIP  essentia-build/{build} exe not found from the test binary"); continue; }
                 var id = Program.ExtractorBuildId(exe);
                 assert(id == build, $"the committed {build} exe resolves to its build name (got {id})");
             }
-            assert(string.Equals(Program.LatestExtractorMd5, "d74641d3e7ebe23821603c1e44e2959f", StringComparison.OrdinalIgnoreCase),
-                $"the latest known extractor is .10 ( got {Program.LatestExtractorMd5})");
+            assert(string.Equals(Program.LatestExtractorMd5, "2744fca322581f8a9917e76cf4e7ed15", StringComparison.OrdinalIgnoreCase),
+                $"the latest known extractor is .11 (got {Program.LatestExtractorMd5})");
             assert(!EdgeProducer.SupportsFrames("output-x64.4") && EdgeProducer.SupportsFrames("output-x64.5") && EdgeProducer.SupportsFrames("output-x64.6")
                    && EdgeProducer.SupportsFrames("output-x64.7") && EdgeProducer.SupportsFrames("output-x64.8") && EdgeProducer.SupportsFrames("output-x64.9")
+                   && EdgeProducer.SupportsFrames("output-x64.10") && EdgeProducer.SupportsFrames("output-x64.11")
                    && !EdgeProducer.SupportsFrames(null),
-                $"binary frames: .4 no, .5 / .6 / .7 / .8 / .9 yes, unknown no ({EdgeProducer.SupportedBuildsText})");
+                $"binary frames: .4 no, .5 to .11 yes, unknown no ({EdgeProducer.SupportedBuildsText})");
         }
 
         /// <summary>Extractor .7's RAM spool cap (x7.spoolMaxBytes) is written by truedat per track: the room that track was given from
@@ -82,7 +83,7 @@ namespace Truedat.Edges
                    && EdgeProducer.ProfileTextFor(true, true, 0) == EdgeProducer.ProfileText() + EdgeProducer.ScanProfileKeys + "x7.spoolMaxBytes: 0\n"
                    && EdgeProducer.ProfileTextFor(false, true, null) == EdgeProducer.ScanProfileKeys,
                 "profile text carries x7.spoolMaxBytes only when a cap is given (a .7-capable exe), after the scan keys");
-            foreach (var (build, capable) in new[] { ("output-x64.5", false), ("output-x64.6", false), ("output-x64.7", true), ("output-x64.8", true), ("output-x64.9", true), ("output-x64.10", true) })
+            foreach (var (build, capable) in new[] { ("output-x64.5", false), ("output-x64.6", false), ("output-x64.7", true), ("output-x64.8", true), ("output-x64.9", true), ("output-x64.10", true), ("output-x64.11", true) })
             {
                 var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", build, "essentia_streaming_extractor_music.exe"));
                 if (exe == null) { Console.WriteLine($"  SKIP  spool capability of {build}: exe not found from the test binary"); continue; }
@@ -113,7 +114,7 @@ namespace Truedat.Edges
                 "profile text: the two chroma series alone with edges off, after the edges' own with edges on");
             // The CURRENT extractor with exactly what truedat writes for it: the scan keys + the RAM spool cap (here 256 MiB, so the
             // clip spools), parsed against the full 2-arg output of the same exe.
-            var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "output-x64.10", "essentia_streaming_extractor_music.exe"));
+            var exe = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("essentia-build", "output-x64.11", "essentia_streaming_extractor_music.exe"));
             // A committed fixture, so the test runs on every checkout: one that needs files kept elsewhere silently stops
             // running where they are missing.
             var clip = FindUpward(AppContext.BaseDirectory, System.IO.Path.Combine("tests", "edges", "fixtures", "clip-44k-stereo-short.flac"));

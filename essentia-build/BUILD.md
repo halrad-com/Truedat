@@ -58,7 +58,8 @@ essentia-build/
 ├── run-x6-build.sh       ← incremental build of the extractor + its test tools (output-x64.6 / .7)
 ├── run-x8-build.sh       ← profile-guided + link-time-optimized build (output-x64.8)
 ├── run-x9-build.sh       ← checks the build id, then runs run-x8-build.sh (output-x64.9)
-├── run-x10-build.sh      ← checks the build id, then runs run-x8-build.sh (output-x64.10, current)
+├── run-x10-build.sh      ← checks the build id, then runs run-x8-build.sh (output-x64.10)
+├── run-x11-build.sh      ← checks the build id, then runs run-x8-build.sh (output-x64.11, current)
 ├── OUTPUT-BUILDS.md      ← what each output-x64.N build is, how it was verified
 ├── 3rdparty/             ← individual dep build scripts + install prefix
 │   ├── build_eigen3.sh
@@ -77,15 +78,15 @@ essentia-build/
 └── output-x64/           ← build_essentia.sh puts its .exe files here (not in the repository)
 ```
 
-## The current extractor build (output-x64.10, 2026-12-11)
+## The current extractor build (output-x64.11, 2026-12-26)
 
-The extractor truedat ships is built by `run-x10-build.sh`, not by `build_essentia.sh`.
-`run-x10-build.sh` does two checks and then hands over:
+The extractor truedat ships is built by `run-x11-build.sh`, not by `build_essentia.sh`.
+`run-x11-build.sh` does two checks and then hands over:
 
-- it stops unless the source's build id (`extractor_version.h`) says `output-x64.10`;
+- it stops unless the source's build id (`extractor_version.h`) says `output-x64.11`;
 - it stops unless the TempoCNN weights `tempocnn/deeptemp.bin` are there;
-- it then runs `run-x8-build.sh` with `X8_OUT=x10`, so the build tree is
-  `essentia-src/build/x10`.
+- it then runs `run-x8-build.sh` with `X8_OUT=x11`, so the build tree is
+  `essentia-src/build/x11`.
 
 So the recipe is `.8`'s, unchanged. The compiler flags are `-O2 -ffp-contract=off`, baseline
 x86-64. One file, the TempoCNN network, is built at `-O3` (see the `output-x64.9` section of
@@ -99,9 +100,9 @@ x86-64. One file, the TempoCNN network, is built at `-O3` (see the `output-x64.9
 
 ```bash
 # record a new profile and build from it (the audio list is local, not in the repo)
-bash run-x10-build.sh <dest dir> <training list>
+bash run-x11-build.sh <dest dir> <training list>
 # or rebuild from the profile a build was made with - no audio needed
-bash run-x10-build.sh <dest dir> output-x64.10/profile-gcda.tar.gz
+bash run-x11-build.sh <dest dir> output-x64.11/profile-gcda.tar.gz
 ```
 
 The header of `run-x8-build.sh` says how the extra flags reach waf without editing the wscript, and

@@ -71,6 +71,7 @@ namespace Truedat.Edges
             assert(!Asked("output-x64.10") && Asked("output-x64.10", includeFailed: true), "a fold that failed since is not tried on every --refresh, only with --retry-errors");
             Fold("output-x64.10");
             assert(!Asked("output-x64.10") && !Asked("output-x64.10", includeFailed: true), "made by .10: done");
+            assert(!Asked("output-x64.11") && !Asked("output-x64.11", includeFailed: true), "made by .10, with .11 installed: the same values, so not made again");
             Fold("");
             assert(Asked("output-x64.10"), "edges that name no extractor are older");
             Fold("output-x64.9", status: "unavailable");
@@ -95,6 +96,7 @@ namespace Truedat.Edges
             var exe = ExecutableHost.CurrentExecutablePath;
             var extractor = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe");
             if (!File.Exists(extractor) || !Program.AveragesSoundOnly(extractor)) { Console.WriteLine("  NOT RUN  single-file refresh: needs extractor output-x64.10 beside the test binary"); return; }
+            var installed = Program.ExtractorBuildId(extractor);
             using var d = new Dir("onefile");
             string wav = d.P("tone.wav"), store = d.P("truedat.db"), moods = d.P("mbxmoods.json");
             using (var w = new BinaryWriter(File.Create(wav)))
@@ -115,10 +117,10 @@ namespace Truedat.Edges
             var plain = One("--edges", out _);
             assert(plain == "0 cached", $"one file again without --refresh is cached ({plain})");
             var missing = One("--edges --refresh", out _);
-            assert(missing == "0 analyzed" && MadeBy() == "output-x64.10", $"--analyze-file --refresh makes the edges a file lacks ({missing}, edges by {MadeBy() ?? "nobody"})");
+            assert(missing == "0 analyzed" && MadeBy() == installed, $"--analyze-file --refresh makes the edges a file lacks ({missing}, edges by {MadeBy() ?? "nobody"})");
             using (var os = OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"))) os.Db.Exec("UPDATE value SET txt = 'output-x64.9' WHERE producer_key = 'edges' AND field = 'edges.extractor';");
             var older = One("--edges --refresh", out var json);
-            assert(older == "0 analyzed" && MadeBy() == "output-x64.10", $"and makes again the edges an older extractor made ({older}, edges by {MadeBy() ?? "nobody"})");
+            assert(older == "0 analyzed" && MadeBy() == installed, $"and makes again the edges an older extractor made ({older}, edges by {MadeBy() ?? "nobody"})");
             bool isJson; try { using (JsonDocument.Parse(json)) isJson = true; } catch { isJson = false; }
             assert(isJson, "with the result alone on stdout");
             var again = One("--edges --refresh", out _);

@@ -92,7 +92,7 @@ Command:    truedat.exe
 Started:    2026-07-26 09:00:00
 Finished:   2026-07-26 09:41:12
 Elapsed:    41m12s  (scan 41m08s, write 4.2s)
-Build:      truedat <version>, extractor output-x64.10
+Build:      truedat <version>, extractor output-x64.11
 Workers:    14 (default: cores-2)
 
   Cached:     11,400

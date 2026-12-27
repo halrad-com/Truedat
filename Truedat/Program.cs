@@ -2933,6 +2933,7 @@ namespace Truedat
         static readonly HashSet<string> SoundOnlyMd5s = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "d74641d3e7ebe23821603c1e44e2959f",   // .10
+            "2744fca322581f8a9917e76cf4e7ed15",   // .11
         };
         internal static bool AveragesSoundOnly(string exePath) => SoundOnlyMd5s.Contains(_extractorMd5ByPath.GetOrAdd(exePath, p => ExtractorMd5(p) ?? ""));
         /// <summary>The extractor builds (by MD5) that compute TempoCNN's tempo (rhythm.bpm_tempocnn): output-x64.9 and later.</summary>
@@ -2942,6 +2943,7 @@ namespace Truedat
             "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3): profiler fix only, same values
             "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6): also writes the tempo's half and double relatives
             "d74641d3e7ebe23821603c1e44e2959f",   // .10
+            "2744fca322581f8a9917e76cf4e7ed15",   // .11
         };
         internal static bool TempoCapableMd5(string? md5) => md5 != null && TempoCapableMd5s.Contains(md5);
         /// <summary>The binaries among them that also write the tempo's half and double (rhythm.bpm_tempocnn_half / _double). The
@@ -2950,6 +2952,7 @@ namespace Truedat
         {
             "632eac7021678bc8bab4096a42890e73",
             "d74641d3e7ebe23821603c1e44e2959f",   // .10
+            "2744fca322581f8a9917e76cf4e7ed15",   // .11
         };
         internal static bool TempoRelativesMd5(string? md5) => md5 != null && TempoRelativesMd5s.Contains(md5);
         /// <summary>Whether the extractor this run uses writes the tempo's half and double; set with <see cref="_chromaFoldReachable"/>.</summary>
@@ -14081,7 +14084,7 @@ namespace Truedat
         // loop drops most of each APE file — any .5 APE analysis is truncated and .6
         // changes it (WMA Lossless is the same decoder family). What needs analyzing again
         // after .5 is the catalog's .ape entries (+ wmalossless .wma), not the library.
-        internal const string LatestExtractorMd5 = "d74641d3e7ebe23821603c1e44e2959f";
+        internal const string LatestExtractorMd5 = "2744fca322581f8a9917e76cf4e7ed15";
 
         /// <summary>The extractor builds we know, by MD5 → the build's NAME and nothing else. What each build changed is
         /// reference material (SBOM.md, essentia-build/OUTPUT-BUILDS.md), not something a scan recites: the only thing the
@@ -14089,6 +14092,7 @@ namespace Truedat
         /// its own MD5 here under the shared name — a deployed earlier drop must still resolve by name.</summary>
         static readonly Dictionary<string, string> KnownExtractors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["2744fca322581f8a9917e76cf4e7ed15"] = "output-x64.11",  // .10's values, less extractor time
             ["d74641d3e7ebe23821603c1e44e2959f"] = "output-x64.10",  // averages over the sound only, low bass in full in the loudness, tempo from the summed output
             ["632eac7021678bc8bab4096a42890e73"] = "output-x64.9",   // dbc03a6: the same tempo, and beside it its half and double relatives, each with a strength
             ["501b0788433623d3eb1043b7726de305"] = "output-x64.9",   // 7b059e3: the profiler booking network2 and TempoCNN to their own phases (replaced by 632eac70)
@@ -14117,6 +14121,7 @@ namespace Truedat
             "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3)
             "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6)
             "d74641d3e7ebe23821603c1e44e2959f",   // .10
+            "2744fca322581f8a9917e76cf4e7ed15",   // .11
         };
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _extractorMd5ByPath = new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -14135,6 +14140,7 @@ namespace Truedat
             "501b0788433623d3eb1043b7726de305",   // .9 (7b059e3)
             "632eac7021678bc8bab4096a42890e73",   // .9 (dbc03a6)
             "d74641d3e7ebe23821603c1e44e2959f",   // .10
+            "2744fca322581f8a9917e76cf4e7ed15",   // .11
         };
 
         internal static bool SpoolCapable(string exePath)
@@ -26513,7 +26519,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         $"config-listing: defaults wrap only when a row needs more than {cw} columns");
                 }
                 // -v environment check: the extractor reads as its build name and whether it is current; ffmpeg as its version token.
-                Assert(ExtractorBuildLabel(LatestExtractorMd5) == "output-x64.10 (current)", $"env: the current extractor is labelled current ({ExtractorBuildLabel(LatestExtractorMd5)})");
+                Assert(ExtractorBuildLabel(LatestExtractorMd5) == "output-x64.11 (current)", $"env: the current extractor is labelled current ({ExtractorBuildLabel(LatestExtractorMd5)})");
                 Assert(ExtractorBuildLabel("6f47bdfcaadfd4f510c5e1621c07945d") == "output-x64.5 (older; update the extractor)", $"env: an older known build says so ({ExtractorBuildLabel("6f47bdfcaadfd4f510c5e1621c07945d")})");
                 Assert(ExtractorBuildLabel("0123456789abcdef0123456789abcdef").StartsWith("unrecognized build", StringComparison.Ordinal), "env: an unknown build is unrecognized");
                 // The registry holds build NAMES; what a build changed is reference material, not a sentence every scan
