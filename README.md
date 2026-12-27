@@ -1,4 +1,4 @@
-﻿# Truedat - Music Mood Extractor & Fingerprinter
+﻿# <img src="assets/truedat-logo-light.svg" width="40" height="40" align="top" alt=""> Truedat - Music Mood Extractor & Fingerprinter
 
 Truedat is a Windows .NET command-line tool that analyzes the audio of a music library and writes the result, per track, into `mbxmoods.json`. [MBXHub's](https://mbxhub.com/download.htm) [AutoQ](https://mbxhub.com/features.html#autoq) engine reads that file for **mood-aware shuffle**.
 
