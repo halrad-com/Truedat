@@ -143,7 +143,18 @@ void OnsetDetection::compute() {
     for (int i=0; i<int(phase.size()); ++i) {
       //Real targetPhase = princarg(2*_phase_1[i] - _phase_2[i]);
       Real targetPhase = 2*_phase_1[i] - _phase_2[i];
-      targetPhase = fmod(targetPhase + M_PI, -2 * M_PI) + M_PI;
+      // Essentia's fmod uses floor with a negative divisor. For FFT phases
+      // the shifted prediction normally needs zero, one or two turns removed.
+      constexpr double turn = 2 * M_PI;
+      const double shifted = targetPhase + M_PI;
+      if (shifted > -turn && shifted <= 2 * turn) {
+        if (shifted <= 0) targetPhase = shifted + M_PI;
+        else if (shifted <= turn) targetPhase = (shifted - turn) + M_PI;
+        else targetPhase = (shifted - 2 * turn) + M_PI;
+      }
+      else {
+        targetPhase = fmod(shifted, -turn) + M_PI;
+      }
 
       //Real distance = norm(polar(_spectrum_1, targetPhase) - polar(spectrum[i], phase[i]));
       // optimization: rotate vectors to map target vector to the real axis (details in [2])
