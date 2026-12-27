@@ -5,8 +5,8 @@
 | Field        | Value                                                                                                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Name         | Truedat (Music Mood Extractor & Fingerprinter)                                                                                                                                                                |
-| Version      | 1.0.0 (assembly); release v0.5.5.5-EV5.1 — `truedat --version` prints both, e.g. `1.0.0.0-v0.5.5.5-EV5.1`                                                                                                       |
-| Date         | 2026-12-25                                                                                                                                                                        |
+| Version      | 1.0.0 (assembly); release v0.5.5.5-EV6 — `truedat --version` prints both, e.g. `1.0.0.0-v0.5.5.5-EV6`                                                                                                       |
+| Date         | 2026-12-27                                                                                                                                                                        |
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET 10 for Windows x64 |
 | Output       | `truedat.exe` (framework-dependent single-file SDK publication) |
@@ -29,7 +29,7 @@
 
 | Tool     | Version                                  | Purpose                                                       |
 | -------- | ---------------------------------------- | ------------------------------------------------------------- |
-| .NET SDK | 10.0.x | Builds the x64 apphost and bundles managed assemblies for distribution |
+| .NET SDK | 10.0.x, release versions only (`global.json`) | Builds the x64 apphost and bundles managed assemblies for distribution |
 | signtool | Windows SDK (via VS 2022 `VsDevCmd.bat`) | Authenticode-sign `truedat.exe` after each build (`dist/sign.cmd`) and the extractor once per extractor build (`dist/sign-essentia.cmd`) |
 
 ### essentia_streaming_extractor_music.exe (Built from Source)
