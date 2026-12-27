@@ -21,6 +21,7 @@
 #define ESSENTIA_HPCPFUSED_H
 
 #include "algorithm.h"
+#include <cmath>
 
 namespace essentia {
 namespace standard {
@@ -35,10 +36,12 @@ class HPCPFused : public Algorithm {
  public:
   struct HarmonicPeak {
     HarmonicPeak(Real semitone, Real harmonicStrength = 0.0)
-      : semitone(semitone), harmonicStrength(harmonicStrength) {}
+      : semitone(semitone), harmonicStrength(harmonicStrength),
+        frequencyMultiplier(std::pow(2., -semitone / 12.0)) {}
 
     Real semitone;
     Real harmonicStrength;
+    double frequencyMultiplier;
   };
 
  protected:
