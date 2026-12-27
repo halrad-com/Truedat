@@ -113,6 +113,42 @@ namespace Truedat { internal static class BuildInfo { internal const string Bran
     </ItemGroup>
   </Target>
 
+  <!-- The SDK copies the assembly's version details into the published exe, so its InternalName and OriginalFilename say
+       truedat.dll. Installers know the program as truedat.exe. The names have the same length and are the only UTF-16
+       copies in the file, so they are replaced in place, before bundling and signing. dist/make-zips.ps1 refuses an exe
+       without the right name, so an SDK that renames its target cannot go unnoticed. -->
+  <UsingTask TaskName="NameAppHost" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Path ParameterType="System.String" Required="true" />
+      <From ParameterType="System.String" Required="true" />
+      <To ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // Latin-1 keeps one character for each byte, so an index in the text is an offset in the file.
+        var latin = Encoding.GetEncoding(28591);
+        byte[] bytes = File.ReadAllBytes(Path), name = Encoding.Unicode.GetBytes(To);
+        string text = latin.GetString(bytes), old = latin.GetString(Encoding.Unicode.GetBytes(From));
+        int found = 0;
+        for (int at = text.IndexOf(old, StringComparison.Ordinal); at >= 0; at = text.IndexOf(old, at + 1, StringComparison.Ordinal))
+        {
+            Buffer.BlockCopy(name, 0, bytes, at, name.Length);
+            found++;
+        }
+        if (From.Length != To.Length || found != 2) Log.LogError("Expected {0} twice in the version details of {1}, found {2}.", From, Path, found);
+        else File.WriteAllBytes(Path, bytes);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <!-- Inputs and Outputs: the host is corrected once each time the SDK makes it. -->
+  <Target Name="NameAppHostExe" AfterTargets="_CreateAppHost"
+          Inputs="$(AppHostIntermediatePath)" Outputs="$(IntermediateOutputPath)apphost.named">
+    <NameAppHost Path="$(AppHostIntermediatePath)" From="$(AssemblyName).dll" To="$(AssemblyName).exe" />
+    <Touch Files="$(IntermediateOutputPath)apphost.named" AlwaysCreate="true" />
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>

@@ -63,6 +63,10 @@ function Assert-TrueDatBundle([string]$Path) {
             if ($assemblies -notcontains $required) { throw "Missing bundled assembly $required at $Path" }
         }
     } finally { $reader.Dispose() }
+
+    # Installers know the program by this name. The SDK writes truedat.dll; Truedat.csproj corrects it.
+    $original = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path).OriginalFilename
+    if ($original -cne 'truedat.exe') { throw "Expected the original filename truedat.exe, found $original at $Path" }
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Validate') {
