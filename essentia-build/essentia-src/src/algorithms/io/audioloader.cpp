@@ -146,8 +146,6 @@ void AudioLoader::openAudioFile(const string& filename) {
         throw EssentiaException("AudioLoader: Could not initialize swresample context");
     }
 
-    av_init_packet(&_packet);
-
     // one frame for the loader's lifetime: reset() reopens the file, and
     // allocating a fresh frame each time leaked the previous one
     if (!_decodedFrame) {
@@ -182,8 +180,6 @@ void AudioLoader::closeAudioFile() {
     // Close the audio file
     if (_demuxCtx) avformat_close_input(&_demuxCtx);
 
-    // free AVPacket using modern API
-    // TODO: use a variable for whether _packet is initialized or not
     av_packet_unref(&_packet);
     _demuxCtx = 0;
     _audioCtx = 0;

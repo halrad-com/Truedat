@@ -90,9 +90,19 @@ int AudioContext::create(const std::string& filename,
   if (audioCodec->id == AV_CODEC_ID_VORBIS) desired_fmt = AV_SAMPLE_FMT_FLTP;
   if (audioCodec->id == AV_CODEC_ID_MP3) desired_fmt = AV_SAMPLE_FMT_S16P; // keep MP3 as planar s16 if desired
 
-  // If codec provides supported list, pick one from it (prefer desired_fmt)
-  if (audioCodec->sample_fmts) {
-    const enum AVSampleFormat* p = audioCodec->sample_fmts;
+  // A null list means the codec accepts all sample formats.
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
+  const void* supported = nullptr;
+  if (avcodec_get_supported_config(_codecCtx, audioCodec, AV_CODEC_CONFIG_SAMPLE_FORMAT,
+                                   0, &supported, nullptr) < 0) {
+    throw EssentiaException("AudioWriter: Could not query supported sample formats");
+  }
+  const auto* formats = static_cast<const AVSampleFormat*>(supported);
+#else
+  const auto* formats = audioCodec->sample_fmts;
+#endif
+  if (formats && formats[0] != AV_SAMPLE_FMT_NONE) {
+    const AVSampleFormat* p = formats;
     bool found = false;
     while (*p != AV_SAMPLE_FMT_NONE) {
       if (*p == desired_fmt) { found = true; break; }
@@ -100,7 +110,7 @@ int AudioContext::create(const std::string& filename,
     }
     if (!found) {
       // fallback to first supported format
-      desired_fmt = audioCodec->sample_fmts[0];
+      desired_fmt = formats[0];
     }
   }
   _codecCtx->sample_fmt = desired_fmt;
@@ -383,10 +393,7 @@ void AudioContext::encodePacket(int size) {
     }
 
     // receive packets and write them (may be 0..N packets)
-    AVPacket packet;
-    av_init_packet(&packet);
-    packet.data = NULL;
-    packet.size = 0;
+    AVPacket packet{};
 
     while (result >= 0) {
       result = avcodec_receive_packet(_codecCtx, &packet);
@@ -443,10 +450,7 @@ void AudioContext::writeEOF() {
   }
 
   // Receive all remaining packets from encoder
-  AVPacket packet;
-  av_init_packet(&packet);
-  packet.data = NULL;
-  packet.size = 0;
+  AVPacket packet{};
 
   try {
     while (true) {

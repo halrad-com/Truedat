@@ -97,7 +97,7 @@ void HPCPFused::configure() {
 }
 
 
-// HPCP::initHarmonicContributionTable, unchanged
+// Cache the multiplier once per distinct semitone after octave reduction.
 void HPCPFused::initHarmonicContributionTable() {
   _harmonicPeaks.clear();
 
@@ -258,8 +258,8 @@ void HPCPFused::compute() {
 
       vector<HarmonicPeak>::const_iterator it;
       for (it=_harmonicPeaks.begin(); it!= _harmonicPeaks.end(); it++) {
-        // HPCP::addContribution's hypothesised fundamental, once for both sizes
-        Real f = freq * pow(2., -(*it).semitone / 12.0);
+        // Keep the product in double precision until conversion to Real.
+        Real f = freq * it->frequencyMultiplier;
         Real harmonicWeight = (*it).harmonicStrength;
 
         if (_weightType != NONE) {

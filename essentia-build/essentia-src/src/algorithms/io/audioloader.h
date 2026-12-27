@@ -52,7 +52,7 @@ class AudioLoader : public Algorithm {
   AVFormatContext* _demuxCtx;
   AVCodecContext* _audioCtx;
   const AVCodec* _audioCodec;
-  AVPacket _packet;
+  AVPacket _packet{};
   AVMD5 *_md5Encoded;
   uint8_t _checksum[16];
   bool _computeMD5;

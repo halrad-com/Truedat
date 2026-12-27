@@ -374,17 +374,17 @@ inline Real squeezeRange(Real& x, Real& x1, Real& x2) {
 
 void MusicLowlevelDescriptors::computeAverageLoudness(Pool& pool){ // after computing network
 
-// check if we processed enough audio to get an estimation for the loudness 
-  // (2 seconds required)
+  // A short input can leave the descriptor missing or empty.
+  vector<Real> levelArray;
   try {
-    pool.value<vector<Real> >(nameSpace + "loudness")[0];
+    levelArray = pool.value<vector<Real> >(nameSpace + "loudness");
   }
   catch (EssentiaException&) {
     throw EssentiaException("File is too short for loudness estimation... Aborting...");
-    //exit(6);
   }
-
-  vector<Real> levelArray = pool.value<vector<Real> >(nameSpace + "loudness");
+  if (levelArray.empty()) {
+    throw EssentiaException("File is too short for loudness estimation... Aborting...");
+  }
   pool.remove(nameSpace + "loudness");
 
   // Maximum dynamic
