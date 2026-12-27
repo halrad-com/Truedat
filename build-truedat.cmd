@@ -1,21 +1,39 @@
 @echo off
-REM Build Truedat - C# scanner with ILRepack
-REM Output: dist/truedat/truedat.exe
+setlocal EnableExtensions DisableDelayedExpansion
+cd /d "%~dp0" || exit /b 1
+set "TD_ARTIFACTS="
+set "TD_DIST="
 
-setlocal
-cd /d %~dp0
+:options
+if "%~1"=="" goto paths
+if "%~2"=="" goto usage
+if /i "%~1"=="--artifacts-root" (
+    if defined TD_ARTIFACTS goto usage
+    set "TD_ARTIFACTS=%~2"
+) else if /i "%~1"=="--distribution-root" (
+    if defined TD_DIST goto usage
+    set "TD_DIST=%~2"
+) else goto usage
+shift /1
+shift /1
+goto options
 
-echo ========================================
-echo Building Truedat
-echo ========================================
-echo.
+:paths
+REM Isolated builds must redirect both intermediate and final outputs.
+if defined TD_ARTIFACTS if not defined TD_DIST goto usage
+if defined TD_DIST if not defined TD_ARTIFACTS goto usage
+if not defined TD_ARTIFACTS set "TD_ARTIFACTS=%~dp0bin\artifacts"
+if not defined TD_DIST set "TD_DIST=%~dp0dist\truedat"
+powershell.exe -NoProfile -NonInteractive -Command ^
+    "$ErrorActionPreference='Stop'; foreach ($p in $env:TD_ARTIFACTS,$env:TD_DIST) {" ^
+    "if ($p -notmatch '^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)' -or [IO.File]::Exists($p)) { exit 1 }; [void][IO.Path]::GetFullPath($p) }"
+if not "%errorlevel%"=="0" goto usage
+for %%d in ("%TD_ARTIFACTS%\.") do set "TD_ARTIFACTS=%%~fd"
+for %%d in ("%TD_DIST%\.") do set "TD_DIST=%%~fd"
 
-REM Check for .NET SDK
 where dotnet >nul 2>&1
-if errorlevel 1 (
-    echo ERROR: .NET SDK not found in PATH
-    echo Install with: winget install Microsoft.DotNet.SDK.8
-    pause
+if not "%errorlevel%"=="0" (
+    echo ERROR: Install the .NET 10 x64 SDK to build TrueDat.
     exit /b 1
 )
 
@@ -41,92 +59,51 @@ if defined TD_DIRTY (
     echo.
 )
 
-REM Build C# console app (ILRepack merges System.Text.Json)
-echo Building C# scanner...
-if not exist dist\truedat mkdir dist\truedat
-dotnet clean Truedat/Truedat.csproj -c Release -f net48 >nul 2>&1
-dotnet build Truedat/Truedat.csproj -c Release -f net48
-if errorlevel 1 (
-    echo ERROR: Build failed
-    pause
+REM Keep SDK intermediates reusable. Never accept an EXE left by an earlier publish.
+set "TD_STAGE="
+for /f %%g in ('powershell.exe -NoProfile -NonInteractive -Command "[IO.Path]::GetRandomFileName()"') do set "TD_STAGE=%TD_ARTIFACTS%\stage-%%g"
+if not defined TD_STAGE exit /b 1
+mkdir "%TD_STAGE%" || exit /b 1
+echo Publishing TrueDat...
+call dotnet publish Truedat/Truedat.csproj -c Release -f net10.0-windows -r win-x64 --self-contained false ^
+    --artifacts-path "%TD_ARTIFACTS%" -o "%TD_STAGE%" -p:PublishSingleFile=true -p:PublishTrimmed=false ^
+    -p:PublishAot=false -p:PublishReadyToRun=false --nologo
+if not "%errorlevel%"=="0" (
+    echo ERROR: Publish failed.
     exit /b 1
 )
-REM The exe copy is checked like the doc copies below: unchecked, a locked or
-REM unwritable dist\truedat\ leaves the OLD exe in place while the script announces success, and a
-REM later doc copy's errorlevel 0 hides the failure.
-copy /Y Truedat\bin\Release\net48\truedat.exe dist\truedat\ >nul
-if errorlevel 1 (
-    echo ERROR: could not update dist\truedat\truedat.exe - is it open or locked?
-    pause
+set "TD_EXE=%TD_STAGE%\truedat.exe"
+if not exist "%TD_EXE%" (
+    echo ERROR: Publish did not produce truedat.exe.
     exit /b 1
 )
-echo Done: truedat.exe
 
-REM Ship the docs alongside the binary so the distributed bundle is self-documenting.
-REM The ROOT copy is the master; dist\truedat\ is GENERATED from it on every build. Never
-REM edit dist\truedat\README.md or dist\truedat\SBOM.md by hand — the next build overwrites
-REM them. This direction is deliberate and was learned the hard way: the two copies drifted,
-REM the corrected text ended up only in the dist copy, and a routine build would have
-REM silently replaced it with the stale root version.
-echo Copying README.md...
-copy /Y README.md "dist\truedat\" >nul
-if errorlevel 1 (
-    echo ERROR: README.md copy failed
-    pause
+REM Validate the bundle manifest without starting TrueDat or probing native tools.
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass ^
+    -File "%~dp0dist\make-zips.ps1" -ValidateExecutable "%TD_EXE%"
+if not "%errorlevel%"=="0" (
+    echo ERROR: Published TrueDat bundle validation failed.
     exit /b 1
 )
-echo Done: README.md
 
-echo Copying SBOM.md...
-copy /Y SBOM.md "dist\truedat\" >nul
-if errorlevel 1 (
-    echo ERROR: SBOM.md copy failed
-    pause
+REM Root documents are the masters. Copy them first so a failed copy leaves
+REM the previous executable in place. Native tools and LICENSE stay as staged.
+if not exist "%TD_DIST%\" mkdir "%TD_DIST%" || exit /b 1
+for %%f in (README.md SBOM.md STORE.md mbxmoods-schema.json truedat-tag-names.json) do (
+    copy /y "%%f" "%TD_DIST%\%%f" >nul
+    if errorlevel 1 (
+        echo ERROR: Could not copy %%f to "%TD_DIST%".
+        exit /b 1
+    )
+)
+copy /y "%TD_EXE%" "%TD_DIST%\truedat.exe" >nul
+if not "%errorlevel%"=="0" (
+    echo ERROR: Could not update "%TD_DIST%\truedat.exe" - is it open or locked?
     exit /b 1
 )
-echo Done: SBOM.md
+echo Output: "%TD_DIST%\truedat.exe"
+exit /b 0
 
-REM STORE.md — the v2 store reference the README points at (tables, verbs, edges, precision, how to open the file).
-echo Copying STORE.md...
-copy /Y STORE.md "dist\truedat\" >nul
-if errorlevel 1 (
-    echo ERROR: STORE.md copy failed
-    pause
-    exit /b 1
-)
-echo Done: STORE.md
-
-REM mbxmoods-schema.json — the field-emission policy the writer + --fixup read at runtime
-REM (beside the exe). Absent it, truedat falls back to a built-in default that still cuts
-REM bpmHistogram, so shipping it is what lets the policy be edited without a rebuild.
-echo Copying mbxmoods-schema.json...
-copy /Y mbxmoods-schema.json "dist\truedat\" >nul
-if errorlevel 1 (
-    echo ERROR: mbxmoods-schema.json copy failed
-    pause
-    exit /b 1
-)
-echo Done: mbxmoods-schema.json
-
-REM truedat-tag-names.json — the reference tag name map, shipped beside the exe as the file a
-REM tag-names reload reads by default and as the starting point to copy and edit.
-echo Copying truedat-tag-names.json...
-copy /Y truedat-tag-names.json "dist\truedat\" >nul
-if errorlevel 1 (
-    echo ERROR: truedat-tag-names.json copy failed
-    pause
-    exit /b 1
-)
-echo Done: truedat-tag-names.json
-
-echo.
-echo ========================================
-echo Build complete!
-echo ========================================
-echo.
-echo Output: dist\truedat\truedat.exe
-echo.
-echo Copy dist\truedat\ contents to any folder and run:
-echo   truedat.exe "iTunes Music Library.xml"
-echo   truedat.exe "iTunes Music Library.xml" --fingerprint
-echo.
+:usage
+echo Usage: build-truedat.cmd [--artifacts-root ^<absolute-directory^> --distribution-root ^<absolute-directory^>]
+exit /b 2
