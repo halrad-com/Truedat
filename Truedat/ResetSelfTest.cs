@@ -38,6 +38,7 @@ namespace Truedat
             TestRestoreInputAndRecord(assert);
             TestRefusalMovesNothing(assert);
             TestCli(assert);
+            TestCliWithoutXml(assert);
         }
 
         /// <summary>An unattended --reset with no --imeanit is refused (exit 2), and a refusal changes nothing. The library scan's entry
@@ -324,6 +325,11 @@ namespace Truedat
                 $"reset-flags: a per-file mode is named ({C(R, "--reset", "--analyze-file", "a.flac")})");
             assert(C(R, "--reset", "--chunk", "1/2") == "--chunk", "reset-flags: --chunk is named");
             assert(C(R, "--reset", "--moods", "x.json") == "--moods", "reset-flags: --moods is named (the library scan's catalog is beside the library)");
+            assert(C(Cl, "--clear", "--folder", "music") == null && C(R, "--reset", "--folder", "a", "--folder", "b", "--moods", "x.json") == null
+                && C(R, "--reset", "--moods", "x.json", "--folder", "a") == null,
+                "reset-flags: --folder rides with either verb, and with it --moods, in any order");
+            assert(C(R, "--reset", "--stage-dir", "folder", "--moods", "x.json") == "--moods", "reset-flags: a value that spells folder does not let --moods in");
+            assert(C(R, "--reset", "--file-list", "x.txt") == "--file-list", "reset-flags: --file-list is named");
             assert(C(R, "--reset", "--stage-dir", "stats") == null, "reset-flags: a value that spells a flag name is a value, not a flag");
             assert(C(R, "reset", "stats") == "stats", "reset-flags: a bare-word verb is caught as the parser would read it");
             assert(C(R, "--reset", Path.Combine("C:", "lib", "iTunes Music Library.xml")) == null,
@@ -1076,6 +1082,99 @@ namespace Truedat
             {
                 if (!keep) { try { Directory.Delete(root, true); } catch { } }
             }
+        }
+
+        /// <summary>--clear and --reset on a library with no iTunes XML: alone they analyze the tracks the catalog lists, and with
+        /// --folder the files in that folder. truedat runs from a folder inside the library, where a bare command finds it.</summary>
+        static void TestCliWithoutXml(Action<bool, string> assert)
+        {
+            var exeDir = Path.GetDirectoryName(ExecutableHost.CurrentExecutablePath) ?? ".";
+            var tools = new[] { "essentia_streaming_extractor_music.exe", "ffmpeg.exe" };
+            var absent = tools.FirstOrDefault(t => !File.Exists(Path.Combine(exeDir, t)));
+            if (absent != null) { Console.WriteLine("  NOT RUN  clear/reset without an iTunes XML: needs " + absent + " beside the test binary"); return; }
+            var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "reset-noxml-" + Guid.NewGuid().ToString("N"));
+            bool keep = false;
+            void Check(bool cond, string msg) { if (!cond) keep = true; assert(cond, msg + (cond ? "" : "  [fixture kept: " + root + "]")); }
+            try
+            {
+                var lib = Path.Combine(root, "Library");
+                var here = Path.Combine(lib, "truedat");
+                var music = Path.Combine(root, "music");
+                var other = Path.Combine(root, "other");
+                var empty = Path.Combine(root, "empty");
+                foreach (var d in new[] { lib, here, music, other, empty, Path.Combine(root, "stage") }) Directory.CreateDirectory(d);
+                var exe = RuntimeCompatibilitySelfTest.CopyHost(here);
+                foreach (var t in tools) if (!File.Exists(Path.Combine(here, t))) File.Copy(Path.Combine(exeDir, t), Path.Combine(here, t));
+                string Tone(string dir, string name, int hz)
+                {
+                    var file = Path.Combine(dir, name);
+                    RunChild(Path.Combine(exeDir, "ffmpeg.exe"), dir, "-v error -f lavfi -i sine=frequency=" + hz + ":duration=30 -ac 2 -ar 44100 -y " + Q(file), out _);
+                    return file;
+                }
+                var one = Tone(music, "one.flac", 440);
+                var two = Tone(music, "two é.flac", 550);
+                var far = Tone(other, "far.flac", 660);
+                var catalog = Path.Combine(lib, "mbxmoods.json");
+                var store = Path.Combine(lib, "truedat.db");
+                string common = "--no-config -p 2 --stage-dir " + Q(Path.Combine(root, "stage"));
+                int logs = 0;
+                string Go(string args, out int exit)
+                {
+                    var text = RunChild(exe, here, common + " " + args, out exit, appData: root);
+                    File.WriteAllText(Path.Combine(root, "run-" + (++logs) + ".log"), args + Environment.NewLine + text);
+                    return text;
+                }
+                HashSet<string> Listed()
+                {
+                    if (!File.Exists(catalog)) return new HashSet<string>();
+                    return new HashSet<string>((JsonNode.Parse(File.ReadAllText(catalog))?["tracks"] as JsonObject)?.Select(t => t.Key) ?? Enumerable.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+                }
+                string[] Files(string pattern) => Directory.GetFiles(lib, pattern).OrderBy(f => f, StringComparer.Ordinal).ToArray();
+
+                Go("--store --folder " + Q(music) + " --folder " + Q(other) + " --moods " + Q(catalog), out int firstExit);
+                Check(firstExit == 0 && Listed().SetEquals(new[] { one, two, far }) && File.Exists(store), $"reset-noxml: the fixture is a library with a store and no XML (exit {firstExit}, {Listed().Count} tracks)");
+
+                // ---- refused before the confirmation: says which tracks, changes nothing
+                var before = File.ReadAllBytes(catalog);
+                var asked = Go("--clear", out int askedExit);
+                Check(askedExit == 2 && asked.Contains("--imeanit") && asked.Contains("the 3 tracks this catalog lists") && !asked.Contains("library not found"),
+                    $"reset-noxml: --clear alone gets to the confirmation with no XML, and says it analyzes the 3 tracks the catalog lists (exit {askedExit})");
+                var partial = Go("--clear --folder " + Q(music), out int partialExit);
+                Check(partialExit == 2 && partial.Contains("--imeanit") && partial.Contains("1 track in this catalog is outside"),
+                    $"reset-noxml: --clear --folder counts the catalog's tracks the folder does not hold (exit {partialExit})");
+                var none = Go("--clear --imeanit --folder " + Q(empty), out int noneExit);
+                Check(noneExit == 2 && none.Contains("no audio files") && none.Contains("Nothing was changed"), $"reset-noxml: a folder with no audio is refused (exit {noneExit})");
+                var gone = Go("--clear --imeanit --folder " + Q(Path.Combine(root, "gone")), out int goneExit);
+                Check(goneExit == 2, $"reset-noxml: a folder that is not there is refused (exit {goneExit})");
+                Check(File.ReadAllBytes(catalog).SequenceEqual(before) && File.Exists(store) && Files("mbxmoods-clear-*").Length == 0, "reset-noxml: and each of those changed nothing");
+
+                // ---- --clear alone: archived, then the same tracks analyzed again, into a store as before
+                var cleared = Go("--clear --imeanit", out int clearedExit);
+                Check(clearedExit == 0 && Files("mbxmoods-clear-*.zip").Length == 1, $"reset-noxml: --clear alone archives and scans (exit {clearedExit})");
+                Check(Listed().SetEquals(new[] { one, two, far }) && cleared.Contains("(0 cached, 3 analyzed)"), "reset-noxml: every track the catalog listed was analyzed again, and none served from the old one");
+                Check(File.Exists(store), "reset-noxml: a library that had a store has one again");
+                var lists = Files("mbxmoods-clear-*.txt");
+                Check(lists.Length == 1 && File.ReadAllLines(lists[0]).Length == 3 && cleared.Contains("--file-list \"" + (lists.Length == 1 ? lists[0] : "?") + "\""),
+                    "reset-noxml: the track list is kept beside the archive, and the run says how to continue from it");
+                Check(cleared.Contains("Clear:      archived"), "reset-noxml: the end of the run says a clear preceded it");
+
+                // ---- --reset --folder: only that folder's files
+                var reset = Go("--reset --imeanit --folder " + Q(music), out int resetExit);
+                Check(resetExit == 0 && Files("mbxmoods-reset-*.zip").Length == 1 && Listed().SetEquals(new[] { one, two }) && reset.Contains("(0 cached, 2 analyzed)"),
+                    $"reset-noxml: --reset --folder archives and scans that folder from nothing (exit {resetExit}, {Listed().Count} tracks)");
+                Check(Files("mbxmoods-reset-*.txt").Length == 0, "reset-noxml: and needs no track list");
+
+                // ---- nothing to say which tracks: no XML and no catalog, or a catalog that cannot be read
+                File.WriteAllText(catalog, "{ \"tracks\": { \"broken");
+                var broken = Go("--clear --imeanit --no-store", out int brokenExit);
+                Check(brokenExit == 2 && broken.Contains("--folder") && broken.Contains("Nothing was changed") && Files("mbxmoods-clear-*.zip").Length == 1 && Files("mbxmoods.json.corrupt.*").Length == 0,
+                    $"reset-noxml: a catalog that cannot be read is refused, and the refusal names --folder (exit {brokenExit})");
+                foreach (var f in Files("mbxmoods*.json").Concat(Files("truedat.db*"))) File.Delete(f);
+                var nothing = Go("--clear --imeanit", out int nothingExit);
+                Check(nothingExit == 2 && nothing.Contains("--folder") && nothing.Contains("Nothing was changed"), $"reset-noxml: with neither an XML nor a catalog the refusal names --folder (exit {nothingExit})");
+            }
+            catch (Exception ex) { keep = true; assert(false, "reset-noxml: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
+            finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
         }
 
         /// <summary>stdin is redirected and closed on purpose: a child that inherited a console would sit at the prompt.</summary>

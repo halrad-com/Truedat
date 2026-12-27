@@ -1156,7 +1156,9 @@ namespace Truedat
             Console.WriteLine("                      (the config file), exclusion rules, apply-result.json, duplicate verdicts and ignore");
             Console.WriteLine("                      decisions, into mbxmoods-reset-<time>.zip. Asks you to type RESET first.");
             Console.WriteLine("                      --restore of either archive brings the catalog back; of a reset archive, the rule");
-            Console.WriteLine("                      files and the config file too. Both: library scan only.");
+            Console.WriteLine("                      files and the config file too.");
+            Console.WriteLine("                      Both work with no iTunes XML: the scan then takes the tracks the catalog lists, or");
+            Console.WriteLine("                      the files in each --folder (--moods names the catalog when it is not found).");
             Console.WriteLine("  --imeanit           Confirms --clear or --reset when nobody is at the console to type the word.");
             Console.WriteLine("  --refresh-chroma    Re-analyze every track that does not carry the current marker (chromaFold): tracks");
             Console.WriteLine("                      analyzed before a correction to how values are saved (the chroma grouping; beat energy");
@@ -3941,17 +3943,21 @@ namespace Truedat
                 Environment.ExitCode = 2;
                 return;
             }
+            ResetCommand.ScanSource? startOver = null;   // set when the scan after --clear / --reset is not the library scan
             if (StartOverRequested)
             {
                 var verbFlag = "--" + ResetCommand.FlagOf(StartOverVerb);
                 var resetConflict = ResetCommand.ConflictingFlag(args, StartOverVerb);
                 if (resetConflict != null)
                 {
-                    Console.Error.WriteLine($"Error: {verbFlag} runs with the library scan only, and {resetConflict} is not one of its options. Nothing was changed.");
+                    Console.Error.WriteLine($"Error: {verbFlag} runs with a library or --folder scan only, and {resetConflict} is not one of its options. Nothing was changed.");
                     Console.Error.WriteLine($"  {verbFlag} archives this library's truedat files, removes them and scans from nothing: truedat {verbFlag}");
                     Environment.ExitCode = 2;
                     return;
                 }
+                if (!showHelp && !selfTest && !SettleStartOver(verbFlag, xmlPath, folderMode, ref analyzeFileMoods, out startOver)) return;
+                if (startOver != null && !folderMode && workBudgetText != null)
+                    Console.Error.WriteLine("  WARNING: --budget caps the scan of an iTunes library; it does nothing here");
             }
             else if (_resetConfirmed)
             {
@@ -4171,7 +4177,7 @@ namespace Truedat
             }
             // --folder reuses the --file-list worker code path entirely; the only
             // difference is path discovery (directory walk vs reading a list file).
-            if (folderMode) fileListMode = true;
+            if (folderMode || startOver != null) fileListMode = true;
 
             if (hashOnlyMode)
             {
@@ -6143,6 +6149,14 @@ namespace Truedat
                 using var flConsole = new JsonConsoleScope(jsonOutput);
                 // The work folder first: a store seeded below imports the ledgers, and must find them where they now are.
                 if (!string.IsNullOrEmpty(analyzeFileMoods) && !TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // first: a refused scan changes nothing
+                // --clear / --reset: as in the library scan, before the store is settled and before anything is loaded.
+                if (startOver != null)
+                {
+                    if (folderMode) { startOver.Folders = folderPaths; startOver.FolderRoots = selectedRoots; }
+                    int resetExit = RunReset(StartOverVerb, startOver, analyzeFileMoods!, Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods!)) ?? ".");
+                    if (resetExit != 0) { Environment.ExitCode = resetExit; return; }
+                    if (startOver.ListFile != null) fileListPath = startOver.ListFile;
+                }
                 if (!string.IsNullOrEmpty(analyzeFileMoods)) { BeginWork(analyzeFileMoods!); ShowWork(Console.Error); }
                 if (EnsureDefaultStore(analyzeFileMoods, chunked: false, auditLog) == SeedResult.Refused) { Environment.ExitCode = Failure.ExitFor(Failure.Kind.CannotWrite); return; }   // no store yet: this scan makes one (needs a --moods target); refused = the catalog could not be pinned
                 if (!TakeLibrary(WriterLock.AScan, analyzeFileMoods, _storePath)) return;   // the store it just made
@@ -7108,6 +7122,7 @@ namespace Truedat
                 WriteBatchSummary(flCachedTotal, flSw.Elapsed.TotalSeconds);
 
                 foreach (var line in ThisCommand()) Console.Error.WriteLine(line);
+                if (_resetSummary != null) Console.Error.WriteLine(ResetSummaryLine());
                 Console.Error.WriteLine($"Done: {flProcessed} processed ({flCachedTotal} cached, {flAnalyzed} analyzed), {flFailed} failed{(flRetryRecovered > 0 ? $" ({flRetryRecovered} more recovered on retry)" : "")}, {flDsdSkipped + walkSkipped} skipped{(flSmfmAdded > 0 ? $", {flSmfmAdded} SMFM-added" : "")} in {flSw.Elapsed.TotalSeconds:F1}s");
                 EmitStagingSummary();
                 EmitDirStatSummary();
@@ -7299,7 +7314,7 @@ namespace Truedat
             // --clear / --reset: before the store is settled and before anything is loaded, so the scan below starts from nothing.
             if (StartOverRequested)
             {
-                int resetExit = RunReset(StartOverVerb, xmlPath, moodsPath, outputDir);
+                int resetExit = RunReset(StartOverVerb, new ResetCommand.ScanSource { Xml = xmlPath }, moodsPath, outputDir);
                 if (resetExit != 0) { Environment.ExitCode = resetExit; return; }
                 BeginWork(moodsPath);
             }
@@ -8871,7 +8886,7 @@ namespace Truedat
                 Environment.ExitCode = 3;
             }
             foreach (var line in ThisCommand()) Console.WriteLine(line);   // what this run was, where the operator reads after it
-            if (_resetSummary != null) Console.WriteLine((StartOverVerb == ResetCommand.Verb.Clear ? "Clear:      " : "Reset:      ") + _resetSummary);
+            if (_resetSummary != null) Console.WriteLine(ResetSummaryLine());
             Console.WriteLine($"Started:    {startTime:yyyy-MM-dd HH:mm:ss}");
             Console.WriteLine($"Finished:   {endTime:yyyy-MM-dd HH:mm:ss}");
             Console.WriteLine($"Elapsed:    {FormatTimeSpan(sw.Elapsed + finalSaveSw.Elapsed)}  (scan {FormatTimeSpan(sw.Elapsed)}, write {finalSaveSw.Elapsed.TotalSeconds:F1}s)");
@@ -30158,7 +30173,67 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             rebuilt.CopyCleared = (rebuilt.CopyCleared ?? 0UL) | global::Truedat.Store.TrackEntryMapper.CopyMaskOf("fileMd5");
         }
 
-        /// <summary>The <c>--reset</c> step of a library scan: check that the scan which follows can run, show what will be
+        static string ResetSummaryLine() => (StartOverVerb == ResetCommand.Verb.Clear ? "Clear:      " : "Reset:      ") + _resetSummary;
+
+        /// <summary>What the scan after <c>--clear</c> / <c>--reset</c> analyzes, settled before anything else is resolved.
+        /// <paramref name="source"/> stays null for the library scan, which has its iTunes XML (or was given one and refuses a wrong
+        /// one itself). With <c>--folder</c> it is the folders. With no XML and no folder it is the tracks the catalog lists.
+        /// <paramref name="moods"/> becomes this library's catalog when none was named: the one beside the exe's library, never one
+        /// that merely sits in the current folder. False = refused: said, exit code set, nothing changed.</summary>
+        static bool SettleStartOver(string verbFlag, string? xmlPath, bool folders, ref string? moods, out ResetCommand.ScanSource? source)
+        {
+            source = null;
+            string? xml = null;
+            try { var found = ResolveITunesXml(xmlPath); if (File.Exists(found)) xml = found; } catch (Exception) { }
+            if (!folders && (xml != null || !string.IsNullOrEmpty(xmlPath))) return true;
+            if (string.IsNullOrEmpty(moods))
+            {
+                moods = string.IsNullOrEmpty(xmlPath) ? DiscoverAnchorCatalog() : null;
+                if (moods == null && xml != null) moods = LibraryCatalogPath(xml, 0, out _);
+            }
+            bool Refuse(string why)
+            {
+                Failure.Report(Failure.Kind.Refused, $"{why} Nothing was changed. Name the music folder and the catalog: "
+                    + $"truedat {verbFlag} --folder <music folder> --moods <{MoodsFileName}>");
+                return false;
+            }
+            if (string.IsNullOrEmpty(moods)) return Refuse($"{verbFlag} found no library here: no iTunes Music Library.xml and no {MoodsFileName}.");
+            if (folders) { source = new ResetCommand.ScanSource(); return true; }
+
+            var tracks = CatalogTrackPaths(moods!, out var unread);
+            if (tracks == null) return Refuse($"{verbFlag} takes the tracks to analyze from the catalog when there is no iTunes Music Library.xml, and {moods} could not be read ({unread}).");
+            if (tracks.Count == 0) return Refuse($"There is no iTunes Music Library.xml, and {moods} lists no tracks, so there is nothing for {verbFlag} to analyze again.");
+            // A file that failed is in the review list and not in the catalog. --clear leaves out the ones on ignore, as its scan does.
+            var listed = new HashSet<string>(tracks, PathComparer.Instance);
+            var failed = ReviewLedger.Load(ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moods!)) ?? "."), out _).Records
+                .Where(r => r.Disposition == ReviewDisposition.Failed && (r.State != ReviewState.Ignore || _resetRequested))
+                .Select(r => r.Path).Where(p => !string.IsNullOrEmpty(p) && listed.Add(p)).ToList();
+            source = new ResetCommand.ScanSource { Tracks = tracks.Concat(failed).ToList(), FailedBefore = failed.Count };
+            global::Truedat.Store.StoreLog.Debug($"{verbFlag}: no iTunes XML; {tracks.Count} tracks from {moods}, {failed.Count} from the review list");
+            return true;
+        }
+
+        /// <summary>The path of every track a catalog lists, its numbered parts included, sorted. Null when it cannot be read, with
+        /// the reason. Unlike a load it writes nothing and never ends the run.</summary>
+        static List<string>? CatalogTrackPaths(string catalogPath, out string? error)
+        {
+            error = null;
+            try
+            {
+                var paths = new HashSet<string>(PathComparer.Instance);
+                foreach (var file in global::Truedat.CatalogArchive.CatalogFiles(catalogPath))
+                {
+                    var inFile = new List<string>();
+                    using (var fs = OpenCatalogToRead(file))
+                        StreamCatalog(fs, (name, _) => inFile.Add(PathHelper.NormalizeSeparators(name)), new Dictionary<string, string?>(), onTracksStart: inFile.Clear);
+                    paths.UnionWith(inFile);
+                }
+                return paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch (Exception ex) { error = ex.Message; return null; }
+        }
+
+        /// <summary>The <c>--reset</c> step of a scan: check that the scan which follows can run, show what will be
         /// archived and removed, get the confirmation, do it. Returns 0 to go on into the scan, otherwise the exit code of a
         /// refusal — and on every refusal nothing has been changed, except the one case that says otherwise in its message
         /// (files archived but not all removed).
@@ -30166,18 +30241,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// It also settles which store this library's scans use BEFORE the store file is removed. An existing store is
         /// what makes a plain scan adopt it; once the file is gone that reason is gone with it, and the new scan would
         /// run without a store — so a library that had edges would need the whole pass again to get them back.</summary>
-        static int RunReset(ResetCommand.Verb verb, string xmlPath, string moodsPath, string outputDir)
+        static int RunReset(ResetCommand.Verb verb, ResetCommand.ScanSource source, string moodsPath, string outputDir)
         {
             // Everything before the confirmation is an INVENTORY, taken without side effects — a refused reset changes nothing,
             // and the work folder's move is a change. The first-use hook is off for the whole step, and the work folder is settled
             // explicitly once the confirmation and every preflight check have passed (and by the scan after it otherwise).
             var hook = WorkFolder.BeginOnFirstUse;
             WorkFolder.BeginOnFirstUse = null;
-            try { return RunResetSteps(verb, xmlPath, moodsPath, outputDir); }
+            try { return RunResetSteps(verb, source, moodsPath, outputDir); }
             finally { WorkFolder.BeginOnFirstUse = hook; }
         }
 
-        static int RunResetSteps(ResetCommand.Verb verb, string xmlPath, string moodsPath, string outputDir)
+        static int RunResetSteps(ResetCommand.Verb verb, ResetCommand.ScanSource source, string moodsPath, string outputDir)
         {
             bool clear = verb == ResetCommand.Verb.Clear;
             string verbFlag = "--" + ResetCommand.FlagOf(verb);
@@ -30191,10 +30266,22 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // 2. The library's audio must be on this machine. A catalog copied to a machine without the audio is the one
             //    place a reset would lose the analysis for good.
+            //    A selected folder is on this machine already (it was checked before this), and must hold something to analyze.
             List<string> locations;
             try
             {
-                locations = ITunesParser.Parse(xmlPath, out _)
+                if (source.Folders != null)
+                {
+                    locations = source.Folders.SelectMany(f => WalkScanFolder(f, source.FolderRoots!, (_, _, _) => { }))
+                        .Where(p => AudioExtensions.Contains(GetExtensionSafe(p))).Take(1).ToList();
+                    if (locations.Count == 0)
+                    {
+                        Console.Error.WriteLine($"Error: {verbFlag}: there are no audio files in {string.Join(", ", source.Folders)}, so there is nothing to rebuild the catalog from. Nothing was changed.");
+                        return Failure.RefusedExit;
+                    }
+                }
+                else if (source.Tracks != null) locations = source.Tracks.Take(source.Tracks.Count - source.FailedBefore).ToList();
+                else locations = ITunesParser.Parse(source.Xml!, out _)
                     .Where(t => !string.IsNullOrEmpty(t.Location) && t.Location!.IndexOf("://", StringComparison.Ordinal) < 0)
                     .Select(t => t.Location!).ToList();
             }
@@ -30290,7 +30377,19 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var inv = System.Globalization.CultureInfo.InvariantCulture;
             string Mb(long b) => b >= 1024 * 1024 ? (b / (1024.0 * 1024.0)).ToString("F1", inv) + " MB" : b.ToString("N0", inv) + " B";
             long totalBytes = 0;
-            Console.WriteLine($"  Library:  {xmlPath}");
+            string Counted(int n) => n == 1 ? "1 track" : $"{n:N0} tracks";
+            Console.WriteLine($"  Library:  {source.Xml ?? moodsPath}");
+            if (source.Tracks != null)
+                Console.WriteLine($"  Scan:     the {Counted(source.Tracks.Count - source.FailedBefore)} this catalog lists"
+                    + (source.FailedBefore > 0 ? $", and {source.FailedBefore:N0} that failed before" : "")
+                    + ". Files added since are not looked for; --folder <music folder> finds them.");
+            if (source.Folders != null)
+            {
+                Console.WriteLine($"  Scan:     {string.Join(", ", source.Folders)}");
+                int outside = CatalogTrackPaths(moodsPath, out _)?.Count(p => !UnderFolders(source.Folders)(p)) ?? 0;
+                if (outside > 0)
+                    Console.WriteLine($"  NOTE: {Counted(outside)} in this catalog {(outside == 1 ? "is" : "are")} outside {(source.Folders.Count == 1 ? "that folder" : "those folders")} and will not be in the new one. The zip keeps the old catalog.");
+            }
             Console.WriteLine("  These files are archived into one zip and then removed:");
             for (int i = 0; i < files.Count; i++)
             {
@@ -30387,9 +30486,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var archivedLedger = clear
                 ? files.FirstOrDefault(f => string.Equals(Path.GetFullPath(f.Path), Path.GetFullPath(ledgerPath), StringComparison.OrdinalIgnoreCase)).EntryName
                 : null;
+            // The scan's track list is written before anything is removed, beside the archive and under its name.
+            string? listFile = source.Tracks != null ? Path.ChangeExtension(archive, ".txt") : null;
+            void DropList() { if (listFile != null) try { File.Delete(listFile); } catch (Exception) { } }
             ResetCommand.Result result;
             try
             {
+                if (listFile != null) File.WriteAllLines(listFile, source.Tracks!);
                 result = ResetCommand.Execute(files, archive, store != null ? Path.GetFileName(store) : null, beforeRemove: () =>
                 {
                     carried = ResetCommand.CarriedForClear(verb, carried, archive, archivedLedger, out var carriedErr);
@@ -30399,11 +30502,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             catch (ResetCommand.StoppedBeforeRemovalException ex)
             {
+                DropList();
                 Console.Error.WriteLine($"Error: {ex.Message}, so nothing was removed. The archive is kept: {archive}");
                 return Failure.ExitFor(Failure.Kind.CannotWrite);
             }
             catch (Exception ex)
             {
+                DropList();
                 Console.Error.WriteLine($"Error: the archive could not be written ({ex.Message}), so nothing was removed.");
                 return ExitForCause(ex);
             }
@@ -30427,7 +30532,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 Console.WriteLine($"  Kept {carried.Count:N0} ignore decision(s) in a new review list: {ledgerPath}");
             }
+            source.ListFile = listFile;
             Console.WriteLine("  Removed. Scanning from nothing.");
+            string Quoted(string p) => "\"" + p + (p.EndsWith("\\", StringComparison.Ordinal) ? "\\" : "") + "\"";
+            string? continueWith = listFile != null ? "--file-list " + Quoted(listFile)
+                : source.Folders != null ? string.Join(" ", source.Folders.Select(f => "--folder " + Quoted(f))) : null;
+            if (continueWith != null) Console.WriteLine($"  If it is stopped, continue with: truedat {continueWith} --moods {Quoted(moodsPath)}");
             Console.WriteLine();
             _resetSummary = $"archived {result.Archived:N0} file(s) to {archive}, then scanned from nothing";
             if (storeInForce)

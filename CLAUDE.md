@@ -302,7 +302,9 @@ the hub's maintainers first.
   `truedat.log` and the operator's own files (`ResetCommand.IsOperatorFile`), and carries the review list's `ignore`
   records over. `--reset` takes all of it and reads no config for the scan after; with `--no-config` it leaves the
   config file where it is (`ResetCommand.ConfigToTake`). Each needs the typed word or
-  `--imeanit`; none of the three may become a config key. Each refuses unless the scan after it can run. `--restore` of
+  `--imeanit`; none of the three may become a config key. Each refuses unless the scan after it can run. Neither
+  needs an iTunes XML (`Program.SettleStartOver`): with `--folder` the scan takes those folders, and with neither it
+  takes the tracks the catalog lists, from a list file written beside the archive. `--restore` of
   a reset archive puts the operator files and config back, refusing to overwrite.
 - **The review list (`mbxmoods-review.json`) lives beside the catalog** (`ResolveReviewLedgerPath`). It holds
   failures and operator decisions. Scans never create a record for a policy skip. `--review-removed` can create a

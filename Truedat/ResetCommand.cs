@@ -45,7 +45,23 @@ namespace Truedat
         internal static string WordOf(Verb v) => v == Verb.Clear ? ClearConfirmWord : ConfirmWord;
         internal static string PrefixOf(Verb v) => v == Verb.Clear ? ClearArchivePrefix : ArchivePrefix;
 
-        /// <summary>The flags that may ride with <c>--clear</c> or <c>--reset</c>: options of the library scan. Anything else
+        /// <summary>What the scan after the verb analyzes: the tracks of an iTunes XML, the files in the selected folders, or, with
+        /// neither, the tracks the catalog listed before it was archived. Exactly one of the three is set.</summary>
+        internal sealed class ScanSource
+        {
+            public string? Xml;
+            public List<string>? Folders;
+            public HashSet<string>? FolderRoots;
+            /// <summary>The catalog's own tracks, and after them the files that failed in an earlier scan.</summary>
+            public List<string>? Tracks;
+            public int FailedBefore;
+            /// <summary>Set by the run when <see cref="Tracks"/> is the source: the list file the scan reads, beside the archive and
+            /// under its name. A run that is stopped is continued from it.</summary>
+            public string? ListFile;
+        }
+
+        /// <summary>The flags that may ride with <c>--clear</c> or <c>--reset</c>: options of the scan after it, and <c>--folder</c>
+        /// with its <c>--moods</c> (<see cref="ConflictingFlag"/>). Anything else
         /// on the line is another verb or another verb's option — the other of the two included — and the run is refused
         /// naming it: a reset that quietly did not happen, or happened beside something else, is worse than a refusal.
         /// Allow-list, so a flag added later is refused until someone decides it belongs here. Every config key must be on
@@ -70,7 +86,14 @@ namespace Truedat
         internal static string? ConflictingFlag(string[] args, Verb verb)
         {
             var known = new HashSet<string>(Program.KnownFlags, StringComparer.OrdinalIgnoreCase);
-            var allowed = new HashSet<string>(ScanOptions, StringComparer.OrdinalIgnoreCase) { FlagOf(verb) };
+            var allowed = new HashSet<string>(ScanOptions, StringComparer.OrdinalIgnoreCase) { FlagOf(verb), "folder" };
+            // --moods names the catalog of a --folder scan. The library scan's own catalog is beside the library.
+            for (int i = 0; i < args.Length; i++)
+            {
+                var canonical = Program.CanonicalFlag(args[i]);
+                if (canonical == "folder") allowed.Add("moods");
+                if (Program.TakesValue(canonical)) i++;
+            }
             for (int i = 0; i < args.Length; i++)
             {
                 var canonical = Program.CanonicalFlag(args[i]);
