@@ -15,6 +15,8 @@ dist/truedat/ffplay.exe
 # Release bundles — too large for GitHub (>100MB), ship via Releases instead.
 # Any .zip anywhere under dist/, the top-level bundles the packaging step writes included.
 dist/**/*.zip
+# Per-program packages and their signed manifest, made and uploaded by the deploy step.
+dist/mbxdist/
 
 # Synthetic library data (large downloads)
 data/
