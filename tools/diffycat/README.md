@@ -4,7 +4,7 @@ Experimental offline comparison of two or more music inventories. A reviewer can
 
 ## Compare your computers in File Explorer
 
-1. Copy `diffycat.exe` beside `truedat.exe` on each Windows x64 computer. DIFFYCAT uses the installed x64 .NET 8 runtime. Use the same Truedat build on each computer when possible.
+1. Copy `diffycat.exe` beside `truedat.exe` on each Windows x64 computer. DIFFYCAT requires the x64 .NET 8 runtime. Capturing with Truedat 0.5.5.5-EV6 also requires the x64 .NET 10 runtime. Comparing existing inventories only requires DIFFYCAT and its runtime. Use the same Truedat build on each computer when possible.
 2. Double-click `diffycat.exe`. Press Enter for the suggested Music folder, paste or drag another folder into the prompt, or type Q to cancel. You can also drop a music folder directly onto the EXE to start immediately.
 3. Look for **Saved inventory**. A computer named `Desktop` creates `%USERPROFILE%\diffycat-Desktop\Desktop.json`. The next run uses `diffycat-Desktop-2`, keeping the first capture intact. Only copy the machine's JSON file. Leave the private logs and file list behind.
 4. Collect the JSON files in one private folder outside your music library. Select two or more together and drop them onto `diffycat.exe`. Open the saved `comparison.json` in the reader. Later comparisons get a number if that name is taken. Comparison works without Truedat.

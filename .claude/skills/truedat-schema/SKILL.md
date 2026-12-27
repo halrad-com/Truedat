@@ -17,11 +17,9 @@ audio again. Such fields are not in the re-extract canary.
 - **Core** (always present): the 15 fields `WriteTrackEntry` always writes (names in `FieldPrecision` and README).
 - **Extended** (nullable): the 40 extended fields (names in `FieldPrecision` and README: dynamic range, loudness envelope,
   silence rates, spectral shape, Bark/ERB/Mel band stats, rhythm and tonal scalars).
-  - `bitUsage` block: from `ComputeBitUsage` (ffmpeg, s32le mono, 30 s from mid-track, trailing-zeros histogram). Null on
-    old entries, without ffmpeg, and on silent or undecodable files. Valid only for codec flac, alac, wav, aiff or wavpack
-    claiming 24-bit or more (`IsLosslessCodecForHiresCheck`); lossy decoding fills the low bits with noise.
-  - `hfEnergyRatio`, `hfEnergyMethod` and the `hfSpectralStructure` block: one ffmpeg-piped managed FFT pass
-    (`ComputeHfAnalysis`) over 30 s from mid-track at the source's own rate. Only when `sourceSampleRate > 44100`.
+  - `ComputeCompanions` reads up to 30 seconds of native-rate, signed 32-bit mono samples from FFmpeg. A track longer than a minute starts at the quarter mark. Otherwise the window starts at zero. Both checks share a decode when their windows match.
+  - `bitUsage` comes from the histogram of trailing zeros in `BitUsageTally`. It applies to FLAC, ALAC, WAV, AIFF and WavPack at 24 bits or more (`IsLosslessCodecForHiresCheck`). It can be absent on older entries, without FFmpeg or when the window contains only silence.
+  - `hfEnergyRatio`, `hfEnergyMethod` and `hfSpectralStructure` come from one managed FFT pass (`CreateHfAnalysis`) at source rates above 44.1 kHz.
     `hfEnergyRatio` is the energy share above 22.05 kHz. `hfSpectralStructure` has `flatness` (Wiener entropy of the HF
     bins, 0..1; broadband = real, peaky = imaging), `peakToMean` (max/mean HF magnitude squared) and `imagingSymmetry`
     (Pearson r of the HF bins with their mirror about 22.05 kHz, -1..1; not used in the verdict). The two measurements
@@ -52,7 +50,7 @@ audio again. Such fields are not in the re-extract canary.
   (`lowlevel.spectral_contrast_*.mean`), `beatsLoudnessBandRatio[6]`, `gfcc[13]` (`lowlevel.gfcc.mean`).
 - **The marker** (nullable int): `chromaFold`, the number of the rules this track's saved values were produced under
   (`Program.ChromaFoldCurrent`, 6). 6 = averages over the sound only, low bass in full in the loudness, tempo from
-  TempoCNN's summed output (extractor `.10`); 5 = TempoCNN's `tempo` / `tempoAgreement` (extractor `.9`; read from the
+  TempoCNN's summed output (recognized extractors `.10` and `.11`); 5 = TempoCNN's `tempo` / `tempoAgreement` (extractor `.9`; read from the
   output's build id, so an older extractor's analysis carries 4; an extractor missing from the build list gives 5 at
   most, because its chroma is not corrected); 4 = `.asf` audio, AIFF and WavPack named `wma` /
   `aiff` / `wavpack` (an older entry is relabeled from `codecRaw` at read, `RelabelCodec`); 3 = beat energy and the

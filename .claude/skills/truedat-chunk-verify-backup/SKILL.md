@@ -65,7 +65,7 @@ being single-writer by design).
 
 **Features tier — ffmpeg-driven, no Essentia (`ApplyBackfillFeatures`):**
 
-- `bitUsage`, `hfEnergyRatio`, and `hfSpectralStructure` — when missing on entries the source helpers consider applicable (codec ∈ {flac,alac,wav,aiff} ∧ bitDepth ≥ 24 for bitUsage; sourceSampleRate > 44.1k for the HF analysis pair). `hfEnergyRatio` and `hfSpectralStructure` fall out of a single `ComputeHfAnalysis` call so they're always backfilled together. Each applicable track costs ~30 s of ffmpeg decode, so this tier is the slow path. Silently skips entries when ffmpeg is absent.
+- `ComputeCompanions` requests only the missing measurements. The bit-depth check applies to FLAC, ALAC, WAV, AIFF and WavPack at 24 bits or more. The high-frequency check applies above 44.1 kHz. If either high-frequency result is missing, the FFT computes both and backfill preserves any existing value. Matching windows share up to 30 seconds of native-rate FFmpeg audio. Different windows run in parallel. Without FFmpeg, this tier has no measurements to add.
 
 **With a store, a backfill keeps up what the library holds.** Before the walk, `Program.ContinueForBackfill` reads what the store holds (`LibraryFeatures.Read`) and turns on tag reading, fingerprints and SMFM through the same function a scan uses (`ContinueCaptures`), so the two cannot give different answers. `ApplyBackfillTagFacts` and `ApplyBackfillSmfm` run in the identity tier and read every walked file; `BeginChromaprintBackfill` computes only the fingerprints the store lacks, at `all` or `fingerprint`. `--no-tag-capture`, `--no-chromaprint`, `--no-smfm` and the config key `no-smfm` keep theirs off, and so does config `tag-capture false` or `chromaprint false` (`ConfigSaysOff`, read in `ContinueCaptures`). A capture the store does not hold stays off unless its flag is given. Edges are never part of a backfill.
 
@@ -77,13 +77,7 @@ Backfill is idempotent (re-runs do zero IO) and atomic (single `SaveResults` at 
 
 `mbxmoods.json` is ~900 MB of repetitive text and DEFLATE-compresses ~8–10× (~120 MB),
 so the accumulating full-copy backups the mutating modes drop were the real footprint pain.
-`CatalogArchive` (own file) is the one compress/decompress helper: **ZIP on write** (Windows
-opens `.zip` natively; a ZIP is a container so a snapshot bundles multiple files) and a
-**format-sniffing read** that accepts zip (`PK`), gz (`1F 8B`) and plain (`{`, tolerating a
-leading BOM) so older plain backups still restore. Streaming throughout (`ZipArchive` entry
-stream ↔ `FileStream`), O(1) memory like `SaveResults`; net48 ships `ZipArchive`/`GZipStream`
-so **zero new dependencies** (only a framework `<Reference Include="System.IO.Compression" />` —
-`GZipStream` lives in `System.dll` and already worked, but the ZIP container types don't).
+`CatalogArchive` writes ZIP files so a snapshot can include several files and Windows can open it directly. On read, it recognizes ZIP (`PK`), gzip (`1F 8B`) and plain JSON (`{`, with an optional BOM), including older backups. It streams between the archive and a `FileStream` with bounded memory. .NET 10 provides `ZipArchive` and `GZipStream`.
 
 - **The live `mbxmoods.json` stays PLAIN JSON — a hard constraint.** MBXHub boots its mood
   cache from a byte-offset index into the live catalog (`CatalogSpanIndex`), keeping ~20 bytes
@@ -121,5 +115,4 @@ so **zero new dependencies** (only a framework `<Reference Include="System.IO.Co
   hand to roll policy back too). Path resolution mirrors `--stats`/`--verify` (`--moods`/positional/
   cwd via `ResolveMoodsCatalog`).
 
-Deliberately NOT built: delta/diff archives, zstd/brotli (not in net48), and the compressed
-live catalog (needs a change on the hub's side first — see BACKLOG).
+The snapshot format does not support delta archives, Zstandard or Brotli. A compressed live catalog would also require reader changes. See `BACKLOG.md`.

@@ -134,15 +134,11 @@ essentia-build\output-x64\essentia_streaming_extractor_music.exe "test.mp3" "tes
 
 Output files are written with `_statistics` and `_frames` suffixes appended to the base name.
 
-## Step 7: Deploy to Truedat
+## Step 7: Build the extractor for Truedat
 
-truedat looks for `essentia_streaming_extractor_music.exe` beside `truedat.exe`:
-
-```cmd
-copy essentia-build\output-x64\essentia_streaming_extractor_music.exe dist\truedat\essentia_streaming_extractor_music.exe
-```
-
-Truedat invokes the extractor as a subprocess — the CLI is identical between 32/64-bit.
+The 54-tool build above verifies the cross-compiler and dependencies. Leave its unversioned binaries in `output-x64/`.
+For the optimized music extractor, follow the [current build recipe](BUILD.md) and [deployment instructions](build-readme.md#deploy).
+Check `truedat --version` after installation. A working x64 executable can still be an unrecognized build.
 
 ## Issues Encountered and Fixed
 

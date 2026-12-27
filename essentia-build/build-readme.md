@@ -143,14 +143,15 @@ truedat/
 
 ## Deploy
 
-Copy the extractor from the folder you gave `run-x11-build.sh` as its destination. For the
-shipped build that is `output-x64.11`:
+From the repository root, copy the versioned extractor built with `run-x11-build.sh`. The current build is `output-x64.11`. The unversioned 54-tool build serves as a toolchain check.
 
 ```cmd
 copy essentia-build\output-x64.11\essentia_streaming_extractor_music.exe dist\truedat\essentia_streaming_extractor_music.exe
 ```
 
-Truedat invokes the extractor as a subprocess — the CLI is identical between 32/64-bit.
+Check the unsigned binary against [DEPS.md](../DEPS.md) before signing a distribution copy. If a rebuild has a new hash, verify its outputs and update Truedat's build recognition before distributing it. Signing an already recognized build preserves its identity in Truedat.
+
+Pair the extractor with the matching scanner and run `truedat --version`. For the current pair, expect `output-x64.11 (current)`. See the [build comparisons](OUTPUT-BUILDS.md) for the timing method and output checks.
 
 ## Troubleshooting
 

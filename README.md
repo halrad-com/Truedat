@@ -33,7 +33,9 @@ Source tree and tagged snapshots are on [GitHub](https://github.com/halrad-com/T
 
 ## Migration
 
-Replace the truedat folder with the new bundle (keep `truedat.config.json` if you have one), then run `truedat`.
+Install the [.NET 10 Runtime for Windows x64](#installation) before updating, even if you use the lightweight package. Save your `truedat.config.json` if you have one. Replace the truedat folder with the new bundle, restore your configuration and run `truedat --version` to check which extractor it found.
+
+**Upgrading from `output-x64.10` to `output-x64.11`?** Run your normal scan. Both builds use the same analysis rules (`chromaFold` 6). The upgrade alone requires no `--refresh-chroma` pass.
 
 - **A store from an earlier build** is used as before. It is updated on open, and a copy is written beside it first (`truedat.db.bak.v<N>.<timestamp>`).
 - **No store yet, and you want one** — `truedat --config store true`, then `truedat`. The store is filled from your catalog (no audio is read, nothing is analyzed again). Tracks already in the catalog get edges only with `truedat --refresh`, which analyzes them again.
@@ -184,7 +186,7 @@ With the option enabled, `provisionalRank` starts at 1 per group. `provisionalRe
 `--backfill-level` picks the tier (default `all`; a word that is not a tier is refused, exit 2):
 
 - `identity` — fast (TagLib and cheap file reads): `audioStreamSha256`, `fingerprint.v1` and its sub-fields, the MP3 LAME tag block, `fileMd5` with `--file-md5`.
-- `features` — slow (about 30 s of ffmpeg decode per applicable track): `bitUsage` on lossless 24-bit files, `hfEnergyRatio` + `hfSpectralStructure` above 44.1 kHz. Skipped without ffmpeg.
+- `features` — fills missing `bitUsage` for supported lossless files at 24 bits or more and the high-frequency measurements above 44.1 kHz. FFmpeg decodes up to 30 seconds of audio per window. Both checks share a decode when the windows match. Skipped without FFmpeg.
 - `fingerprint` — the Chromaprint fingerprint, for files the store has none for. Needs a store and `fpcalc.exe`; kept in the store, not the catalog. Asking for this level computes them whether or not `--chromaprint` is set.
 
 With a store, a backfill keeps up what the library already holds, as a scan does, with no flag. When the store holds tag readings, it reads every file's tags again. When the store holds SMFM, it reads every file's SMFM. When the store holds fingerprints, it computes the ones that are missing. Tags and SMFM are read by the `identity` tier, and the fingerprints by `all` or `fingerprint`. A capture the store does not hold is passed over unless you give its flag. `--no-tag-capture`, `--no-chromaprint` and `--no-smfm` (or the config key `no-smfm`) each skip theirs, and so does config `tag-capture false` or `chromaprint false`. A backfill makes no edges; those come from a scan.
@@ -813,7 +815,11 @@ Two data files ship beside the exe, each with a copy built in: `mbxmoods-schema.
 
 ### Essentia Builds
 
-The extractor is a 64-bit build from source; see [`essentia-build/`](essentia-build/) for the scripts and notes. The 64-bit build handles files that exceed the 2 GB address space of a 32-bit one. The current build is `output-x64.11`; `truedat --version` names the one it found.
+Truedat uses a 64-bit extractor so it can handle files that exceed a 32-bit process's 2 GB address space. `truedat --version` identifies the extractor it found.
+
+`output-x64.11` skips unused silence checks, simplifies onset calculations and reuses frequency factors when measuring pitch. In 12 alternating pairs on FLAC, MP3 and AAC files, extraction took about 12% less time than with `.10`. The comparison timed one extractor at a time. A library scan also spends time on file access, caching and other analysis.
+
+With random noise for silent frames turned off, all 19,452 measured values and 26 frame files matched `.10`. With noise enabled, some fields vary even across repeated runs of the same build. See the [build comparison and output checks](https://github.com/halrad-com/Truedat/blob/main/essentia-build/OUTPUT-BUILDS.md) and [build instructions](https://github.com/halrad-com/Truedat/blob/main/essentia-build/BUILD.md).
 
 ### Building from Source
 
@@ -1116,9 +1122,11 @@ The names: `mp3`, `aac`, `m4a`, `alac`, `flac`, `wav`, `aiff`, `wma`, `opus`, `v
 
 ### Authenticity blocks
 
-Three measured signals feed the verdict. Each is left out where the codec or sample rate makes it meaningless, all three need ffmpeg, and all three can be filled with `--verify --backfill --backfill-level features`.
+Three measurements feed the verdict. FFmpeg reads up to 30 seconds at the original sample rate, starting a quarter of the way through tracks longer than a minute and at the beginning of tracks up to a minute long. When the bit-depth and high-frequency checks use the same window, they share those samples. Turning off one check can still leave FFmpeg running for the other.
 
-- **`bitUsage`** — lossless files claiming 24-bit or more. A 30 s mid-track decode counts trailing zero bits per sample. `lowestNonZeroBit` is where the signal actually starts: 16-bit audio padded to 24 starts 8 bits higher than true 24-bit. Also `bottomBitActivity`, `effectiveBits`, `samplesAnalyzed` and `method`.
+Truedat omits measurements that do not apply. To fill missing measurements later, run `truedat --verify --backfill --backfill-level features`.
+
+- **`bitUsage`** — FLAC, ALAC, WAV, AIFF and WavPack files reporting 24 bits or more. Truedat counts trailing zero bits per sample. `lowestNonZeroBit` is where the signal actually starts: 16-bit audio padded to 24 starts 8 bits higher than true 24-bit. Also `bottomBitActivity`, `effectiveBits`, `samplesAnalyzed` and `method`.
 - **`hfEnergyRatio`** (+ `hfEnergyMethod`) — the share of energy above 22.05 kHz, at the file's own rate, only when that rate is above 44.1 kHz. An upsampler can add plausible low-bit activity but cannot invent energy above the original limit.
 - **`hfSpectralStructure`** — `flatness`, `peakToMean`, `imagingSymmetry` from the same pass. An upsampled file shows a few narrow spikes in an otherwise empty band; real high-frequency content is broadband, or peaky but unrelated to the mid band. `imagingSymmetry` is written but not used in the vote.
 

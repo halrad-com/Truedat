@@ -1,6 +1,8 @@
 # Truedat dependency surface — what's needed, what breaks if missing
 
-Scope: runtime dependencies of `dist/truedat/truedat.exe` and what happens when each is absent. Authoritative source: `Truedat/Program.cs` + `dist/truedat/` contents.
+The published Windows x64 `truedat.exe` requires the **.NET 10 Runtime for Windows x64**, including after a lightweight update. If Windows asks for .NET before the program starts, install that runtime first. Truedat does not download it.
+
+Use `truedat --version` to identify the scanner and extractor. The current pair reports `output-x64.11 (current)`. It uses the same analysis rules as `.10`, so replacing `.10` with `.11` alone does not require a refresh. See the [build comparison](../essentia-build/OUTPUT-BUILDS.md).
 
 ## Lookup mechanism
 
@@ -12,17 +14,19 @@ All four native helpers (the extractor, `ffmpeg`, `ffprobe`, `fpcalc`) are locat
 
 | File | Required? | Used by | Missing-file behavior |
 |---|---|---|---|
-| **`essentia_streaming_extractor_music.exe`** | **HARD** (default scan) | `MoodsMode`, `--file-list`, `--analyze-file`, `--folder` | `Console.Error.WriteLine("Error: essentia_streaming_extractor_music.exe not found")` and the mode aborts. No fallback — moods cannot be computed without it. |
-| **`ffmpeg.exe`** | **SOFT** for default scan / **HARD** for some modes | Hi-res resample to 44.1 kHz before analysis (soxr), `ComputeBitUsage`, `ComputeHfAnalysis` (Phase 2.5+3+5 signals), multi-channel downmix retry, `Unsupported codec` retry (e.g. `.opus`), `--transcode`, backfill features tier | Lazy-resolved via `_ffmpegPath`. On null: every helper that consumes it returns `null` and the worker continues — affected features simply omit from JSON. A hi-res file is analyzed without the resample. A multi-channel file, or a codec the extractor lacks, fails: its error ends with `(install ffmpeg on PATH to auto-downmix)` or `(install ffmpeg on PATH to auto-transcode)`. The status banner prints `not found (multi-channel files will fail)`. **Hard fail** in `--transcode` and the backfill features tier prints `WARNING: ffmpeg not found on PATH — features tier will silently skip every entry.` Phase 4 verdict block downgrades to `"unknown"`/`"n/a"` because Signal F (`hfSpectralStructure`) and `bitUsage` vote weights vanish. **Same omission shape can be requested explicitly** via `--no-bitusage` (drops `ComputeBitUsage` only) or `--no-hf-analysis` (drops `ComputeHfAnalysis` only) — both flags are orthogonal to ffmpeg presence and skip the subprocess regardless. |
+| **.NET 10 x64 runtime** | Required | All commands, including `--version` | Windows cannot start the framework-dependent executable. |
+| **`essentia_streaming_extractor_music.exe`** | Required for analysis | Default scan, `--file-list`, `--analyze-file`, `--folder` | Analysis stops with a missing-extractor error. |
+| **`ffmpeg.exe`** | Optional for scanning, required for `--transcode` | Resampling, downmix and codec retries, bit-depth and high-frequency checks, feature backfill | Hi-res analysis uses the original file. Files that need a conversion can fail. FFmpeg measurements are omitted, feature backfill warns and `--transcode` cannot run. |
 | **`ffprobe.exe`** | **SOFT** | `--transcode` (source-rate matching) | Lazy. `--transcode` still works without it but loses native-rate matching. Default scan does not call ffprobe. |
-| **`fpcalc.exe`** | **SOFT**, and only with a store | A scan with `--chromaprint` and a store (each analyzed file); `--verify --backfill` with `--chromaprint`, or at `--backfill-level fingerprint` without it | Looked for beside the exe, then in the folders of PATH. `--chromaprint` (config key `chromaprint`) is off by default; `--no-chromaprint` stops both uses. Without a request, without `fpcalc.exe`, or without a store, no Chromaprint fingerprint is computed and nothing else changes. A file it fails on is logged and has no fingerprint. |
-| **NuGet: `TagLibSharp`, `System.Text.Json`** | Merged into exe via ILRepack | All TagLib reads, all JSON I/O | Not separable at runtime — already inside `truedat.exe`. |
+| **`fpcalc.exe`** | **SOFT**, and only with a store | A scan with `--chromaprint` and a store, or `--verify --backfill` with `--chromaprint`, or at `--backfill-level fingerprint` without it | Looked for beside the exe, then in the folders of PATH. `--chromaprint` (config key `chromaprint`) is off by default; `--no-chromaprint` stops both uses. Without a request, without `fpcalc.exe`, or without a store, no Chromaprint fingerprint is computed and nothing else changes. A file it fails on is logged and has no fingerprint. |
+| **TagLibSharp** | Bundled in the executable | Tags, file properties and audio boundaries | No separate DLL is needed for a published build. |
+| **System.Text.Json** | Provided by .NET 10 | Catalog and report JSON | Installed with the runtime. |
 
 The modes `--fingerprint`, `--md5-only`, `--quick-fingerprint` and `--details` do not exist, and neither `essentia_streaming_md5.exe` nor `essentia_standard_chromaprinter.exe` is used. `fpcalc.exe` is used only for the store's fingerprint in the row above. The catalog carries no fingerprint from it.
 
 ## Source staging
 
-Independent of the dependency list above, the default scan path stages remote and non-ASCII source files to `%TEMP%\.truedat-stage\<guid>.<ext>` before fanning out the 8-9 concurrent workers per track. Net effect: 1× full network read per track instead of ~3× full + ≥3× partial. The non-ASCII / 8.3-disabled footgun disappears for free — the staged copy uses a GUID-based ASCII-only filename on a local volume, and the extension is sanitized to `.bin` when the source ext isn't ASCII printable.
+By default, remote files and files with non-ASCII paths are copied to `%TEMP%\.truedat-stage` before analysis. The workers share one local copy. Its name uses a GUID and an ASCII extension, falling back to `.bin` when the original extension contains non-ASCII characters.
 
 Staging triggers for:
 
@@ -31,18 +35,20 @@ Staging triggers for:
 - **Local non-ASCII paths** — method `staged-fallback`. Covers the case where the existing `TryCreateHardlink` mitigation can't help (hardlinks don't help paths on volumes that don't host hardlinks).
 - Local ASCII-only paths on local NTFS pass through directly — no copy.
 
-The cache hierarchy is stage-aware and is tiers **1, 1.5, 2, and 4**. There is no tier 3. Tier-1 (path + mtime equality) and tier-1.5 (path match + mtime drift + a 64 KB head-hash check, `--no-quick-cache` to disable) do NOT open a staging handle — tier-1.5 reads only the first 64 KB, straight from the original path. Tier-2 (path + audioStreamSha256), tier-4 (cross-SHA), and the cache-miss worker fan-out all route their body reads through one lazily-opened staged copy via `EnsureStagedSrc()` — opened on first body read, reused for every subsequent read, disposed in `finally`. So a tier-1 or tier-1.5 hit on a UNC library track stays free (or nearly free); a tier-2/4 hit or cache miss copies once and amortizes the copy across all 8-9 reads.
+The cache hierarchy is stage-aware and is tiers **1, 1.5, 2, and 4**. There is no tier 3. Tier-1 (path + mtime equality) and tier-1.5 (path match + mtime drift + a 64 KB head-hash check, `--no-quick-cache` to disable) do NOT open a staging handle — tier-1.5 reads only the first 64 KB from the original path. Tier-2 (path + audioStreamSha256), tier-4 (cross-SHA), and the cache-miss worker fan-out all route their body reads through one lazily-opened staged copy via `EnsureStagedSrc()` — opened on first body read, reused for every subsequent read, disposed in `finally`. So a tier-1 or tier-1.5 hit on a UNC library track stays free (or nearly free); a tier-2/4 hit or cache miss copies once and reuses the copy for later reads.
 
 `SourceHandle.SourceLastWriteUtc` captures the source's mtime inside `OpenStagedSource` immediately after `File.Copy`. The scan modes record `TrackEntry.LastModified` from this snapshot instead of re-stat'ing at end-of-work, so a tag touch between the copy and the entry being persisted can't make the recorded mtime newer than the analyzed audio.
 
-The per-track concurrent worker fan-out (Essentia + ComputeFileMd5 (only when `--file-md5` is passed — otherwise the task returns `null` and `fileMd5` is never written) + ComputeFingerprintV1 + ComputeAudioStreamSha256FromFile + ComputeBitUsage + ComputeHfAnalysis + SMFM + optional ExtractFileTags) lives in `RunSourceWorkers` — one shared helper called from all three scan paths. `extractTags=false` lets MoodsMode skip TagLib re-read when iTunes XML already supplies metadata; `knownDurationSec > 0` short-circuits the bitUsage TagLib re-parse for the same case.
+## Shared FFmpeg decode
 
-Flags (`--help` carries the same):
+`RunSourceWorkers` runs the identity and authenticity checks alongside Essentia. It reads tags separately when the library XML has not supplied them. `ComputeCompanions` requests up to 30 seconds of native-rate mono audio for bit depth and high frequencies. For example, on a typical 24-bit, 96 kHz FLAC the same samples feed both checks. Different windows require separate decodes. Any conversion to 44.1 kHz for Essentia is independent of these measurements.
+
+## Staging and measurement flags
 
 - `--no-stage` — disable staging; workers read source directly (pre-staging behavior).
 - `--stage-dir <path>` — override the scratch dir used for staged source copies **and** the multi-channel downmix WAVs (default `%TEMP%\.truedat-stage`). Validated writable at startup; per-track stage failures fall back to direct read with a `  Warning:` stderr line. Giving two truedat runs different stage dirs keeps them apart for two of the three sweep targets, not all three; see the sweep-scope note below.
-- `--no-bitusage` — suppress `ComputeBitUsage` (omits the `bitUsage` JSON block).
-- `--no-hf-analysis` — suppress `ComputeHfAnalysis` (omits `hfEnergyRatio` + `hfEnergyMethod` + `hfSpectralStructure`).
+- `--no-bitusage` omits `bitUsage`.
+- `--no-hf-analysis` omits `hfEnergyRatio`, `hfEnergyMethod` and `hfSpectralStructure`. Either check can still need FFmpeg when the other is disabled. Turning off both skips the authenticity decode.
 - `--no-quick-cache` — disable the tier-1.5 head-64k quick-cache check. Relevant here because tier 1.5 is the one cache tier that does **not** open a staged copy on a mtime-drifted hit (it reads just the first 64 KB from the original path); disabling it pushes those hits down to tier 2, which does stage the whole file. On a UNC/mapped-drive library this flag trades a cheaper check for a full network copy on every tag-touched track, so it interacts with the staging cost even though it isn't a staging flag itself.
 
 End-of-scan summary: `EmitStagingSummary` prints the lines from `StagingSummaryLines` to stdout, so they land in the run log:
@@ -59,21 +65,9 @@ No new dist dependencies; staging is pure-managed `File.Copy`. Orphans from kill
 
 ## Failure-mode summary
 
-Three categories:
-
-1. **Default scan blocks** without `essentia_streaming_extractor_music.exe`. This is the only true hard runtime requirement for the primary flow. Everything else is optional.
-
-2. **Quality degrades silently** without `ffmpeg.exe`:
-   - No `bitUsage` block (Phase 2.5).
-   - No `hfEnergyRatio` / `hfSpectralStructure` (Phase 3+5).
-   - Hi-res files are analyzed without the 44.1 kHz resample.
-   - Multi-channel files / `.opus` / other unsupported-codec files fail instead of being retried; the error ends with `(install ffmpeg on PATH to auto-downmix)` or `(install ffmpeg on PATH to auto-transcode)`.
-   - Phase 4 verdict downgrades to `"unknown"` for the affected questions because Signals C/F drop out.
-   - No `--transcode`.
-   - Backfill `features` tier becomes a no-op (prints warning).
-
-3. **Mode-specific aborts** with clear error messages:
-   - `--transcode` → needs `ffmpeg.exe` (ffprobe optional).
+1. Without the x64 .NET 10 runtime, no command starts. Check this first if `truedat --version` fails to launch.
+2. Without the music extractor, a scan cannot analyze tracks. Check `truedat --version` for the detected build.
+3. Without FFmpeg, the scan can still analyze supported files. It cannot resample, downmix, retry unsupported codecs through FFmpeg or compute the bit-depth and high-frequency measurements. The verdict may report `"unknown"` with less evidence. `--transcode` requires FFmpeg. FFprobe is optional.
 
 ## Quick reference: dependency on/off matrix for the default scan
 
@@ -81,8 +75,8 @@ Three categories:
 |---|---|---|---|---|
 | All present | ✓ | ✓ | ✓ | Full feature set (see README's *Extracted Features* section for the measured field counts — deliberately not repeated here, since a hand-maintained number goes stale the moment a field is added) + verdict |
 | ffprobe missing | ✓ | ✓ | ✗ | Same (ffprobe not used here) |
-| ffmpeg missing | ✓ | ✗ | — | Core 15 + most extended; no Phase 2.5/3/5 fields, verdict mostly "unknown", multi-channel and unsupported-codec files fail |
+| FFmpeg missing | ✓ | ✗ | — | No bit-depth or high-frequency measurements. Files requiring conversion can fail. |
 | Essentia missing | ✗ | — | — | Abort with error |
-| All present, `--no-bitusage` | ✓ | ✓ | ✓ | Full features minus `bitUsage` block; verdict loses Signal A |
-| All present, `--no-hf-analysis` | ✓ | ✓ | ✓ | Full features minus `hfEnergyRatio` + `hfSpectralStructure`; verdict loses Signals B + F |
+| All present, `--no-bitusage` | ✓ | ✓ | ✓ | No `bitUsage`. High-frequency analysis can still run. |
+| All present, `--no-hf-analysis` | ✓ | ✓ | ✓ | No high-frequency measurements. Bit-depth analysis can still run. |
 | All present, `--no-stage` | ✓ | ✓ | ✓ | Same output as "all present"; UNC / mapped-network / non-ASCII-local sources are read directly instead of via local copy |

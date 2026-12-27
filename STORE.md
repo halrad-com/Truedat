@@ -121,7 +121,7 @@ extractor can give. A plain scan leaves them alone.
 | 3 | beat energy and the energy fields keep all their places |
 | 4 | `.asf`, AIFF and WavPack get a codec name; older entries are relabeled without a new analysis |
 | 5 | `tempo` (extractor `output-x64.9`) |
-| 6 | averages leave out silence, low bass counts in full in the loudness, `tempo` from the summed output (extractor `output-x64.10`) |
+| 6 | averages leave out silence, low bass counts in full in the loudness, `tempo` from the summed output (introduced in `output-x64.10`, unchanged in `output-x64.11`) |
 
 **`notMeasured`: fields holding a stand-in.** Eleven fields always have a value. When the extractor gives none, they get a
 placeholder: `bpm` 0, `loudness` -20, `spectralCentroid` 2000, `spectralFlux` 0.1, `danceability` 0.5, and 0 for `onsetRate`,

@@ -24,7 +24,8 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   - `essentia_streaming_extractor_music.exe`: required for a scan. Built from `essentia-build/` (WSL2/MinGW; do not run
     its scripts from PowerShell).
   - `ffmpeg.exe`: optional. Multi-channel downmix, decode retry for codecs the extractor lacks (such as `.opus`), the
-    bitUsage and HF authenticity checks, `--transcode`.
+    bitUsage and HF authenticity checks, `--transcode`. `ComputeCompanions` shares a native-rate decode when both
+    checks use the same window. The conversion to 44.1 kHz for Essentia is separate.
   - `ffprobe.exe`: optional. Source rate and depth for `--transcode`.
   - `fpcalc.exe`: optional, used only with a store: when `--chromaprint` is on, or when `--verify --backfill
     --backfill-level fingerprint` asks for it by name. `--no-chromaprint` stops both. Its fingerprint goes in the store's
@@ -173,10 +174,11 @@ The field-by-field schema is the `truedat-schema` skill.
 - **`fingerprint.v1` is one flat property name with a dot in it**, not an object (`WriteFingerprintV1`). MBXHub reads it
   that way. Old `audioMd5` / `chromaprint` / `chromaprintDuration` keys are ignored on read and stripped by `--migrate`.
 - **`chromaFold` is the one marker for how a build turns extractor output into saved values**, and the hub reads it.
-  Every analyzed track carries `Program.ChromaFoldCurrent` (6). From 5 on it depends on the extractor build
-  (`ChromaFoldForBuild`: `.10` gives 6, `.9` gives 5, older gives 4), and `--refresh-chroma` analyzes again only tracks
-  below what the installed extractor can produce. An extractor missing from the build list gives 5 at most, whatever its
-  output says: `ChromaOverSound` runs only for a known build. Raise it when a change makes a newly analyzed track's saved values
+  `Program.ChromaFoldCurrent` is 6. Recognized `.10` and `.11` extractors both give 6, `.9` gives 5 and earlier
+  builds give 4 (`ChromaFoldForBuild`). The speed changes in `.11` leave `.10` entries current. A build missing
+  from the recognition list gives 5 at most because only known builds run `ChromaOverSound`.
+  `--refresh-chroma` checks for a marker below what the installed extractor can produce and for missing
+  half/double tempo values when applicable. Raise the marker when a change makes a newly analyzed track's saved values
   differ from what the previous build would have saved. Never add a second marker. A track analyzed again across a
   marker change writes no value-drift rows (`TrackEntryMapper.MarkerChanged`). The store holds it in
   `track_content.chromaFold`.

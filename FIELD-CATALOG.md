@@ -65,7 +65,7 @@ high level — what MBXHub uses it for.
 | `hpcp12[12]` | `tonal.hpcp.mean` folded 36→12 (the three bins nearest each semitone), unit-max. Index 0 is A at the track's own estimated tuning; the cells ascend by semitone (A, A#, B … G#). An entry with no `chromaFold` may have the bins grouped one position off, which puts a quarter of each note into the cell below; analyzing the track again corrects it | num[] | harmonic-texture matching (chroma) |
 | `dynamicComplexity` | `lowlevel.dynamic_complexity` | num | dynamics feature; re-scan wave marker |
 | `thpcp12[12]` | `tonal.thpcp` folded 36→12, unit-max | num[] | harmonic-texture (transposition-invariant chroma: rotated so the STRONGEST pitch class is at index 0 — often the tonic, not always; it is not key-transposed) |
-| `chromaFold` | set by truedat, not read from the extractor | int | which rules produced this track's saved values. `2` = the corrected chroma grouping (each note's three bins in one cell); `3` = also beat energy and the energy fields kept at their full decimal places; `4` = also the codec named for `.asf` audio, AIFF and WavPack (`wma`, `aiff`, `wavpack`, not `other`); `5` = also TempoCNN's `tempo` (extractor `output-x64.9`); `6` = also the spectral and loudness averages taken over the sound only, low bass counted in full in the loudness, `tempo` from TempoCNN's summed output, and `hpcpEntropy`, `hpcpEntropyStdev` and `hpcpCrest` over the frames that have sound (extractor `output-x64.10`; the current number). The number follows the extractor that analyzed the track: `.10` and later give 6, `.9` gives 5, older ones give 4. Absent on a track written before the marker existed, so its rules are not recorded. Written for every analyzed track, with or without chroma. `--refresh-chroma` re-analyzes tracks whose marker is absent or older |
+| `chromaFold` | Truedat | int | Analysis rules used for this track. `2` groups each note's three chroma bins. `3` adds beat energy and preserves energy precision. `4` names `.asf` audio, AIFF and WavPack as `wma`, `aiff` and `wavpack`. `5` adds TempoCNN tempo (`output-x64.9`). `6` averages spectral features and loudness over sound, counts low bass in full and uses summed tempo output (`.10` and `.11`). The same sound-only rule applies to `hpcpEntropy`, `hpcpEntropyStdev` and `hpcpCrest`. An unrecognized build can receive at most `5`. Truedat writes this marker even without chroma. `--refresh-chroma` revisits missing or older markers. Switching from `.10` to `.11` keeps `6`. |
 | `beatsIntervalMean/Stdev/Min/Max` | diffs of `rhythm.beats_position` (s) | num | beat-regularity feature |
 | `spectralCentroidStdev` | `lowlevel.spectral_centroid.stdev` | num | within-track variability |
 | `spectralEnergyStdev` | `lowlevel.spectral_energy.stdev` | num | within-track variability |
@@ -95,6 +95,8 @@ high level — what MBXHub uses it for.
 | `beatsLoudness`, `chordsStrength`, `hpcpCrest`, `hpcpEntropy` | rhythm / tonal; with extractor `output-x64.10` and later, truedat computes `hpcpCrest` and `hpcpEntropy` over the frames that have sound (`ChromaOverSound`) | num | timbre/tonal features; `chordsStrength`/`hpcpEntropy` are speech-detection inputs |
 
 ## Authenticity (nullable — fake-hi-res / transcode signals)
+
+The bit-depth and high-frequency measurements can share a single native-rate FFmpeg decode. Each retains its own eligibility rules and method tag. The fields have the same meaning whether measured together or separately.
 
 | Field | Source | MBXHub use |
 |---|---|---|

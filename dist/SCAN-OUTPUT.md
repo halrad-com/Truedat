@@ -238,7 +238,9 @@ to run:
 - **Per-track cost by outcome** — the average thread-time for each kind of track, such as
   `analyzed` or `cached·sha`. The rows for the three log-only skips go to the log.
 - **Analysis stages** and **Long pole** — how long each analysis stage took, and which stage
-  each track waited on last.
+  each track waited on last. When bit depth and high frequencies share one FFmpeg decode,
+  both stages report its elapsed time. Count that time once. If it was the longest task,
+  the log calls it `bit usage + HF`.
 - **Resampled** and **By rate** — hi-res files converted to 44.1 kHz before analysis, what that
   cost, and the extractor's time per minute of audio at each sample rate.
 - **Metadata** — how many file lookups were served from folder listings.

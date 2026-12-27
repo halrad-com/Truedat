@@ -18,7 +18,7 @@ Open work only. Shipped items live in `CHANGELOG.md`.
 2. **Tier 1 detection — spectral-ceiling + cliff detector** (`prov: up44` / `lossy`).
    The one new measurement that closes both the 44.1→48k upsample gap and the
    lossy-laundering gap (lossy history inside a lossless container). Accumulate mean mag²
-   per FFT bin across windows (reusing the `ComputeHfAnalysis` loop), measure where the
+   per FFT bin across windows (reusing the `CreateHfAnalysis` loop), measure where the
    spectrum ends (**ceiling**) and how sharply (**cliff**): resampler and codec anti-alias
    filters are near-brickwall, naturally dark music rolls off gradually — the steepness gate
    is what answers the false-positive failure that killed Signal D. Must run on lossless at
@@ -184,7 +184,7 @@ If it is ever taken, the hub's consumer-side constraints stand:
 4. **Atomicity becomes load-bearing** — a truncated ZIP fails at the container layer with no
    partial-data fallback, worse than a half-written plain JSON.
 
-Deliberately not: delta/diff archives, zstd/brotli (not in net48).
+Delta archives, Zstandard and Brotli remain outside this proposal.
 
 ## Verify checkpoints (approach B) — unbuilt, unauthorized
 
