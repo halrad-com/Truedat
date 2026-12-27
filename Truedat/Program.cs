@@ -12188,7 +12188,7 @@ namespace Truedat
                 if (level == BackfillLevel.Fingerprint)
                     Console.WriteLine(_storePath == null
                         ? "No fingerprints will be computed: they are kept in the store, and this run has none (add --store)."
-                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found beside truedat, in the MusicBee folder or on PATH.");
+                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found in the MusicBee folder, beside truedat or on PATH.");
                 return;
             }
             try { _chromaprintLacking = global::Truedat.Store.ChromaprintStore.Lacking(_storePath); }
@@ -15788,8 +15788,8 @@ namespace Truedat
         /// there with the music. Every lookup of the extractor, ffmpeg, ffprobe and fpcalc goes through here.</summary>
         internal static string? FindTool(string exeName) => FindTool(exeName, null);
 
-        /// <summary>The same for fpcalc, which is also taken from the MusicBee folder truedat is installed under: after the
-        /// one beside truedat.exe and before PATH.</summary>
+        /// <summary>The same for fpcalc, which MusicBee uses too: first the MusicBee folder truedat is installed under, then
+        /// beside truedat.exe, then PATH.</summary>
         internal static string? FindFpcalc() => FindTool(Fpcalc.ExeName, MusicBeeFolderAbove(ExecutableHost.BaseDirectory));
 
         /// <summary>The nearest folder above <paramref name="exeDir"/> that MusicBee is installed in, or null.</summary>
@@ -15825,7 +15825,7 @@ namespace Truedat
         /// the current folder itself.</summary>
         internal static string? FindToolIn(string exeName, string? exeDir, string? pathVariable, string? currentDir, string? musicBeeDir = null)
         {
-            foreach (var dir in new[] { exeDir, musicBeeDir })
+            foreach (var dir in new[] { musicBeeDir, exeDir })
             {
                 if (string.IsNullOrEmpty(dir)) continue;
                 try { var there = Path.Combine(dir!, exeName); if (File.Exists(there)) return there; } catch { }

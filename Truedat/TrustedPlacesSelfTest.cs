@@ -103,7 +103,9 @@ namespace Truedat
             Plant(player, "MusicBee.exe");
             assert(Program.MusicBeeFolderAbove(tools) == player && Fp() == inPlayer, $"fpcalc lookup: the MusicBee folder truedat is under is searched before PATH ({Fp()})");
             string besideTools = Plant(tools, fpcalc);
-            assert(Fp() == besideTools, $"fpcalc lookup: the one beside truedat wins over the MusicBee folder ({Fp()})");
+            assert(Fp() == inPlayer, $"fpcalc lookup: the one in the MusicBee folder wins over the one beside truedat ({Fp()})");
+            File.Delete(inPlayer);
+            assert(Fp() == besideTools, $"fpcalc lookup: with none in the MusicBee folder, the one beside truedat wins over PATH ({Fp()})");
         }
 
         // ---- the same through the command line ----

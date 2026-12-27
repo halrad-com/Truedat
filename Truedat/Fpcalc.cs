@@ -58,7 +58,7 @@ namespace Truedat
 
         static readonly Lazy<string?> _path = new Lazy<string?>(Program.FindFpcalc);
 
-        /// <summary>Where fpcalc is, or null: beside truedat, then the MusicBee folder truedat is under, then the folders of PATH (<see cref="Program.FindFpcalc"/>). Looked up once.</summary>
+        /// <summary>Where fpcalc is, or null: the MusicBee folder truedat is under, then beside truedat, then the folders of PATH (<see cref="Program.FindFpcalc"/>). Looked up once.</summary>
         internal static string? Path => _path.Value;
 
         static readonly Lazy<string> _producerVersion = new Lazy<string>(() =>
