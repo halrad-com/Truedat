@@ -38,6 +38,14 @@ namespace Truedat
             assert(typeof(Program).Assembly.GetManifestResourceInfo("Truedat.Store.Schema.v8.sql") != null,
                 "runtime: the current store schema is embedded");
 
+            var fractional = TimeSpan.FromTicks(340648333);
+            assert(Program.TagDurationMilliseconds(fractional, fromAsf: false) == 34065
+                && Program.TagDurationMilliseconds(TimeSpan.FromTicks(340645000), fromAsf: false) == 34065
+                && Program.TagDurationMilliseconds(TimeSpan.FromTicks(340644999), fromAsf: false) == 34064,
+                "runtime: fractional MP3 durations round to the same fingerprint milliseconds as Framework 4.8");
+            assert(Program.TagDurationMilliseconds(fractional, fromAsf: true) == 34064,
+                "runtime: ASF durations measured directly in ticks keep their original truncation");
+
             bool rejected = false;
             try { ExecutableHost.RequireAppHost(@"C:\dotnet\dotnet.exe"); }
             catch (InvalidOperationException ex) { rejected = ex.Message.Contains("truedat.exe"); }

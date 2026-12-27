@@ -21708,11 +21708,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             finally { try { Directory.Delete(rfDir, true); } catch { } }
 
-            // --- number-format: shortest-form double serialization (net48 G17 artifact) ---
-            // net48's Utf8JsonWriter prints doubles as G17, so a dp-rounded 0.101 would land in
-            // the catalog as "0.10100000000000001". WriteShortestNumber rewrites the text
-            // ONLY when parse-back is the bit-identical double; everything else keeps
-            // the G17 bytes. Same predicate drives --compact/--prettify normalization.
+            // Preserve compact decimal text for fields that round-trip exactly.
+            // Full-precision values use the runtime writer. The catalog spells both signs of zero as 0.
             {
                 string NfValue(double v)
                 {
@@ -34808,6 +34805,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return false;
         }
 
+        // Framework 4.8 rounded TagLib's TimeSpan.FromSeconds/FromMilliseconds to whole
+        // milliseconds. Modern .NET keeps fractional ticks. ASF supplies ticks directly on
+        // both runtimes, so its duration has always been truncated at this boundary.
+        internal static int TagDurationMilliseconds(TimeSpan duration, bool fromAsf) =>
+            fromAsf ? (int)duration.TotalMilliseconds
+                    : (int)Math.Round(duration.TotalMilliseconds, MidpointRounding.AwayFromZero);
+
         /// <summary>One tag-read attempt. Hands back the exception so the caller's ladder can
         /// classify a lock by win32 code; null when the read did not throw — including the
         /// parsed-but-no-duration case, which is deterministic and must not be retried.</summary>
@@ -34830,7 +34834,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 var props = tfile.Properties;
                 if (props != null)
-                    m.DurationMs = (int)props.Duration.TotalMilliseconds;
+                    m.DurationMs = TagDurationMilliseconds(props.Duration, tfile is TagLib.Asf.File);
                 if (m.DurationMs <= 0)
                     m.Detail = props == null
                         ? "TagLib parsed the file but returned no audio properties"
@@ -35264,7 +35268,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     FileSize = fileSize,
                     PathTail = tail,
-                    DurationMs = Math.Max(0, (int)props.Duration.TotalMilliseconds),   // a header can state a negative length; that is no length
+                    DurationMs = Math.Max(0, TagDurationMilliseconds(props.Duration, tfile is TagLib.Asf.File)),   // a header can state a negative length; that is no length
                     SampleRate = props.AudioSampleRate,
                     Channels = props.AudioChannels,
                     BitDepth = props.BitsPerSample,

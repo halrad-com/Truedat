@@ -161,6 +161,7 @@ volatile = {
     "file_entity": {"created_utc", "media_type_utc"},
     "identity_facet": {"first_seen_utc", "last_seen_utc"},
     "track_location": {"last_seen_utc"},
+    "track_duration": {"updated_utc"},
     "run": {"started_utc", "duration_ms", "tool_version"},
     "track_content": {"updated_utc"}, "track_copy": {"updated_utc", "tags_read_utc", "analysisDuration"},
     "edge": {"updated_utc"}, "verdict": {"updated_utc"}, "tag_copy": {"facts_updated_utc"}
@@ -210,12 +211,18 @@ def database(folder, catalog):
                     if (col in ("machine_id", "entity_id", "merged_into")
                         or (table, col) in (("machine","id"), ("file_entity","id"), ("store_meta","value"))):
                         value = ids.get(value, value)
-                    if (table, col) == ("run", "source") and isinstance(value, str):
-                        value = re.sub(r"@\d{4}-\d\d-\d\dT[\d:.]+Z$", "@<timestamp>", value)
+                    # ScanSink appends its UTC start time to both sources. Keep the
+                    # host and scan/cache prefix, including any change to them.
+                    if table in ("run", "identity_facet") and col == "source" and isinstance(value, str):
+                        value = re.sub(r"^((?:scan-cache:)?scan:[^@\r\n]+)@\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{7}Z\Z",
+                                       r"\1@<timestamp>", value)
                     row[col] = typed(value, generated)
                 rows.append(row)
             tables[table] = sorted(rows, key=lambda r: json.dumps(r))
-        tables["schema"] = schema
+        # SQLite retains checkout line endings in the embedded SQL definitions.
+        # Compare the definitions in full. Never normalize text in the data rows.
+        tables["schema"] = [(kind,name,sql.replace("\r\n","\n") if sql else sql)
+                            for kind,name,sql in schema]
     return tables
 
 def sidecar(raw, catalog, serialized):
@@ -348,6 +355,16 @@ def controls(snapshot, folder):
         changed = copy.deepcopy(snapshot)
         changed["sqlite"]["track_content"][0][col] = replacement
         controls[col] = next(differences(snapshot, changed), None)
+    # One millisecond of container duration drift matters independently in the
+    # store and in fingerprint.v1. Only analysisDuration is elapsed scan time.
+    changed = copy.deepcopy(snapshot)
+    changed["sqlite"]["track_copy"][0]["fingerprint_v1_durationMs"][1] += 1
+    controls["fingerprint_v1_durationMs"] = next(differences(snapshot, changed), None)
+    changed = copy.deepcopy(snapshot)
+    path = next(iter(changed["catalog"]))
+    changed["catalog"][path] = re.sub(r'("durationMs":)(\d+)',
+                                      lambda m: m[1]+str(int(m[2])+1), changed["catalog"][path], count=1)
+    controls["durationMs"] = next(differences(snapshot, changed), None)
     controls["generation"] = next(differences(snapshot, dict(snapshot, generation=snapshot["generation"]+1)), None)
     catalog = read(folder / files["catalog"])
     checks = {
