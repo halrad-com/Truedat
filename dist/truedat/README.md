@@ -239,8 +239,9 @@ Each puts the files it takes into one zip beside the catalog (`mbxmoods-clear-<t
 
 What to expect:
 
+- No iTunes XML is needed. Without one, the scan takes the tracks the catalog lists. With `--folder <dir>` it takes the files in that folder, new ones included; repeat it for more folders, and add `--moods <mbxmoods.json>` when truedat is not installed beside the library.
 - It is a full analysis pass. Until the new scan's first save the library has no catalog.
-- If the pass is interrupted, run a plain `truedat` (not `--clear` or `--reset` again): analyzed tracks are served from the new catalog and the rest continue.
+- If the pass is interrupted, run a plain `truedat` (not `--clear` or `--reset` again): analyzed tracks are served from the new catalog and the rest continue. Without an iTunes XML, use the command the run printed when it started. The track list it names is a `.txt` file beside the zip.
 - A library that used the store and edges gets both back from the new scan.
 - After `--reset` the scan runs with no exclusion rules, so files your rules kept out are analyzed.
 - Each stops before changing anything when the extractor is not found, when part of the library cannot be reached or its files are not on this machine, when another program holds one of the files (the message names it), or when another command is on the same command line. `--clear` also stops when it cannot read the review list.
