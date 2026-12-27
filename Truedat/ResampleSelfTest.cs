@@ -104,7 +104,7 @@ namespace Truedat
         /// <summary>The resample call itself, with real ffmpeg: it converts when there is room and does not start when there is not.</summary>
         static void TestResampleCall(Action<bool, string> assert)
         {
-            var exeDir = Path.GetDirectoryName(typeof(Program).Assembly.Location) ?? ".";
+            var exeDir = ExecutableHost.BaseDirectory;
             var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
             if (!File.Exists(ffmpeg)) { Console.WriteLine("  NOT RUN  resample call: needs ffmpeg.exe beside the test binary"); return; }
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "resample-" + Guid.NewGuid().ToString("N"));

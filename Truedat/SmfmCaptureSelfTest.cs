@@ -81,7 +81,7 @@ namespace Truedat
         /// scan finds unchanged.</summary>
         static void TestTypedSmfmCli(Action<bool, string> assert, bool store)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
@@ -185,7 +185,7 @@ namespace Truedat
         /// once (the --audit trace names each read), the donor's values left behind, and the store's blocks from the same read.</summary>
         static void TestCrossCopySmfm(Action<bool, string> assert, bool store)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
@@ -246,7 +246,7 @@ namespace Truedat
         /// unchanged one's under --refresh-smfm. The JSON it prints and the values it saves are the new ones, from one read.</summary>
         static void TestAnalyzeFileSmfm(Action<bool, string> assert, bool store)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
@@ -351,7 +351,7 @@ namespace Truedat
         /// changes later gets the new values with the new blocks, while the others keep theirs.</summary>
         static void TestLibraryScanSmfm(Action<bool, string> assert, bool store)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))
@@ -803,7 +803,7 @@ namespace Truedat
         /// command line, not only the catalog's fields.</summary>
         static void TestCachedFolderCli(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             var ffmpeg = Path.Combine(exeDir, "ffmpeg.exe");
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")) || !File.Exists(ffmpeg))

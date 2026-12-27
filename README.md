@@ -788,7 +788,11 @@ Flags: `--seed-moods`, `--seed-catalog <path>`, `--seed-target <path>` (default:
 
 ## Installation
 
-Put `truedat.exe` and the tools in one folder. Nothing else is needed on Windows 10 or later.
+Install the **.NET 10 Runtime for Windows x64** before running this version, including when applying the lightweight update. The .NET Framework included with Windows cannot run it. If startup says “You must install .NET” or asks for a compatible framework, install the x64 .NET 10 runtime and retry `truedat.exe --version`. For an offline PC, bring the runtime installer along with the package. The scanner never downloads it.
+
+Keep `truedat.exe` and its native tools in one folder. The full ZIP includes the tools. Extract the lightweight update over an existing installation to keep its tools and settings. Verify the runtime and tool versions with `truedat.exe --version` before scanning.
+
+Before updating, keep the prior package, configuration and a store snapshot. Use the store snapshot command for a live store so pending transactions in the write-ahead log are included. For rollback to a prior build that supports the same store schema, restore the earlier program files and keep the current data. Restoring an old snapshot can discard later analyses.
 
 **Recommended layout** beside MusicBee: put the truedat folder under your library folder (`<library>\truedat\`). The exe finds the library XML one level up, and the output lands next to the XML.
 
@@ -817,7 +821,13 @@ The extractor is a 64-bit build from source; see [`essentia-build/`](essentia-bu
 build-truedat.cmd
 ```
 
-Creates `dist/truedat/truedat.exe` (a single file). Requires .NET SDK 8.0+.
+Use the .NET 10 SDK on Windows. The script publishes a framework-dependent, single-file Release build for `win-x64` to `dist/truedat/truedat.exe`. A regular `dotnet build` creates a launcher that still needs neighboring files. Distribute the published executable.
+
+For an isolated build, supply both absolute paths. The first receives build and publish files. The second receives the executable and documents. Stage the native tools and `LICENSE` there separately before packaging.
+
+```cmd
+build-truedat.cmd --artifacts-root C:\work\artifacts --distribution-root C:\work\package
+```
 
 For the separate [DIFFYCAT inventory and comparison tool](tools/diffycat/README.md), run [`build-diffycat.cmd`](build-diffycat.cmd) with the .NET 8 SDK. It tests a Windows x64 single-file build before updating `dist/diffycat/diffycat.exe`. DIFFYCAT uses the installed .NET 8 runtime. Inventory capture uses an existing `truedat.exe`.
 
@@ -1202,8 +1212,8 @@ Keep `mbxmoods.json` in your MusicBee Library folder (beside `AppData`) or in `%
 ## License
 
 - **truedat.exe**: MIT - Copyright (c) 2026 Halrad LLC
-- **System.Text.Json**: MIT - Copyright (c) .NET Foundation (merged into the exe)
-- **TagLibSharp**: LGPL-2.1 - [TagLibSharp](https://github.com/mono/taglib-sharp) (merged into the exe)
+- **System.Text.Json**: MIT - Copyright (c) .NET Foundation (provided by the installed .NET 10 runtime)
+- **TagLibSharp**: LGPL-2.1 - [TagLibSharp](https://github.com/mono/taglib-sharp) (bundled in the executable)
 - **Essentia tools**: AGPL-3.0 - [Essentia](https://github.com/MTG/essentia) by Music Technology Group, Universitat Pompeu Fabra. The extractor also carries a pre-trained tempo model (TempoCNN); its source and license statements are in `SBOM.md`.
 - **FFmpeg tools**: GPL-3.0+ - [FFmpeg](https://ffmpeg.org/) (optional)
 - **Chromaprint fpcalc**: LGPL-2.1 - [Chromaprint](https://acoustid.org/chromaprint) (optional)

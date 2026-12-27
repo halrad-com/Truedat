@@ -60,7 +60,7 @@ namespace Truedat.Store
                 generation = os.Dal.Generation();
             }
             ExportCommand.Execute(new ExportOptions { StorePath = f.Store, OutPath = f.Catalog }, new ExportReport());
-            if (!RunCli(f, "--fixup --remap " + Quote(oldPrefix + "=" + newPrefix), 0)) return;
+            if (!RunCli(f, ["--fixup", "--remap", oldPrefix + "=" + newPrefix], 0)) return;
 
             string after;
             using (var os = Open(f.Store))
@@ -91,7 +91,7 @@ namespace Truedat.Store
             Program.LoadExistingMoodsForStore(f.Catalog, catalog);
             f.Check(catalog.Count == 2 && catalog.ContainsKey(expectedPath) && catalog.ContainsKey(untouched),
                 "published catalog contains the exact moved and untouched paths");
-            if (!RunCli(f, "--fixup --remap " + Quote(oldPrefix + "=" + newPrefix), 0)) return;
+            if (!RunCli(f, ["--fixup", "--remap", oldPrefix + "=" + newPrefix], 0)) return;
             using (var os = Open(f.Store))
                 f.Check(Snapshot(os.Db, "library_root", "track_location", "track_content", "track_copy", "run", "check_result", "store_meta") == after,
                     "repeating the original remap does not change stored state or history");
@@ -108,7 +108,7 @@ namespace Truedat.Store
             var sidecar = File.ReadAllBytes(Path.ChangeExtension(f.Catalog, ".mbxs"));
             string before;
             using (var os = Open(f.Store)) before = Snapshot(os.Db, "library_root", "track_location", "track_content", "track_copy", "run", "check_result", "store_meta");
-            if (!RunCli(f, "--strip-smfm", Failure.RefusedExit)) return;
+            if (!RunCli(f, ["--strip-smfm"], Failure.RefusedExit)) return;
             f.Check(File.ReadAllBytes(f.Catalog).SequenceEqual(catalog), "the refused verb leaves the mirror catalog byte-for-byte unchanged");
             f.Check(File.ReadAllBytes(Path.ChangeExtension(f.Catalog, ".mbxs")).SequenceEqual(sidecar),
                 "the refused verb leaves the mirror sidecar byte-for-byte unchanged");
@@ -137,7 +137,7 @@ namespace Truedat.Store
                 history = Rows(os.Db, "run", omit: "location_id") + Rows(os.Db, "check_result", omit: "location_id");
             }
             ExportCommand.Execute(new ExportOptions { StorePath = f.Store, OutPath = f.Catalog }, new ExportReport());
-            if (!RunCli(f, "--fixup --remap " + Quote(@"D:\Music\old=D:\Music\new"), 0)) return;
+            if (!RunCli(f, ["--fixup", "--remap", @"D:\Music\old=D:\Music\new"], 0)) return;
             // The backup is the exact catalog/order read by the verb. Both keys map to the literal destination, so the last
             // backed-up entry is the independently known winner, whatever order the publisher happened to use.
             string expectedTitle;
@@ -193,7 +193,7 @@ namespace Truedat.Store
                 before = Snapshot(os.Db, "machine", "library_root", "track_location", "file_entity", "identity_facet",
                     "track_content", "track_copy", "run", "check_result", "verdict", "store_meta");
             // Check preservation even when the expected refusal assertion fails, so the red result shows the lost copy/history too.
-            RunCli(f, "--fixup --remap " + Quote(@"D:\Music=x:\mirror"), Failure.RefusedExit);
+            RunCli(f, ["--fixup", "--remap", @"D:\Music=x:\mirror"], Failure.RefusedExit);
             using (var os = Open(f.Store))
                 f.Check(Snapshot(os.Db, "machine", "library_root", "track_location", "file_entity", "identity_facet",
                     "track_content", "track_copy", "run", "check_result", "verdict", "store_meta") == before,
@@ -222,7 +222,7 @@ namespace Truedat.Store
                 history = Rows(os.Db, "run", omit: "location_id") + Rows(os.Db, "check_result", omit: "location_id");
             }
             ExportCommand.Execute(new ExportOptions { StorePath = f.Store, OutPath = f.Catalog }, new ExportReport());
-            if (!RunCli(f, "--fixup --remap " + Quote(@"D:\Old=E:\Library\sub"), 0)) return;
+            if (!RunCli(f, ["--fixup", "--remap", @"D:\Old=E:\Library\sub"], 0)) return;
             using (var os = Open(f.Store))
             {
                 f.Check(os.Dal.ScalarLong("SELECT id FROM track_location WHERE display_path = ? AND state = 'present';", destination) == sourceId,
@@ -270,7 +270,7 @@ namespace Truedat.Store
                 before = Snapshot(os.Db, "library_root", "track_location", "track_content", "track_copy", "run", "check_result", "store_meta");
                 facts = Snapshot(os.Db, "track_content", "track_copy", "run", "check_result");
             }
-            if (!RunCli(f, "--fixup --remap " + Quote(@"D:\Music\sub=D:\Music\sub\child"), rollback ? StoreExitCodes.StoreUnavailable : 0)) return;
+            if (!RunCli(f, ["--fixup", "--remap", @"D:\Music\sub=D:\Music\sub\child"], rollback ? StoreExitCodes.StoreUnavailable : 0)) return;
             using (var os = Open(f.Store))
             {
                 if (rollback)
@@ -310,14 +310,11 @@ namespace Truedat.Store
                 root, role, true, "essentia", "root-remap-selftest", "fixture:" + path, null, null);
         static OpenStore Open(string store) => OpenStore.Open(store, false, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
 
-        static bool RunCli(Fixture f, string verb, int expectedExit)
+        static bool RunCli(Fixture f, string[] verb, int expectedExit)
         {
-            var start = new ProcessStartInfo
-            {
-                FileName = typeof(Program).Assembly.Location, WorkingDirectory = f.Directory,
-                Arguments = "--no-config --store " + Quote(f.Store) + " --moods " + Quote(f.Catalog) + " " + verb,
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
+            var start = ExecutableHost.CreateStartInfo(
+                ["--no-config", "--store", f.Store, "--moods", f.Catalog, .. verb], f.Directory);
+            start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = true;
             using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the remap test child.");
             var stdout = child.StandardOutput.ReadToEndAsync(); var stderr = child.StandardError.ReadToEndAsync();
             if (!child.WaitForExit(30000))
@@ -330,8 +327,6 @@ namespace Truedat.Store
             return child.ExitCode == expectedExit;
         }
 
-        // Windows command-line quoting doubles trailing backslashes before the closing quote.
-        static string Quote(string value) => "\"" + value + new string('\\', value.Length - value.TrimEnd('\\').Length) + "\"";
         static string Sql(string value) => "'" + value.Replace("'", "''") + "'";
         static string Snapshot(SqliteDb db, params string[] tables) => string.Concat(tables.Select(t => Rows(db, t)));
         static string Rows(SqliteDb db, string table, string? where = null, string? omit = null)

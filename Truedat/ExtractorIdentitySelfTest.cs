@@ -43,7 +43,7 @@ namespace Truedat
         internal static void Run(Action<bool, string> assert)
         {
             Console.WriteLine("Extractor identity: signed copies, changed copies, and what a scan with each one saves");
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var here = Path.GetDirectoryName(exe) ?? ".";
             var extractor = Path.Combine(here, Name);
             if (!File.Exists(extractor) || !Program.AveragesSoundOnly(extractor))
@@ -94,10 +94,10 @@ namespace Truedat
                 string Install(string name, byte[] tool)
                 {
                     var dir = Path.Combine(root, name); Directory.CreateDirectory(dir);
-                    foreach (var f in Directory.GetFiles(here, "*.dll").Concat(new[] { exe, exe + ".config", Path.Combine(here, "mbxmoods-schema.json") }))
-                        if (File.Exists(f)) File.Copy(f, Path.Combine(dir, Path.GetFileName(f)));
+                    var schema = Path.Combine(here, "mbxmoods-schema.json");
+                    if (File.Exists(schema)) File.Copy(schema, Path.Combine(dir, Path.GetFileName(schema)));
                     File.WriteAllBytes(Path.Combine(dir, Name), tool);
-                    return Path.Combine(dir, Path.GetFileName(exe));
+                    return RuntimeCompatibilitySelfTest.CopyHost(dir);
                 }
                 int run = 0; string log = "";
                 TrackFeatures? Scan(string program, string library, string more, out int exit)

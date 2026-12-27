@@ -24,7 +24,7 @@ namespace Truedat
         internal static void Run(Action<bool, string> assert)
         {
             Console.WriteLine("Deferred publication self-test (--analyze-file --defer-publish)");
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             { Console.WriteLine("  NOT RUN  deferred publication: needs essentia_streaming_extractor_music.exe beside the test binary"); return; }
             var root = Path.Combine(SelfTestTemp.Root, "defer-" + Guid.NewGuid().ToString("N")); bool keep = false;

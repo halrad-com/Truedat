@@ -31,7 +31,7 @@ namespace Truedat
         }
 
         static string Q(string s) => "\"" + s + "\"";
-        static string Child(string dir, string args, out int exit) => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir, "--no-config --no-store " + args, out exit);
+        static string Child(string dir, string args, out int exit) => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir, "--no-config --no-store " + args, out exit);
 
         static TrackEntry Entry(string path, char sha) => new TrackEntry
         {
@@ -150,7 +150,7 @@ namespace Truedat
             Analyze(Path.Combine(dir, "gone.flac"), out int gone);
             assert(gone == 0 && File.Exists(skipped) && File.ReadAllText(skipped).Contains("gone.flac"), $"missing file: --analyze-file on a file that is not there is a skip (exit {gone})");
 
-            if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "essentia_streaming_extractor_music.exe"))) return;
+            if (!File.Exists(Path.Combine(ExecutableHost.BaseDirectory, "essentia_streaming_extractor_music.exe"))) return;
             var bad = Path.Combine(dir, "bad.mp3"); File.WriteAllBytes(bad, Enumerable.Range(0, 20000).Select(i => (byte)(i * 7 % 251)).ToArray());
             Analyze(bad, out int failed);
             assert(failed == 6 && Record().Contains("failure:tracks-failed"), $"missing file: --analyze-file on a file that cannot be decoded ends with exit 6, as a scan of it does (exit {failed})");

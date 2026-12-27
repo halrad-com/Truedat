@@ -60,10 +60,9 @@ namespace Truedat.Store
                     machineHash = FileSha(machine);
                 }
 
-                string Q(string x) => "\"" + x + "\"";
-                string args = chunkFirst
-                    ? "--no-config --chunk 1/2 --store --moods " + Q(catalog) + " --verify --backfill"
-                    : "--no-config --store --moods " + Q(catalog) + " --verify --backfill --chunk 1/2";
+                string[] args = chunkFirst
+                    ? ["--no-config", "--chunk", "1/2", "--store", "--moods", catalog, "--verify", "--backfill"]
+                    : ["--no-config", "--store", "--moods", catalog, "--verify", "--backfill", "--chunk", "1/2"];
                 int exit = RunChild(assert, label, dir, args, ref keepFixture, out string output);
                 if (exit == int.MinValue) return;
 
@@ -110,11 +109,10 @@ namespace Truedat.Store
                 bool keepFixture = false;
                 try
                 {
-                    string Q(string x) => "\"" + x + "\"";
                     var catalog = Path.Combine(dir, "mbxmoods.json");
-                    string args = chunkFirst
-                        ? "--no-config --chunk 1/2 --store --folder " + Q(music) + " --moods " + Q(catalog)
-                        : "--no-config --store --folder " + Q(music) + " --moods " + Q(catalog) + " --chunk 1/2";
+                    string[] args = chunkFirst
+                        ? ["--no-config", "--chunk", "1/2", "--store", "--folder", music, "--moods", catalog]
+                        : ["--no-config", "--store", "--folder", music, "--moods", catalog, "--chunk", "1/2"];
                     int exit = RunChild(assert, label, dir, args, ref keepFixture, out string output);
                     if (exit == int.MinValue) continue;
                     var top = Directory.GetFileSystemEntries(dir).Select(Path.GetFileName).OrderBy(x => x).ToList();
@@ -136,14 +134,11 @@ namespace Truedat.Store
 
         /// <summary>Runs this build with <paramref name="args"/> in <paramref name="dir"/>. Returns its exit code, or int.MinValue when it did
         /// not finish in time (the fixture is then kept).</summary>
-        static int RunChild(Action<bool, string> assert, string label, string dir, string args, ref bool keepFixture, out string output)
+        static int RunChild(Action<bool, string> assert, string label, string dir, string[] args, ref bool keepFixture, out string output)
         {
             output = "";
-            var start = new ProcessStartInfo
-            {
-                FileName = typeof(Program).Assembly.Location, WorkingDirectory = dir, Arguments = args,
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
+            var start = ExecutableHost.CreateStartInfo(args, dir);
+            start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = true;
             using (var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the test child."))
             {
                 var stdout = child.StandardOutput.ReadToEndAsync();
@@ -407,14 +402,11 @@ namespace Truedat.Store
 
         static bool RunMerge(Action<bool, string> assert, string label, string dir, string store, string catalog, ref bool keepFixture, params string[] sources)
         {
-            string Q(string s) => "\"" + s.Replace("\"", "\\\"") + "\"";
-            var start = new ProcessStartInfo
-            {
-                FileName = typeof(Program).Assembly.Location, WorkingDirectory = dir,
-                Arguments = "--no-config --store " + Q(store) + " --merge-moods --merge-source " + Q(catalog)
-                    + string.Concat(sources.Select(source => " --merge-source " + Q(source))) + " --merge-output " + Q(catalog),
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
+            var args = new List<string> { "--no-config", "--store", store, "--merge-moods", "--merge-source", catalog };
+            foreach (var source in sources) args.AddRange(["--merge-source", source]);
+            args.AddRange(["--merge-output", catalog]);
+            var start = ExecutableHost.CreateStartInfo(args, dir);
+            start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = true;
             using (var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start the merge test child."))
             {
                 var stdout = child.StandardOutput.ReadToEndAsync();

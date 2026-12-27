@@ -120,8 +120,7 @@ namespace Truedat
                 // --- genre histogram covers the whole library, before any filtering, so the
                 // operator can see what a genre rule would actually cost them.
                 var gname = string.IsNullOrEmpty(t.Genre) ? "(none)" : t.Genre!;
-                PreviewGenre g;
-                if (!genres.TryGetValue(gname, out g))
+                if (!genres.TryGetValue(gname, out var g))
                 {
                     g = new PreviewGenre { Name = gname };
                     genres[gname] = g;
@@ -327,8 +326,7 @@ namespace Truedat
             {
                 var sha = kv.Value == null ? null : kv.Value.AudioStreamSha256;
                 if (string.IsNullOrEmpty(sha)) continue;
-                List<string> hits;
-                if (wanted.TryGetValue(sha!, out hits)) hits.Add(kv.Key);
+                if (wanted.TryGetValue(sha, out var hits)) hits.Add(kv.Key);
             }
 
             // Sorted so the reported candidate order does not depend on catalog iteration

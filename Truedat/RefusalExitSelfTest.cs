@@ -20,7 +20,7 @@ namespace Truedat
 
         static void Cases(Action<bool, string> assert, string dir)
         {
-            string exe = typeof(Program).Assembly.Location;
+            string exe = ExecutableHost.CurrentExecutablePath;
             string P(string name) => Path.Combine(dir, name);
             string catalog = P("mbxmoods.json"), other = P("other.json"), noCatalog = P("none.json"), broken = P("broken.json");
             const string Tracks = "{\"version\":\"1.0\",\"trackCount\":1,\"tracks\":{\"D:\\\\m\\\\a.wav\":{\"bpm\":100.5,\"valence\":0.5,\"arousal\":0.5,\"lastModified\":\"2026-05-01T00:00:00Z\"}}}";

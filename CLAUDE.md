@@ -9,10 +9,14 @@ that ships.
 A Windows .NET command-line tool. It analyzes a music library's audio and writes `mbxmoods.json` (moods, Essentia
 features, identity, authenticity). MBXHub's AutoQ reads it.
 
-- Build: `build-truedat.cmd` (.NET SDK 8.0+). Output: `dist/truedat/truedat.exe`, one file, merged with ILRepack. The build
-  also copies `README.md`, `SBOM.md` and `STORE.md` into `dist/truedat/`; never edit those copies by hand.
-- Framework: **.NET Framework 4.8**. No .NET 6/8 APIs, no `ValueTask`, no `init` setters on public types.
-- NuGet: `System.Text.Json` and `TagLibSharp` only, both merged into the exe. No new runtime dependency without asking.
+- Build with `build-truedat.cmd` and the .NET 10 SDK. The script publishes a framework-dependent Windows x64
+  single-file Release build to `dist/truedat/truedat.exe`. Edit documents and JSON resources at the root.
+  The script copies them to the distribution folder. For isolated builds pass both `--artifacts-root` and
+  `--distribution-root` with absolute private directories. Signing and packaging are separate steps.
+- Run with the .NET 10 x64 runtime. Launch `truedat.exe` directly. Use `ExecutableHost` for install paths and
+  self-launch. Bundled assemblies have no usable file location.
+- TagLibSharp 2.3.0 is the only direct runtime package. It must be included in the bundle. System.Text.Json
+  and code-page support come from .NET 10. No new runtime dependency without asking.
 - Tools. Each is looked for beside the exe, then in the folders of PATH, and nowhere else (`Program.FindTool`, the one
   lookup for all four): never the current folder, the catalog's, the library's or the audio file's folder, and never
   through `where` or another child process. A PATH entry that is empty, not a full path, or the current folder is

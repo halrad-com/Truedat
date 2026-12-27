@@ -118,7 +118,7 @@ namespace Truedat
 
         static void TestSecondScanRefused(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             {
                 Console.WriteLine("  NOT RUN  a second scan through the real command line: needs essentia_streaming_extractor_music.exe beside the test binary");
@@ -153,12 +153,10 @@ namespace Truedat
                 var progress = Path.Combine(root, "progress.json");
                 var control = Path.Combine(root, "control");
                 var common = " --store " + Q(Path.Combine(lib, "truedat.db")) + " --no-edges --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1";
-                var start = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = exe, WorkingDirectory = lib, UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-                    Arguments = "--no-config " + Q(xml) + common + " --progress " + Q(progress) + " --control " + Q(control),
-                };
+                var start = ExecutableHost.CreateStartInfo(
+                    ["--no-config", xml, "--store", Path.Combine(lib, "truedat.db"), "--no-edges",
+                     "--stage-dir", Path.Combine(root, "stage"), "-p", "1", "--progress", progress, "--control", control], lib);
+                start.CreateNoWindow = start.RedirectStandardOutput = start.RedirectStandardError = start.RedirectStandardInput = true;
                 using var first = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("could not start the first scan");
                 first.StandardInput.Close();
                 var outT = first.StandardOutput.ReadToEndAsync(); var errT = first.StandardError.ReadToEndAsync();

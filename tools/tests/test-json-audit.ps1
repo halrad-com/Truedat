@@ -243,7 +243,8 @@ try {
             Check ($adopted.exitCode -eq 0) 'existing private store is adopted successfully'
             $adoptedPayload = Read-StrictJson $adopted.stdout 'analyze-adopt-store stdout'
             if ($null -ne $adoptedPayload) { Check-Track $adoptedPayload[$fixture] 'analyze-adopt-store' }
-            Check ($adopted.stderr -match 'using the store already at') 'pre-scan store-adoption explanation reaches stderr'
+            $expectedStore = "[store] INFO store: $storePath (beside the catalog)"
+            Check (($adopted.stderr -split '\r?\n') -contains $expectedStore) 'pre-scan store-adoption explanation reaches stderr'
         }
     }
 

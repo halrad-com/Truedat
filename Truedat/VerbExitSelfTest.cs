@@ -12,7 +12,7 @@ namespace Truedat
     /// and takes the store of the catalog it acts on.</summary>
     internal static class VerbExitSelfTest
     {
-        static readonly string Exe = typeof(Program).Assembly.Location;
+        static readonly string Exe = ExecutableHost.CurrentExecutablePath;
         static readonly int CannotWrite = Failure.ExitFor(Failure.Kind.CannotWrite), Refused = Failure.ExitFor(Failure.Kind.Refused);
 
         internal static void Run(Action<bool, string> assert)
@@ -180,10 +180,7 @@ namespace Truedat
         {
             string tool = Path.Combine(dir, "Library", "truedat"), data = Path.Combine(dir, "AppData", "MBXHub"), other = Path.Combine(dir, "Remote");
             foreach (var d in new[] { tool, data, other }) Directory.CreateDirectory(d);
-            var from = Path.GetDirectoryName(Exe) ?? ".";
-            foreach (var f in Directory.GetFiles(from).Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(f).StartsWith("truedat.exe", StringComparison.OrdinalIgnoreCase)))
-                File.Copy(f, Path.Combine(tool, Path.GetFileName(f)));
+            var copy = RuntimeCompatibilitySelfTest.CopyHost(tool);
             string mine = Path.Combine(data, "mbxmoods.json"), theirs = Path.Combine(other, "mbxmoods.json"), store = Path.Combine(other, "truedat.db"), kept = Path.Combine(dir, "kept.json");
             WriteCatalog(mine, @"D:\Music\old.wav");
             WriteCatalog(theirs, @"D:\Music\good.wav");
@@ -193,7 +190,7 @@ namespace Truedat
             // Nothing is run unless the program would act on this fixture and not on a library of this computer.
             if (Program.ProbeCatalogBesideExe(tool, includeMarkerScan: false) != mine) { assert(false, "verb: (precondition) a rewriting verb finds the AppData catalog"); return; }
             var theirsWas = File.ReadAllText(theirs);
-            var log = ListRecordSelfTest.RunChild(Path.Combine(tool, Path.GetFileName(Exe)), dir, $"--no-config --restore {Q(kept)}", out int exit);
+            var log = ListRecordSelfTest.RunChild(copy, dir, $"--no-config --restore {Q(kept)}", out int exit);
             (int, int, bool) got; using (var s = File.OpenRead(mine)) got = Counts(s);
             assert(exit == 0 && got == (2, 2, false), $"verb: --restore uses the store of the catalog it restores, not another library's (exit {exit}, {got}) {(exit == 0 ? "" : log)}");
             assert(File.ReadAllText(theirs) == theirsWas && !File.Exists(StoreResult.PathFor(store)), "verb: and writes nothing in the other library");

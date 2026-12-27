@@ -45,7 +45,7 @@ namespace Truedat
         /// anything and the folder is settled only after the confirmation.</summary>
         static void TestRefusalMovesNothing(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             {
                 Console.WriteLine("  NOT RUN  reset-refusal: a reset refuses to start without essentia_streaming_extractor_music.exe beside the test binary");
@@ -96,7 +96,7 @@ namespace Truedat
         /// for a run that failed. In child processes (a restore needs no extractor).</summary>
         static void TestRestoreInputAndRecord(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "restore-input-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             bool keep = false;
             void Check(bool cond, string msg) { if (!cond) keep = true; assert(cond, msg + (cond ? "" : "  [fixture kept: " + root + "]")); }
@@ -212,7 +212,7 @@ namespace Truedat
         /// holds a backslash can resolve outside the catalog folder, and must not be written there.</summary>
         static void TestRestoreArchiveShapes(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var root = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "restore-shapes-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             bool keep = false;
             try
@@ -782,7 +782,7 @@ namespace Truedat
         /// back, and refuses rather than write over one that exists now.</summary>
         static void TestCli(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")))
             {
@@ -894,10 +894,7 @@ namespace Truedat
                 var nowhere = Path.Combine(root, "nowhere");
                 for (int i = 0; i < Program.LibrarySearchMaxAncestors + 1; i++) nowhere = Path.Combine(nowhere, "d");
                 Directory.CreateDirectory(nowhere);
-                var lostExe = Path.Combine(nowhere, Path.GetFileName(exe));
-                File.Copy(exe, lostExe);
-                foreach (var f in Directory.GetFiles(Path.GetDirectoryName(exe)!, "*.dll").Concat(Directory.GetFiles(Path.GetDirectoryName(exe)!, "*.exe.config")))
-                    File.Copy(f, Path.Combine(nowhere, Path.GetFileName(f)));
+                var lostExe = RuntimeCompatibilitySelfTest.CopyHost(nowhere);
                 var lost = RunChild(lostExe, nowhere, "--no-config --reset", out int lostExit, appData: nowhere);
                 File.WriteAllText(Path.Combine(root, "nolibrary.log"), lost);
                 Check(lostExit == 2, $"reset-cli: --reset with no library to reset is refused with exit 2, not reported as a success (got {lostExit})");

@@ -156,7 +156,7 @@ namespace Truedat
                 var catalog = Path.Combine(lib, Program.MoodsFileName);
                 File.WriteAllText(catalog, "{\"tracks\":{}}");
                 string before = File.ReadAllText(catalog);
-                string exe = typeof(Program).Assembly.Location;
+                string exe = ExecutableHost.CurrentExecutablePath;
                 string Q(string v) => "\"" + v + "\"";
                 string Run(string folders, out int exit)
                 {
@@ -217,9 +217,9 @@ namespace Truedat
                 Touch(@"Music\Locked\x.mp3");
                 var me = WindowsIdentity.GetCurrent().User!;
                 deny = new FileSystemAccessRule(me, FileSystemRights.ListDirectory, AccessControlType.Deny);
-                var acl = Directory.GetAccessControl(locked);
+                var acl = new DirectoryInfo(locked).GetAccessControl();
                 acl.AddAccessRule(deny);
-                Directory.SetAccessControl(locked, acl);
+                new DirectoryInfo(locked).SetAccessControl(acl);
 
                 var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                     { global::Truedat.Store.CanonicalPath.Root(music), global::Truedat.Store.CanonicalPath.Root(jazz) };
@@ -250,7 +250,7 @@ namespace Truedat
             {
                 if (locked != null && deny != null)
                 {
-                    try { var acl = Directory.GetAccessControl(locked); acl.RemoveAccessRule(deny); Directory.SetAccessControl(locked, acl); } catch { }
+                    try { var acl = new DirectoryInfo(locked).GetAccessControl(); acl.RemoveAccessRule(deny); new DirectoryInfo(locked).SetAccessControl(acl); } catch { }
                 }
                 try { Directory.Delete(root, true); } catch { }
             }

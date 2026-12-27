@@ -236,7 +236,7 @@ namespace Truedat
     /// shift, real 24-bit content lands at LowestNonZeroBit ~7-8 and 16-bit content
     /// padded into a 24-bit container lands at ~16 — the canonical fake-hi-res signature.
     /// The hi-res voter (ComputeTruedatVerdict) reads it with margins <=10 -> real,
-    /// >=14 -> fake, 11-13 -> abstain. Populated by ComputeBitUsage (ffmpeg s32le walk).
+    /// >=14 -> fake, 11-13 -> abstain. Populated by the native-rate FFmpeg sample tally.
     /// Public because TrackFeatures.BitUsage is part of the serialized contract.</summary>
     public sealed class BitUsageSummary
     {
@@ -398,7 +398,7 @@ namespace Truedat
     {
         public static readonly PathComparer Instance = new PathComparer();
 
-        public bool Equals(string x, string y)
+        public bool Equals(string? x, string? y)
         {
             if (ReferenceEquals(x, y)) return true;
             if (x is null || y is null) return false;
@@ -1064,8 +1064,8 @@ namespace Truedat
             Console.WriteLine("                      mtime-drifted files always take the full audio-hash check");
             Console.WriteLine("  --no-dir-batch      Stat each file individually instead of enumerating its folder once");
             Console.WriteLine("                      (the batch saves one SMB round trip per cached track; this reverts it)");
-            Console.WriteLine("  --no-bitusage       Suppress ComputeBitUsage (omits bitUsage JSON block)");
-            Console.WriteLine("  --no-hf-analysis    Suppress ComputeHfAnalysis (omits hfEnergyRatio + hfSpectralStructure)");
+            Console.WriteLine("  --no-bitusage       Skip bit depth analysis (omits bitUsage JSON block)");
+            Console.WriteLine("  --no-hf-analysis    Skip HF analysis (omits hfEnergyRatio + hfSpectralStructure)");
             Console.WriteLine("  --smfm              Read Sony 12-TONE (SMFM) tags. A library that already holds SMFM is read");
             Console.WriteLine("                      with no flag; --smfm starts it for one that holds none, and reads the");
             Console.WriteLine("                      files scanned before too. Values already in the catalog are kept either");
@@ -1315,7 +1315,7 @@ namespace Truedat
         /// </summary>
         static void RunConfigCommand(string[] args)
         {
-            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, TruedatConfig.FileName);
+            string path = Path.Combine(ExecutableHost.BaseDirectory, TruedatConfig.FileName);
 
             // Tokens after --config, minus the flag itself.
             int configAt = FlagPositionIndex(args, "config");
@@ -1326,7 +1326,7 @@ namespace Truedat
                 if (!File.Exists(path)) { Console.WriteLine($"Nothing to reset - {path} does not exist."); return; }
                 // Name what is discarded. A reset that silently empties the file is how an
                 // operator loses a setting they tuned months ago and never notices.
-                var probe = TruedatConfig.Load(AppDomain.CurrentDomain.BaseDirectory);
+                var probe = TruedatConfig.Load(ExecutableHost.BaseDirectory);
                 Console.WriteLine($"Removing {path}");
                 foreach (var kv in probe.Values) Console.WriteLine($"  discarding  {kv.Key} = {kv.Value}");
                 try { File.Delete(path); Console.WriteLine("Done."); }
@@ -1355,7 +1355,7 @@ namespace Truedat
 
             // Bare --config: what is in force, then everything settable. Self-describing on
             // purpose - the list of keys IS the documentation.
-            var cfg = TruedatConfig.Load(AppDomain.CurrentDomain.BaseDirectory);
+            var cfg = TruedatConfig.Load(ExecutableHost.BaseDirectory);
             Console.WriteLine("=== truedat configuration ===");
             Console.WriteLine($"  file: {path}{(File.Exists(path) ? "" : "   (not present)")}");
             Console.WriteLine();
@@ -3121,8 +3121,14 @@ namespace Truedat
                 "remote stream URL (not a file)", skippedPath);
         }
 
-        static void Main(string[] args)
+        internal static void Main(string[] args)
         {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            if (args.Length > 0 && string.Equals(args[0], "--self-test-child", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = global::Truedat.Store.StoreStopCliSelfTest.RunChild(args);
+                return;
+            }
             // --pause: opt-in "hold the console open at exit" for double-click /
             // shortcut launches whose window would close before the summary can be
             // read. Wrapper-level so it fires on EVERY exit path (returns, error
@@ -3253,7 +3259,7 @@ namespace Truedat
             bool resetVerb = FlagPositionHas(args, ResetCommand.Flag);
             if (ConfigApplies(noConfig, resetVerb))
             {
-                var exeDir = AppDomain.CurrentDomain.BaseDirectory;
+                var exeDir = ExecutableHost.BaseDirectory;
                 var cfg = TruedatConfig.Load(exeDir);
                 if (cfg.Errors.Count > 0)
                 {
@@ -3873,7 +3879,7 @@ namespace Truedat
             _storeDirOpt = storeDir;
             // Working files live beside the catalog. A writing run's first use of a library moves back what an earlier build put in a
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
-            WorkFolder.Configure(AppDomain.CurrentDomain.BaseDirectory);
+            WorkFolder.Configure(ExecutableHost.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
             WorkFolder.BeginOnFirstUse = null;
             if (!IsReadingRun(statsMode, storeInfoMode || browseMode || tagMatrixPath != null, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
@@ -4111,6 +4117,13 @@ namespace Truedat
 
             if (selfTest)
             {
+                try { _ = ExecutableHost.CurrentExecutablePath; }
+                catch (InvalidOperationException ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    Environment.ExitCode = Failure.RefusedExit;
+                    return;
+                }
                 Environment.ExitCode = RunSelfTest();
                 return;
             }
@@ -7339,7 +7352,7 @@ namespace Truedat
                 if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return;
             }
 
-            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var baseDir = ExecutableHost.BaseDirectory;
             var essentiaExe = FindTool("essentia_streaming_extractor_music.exe"); NoteExtractorForMarker(essentiaExe);
             var catalogPath = DefaultCatalog(out _, atScanStart: true);
 
@@ -9150,18 +9163,21 @@ namespace Truedat
 
         /// <summary>The command line of the fixup a scan starts: the same library, store and settings the scan had. The config
         /// file is read by the fixup itself, unless the scan was told not to.</summary>
-        internal static string PostScanFixupArguments(string xmlPath, string moodsPath, string? store, bool noStore, bool noConfig, bool noPublish, bool fileMd5, int keepBackups)
+        internal static List<string> PostScanFixupArguments(string xmlPath, string moodsPath, string? store, bool noStore, bool noConfig, bool noPublish, bool fileMd5, int keepBackups)
         {
             var a = new List<string>();
             if (noConfig) a.Add("--no-config");
-            a.Add("--fixup " + PathHelper.QuoteArg(xmlPath));
-            a.Add("--moods " + PathHelper.QuoteArg(moodsPath));
-            if (store != null) a.Add("--store " + PathHelper.QuoteArg(store));
+            a.Add("--fixup");
+            a.Add(xmlPath);
+            a.Add("--moods");
+            a.Add(moodsPath);
+            if (store != null) { a.Add("--store"); a.Add(store); }
             else if (noStore) a.Add("--no-store");
             if (noPublish) a.Add("--no-publish");
             if (fileMd5) a.Add("--file-md5");
-            a.Add("--keep-backups " + keepBackups.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            return string.Join(" ", a);
+            a.Add("--keep-backups");
+            a.Add(keepBackups.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return a;
         }
 
         /// <summary>A scan that ended with a failure keeps its own code; the fixup's counts only after a scan that worked.</summary>
@@ -9226,23 +9242,18 @@ namespace Truedat
                 return;
             }
 
-            string exe = Process.GetCurrentProcess().MainModule?.FileName ?? "truedat.exe";
             Console.WriteLine("=== Post-scan fixup ===");
-            string fixupArguments = PostScanFixupArguments(xmlPath!, moodsPath, _storePath, _noStoreTyped, _noConfigGiven,
-                global::Truedat.Store.StoreScan.PublishOff, _fileMd5Enabled, _keepBackups);
-            Console.WriteLine($"  {Path.GetFileName(exe)} {fixupArguments}");
-            Console.WriteLine("  (separate process: fixup loads the whole catalog again, and doing that");
-            Console.WriteLine("   inside a finished scan stacks it on memory the scan still holds)");
-            Console.WriteLine();
             try
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = exe,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                psi.Arguments = fixupArguments;
+                var args = PostScanFixupArguments(xmlPath!, moodsPath, _storePath, _noStoreTyped, _noConfigGiven,
+                    global::Truedat.Store.StoreScan.PublishOff, _fileMd5Enabled, _keepBackups);
+                var psi = ExecutableHost.CreateStartInfo(args, Environment.CurrentDirectory);
+                psi.CreateNoWindow = true;
+                var display = string.Join(" ", args.Select(a => a.Contains(' ') ? PathHelper.QuoteArg(a) : a));
+                Console.WriteLine($"  {Path.GetFileName(psi.FileName)} {display}");
+                Console.WriteLine("  (separate process: fixup loads the whole catalog again, and doing that");
+                Console.WriteLine("   inside a finished scan stacks it on memory the scan still holds)");
+                Console.WriteLine();
                 ReleaseLibrary();   // the scan is over, and the fixup takes the library for itself
                 using var proc = Process.Start(psi);
                 if (proc == null) { Console.Error.WriteLine("Post-scan fixup: could not start truedat."); Environment.ExitCode = Failure.ExitFor(Failure.Kind.Crash); return; }
@@ -10691,16 +10702,18 @@ namespace Truedat
         }
 
         /// <summary>The refusal for a <c>--remap</c> whose old or new prefix holds a character no Windows path can hold (the
-        /// framework's list: a double quote, &lt;, &gt;, | and the control characters), or null. A colon and a leading \\ are
+        /// .NET Framework list: a double quote, &lt;, &gt;, | and the control characters), or null. A colon and a leading \\ are
         /// not on that list. The usual cause is a backslash before the closing quote: Windows then keeps the quote, and
         /// whatever follows it, as part of the argument, and every key would be rewritten to a path that cannot exist.</summary>
         internal static string? RemapPrefixProblem(string oldPrefix, string newPrefix)
         {
-            var invalid = Path.GetInvalidPathChars();
+            // Modern GetInvalidPathChars omits quotes and angle brackets. Preserve the old
+            // refusal before any catalog or backup is written, including a swallowed quote.
             foreach (var (which, prefix) in new[] { ("old", oldPrefix), ("new", newPrefix) })
             {
-                int at = prefix.IndexOfAny(invalid);
-                if (at < 0) continue;
+                int at = 0;
+                while (at < prefix.Length && prefix[at] is >= ' ' and not ('"' or '<' or '>' or '|')) at++;
+                if (at == prefix.Length) continue;
                 string held = prefix[at] < ' ' ? $"a control character (code {(int)prefix[at]})" : prefix[at] == '"' ? "a double quote" : $"the character {prefix[at]}";
                 return $"Error: the {which} prefix of --remap holds {held}, which no path can hold: {prefix}. "
                      + "A backslash before the closing quote makes Windows keep the quote and what follows it as part of the prefix. "
@@ -12323,25 +12336,19 @@ namespace Truedat
             double durationSec = (entry.FingerprintV1?.DurationMs ?? 0) / 1000.0;
             if (durationSec <= 0) return;
 
-            if (entry.Features.BitUsage == null)
-            {
-                var bu = ComputeBitUsage(path, durationSec, ffmpeg);
-                if (bu != null)
-                {
-                    entry.Features.BitUsage = bu;
-                    filled.Add("bitUsage");
-                }
-            }
-
-            // Single FFT analysis backfills hfEnergyRatio AND hfSpectralStructure
-            // at once. Both are populated/null together; either being absent triggers the
-            // ffmpeg pass. (After fresh analysis they're always co-populated; gap arises
-            // only on entries last-touched by Phase-3 code that wrote hfEnergyRatio
-            // without the structure block.)
+            bool bitsMissing = entry.Features.BitUsage == null;
             bool hfMissing = !entry.Features.HfEnergyRatio.HasValue || entry.Features.HfSpectralStructure == null;
+            if (!bitsMissing && !hfMissing) return;
+
+            var results = ComputeCompanions(path, durationSec, ffmpeg, bitsMissing, hfMissing);
+            if (results.BitUsage != null)
+            {
+                entry.Features.BitUsage = results.BitUsage;
+                filled.Add("bitUsage");
+            }
             if (hfMissing)
             {
-                var (hr, hm, hs) = ComputeHfAnalysis(path, ffmpeg);
+                var (hr, hm, hs) = (results.Ratio, results.Method, results.Structure);
                 if (hr.HasValue && !entry.Features.HfEnergyRatio.HasValue)
                 {
                     entry.Features.HfEnergyRatio = hr;
@@ -15691,7 +15698,7 @@ namespace Truedat
                 Console.WriteLine("  " + name.PadRight(10) + " " + value);
                 if (path != null) Console.WriteLine("  " + "".PadRight(10) + " " + path);
             }
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string baseDir = ExecutableHost.BaseDirectory;
             Row("Windows", RuntimeInformation.OSDescription.Replace("Microsoft Windows ", "").Trim() + (Environment.Is64BitProcess ? " x64" : " x86"));
             Row(".NET", RuntimeInformation.FrameworkDescription.Replace(".NET Framework ", ""));
             Row("CPU", $"{Environment.ProcessorCount} logical cores, {Math.Max(1, Environment.ProcessorCount - 2)} workers by default");
@@ -15710,7 +15717,7 @@ namespace Truedat
 
             var sq = global::Truedat.Store.SqliteProbe.Probe();
             Row("SQLite", sq.Ok ? $"{sq.VersionText} (Windows winsqlite3)" : "NOT USABLE: " + sq.Message);
-            Row("TagLib#", typeof(TagLib.File).Assembly.GetName().Version.ToString());
+            Row("TagLib#", typeof(TagLib.File).Assembly.GetName().Version?.ToString() ?? "version unreadable");
             Row("JSON", "System.Text.Json " + typeof(System.Text.Json.JsonDocument).Assembly.GetName().Version);
             string cfg = Path.Combine(baseDir, "truedat.config.json");
             Row("config", File.Exists(cfg) ? "present" : "none (built-in defaults)", cfg);
@@ -15760,7 +15767,7 @@ namespace Truedat
         /// there with the music. Every lookup of the extractor, ffmpeg, ffprobe and fpcalc goes through here.</summary>
         internal static string? FindTool(string exeName)
         {
-            var found = FindToolIn(exeName, AppDomain.CurrentDomain.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
+            var found = FindToolIn(exeName, ExecutableHost.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
             try
             {
                 var here = Path.Combine(Environment.CurrentDirectory, exeName);
@@ -16386,7 +16393,7 @@ namespace Truedat
         /// the shared folder only when it is on a local drive (<see cref="LooksInSharedFolder"/>).</summary>
         internal static string? DefaultCatalog(out string where, bool atScanStart = false)
         {
-            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var baseDir = ExecutableHost.BaseDirectory;
             var shared = SharedCatalogs.Folder(out var sharedNote);
             if (shared != null && !LooksInSharedFolder(atScanStart, global::Truedat.Store.StoreLocation.IsNetworkPath(shared)))
             {
@@ -16896,7 +16903,7 @@ namespace Truedat
             // invisible-until-wrong failure --paths exists to remove. Both candidates are
             // listed even when absent, so the operator can see WHERE to put one.
             Add("config", "config",
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, TruedatConfig.FileName),
+                Path.Combine(ExecutableHost.BaseDirectory, TruedatConfig.FileName),
                 _configValues.Count > 0
                     ? "in force: " + string.Join(", ", TruedatConfig.Settings
                         .Where(s => _configValues.ContainsKey(s.Key))
@@ -18692,7 +18699,7 @@ namespace Truedat
         ///
         /// The claim is RATE, not depth (matching the hi-res verdict gate): a
         /// 24/44.1 file is CD rate with bit headroom, not hi-res. Every HfEnergyRatio truedat
-        /// COMPUTES comes from ComputeHfAnalysis, which returns null at &lt;= 44100. A value
+        /// COMPUTES comes from HF analysis, which returns null at &lt;= 44100. A value
         /// truedat merely READS is not gated — the JSON
         /// parse and the cache-reuse copy carry hfEnergyRatio forward — so an entry can
         /// store a sub-44.1 sampleRate alongside an hfEnergyRatio (a hand-edited catalog).
@@ -20229,17 +20236,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>
         /// Run the per-track concurrent worker fan-out: Essentia + ComputeFileMd5 +
-        /// ComputeFingerprintV1 + ComputeAudioStreamSha256FromFile + ComputeBitUsage
-        /// + ComputeHfAnalysis + SMFM (+ optional ExtractFileTags). Wall-clock
+        /// ComputeFingerprintV1 + ComputeAudioStreamSha256FromFile + the bit usage
+        /// and HF measurements + SMFM (+ optional ExtractFileTags). Wall-clock
         /// ≈ max(analysis, slowest-task). All workers read from <c>src.Path</c>
         /// (the staged copy if staging happened, the original otherwise).
         ///
         /// <paramref name="auditDisplayPath"/> is what appears in the [AUDIT] file=
         /// label — typically the original source path so audit lines stay readable
         /// regardless of staging.
-        /// <paramref name="knownDurationSec"/> short-circuits the bitUsage probe's
-        /// TagLib re-parse when the caller already has duration (e.g. MoodsMode
-        /// pulls it from the iTunes XML). 0 means "no known duration; probe inline".
+        /// <paramref name="knownDurationSec"/> is the fallback for the bit usage
+        /// window when the file has no duration. Zero means unknown.
         /// <paramref name="extractTags"/>: MoodsMode passes false (XML supplies
         /// metadata); --file-list / --analyze-file pass true.
         /// <paramref name="precomputedHashes"/>: the caller's memoized
@@ -20340,34 +20346,18 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     finally { tTags = Stopwatch.GetTimestamp() - s; _stageTags.RecordTicks(tTags); }
                 })
                 : Task.FromResult<FileTags?>(null);
-            // Both optional signals report notApplicable so the scan-health gate can
-            // tell "absent by design" (opt-out flag, no ffmpeg, wrong codec/rate,
-            // pure silence) from "attempted and failed" — only the latter fails a track.
-            // Their stage ROW records only an applicable run — a real ffmpeg decode — so its average is the cost of that analysis
-            // and its count says how many tracks paid it; a not-applicable bail (a codec check, milliseconds) would otherwise
-            // average a 30 s decode down toward zero. The long-pole race still gets the bail's real duration: it was measured,
-            // it simply cannot win.
-            var bitUsageTask = ConditionalTask<(BitUsageSummary? Summary, bool NotApplicable)>(stageOpts.NoBitUsage, () =>
+            // Overlapping measurements share the pipe and elapsed time. Each applicable
+            // stage still counts once. The long-pole comparison takes the maximum.
+            var companionTask = ConditionalTask(stageOpts.NoBitUsage && stageOpts.NoHfAnalysis, () =>
             {
-                long s = Stopwatch.GetTimestamp();
-                double dur = knownDurationSec;
-                if (dur <= 0)
-                {
-                    try { using var tf = TagLib.File.Create(readPath); dur = tf.Properties?.Duration.TotalSeconds ?? 0; } catch { }
-                }
-                var summary = ComputeBitUsage(readPath, dur, _ffmpegPath.Value, out var buNa);
-                tBitUsage = Stopwatch.GetTimestamp() - s;
-                if (!buNa) _stageBitUsage.RecordTicks(tBitUsage);
-                return (summary, buNa);
-            }, (null, true));
-            var hfEnergyTask = ConditionalTask(stageOpts.NoHfAnalysis, () =>
-            {
-                long s = Stopwatch.GetTimestamp();
-                var (hr, hm, hs) = ComputeHfAnalysis(readPath, _ffmpegPath.Value, out var hfNa);
-                tHf = Stopwatch.GetTimestamp() - s;
-                if (!hfNa) _stageHf.RecordTicks(tHf);
-                return (hr, hm, hs, hfNa);
-            }, ((double?)null, (string?)null, (HfSpectralStructure?)null, true));
+                var result = ComputeCompanions(readPath, knownDurationSec, _ffmpegPath.Value,
+                    !stageOpts.NoBitUsage, !stageOpts.NoHfAnalysis);
+                tBitUsage = result.BitTicks;
+                tHf = result.HfTicks;
+                if (!result.BitNotApplicable) _stageBitUsage.RecordTicks(tBitUsage);
+                if (!result.HfNotApplicable) _stageHf.RecordTicks(tHf);
+                return result;
+            }, new CompanionResults());
             var smfmTask = ConditionalTask<SmfmReader.SmfmResult?>(stageOpts.NoSmfm, () =>
             {
                 long s = Stopwatch.GetTimestamp();
@@ -20375,13 +20365,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 finally { tSmfm = Stopwatch.GetTimestamp() - s; _stageSmfm.RecordTicks(tSmfm); }
             }, null);
 
-            Task.WaitAll(new Task[] { essentiaTask, fileMd5Task, fingerprintTask, audioStreamSha256Task, tagsTask, bitUsageTask, hfEnergyTask, smfmTask });
+            Task.WaitAll(new Task[] { essentiaTask, fileMd5Task, fingerprintTask, audioStreamSha256Task, tagsTask, companionTask, smfmTask });
             {
                 // The task that finished last is the only one this track paid wall-clock for. Tasks that did not run stay -1.
                 var pole = PickLongPole(new (string, long)[]
                 {
                     ("Essentia", tEssentia), ("audio sha256", tSha), ("fingerprint", tFingerprint),
-                    ("HF analysis", tHf), ("bit usage", tBitUsage), ("SMFM read", tSmfm), ("tag read", tTags), ("file MD5", tMd5),
+                    (companionTask.Result.Shared ? "bit usage + HF" : "HF analysis", tHf),
+                    ("bit usage", tBitUsage), ("SMFM read", tSmfm), ("tag read", tTags), ("file MD5", tMd5),
                 });
                 if (pole != null) _longPole.AddOrUpdate(pole, 1, (_, n) => n + 1);
             }
@@ -20429,7 +20420,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             long ticks = Stopwatch.GetTimestamp() - analyzeStart;
             _stageSource.RecordTicks(ticks);
             var (sha, shaSource) = audioStreamSha256Task.Result;
-            var (hfRatio, hfMethod, hfStructure, hfNotApplicable) = hfEnergyTask.Result;
+            var companions = companionTask.Result;
             return new WorkerResults
             {
                 Features = features,
@@ -20440,12 +20431,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 AudioStreamSha256 = sha,
                 AudioStreamSha256Source = shaSource,
                 Tags = tagsTask.Result,
-                BitUsage = bitUsageTask.Result.Summary,
-                BitUsageNotApplicable = bitUsageTask.Result.NotApplicable,
-                HfEnergyRatio = hfRatio,
-                HfEnergyMethod = hfMethod,
-                HfSpectralStructure = hfStructure,
-                HfNotApplicable = hfNotApplicable,
+                BitUsage = companions.BitUsage,
+                BitUsageNotApplicable = companions.BitNotApplicable,
+                HfEnergyRatio = companions.Ratio,
+                HfEnergyMethod = companions.Method,
+                HfSpectralStructure = companions.Structure,
+                HfNotApplicable = companions.HfNotApplicable,
                 Smfm = smfmTask.Result,
                 AnalyzeDuration = StopwatchTicksToTimeSpan(ticks),
                 AnalyzeTicks = ticks,
@@ -20459,11 +20450,6 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         static string? FindFfprobe() => FindTool("ffprobe.exe");
 
-        /// <summary>Decode 30s mid-track to s32le mono via ffmpeg, walk the
-        /// samples once, build a trailing-zeros histogram, derive the bit-usage summary.
-        /// Returns null on ffmpeg absence / decode failure / silent file — never throws.
-        /// Designed to run concurrently with Essentia (single ffmpeg child process,
-        /// ~5.5 MB total decoded payload, typically completes in 1–3s warm).</summary>
         /// <summary>May a cache walk's body-hash result be memoised and handed to the worker as "hashing done"? Only when the audio SHA
         /// succeeded: a failed read — a sharing violation during the walk — memoized as a null
         /// identity would make the worker skip its resilient hasher, and a transient lock would cost the track. An
@@ -20553,145 +20539,167 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
         }
 
-        static BitUsageSummary? ComputeBitUsage(string filePath, double durationSec, string? ffmpegExe)
-            => ComputeBitUsage(filePath, durationSec, ffmpegExe, out _);
-
-        /// <summary>Overload for the scan-health gate. A bare null is
-        /// ambiguous — <paramref name="notApplicable"/> disambiguates: true = the
-        /// measurement doesn't apply (no ffmpeg, lossy/sub-24-bit codec, or a
-        /// pure-silence window — a CONTENT limitation, not a defect), so its absence
-        /// must never fail a track. False + null return = attempted and FAILED
-        /// (process wouldn't start, timeout, died without data).</summary>
-        static BitUsageSummary? ComputeBitUsage(string filePath, double durationSec, string? ffmpegExe, out bool notApplicable)
+        // A missing applicable result makes the scan retry the track. Disabled or
+        // unsupported measurements and successfully decoded silence are exempt.
+        sealed class CompanionResults
         {
-            notApplicable = false;
-            if (string.IsNullOrEmpty(ffmpegExe)) { notApplicable = true; return null; }
+            public BitUsageSummary? BitUsage;
+            public long BitTicks = -1, HfTicks = -1;
+            public bool Shared;
+            public bool BitNotApplicable = true;
+            public double? Ratio;
+            public string? Method;
+            public HfSpectralStructure? Structure;
+            public bool HfNotApplicable = true;
+        }
 
-            // Applicability peek — TagLib-only, ~5ms. Skip lossy / sub-24-bit files
-            // BEFORE spending 30s on an ffmpeg decode whose output would be meaningless
-            // (lossy codecs flood the LSBs with reconstruction noise; sub-24-bit claims
-            // can't tell us anything about hi-res authenticity). Fail-safe: if TagLib
-            // can't be opened or the codec/bitDepth can't be derived, fall through to
-            // the analysis rather than silently dropping a potentially-applicable file.
-            int peekRate = 0;   // the decode's own rate (no -ar below): the coverage floor is judged at it
-            double peekDuration = 0;   // the FILE's duration, for the window (the caller's XML claim can be stale)
+        static CompanionResults ComputeCompanions(string filePath, double suppliedDuration, string? ffmpegExe,
+            bool wantBits, bool wantHf)
+        {
+            if (string.IsNullOrEmpty(ffmpegExe) || !(wantBits || wantHf)) return new CompanionResults();
+
+            int rate = 0;
+            double duration = 0;
             try
             {
-                using var peek = TagLib.File.Create(filePath);
-                var (peekCodec, _) = NormalizeCodec(peek);
-                int peekBitDepth = peek.Properties?.BitsPerSample ?? 0;
-                peekRate = peek.Properties?.AudioSampleRate ?? 0;
-                peekDuration = peek.Properties?.Duration.TotalSeconds ?? 0;
-                bool applicable = IsLosslessCodecForHiresCheck(peekCodec) && peekBitDepth >= 24;
-                if (!applicable) { notApplicable = true; return null; }
+                using var file = TagLib.File.Create(filePath);
+                rate = file.Properties?.AudioSampleRate ?? 0;
+                duration = file.Properties?.Duration.TotalSeconds ?? 0;
+                if (wantBits)
+                {
+                    var (codec, _) = NormalizeCodec(file);
+                    wantBits = IsLosslessCodecForHiresCheck(codec) && file.Properties?.BitsPerSample >= 24;
+                }
             }
             catch
             {
-                // TagLib failed — proceed with the analysis. Better to do unnecessary
-                // work occasionally than to drop measurements on hard-to-parse files.
+                // Keep trying the bit measurement on an unreadable header. HF requires a known rate.
+            }
+            return MeasureCompanions(filePath, ffmpegExe, rate, duration, suppliedDuration, wantBits, wantHf, DrainS32Le);
+        }
+
+        delegate (int? Exit, long Samples, bool TimedOut) CompanionDrain(ProcessStartInfo psi, Action<int> add, int deadlineMs);
+
+        static CompanionResults MeasureCompanions(string filePath, string ffmpegExe, int rate, double duration,
+            double suppliedDuration, bool bits, bool hf, CompanionDrain drain)
+        {
+            var result = new CompanionResults();
+            var spectrum = hf && rate > 44100 ? CreateHfAnalysis(filePath, rate, result) : null;
+            var bitWindow = BitUsageWindow(duration, suppliedDuration);
+            var hfWindow = BitUsageWindow(duration, 0);
+            // An XML or fingerprint duration can change the bit seek or coverage
+            // floor when the file has no duration. HF has always used the file alone.
+            if (bits && spectrum.HasValue && bitWindow != hfWindow)
+            {
+                // Keep independent deadlines and outcomes for mismatched windows.
+                Parallel.Invoke(() => Measure(bitWindow, true, false), () => Measure(hfWindow, false, true));
+            }
+            else if (bits || spectrum.HasValue)
+            {
+                result.Shared = bits && spectrum.HasValue;
+                Measure(bits ? bitWindow : hfWindow, bits, spectrum.HasValue);
+            }
+            return result;
+
+            void Measure((double StartSec, double AvailableSec) window, bool takeBits, bool takeHf)
+            {
+                long start = Stopwatch.GetTimestamp();
+                Decode(window, takeBits, takeHf);
+                long ticks = Stopwatch.GetTimestamp() - start;
+                if (takeBits) result.BitTicks = ticks;
+                if (takeHf) result.HfTicks = ticks;
             }
 
-            // Sample 25% into the track when it's long enough — skips intros / fades.
-            // For short tracks fall back to decoding from the start. The window is the FILE's, the caller's claim only without it.
-            var (startSec, availableSec) = BitUsageWindow(peekDuration, durationSec);
-            string ssArg = startSec > 0 ? $"-ss {startSec.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)} " : "";
-            // NOTE: No -ar argument. The whole point of bit-usage measurement is to inspect
-            // the SOURCE's bit depth as it lands in the s32le output. Resampling
-            // inherently introduces sub-bit interpolation noise that fills all 32 bits,
-            // making "lowestNonZeroBit" reflect resample artifacts instead of source
-            // resolution. Letting ffmpeg keep the native sample rate preserves the
-            // bit-alignment property (int24 source -> int32 with lowest-active-bit at 8;
-            // int16 padded-to-int24 source -> int32 with lowest-active-bit at 16).
-            // -ac 1 (mono) is safe for clean stereo sources because (L+R)/2 over int32
-            // doesn't add bits; only resampling does.
-            var psi = new ProcessStartInfo
+            void Decode((double StartSec, double AvailableSec) window, bool takeBits, bool takeHf)
             {
-                FileName = ffmpegExe!,
-                Arguments = $"-v error {ssArg}-t 30 -i {PathHelper.QuoteArg(filePath)} -f s32le -ac 1 pipe:1",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-
-            try
-            {
-                // 33 buckets: 0..31 for trailing-zero counts of nonzero samples; index 32 for fully-zero samples.
-                var tzHistogram = new long[33];
-                double signalSqSum = 0;   // double to avoid int-overflow accumulation
-                long count = 0;
-                long countNonZero = 0;
-                var drained = DrainS32Le(psi, s => BitUsageTally.Add(s, tzHistogram, ref count, ref countNonZero, ref signalSqSum), CompanionDecodeDeadlineMs);
-                // A failed, killed or short decode is not a measurement — null and APPLICABLE, so the health gate fails the track,
-                // whatever samples arrived. The silence rule below judges only a complete decode.
-                if (!DecodeCovers(drained.Exit, drained.TimedOut, drained.Samples, peekRate, 30, availableSec)) return null;
-
-                // Pure silence — can't infer bit depth. A content limitation, not a defect.
-                // Must read as not-applicable, or the health gate would fail
-                // (and drop the entry of) a legitimate silence-heavy 24-bit file.
-                if (count == 0 || countNonZero == 0) { notApplicable = true; return null; }
-
-                // Lowest non-zero bit across the 30s window.
-                int lowestNonZeroBit = BitUsageTally.LowestNonZeroBit(tzHistogram);
-
-                // Activity at the resolution boundary — fraction of non-silent samples
-                // whose lowest set bit is at the boundary position.
-                double bottomBitActivity = (double)tzHistogram[lowestNonZeroBit] / countNonZero;
-
-                // EffectiveBits = log2(rms / quantStep). Approximate; useful continuous signal
-                // for downstream confidence scoring.
-                double rms = Math.Sqrt(signalSqSum / count);
-                double effectiveBits;
-                if (rms <= 0)
+                if (takeBits) result.BitNotApplicable = false;
+                if (takeHf) result.HfNotApplicable = false;
+                var (startSec, availableSec) = window;
+                string seek = startSec > 0 ? $"-ss {startSec.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)} " : "";
+                // Never resample the bit stream. Interpolation contaminates the low
+                // bits. HF alone retains its explicit native rate.
+                string output = takeBits ? "-f s32le -ac 1" : $"-ac 1 -ar {rate} -f s32le";
+                var psi = new ProcessStartInfo
                 {
-                    effectiveBits = 0;
-                }
-                else
-                {
-                    double quantStep = Math.Pow(2, lowestNonZeroBit);
-                    effectiveBits = quantStep > 0 ? Math.Log(rms / quantStep, 2) : 0;
-                    if (effectiveBits < 0) effectiveBits = 0;
-                    if (effectiveBits > 32) effectiveBits = 32;
-                }
-
-                return new BitUsageSummary
-                {
-                    LowestNonZeroBit = lowestNonZeroBit,
-                    BottomBitActivity = Math.Round(bottomBitActivity, FieldPrecision.Dp("bitUsage_bottomBitActivity")),
-                    EffectiveBits = Math.Round(effectiveBits, FieldPrecision.Dp("bitUsage_effectiveBits")),
-                    SamplesAnalyzed = (int)Math.Min(count, int.MaxValue),
-                    // Method tag bumped from "ffmpeg-s32le-30s-mid" because the prior
-                    // method forced -ar 48000 which contaminated the bit-depth measurement
-                    // with resample interpolation noise (saw lowestNonZeroBit=0 and
-                    // effectiveBits>24 on verified hi-res sources — impossible for true
-                    // 24-bit content). Native sample rate restores measurement integrity.
-                    Method = BitUsageMethodCurrent,
+                    FileName = ffmpegExe,
+                    Arguments = $"-v error {seek}-t 30 -i {PathHelper.QuoteArg(filePath)} {output} pipe:1",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
                 };
-            }
-            catch
-            {
-                return null;
+                long count = 0, nonZero = 0;
+                double sumSquares = 0;
+                var histogram = takeBits ? new long[33] : null;
+                Action<int>? addHf = takeHf ? spectrum!.Value.Add : null;
+                void AddWithBits(int sample)
+                {
+                    BitUsageTally.Add(sample, histogram!, ref count, ref nonZero, ref sumSquares);
+                    addHf?.Invoke(sample);
+                }
+
+                try
+                {
+                    if (_audit)
+                        Console.Error.WriteLine($"[AUDIT] companion decode file=\"{Path.GetFileName(filePath)}\" sr={rate} bits={takeBits} hf={takeHf} start={startSec:F2}");
+                    var decoded = drain(psi, takeBits ? AddWithBits : addHf!, CompanionDecodeDeadlineMs);
+                    // Reject partial results before either analysis can classify silence.
+                    if (!DecodeCovers(decoded.Exit, decoded.TimedOut, decoded.Samples, rate, 30, availableSec)) return;
+                }
+                catch (Exception ex)
+                {
+                    if (_audit) Console.Error.WriteLine($"[AUDIT] companion decode failed: {ex.Message}");
+                    return;
+                }
+
+                if (takeBits)
+                {
+                    result.BitNotApplicable = nonZero == 0;
+                    if (nonZero > 0) result.BitUsage = SummarizeBitUsage(histogram!, count, nonZero, sumSquares);
+                }
+                if (takeHf) spectrum!.Value.Finish();
             }
         }
 
-        /// <summary>Fraction of audio energy above 22.05 kHz, measured at
-        /// the source's native sample rate. Returns (null, null) when not applicable:
-        /// ffmpeg absent, sample rate at or below 44.1 kHz (no Nyquist headroom), or
-        /// total RMS is zero (silent file). The ratio is bounded [0, ~1]; genuine hi-res
-        /// music typically lands at 0.001–0.05; upsampled-from-44.1 content lands at 0
-        /// or essentially zero. Pairs with bitUsage as a second independent fake-hi-res
-        /// signal that dither evasion can't fabricate.
-        /// Self-contained: opens TagLib internally for duration + sample rate so call
-        /// sites are one line, same pattern as ComputeBitUsage.</summary>
-        /// <summary>Single-pass FFT analysis of a 30 s mid-track segment.
-        /// Returns the HF energy ratio (bin-sharp Parseval over FFT bins)
-        /// AND the spectral-structure scalars
-        /// (flatness / peak-to-mean / imaging symmetry) from one ffmpeg subprocess
-        /// per track. Same applicability gate (sourceSampleRate &gt; 44100; ffmpeg
-        /// required); all return values are null on gate-miss or analysis failure.
-        /// Window: 4096 samples Hann, 50 % overlap, mean aggregation across windows.</summary>
-        static (double? HfEnergyRatio, string? HfEnergyMethod, HfSpectralStructure? Structure) ComputeHfAnalysis(string filePath, string? ffmpegExe)
-            => ComputeHfAnalysis(filePath, ffmpegExe, out _);
+        static BitUsageSummary SummarizeBitUsage(long[] tzHistogram, long count, long countNonZero, double signalSqSum)
+        {
+            // Lowest non-zero bit across the 30s window.
+            int lowestNonZeroBit = BitUsageTally.LowestNonZeroBit(tzHistogram);
+
+            // Activity at the resolution boundary — fraction of non-silent samples
+            // whose lowest set bit is at the boundary position.
+            double bottomBitActivity = (double)tzHistogram[lowestNonZeroBit] / countNonZero;
+
+            // EffectiveBits = log2(rms / quantStep). Approximate; useful continuous signal
+            // for downstream confidence scoring.
+            double rms = Math.Sqrt(signalSqSum / count);
+            double effectiveBits;
+            if (rms <= 0)
+            {
+                effectiveBits = 0;
+            }
+            else
+            {
+                double quantStep = Math.Pow(2, lowestNonZeroBit);
+                effectiveBits = quantStep > 0 ? Math.Log(rms / quantStep, 2) : 0;
+                if (effectiveBits < 0) effectiveBits = 0;
+                if (effectiveBits > 32) effectiveBits = 32;
+            }
+
+            return new BitUsageSummary
+            {
+                LowestNonZeroBit = lowestNonZeroBit,
+                BottomBitActivity = Math.Round(bottomBitActivity, FieldPrecision.Dp("bitUsage_bottomBitActivity")),
+                EffectiveBits = Math.Round(effectiveBits, FieldPrecision.Dp("bitUsage_effectiveBits")),
+                SamplesAnalyzed = (int)Math.Min(count, int.MaxValue),
+                // Method tag bumped from "ffmpeg-s32le-30s-mid" because the prior
+                // method forced -ar 48000 which contaminated the bit-depth measurement
+                // with resample interpolation noise (saw lowestNonZeroBit=0 and
+                // effectiveBits>24 on verified hi-res sources — impossible for true
+                // 24-bit content). Native sample rate restores measurement integrity.
+                Method = BitUsageMethodCurrent,
+            };
+        }
 
         /// <summary>
         /// The outcome when an HF pass decoded audio but produced no window with finite
@@ -20704,7 +20712,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         ///     The measurement succeeded and said "no HF signal"; APPLICABLE.
         ///   • zero total energy -> pure silence. There is nothing to measure and never
         ///     was, which is a property of the CONTENT; NOT APPLICABLE, exactly as
-        ///     ComputeBitUsage already reports for its own silence case (count==0).
+        ///     the bit usage tally reports for a silent window.
         ///
         /// Collapsing the second into the first would cost silent tracks their catalog
         /// entry: the scan-health gate would read "applicable but absent" and fail them on
@@ -20718,44 +20726,23 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return (Math.Round(sumHfEnergy / sumTotalEnergy, FieldPrecision.Dp("hfEnergyRatio")), method, false);
         }
 
-        /// <summary>Overload for the scan-health gate. notApplicable=true
-        /// covers the by-design absences: no ffmpeg, source at/below 44.1 kHz (no
-        /// Nyquist headroom), or TagLib refusing the file (no sample rate to read —
-        /// and identity fails the track on its own in that case; counting hf too
-        /// would double-report one root cause). False + null = attempted, FAILED.</summary>
-        static (double? HfEnergyRatio, string? HfEnergyMethod, HfSpectralStructure? Structure) ComputeHfAnalysis(string filePath, string? ffmpegExe, out bool notApplicable)
+        /// <summary>Measure energy above 22.05 kHz and spectral structure from the
+        /// same native-rate samples. Each Hann window overlaps the previous one by 50%.
+        /// Finish publishes results only after FFmpeg has covered the requested window.</summary>
+        static (Action<int> Add, Action Finish)? CreateHfAnalysis(string filePath, int sourceSampleRate, CompanionResults result)
         {
-            notApplicable = false;
-            if (string.IsNullOrEmpty(ffmpegExe)) { notApplicable = true; return (null, null, null); }
-
-            int sourceSampleRate = 0;
-            double durationSec = 0;
-            try
-            {
-                using var tf = TagLib.File.Create(filePath);
-                sourceSampleRate = tf.Properties?.AudioSampleRate ?? 0;
-                durationSec = tf.Properties?.Duration.TotalSeconds ?? 0;
-            }
-            catch { notApplicable = true; return (null, null, null); }
-
-            if (sourceSampleRate <= 44100) { notApplicable = true; return (null, null, null); }   // no Nyquist headroom above 22 kHz
-
-            double startSec = durationSec > 60 ? durationSec * 0.25 : 0;
-            string ssArg = startSec > 0 ? $"-ss {startSec.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)} " : "";
-            string args = $"-v error {ssArg}-t 30 -i {PathHelper.QuoteArg(filePath)} -ac 1 -ar {sourceSampleRate} -f s32le pipe:1";
-
             const int FftSize = 4096;
             const int Hop = FftSize / 2; // 50% overlap
             int halfBins = FftSize / 2;
             // Bin spacing in Hz: sampleRate / FftSize. HF band starts at the first
-            // bin whose centre is >= 22050 Hz. Mirror axis sits at the original
+            // bin whose center is >= 22050 Hz. Mirror axis sits at the original
             // CD-rate Nyquist (22050 Hz); only bins in [hfStart, mirrorEnd] have
             // a partner in the source band for the imaging-symmetry test.
             double binHz = (double)sourceSampleRate / FftSize;
             int hfStart = (int)Math.Ceiling(22050.0 / binHz);
             int origNyqBin = (int)Math.Round(22050.0 / binHz); // mirror axis
             int mirrorEnd = Math.Min(2 * origNyqBin, halfBins); // upper end of bins with a source-band partner
-            if (hfStart >= halfBins) { notApplicable = true; return (null, null, null); }  // shouldn't happen given the >44.1k gate
+            if (hfStart >= halfBins) return null;
 
             var hann = Fft.Hann(FftSize);
             var real = new double[FftSize];
@@ -20875,58 +20862,119 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
             }
 
-            var psi = new ProcessStartInfo
+            void Add(int s)
             {
-                FileName = ffmpegExe!,
-                Arguments = args,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            try
-            {
-                var drained = DrainS32Le(psi, s =>
+                rolling[rollingFill++] = s * SampleScale;
+                if (rollingFill == FftSize)
                 {
-                    rolling[rollingFill++] = s * SampleScale;
-                    if (rollingFill == FftSize)
-                    {
-                        ProcessWindow();
-                        // Shift back half to front for 50% overlap: next window starts FftSize-Hop samples back. One memmove per window.
-                        Buffer.BlockCopy(rolling, Hop * sizeof(double), rolling, 0, (FftSize - Hop) * sizeof(double));
-                        rollingFill = FftSize - Hop;
-                    }
-                }, CompanionDecodeDeadlineMs);
-                // The exit code is checked here: a decode that produced no energy must not read as "silence -> not applicable".
-                // A failed, killed or short decode is a FAILED measurement (null, applicable); only a complete decode is judged below.
-                if (!DecodeCovers(drained.Exit, drained.TimedOut, drained.Samples, sourceSampleRate, 30, durationSec > 0 ? durationSec - startSec : 0)) return (null, null, null);
-            }
-            catch
-            {
-                return (null, null, null);
+                    ProcessWindow();
+                    // Shift back half to front for 50% overlap: next window starts FftSize-Hop samples back. One memmove per window.
+                    Buffer.BlockCopy(rolling, Hop * sizeof(double), rolling, 0, (FftSize - Hop) * sizeof(double));
+                    rollingFill = FftSize - Hop;
+                }
             }
 
-            const string method = HfEnergyMethodCurrent;
-            if (windowsValid == 0)
+            void Finish()
             {
-                var outcome = HfNoValidWindowsOutcome(sumHfEnergy, sumTotalEnergy, method);
-                notApplicable = outcome.NotApplicable;
-                return (outcome.Ratio, outcome.Method, null);
+                const string method = HfEnergyMethodCurrent;
+                if (windowsValid == 0)
+                {
+                    var outcome = HfNoValidWindowsOutcome(sumHfEnergy, sumTotalEnergy, method);
+                    result.HfNotApplicable = outcome.NotApplicable;
+                    result.Ratio = outcome.Ratio;
+                    result.Method = outcome.Method;
+                    return;
+                }
+
+                double hfRatio = sumTotalEnergy > 0 ? sumHfEnergy / sumTotalEnergy : 0;
+                if (hfRatio < 0) hfRatio = 0;
+                if (hfRatio > 2) hfRatio = 2;
+
+                var structure = HfStructureOf(   // the structure's own tag, never the energy method's
+                    Math.Round(sumFlatness / windowsValid, FieldPrecision.Dp("hfSpectralStructure_flatness")),
+                    Math.Round(sumPeakToMean / windowsValid, FieldPrecision.Dp("hfSpectralStructure_peakToMean")),
+                    windowsValidImaging > 0 ? Math.Round(sumImaging / windowsValidImaging, FieldPrecision.Dp("hfSpectralStructure_imagingSymmetry")) : 0.0);
+                if (_audit)
+                {
+                    Console.Error.WriteLine($"[AUDIT] hfAnalysis file=\"{Path.GetFileName(filePath)}\" sr={sourceSampleRate} hfStart={hfStart} bins=[{hfStart}..{halfBins}) hfRatioRaw={hfRatio:E4} winValid={windowsValid} winValidSym={windowsValidImaging} sumHF={sumHfEnergy:E4} sumTot={sumTotalEnergy:E4}");
+                }
+                result.Ratio = Math.Round(hfRatio, FieldPrecision.Dp("hfEnergyRatio"));
+                result.Method = method;
+                result.Structure = structure;
             }
 
-            double hfRatio = sumTotalEnergy > 0 ? sumHfEnergy / sumTotalEnergy : 0;
-            if (hfRatio < 0) hfRatio = 0;
-            if (hfRatio > 2) hfRatio = 2;
+            return (Add, Finish);
+        }
 
-            var structure = HfStructureOf(   // the structure's own tag, never the energy method's
-                Math.Round(sumFlatness / windowsValid, FieldPrecision.Dp("hfSpectralStructure_flatness")),
-                Math.Round(sumPeakToMean / windowsValid, FieldPrecision.Dp("hfSpectralStructure_peakToMean")),
-                windowsValidImaging > 0 ? Math.Round(sumImaging / windowsValidImaging, FieldPrecision.Dp("hfSpectralStructure_imagingSymmetry")) : 0.0);
-            if (_audit)
+        static void TestCompanions(Action<bool, string> assert)
+        {
+            var calls = new List<string>();
+            int samples = 9600;
+            int? exit = 0;
+            bool silent = false, timeout = false;
+            (int?, long, bool) Feed(ProcessStartInfo psi, Action<int> add, int deadline)
             {
-                Console.Error.WriteLine($"[AUDIT] hfAnalysis file=\"{Path.GetFileName(filePath)}\" sr={sourceSampleRate} hfStart={hfStart} bins=[{hfStart}..{halfBins}) hfRatioRaw={hfRatio:E4} winValid={windowsValid} winValidSym={windowsValidImaging} sumHF={sumHfEnergy:E4} sumTot={sumTotalEnergy:E4}");
+                lock (calls) calls.Add(psi.Arguments);
+                if (deadline != CompanionDecodeDeadlineMs) throw new InvalidOperationException();
+                var noise = new Random(555);
+                for (int i = 0; i < samples; i++) add(silent ? 0 : noise.Next(-8388608, 8388608) << 8);
+                return (exit, samples, timeout);
             }
-            return (Math.Round(hfRatio, FieldPrecision.Dp("hfEnergyRatio")), method, structure);
+
+            CompanionResults Run(bool bits = true, bool hf = true, int rate = 96000, double duration = 0.1)
+            {
+                calls.Clear();
+                return MeasureCompanions("input.flac", "ffmpeg.exe", rate, duration, 240, bits, hf, Feed);
+            }
+
+            var both = Run();
+            assert(both.Shared && both.BitTicks == both.HfTicks && calls.Count == 1 && !calls[0].Contains("-ar ") && !calls[0].Contains("-ss ") &&
+                both.BitUsage is { LowestNonZeroBit: 8, SamplesAnalyzed: 9600 } && both.Ratio > 0 &&
+                both.Structure != null && !both.BitNotApplicable && !both.HfNotApplicable,
+                "companions: both measurements use one native-rate decode at the file duration");
+            var bits = Run(hf: false);
+            assert(calls.Count == 1 && bits.HfNotApplicable && bits.Ratio == null &&
+                bits.BitUsage?.EffectiveBits == both.BitUsage?.EffectiveBits &&
+                bits.BitUsage?.BottomBitActivity == both.BitUsage?.BottomBitActivity,
+                "companions: bit usage alone gives the same result");
+            var hf = Run(bits: false);
+            assert(calls.Count == 1 && calls[0].Contains("-ar 96000 ") && hf.BitNotApplicable && hf.BitUsage == null &&
+                hf.Ratio == both.Ratio && hf.Method == both.Method && hf.Structure?.Flatness == both.Structure?.Flatness &&
+                hf.Structure?.PeakToMean == both.Structure?.PeakToMean && hf.Structure?.ImagingSymmetry == both.Structure?.ImagingSymmetry,
+                "companions: HF alone gives the same spectrum");
+            var off = Run(false, false);
+            assert(calls.Count == 0 && off.BitNotApplicable && off.HfNotApplicable, "companions: both disabled skip decoding");
+            var cd = Run(rate: 44100);
+            assert(calls.Count == 1 && cd.BitUsage != null && cd.HfNotApplicable, "companions: 44.1 kHz still measures eligible bits");
+            Run(duration: 0);
+            assert(calls.Count == 2 && calls.Any(c => c.Contains("-ss 60.00 ")) && calls.Any(c => !c.Contains("-ss ")),
+                "companions: a fallback duration can move only the bit window");
+            calls.Clear();
+            var split = MeasureCompanions("input.flac", "ffmpeg.exe", 96000, 0, 0.1, true, true, Feed);
+            assert(!split.Shared && calls.Count == 2 && split.BitUsage != null && !split.HfNotApplicable && split.Ratio == null,
+                "companions: the same sample count can cover a short bit window and fail HF coverage");
+
+            samples = 960;
+            var tiny = Run(duration: 0.01);
+            assert(tiny.BitUsage != null && tiny.HfNotApplicable, "companions: a short file can measure bits without an FFT window");
+            silent = true;
+            var shortRead = Run();
+            assert(!shortRead.BitNotApplicable && !shortRead.HfNotApplicable && shortRead.BitUsage == null && shortRead.Ratio == null,
+                "companions: a short silent pipe fails both measurements");
+            samples = 9600;
+            var silence = Run();
+            assert(silence.BitNotApplicable && silence.HfNotApplicable && silence.BitUsage == null && silence.Ratio == null,
+                "companions: complete silence is exempt from both measurements");
+            silent = false;
+            exit = 1;
+            var failed = Run();
+            assert(!failed.BitNotApplicable && !failed.HfNotApplicable && failed.BitUsage == null && failed.Structure == null && failed.Ratio == null,
+                "companions: nonzero exit discards both results after a full window");
+            exit = null;
+            timeout = true;
+            var killed = Run();
+            assert(!killed.BitNotApplicable && !killed.HfNotApplicable && killed.BitUsage == null && killed.Structure == null && killed.Ratio == null,
+                "companions: timeout discards both results");
         }
 
         internal static void TestScanEta(Action<bool, string> assert)
@@ -20981,6 +21029,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Console.SetOut(notRun);
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
+            RuntimeCompatibilitySelfTest.Run(Assert);
             TypedArgumentSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
             CatalogLoadSelfTest.Run(Assert);
@@ -21694,11 +21743,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             finally { try { Directory.Delete(rfDir, true); } catch { } }
 
-            // --- number-format: shortest-form double serialization (net48 G17 artifact) ---
-            // net48's Utf8JsonWriter prints doubles as G17, so a dp-rounded 0.101 would land in
-            // the catalog as "0.10100000000000001". WriteShortestNumber rewrites the text
-            // ONLY when parse-back is the bit-identical double; everything else keeps
-            // the G17 bytes. Same predicate drives --compact/--prettify normalization.
+            // Preserve compact decimal text for fields that round-trip exactly.
+            // Full-precision values use the runtime writer. The catalog spells both signs of zero as 0.
             {
                 string NfValue(double v)
                 {
@@ -21712,18 +21758,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var s = Encoding.UTF8.GetString(ms.ToArray());
                     return s.Substring(1, s.Length - 2);   // strip [ ]
                 }
-                string NfBaseline(double v)
-                {
-                    using var ms = new MemoryStream();
-                    using (var w = new Utf8JsonWriter(ms))
-                    {
-                        w.WriteStartArray();
-                        w.WriteNumberValue(v);
-                        w.WriteEndArray();
-                    }
-                    var s = Encoding.UTF8.GetString(ms.ToArray());
-                    return s.Substring(1, s.Length - 2);
-                }
+
                 double NfParse(string text) =>
                     double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
                 bool NfBitIdentical(double a, double b) =>
@@ -21764,12 +21799,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(NfBitIdentical(NfParse(NfValue(nfTiny)), nfTiny),
                     "number-format: 1e-30 rejects the decimal path, parse-back bit-identical");
 
-                // Zero guard: (double)((decimal)(-0.0)) == -0.0 is TRUE under ==, so without
-                // the explicit v != 0.0 check the decimal path would launder the sign bit.
-                // Both zeros must take the plain double writer.
-                Assert(NfValue(-0.0) == NfBaseline(-0.0) && NfValue(0.0) == NfBaseline(0.0),
-                    "number-format: both zeros take the fallback writer (sign bit never laundered)");
-
+                // Pin the bytes shipped by the Framework writer, independent of the current runtime.
+                Assert(NfValue(-0.0) == "0" && NfValue(0.0) == "0",
+                    "number-format: positive and negative zero both produce a single zero digit");
                 // (d) --compact normalizes number text in an EXISTING catalog, losslessly.
                 var nfDir = Path.Combine(Path.GetTempPath(), ".truedat-selftest-numfmt-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(nfDir);
@@ -23128,7 +23160,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     Assert(pass, "classify: decoded=null skips the decode gate");
                 }
                 // The HF decision itself (the gate asserts below only prove the gate
-                // OBEYS applicability — they cannot see whether ComputeHfAnalysis sets it).
+                // OBEYS applicability — they cannot see whether HF analysis sets it).
                 {
                     var silent = HfNoValidWindowsOutcome(0.0, 0.0, "m");
                     Assert(silent.NotApplicable && !silent.Ratio.HasValue && silent.Method == null,
@@ -23138,7 +23170,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "hf: energy present but no finite structure stays APPLICABLE with a real ratio");
                 }
                 // A silent hi-res track: HF produced no ratio, but silence is a CONTENT
-                // limitation, so ComputeHfAnalysis reports notApplicable and the gate must
+                // limitation, so HF analysis reports notApplicable and the gate must
                 // not fail the track. Pinned as a pair — the same absence WITH applicability
                 // is a genuine failure — because the whole point of the tri-state is that
                 // "absent" alone cannot decide, and collapsing it would cost silent >44.1kHz files
@@ -23865,7 +23897,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // Cheap IO smoke test: the running exe's own drive root answers (no
                 // network path — a bogus UNC would block on the SMB timeout).
-                var liveRoot = ReachabilityRoot(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                var liveRoot = ReachabilityRoot(ExecutableHost.CurrentExecutablePath);
                 Assert(ProbeRootReachable(liveRoot, out _), $"reachability: the running exe's own root is reachable ({liveRoot})");
 
                 // Pure decision: all roots up -> proceed; any root down -> refuse, and
@@ -29034,6 +29066,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 // identity. An absent optional MD5 beside a good SHA is still a result.
                 Assert(BodyHashesUsable("abc") && !BodyHashesUsable(null) && !BodyHashesUsable(""),
                     "body hash: a body-hash result is memoised only when the audio SHA succeeded; MD5 presence is irrelevant");
+                TestCompanions(Assert);
                 // ONE absolute deadline over the child's whole life: a child that stays alive with stdout open never reaches
                 // EOF, and the worker awaits these tasks.
                 {
@@ -30210,7 +30243,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // 5. The file set.
-            var configFile = ResetCommand.ConfigToTake(verb, _noConfigGiven, AppDomain.CurrentDomain.BaseDirectory);
+            var configFile = ResetCommand.ConfigToTake(verb, _noConfigGiven, ExecutableHost.BaseDirectory);
             var files = ResetCommand.Collect(verb, moodsPath, store, ledgerPath, configFile);
 
             // 5a. The rule files this run names on its command line are resolved now, before anything is removed. One the
@@ -31825,7 +31858,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
 
                 // Sample rate is HALF THE CLAIM, and 44.1 kHz is CD rate — a 24/44.1 file
-                // makes no hi-res assertion to adjudicate. ComputeHfAnalysis bails at <= 44100
+                // makes no hi-res assertion to adjudicate. HF analysis bails at <= 44100
                 // (the notApplicable return in that helper), so the panel would see only
                 // lowestNonZeroBit + effectiveBits — two BIT-DEPTH measures carrying nothing
                 // about bandwidth — and certify the file as genuine hi-res on evidence that
@@ -32104,12 +32137,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return ("unknown", null);
         }
 
-        /// <summary>True when v has a provably-lossless shortest decimal form. Zero is
-        /// excluded on purpose: (double)((decimal)(-0.0)) == -0.0 compares TRUE under ==,
-        /// so the decimal path would silently launder the sign bit of a negative zero —
-        /// both zeros take the plain double writer instead (same bytes as today).</summary>
-        // The store holds every field at its declared precision, so the export writes the same bytes the scan writer does.
-
+        /// <summary>True for nonzero values with a lossless short decimal form.
+        /// Catalog writers handle zero explicitly to match the store's integer zero.</summary>
         static bool TryShortestDecimal(double v, out decimal m)
         {
             if (!double.IsNaN(v) && !double.IsInfinity(v) && v != 0.0 && Math.Abs(v) < 7.9e28)
@@ -32121,24 +32150,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return false;
         }
 
-        /// <summary>Write a double in shortest text form when provably lossless.
-        /// net48's Utf8JsonWriter prints G17 ("0.10100000000000001") because the
-        /// shortest-round-trip formatter is .NET Core 3+ only. Casting the (already
-        /// dp-rounded) double to decimal yields the short form ("0.101") — but ONLY
-        /// when converting back gives the bit-identical double do we use it, so this
-        /// can never change a parsed value: full-precision, huge (>=~7.9e28), tiny
-        /// (<~1e-28 nonzero) and non-finite doubles all fall back to the double writer
-        /// (same bytes as today).</summary>
+        /// <summary>Keep the catalog's lossless decimal formatting. Framework 4.8 emitted
+        /// both signs of zero as 0. Modern Utf8JsonWriter would otherwise emit -0.</summary>
         static void WriteShortestNumber(Utf8JsonWriter jw, double v)
         {
-            if (TryShortestDecimal(v, out var m)) jw.WriteNumberValue(m);
+            if (v == 0) jw.WriteNumberValue(0);
+            else if (TryShortestDecimal(v, out var m)) jw.WriteNumberValue(m);
             else jw.WriteNumberValue(v);
         }
 
         /// <summary>Property-name overload of WriteShortestNumber.</summary>
         static void WriteShortestNumber(Utf8JsonWriter jw, string name, double v)
         {
-            if (TryShortestDecimal(v, out var m)) jw.WriteNumber(name, m);
+            if (v == 0) jw.WriteNumber(name, 0);
+            else if (TryShortestDecimal(v, out var m)) jw.WriteNumber(name, m);
             else jw.WriteNumber(name, v);
         }
 
@@ -34816,6 +34841,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return false;
         }
 
+        // Framework 4.8 rounded TagLib's TimeSpan.FromSeconds/FromMilliseconds to whole
+        // milliseconds. Modern .NET keeps fractional ticks. ASF supplies ticks directly on
+        // both runtimes, so its duration has always been truncated at this boundary.
+        internal static int TagDurationMilliseconds(TimeSpan duration, bool fromAsf) =>
+            fromAsf ? (int)duration.TotalMilliseconds
+                    : (int)Math.Round(duration.TotalMilliseconds, MidpointRounding.AwayFromZero);
+
         /// <summary>One tag-read attempt. Hands back the exception so the caller's ladder can
         /// classify a lock by win32 code; null when the read did not throw — including the
         /// parsed-but-no-duration case, which is deterministic and must not be retried.</summary>
@@ -34838,7 +34870,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 var props = tfile.Properties;
                 if (props != null)
-                    m.DurationMs = (int)props.Duration.TotalMilliseconds;
+                    m.DurationMs = TagDurationMilliseconds(props.Duration, tfile is TagLib.Asf.File);
                 if (m.DurationMs <= 0)
                     m.Detail = props == null
                         ? "TagLib parsed the file but returned no audio properties"
@@ -35070,7 +35102,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 bool regionValid = region.End > region.Start && region.Start >= 0 && region.End <= fileSize;
                 using var md5 = wantMd5 ? MD5.Create() : null;
-                using var sha = regionValid ? new SHA256Cng() : null;
+                using var sha = regionValid ? SHA256.Create() : null;
                 using var packets = new OggPacketHasher();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 var buf = new byte[81920];
@@ -35272,7 +35304,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     FileSize = fileSize,
                     PathTail = tail,
-                    DurationMs = Math.Max(0, (int)props.Duration.TotalMilliseconds),   // a header can state a negative length; that is no length
+                    DurationMs = Math.Max(0, TagDurationMilliseconds(props.Duration, tfile is TagLib.Asf.File)),   // a header can state a negative length; that is no length
                     SampleRate = props.AudioSampleRate,
                     Channels = props.AudioChannels,
                     BitDepth = props.BitsPerSample,
@@ -35633,8 +35665,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 bool shaValid = invariantEnd > invariantStart && invariantStart >= 0 && invariantEnd <= fileSize;
                 if (!wantMd5 && !shaValid) return (null, null);   // nothing wanted — skip the read
                 using var md5 = wantMd5 ? MD5.Create() : null;
-                // SHA256Cng: SHA-NI hardware accel; SHA256.Create() is managed-only on net48.
-                using var sha = new SHA256Cng();
+                using var sha = SHA256.Create();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 var buf = new byte[81920];
                 long pos = 0;
@@ -35685,7 +35716,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         {
             error = null;
             failure = null;
-            var shas = regions.Select(g => g.End > g.Start && g.Start >= 0 && g.End <= fileSize ? new SHA256Cng() : null).ToArray();
+            var shas = regions.Select(g => g.End > g.Start && g.Start >= 0 && g.End <= fileSize ? SHA256.Create() : null).ToArray();
             try
             {
                 using var md5 = wantMd5 ? MD5.Create() : null;
@@ -35722,7 +35753,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>
         /// Streaming SHA-256 of the audio region [invariantStart, invariantEnd).
-        /// Disk-bound; SHA-NI makes CPU cost negligible on modern hardware (SHA256Cng — the default SHA256.Create() on net48 is managed-only).
+        /// Disk-bound; SHA-NI makes CPU cost negligible on modern hardware.
         /// </summary>
         static string? ComputeAudioStreamSha256(string filePath, long invariantStart, long invariantEnd, out string? error)
             => ComputeAudioStreamSha256(filePath, invariantStart, invariantEnd, out error, out _);
@@ -35743,10 +35774,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     error = "empty audio region";
                     return null;
                 }
-                // SHA256Cng (CNG / bcrypt) uses SHA-NI on modern CPUs. SHA256.Create() on
-                // .NET Framework resolves to SHA256Managed — no hardware accel, ~5-10x
-                // slower, which makes mass tag-edit rescans CPU-bound. Same algorithm, same output.
-                using var sha = new SHA256Cng();
+                using var sha = SHA256.Create();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 fs.Seek(invariantStart, SeekOrigin.Begin);
                 var buf = new byte[81920];

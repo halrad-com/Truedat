@@ -51,7 +51,7 @@ namespace Truedat
             var catalog = Path.Combine(dir, "mbxmoods.json");
             Program.SaveResultsForStore(catalog, d);
             var losers = Path.Combine(dir, "losers.m3u8");
-            ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir, $"--no-config --no-store --duplicates --moods \"{catalog}\" --losers-m3u \"{losers}\"", out int exit);
+            ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir, $"--no-config --no-store --duplicates --moods \"{catalog}\" --losers-m3u \"{losers}\"", out int exit);
             var rows = File.ReadAllLines(Path.Combine(dir, "mbxmoods-duplicates.csv")).Skip(1).ToList();
             var gone = File.ReadAllLines(losers).Where(l => !l.StartsWith("#") && l.Length > 0).ToList();
             assert(exit == 0 && !rows.Any(r => r.Contains("one.wav")), $"same file: one file under two names is not a duplicate ({rows.Count(r => r.Contains("one.wav"))} rows)");

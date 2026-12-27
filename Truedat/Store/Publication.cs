@@ -239,10 +239,10 @@ namespace Truedat.Store
         /// <summary>FAT/exFAT timestamp granularity; the margin survives robocopy /MIR.</summary>
         internal const int MtimeMarginSeconds = 2;
 
-        /// <summary>SHA-256 of a file as 64 lower-case hex characters (SHA-NI via SHA256Cng).</summary>
+        /// <summary>SHA-256 of a file as 64 lower-case hex characters.</summary>
         internal static string Sha256Hex(string path)
         {
-            using (var sha = new SHA256Cng())
+            using (var sha = SHA256.Create())
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16))
             {
                 var hash = sha.ComputeHash(fs);

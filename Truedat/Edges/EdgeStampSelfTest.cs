@@ -92,7 +92,7 @@ namespace Truedat.Edges
         /// library and list scans do. Through the real command line and the installed extractor.</summary>
         static void TestSingleFileRefresh(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var extractor = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe");
             if (!File.Exists(extractor) || !Program.AveragesSoundOnly(extractor)) { Console.WriteLine("  NOT RUN  single-file refresh: needs extractor output-x64.10 beside the test binary"); return; }
             using var d = new Dir("onefile");

@@ -46,7 +46,7 @@ namespace Truedat
 
         static void TestCli(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var root = Path.Combine(SelfTestTemp.Root, "fixup-relabel-" + Guid.NewGuid().ToString("N"));
             var lib = Path.Combine(root, "Library");
             var music = Path.Combine(root, "music");

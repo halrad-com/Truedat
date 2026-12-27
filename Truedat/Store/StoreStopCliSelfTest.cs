@@ -12,52 +12,93 @@ using System.Threading;
 namespace Truedat.Store
 {
     /// <summary>Real Main regressions, isolated from the global suite's scan statics and console handlers.
-    /// The child host is Windows' built-in .NET Framework PowerShell, never an audio extractor.</summary>
+    /// Each case runs in a private copy of the current process, never an audio extractor.</summary>
     internal static class StoreStopCliSelfTest
     {
         const int GuardMs = 5000;
+        const string Rejected = "Invalid private self-test child request.";
+        const string FixturePrefix = "stop-cli-";
+        const string CrashFixture = "TRUEDAT_SELFTEST_CRASH_FIXTURE";
+        const string CrashReason = "self-test exception while reading the file list";
+        static readonly string[] Modes = { "unarmed", "exception", "persistent", "cache-close" };
 
         internal static void Run(Action<bool, string> assert)
         {
             Console.WriteLine("Store-stop CLI self-test (unarmed scan, throwing final write, persistent failure handoff)");
-            foreach (var mode in new[] { "unarmed", "exception", "persistent", "cache-close" })
+            try { CheckDispatch(assert); }
+            catch (Exception ex) { assert(false, $"StoreStop.Cli.Dispatch: {ex.Message}"); }
+            foreach (var mode in Modes)
             {
                 try { RunCase(assert, mode); }
                 catch (Exception ex) { assert(false, $"StoreStop.Cli.{mode}: fixture threw {ex.GetType().Name}: {ex.Message}"); }
             }
+            // Deliberate process crashes belong only in the disposable migration test environment.
+            if (Environment.GetEnvironmentVariable("TRUEDAT_SELFTEST_VERIFY_CRASH") == "1")
+            {
+                try { RunCase(assert, "persistent", crash: true); }
+                catch (Exception ex) { assert(false, $"StoreStop.Cli.Crash: {ex.Message}"); }
+            }
         }
 
-        static void RunCase(Action<bool, string> assert, string mode)
+        static ProcessStartInfo ChildStart(string dir, params string[] args)
         {
-            string dir = Path.Combine(Path.GetTempPath(), ".truedat-selftest", "stop-cli-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(dir);
+            var start = ExecutableHost.CreateStartInfo(args, dir);
+            start.CreateNoWindow = true;
+            start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+            start.Environment["TEMP"] = start.Environment["TMP"] = Path.Combine(dir, "temp");
+            return start;
+        }
+
+        static void CheckDispatch(Action<bool, string> assert)
+        {
+            string dir = Path.Combine(SelfTestTemp.Root, FixturePrefix + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(dir, "temp"));
             bool keep = false;
             try
             {
-                string missing = Path.Combine(dir, "absent.flac"), list = Path.Combine(dir, "files.txt");
-                File.WriteAllText(list, missing + Environment.NewLine);
-                // FindTool checks existence. Inputs are absent or proven cache hits; this sentinel must NEVER execute.
-                // It sits in a folder of the child's PATH: a tool is never taken from the current folder.
-                string tools = Path.Combine(dir, "tools");
-                Directory.CreateDirectory(tools);
-                File.WriteAllText(Path.Combine(tools, "essentia_streaming_extractor_music.exe"), "self-test sentinel; must never execute");
-                Directory.CreateDirectory(Path.Combine(dir, "temp"));
-                var start = new ProcessStartInfo
+                // A normal startup would honor --version or try to open a library. Neither is allowed here.
+                foreach (string[] args in new string[][]
                 {
-                    FileName = PowerShell, WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardOutput = true, RedirectStandardError = true,
-                };
-                start.EnvironmentVariables["TEMP"] = Path.Combine(dir, "temp");
-                start.EnvironmentVariables["TMP"] = Path.Combine(dir, "temp");
-                start.EnvironmentVariables["PATH"] = tools + ";" + Environment.GetEnvironmentVariable("PATH");
-                string Literal(string s) => "'" + s.Replace("'", "''") + "'";
-                string script = "$ErrorActionPreference='Stop'\n"
-                    + "$a=[Reflection.Assembly]::LoadFrom(" + Literal(typeof(Program).Assembly.Location) + ")\n"
-                    + "$m=$a.GetType('Truedat.Store.StoreStopCliSelfTest').GetMethod('RunChildProbe',[Reflection.BindingFlags]'Static,NonPublic')\n"
-                    + "$m.Invoke($null,[object[]]@(" + Literal(mode) + "," + Literal(dir) + "))\nexit 0";
-                start.Arguments = "-NoLogo -NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                    ["--self-test-child"],
+                    ["--self-test-child", "--version"],
+                    ["--self-test-child", "idle-guard", "extra"],
+                    ["--self-test-child", "store-stop", "unknown", dir],
+                    ["--self-test-child", "store-stop", "persistent", "."],
+                    ["--self-test-child", "store-stop", "exception", Path.Combine(dir, "temp")],
+                })
+                {
+                    using var child = Process.Start(ChildStart(dir, args)) ?? throw new InvalidOperationException("Could not start the dispatch test.");
+                    child.StandardInput.Close();
+                    var stdout = child.StandardOutput.ReadToEndAsync();
+                    var stderr = child.StandardError.ReadToEndAsync();
+                    if (!child.WaitForExit(GuardMs))
+                    {
+                        keep = true;
+                        assert(false, $"StoreStop.Cli.Dispatch: rejection timed out. Fixture retained at {dir}");
+                        return;
+                    }
+                    assert(child.ExitCode == Failure.RefusedExit && stdout.GetAwaiter().GetResult() == ""
+                        && stderr.GetAwaiter().GetResult().Trim() == Rejected
+                        && Directory.EnumerateFileSystemEntries(dir).SequenceEqual([Path.Combine(dir, "temp")]),
+                        $"StoreStop.Cli.Dispatch: refused '{string.Join(" ", args)}' before normal startup (exit {child.ExitCode})");
+                }
+            }
+            finally { if (!keep) try { Directory.Delete(dir, true); } catch { } }
+        }
+
+        static void RunCase(Action<bool, string> assert, string mode, bool crash = false)
+        {
+            string dir = Path.Combine(SelfTestTemp.Root, FixturePrefix + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(dir, "temp"));
+            bool keep = false;
+            try
+            {
+                var start = ChildStart(dir, "--self-test-child", "store-stop", mode, dir);
+                start.Environment["PATH"] = Path.Combine(dir, "tools") + ";" + Environment.GetEnvironmentVariable("PATH");
+                if (crash) start.Environment[CrashFixture] = dir;
                 using (var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start stop CLI test child."))
                 {
+                    child.StandardInput.Close();
                     var stdout = child.StandardOutput.ReadToEndAsync(); var stderr = child.StandardError.ReadToEndAsync();
                     if (!child.WaitForExit(30000))
                     {
@@ -66,15 +107,30 @@ namespace Truedat.Store
                         return; // Never kill a process or delete files it may still be using.
                     }
                     string output = stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult();
-                    assert(child.ExitCode == 0, $"StoreStop.Cli.{mode}: child exits 0 (got {child.ExitCode})"
-                        + (child.ExitCode == 0 ? "" : ": " + output.Substring(0, Math.Min(800, output.Length))));
-                    if (child.ExitCode != 0) return;
+                    string resultPath = StoreResult.PathFor(Path.Combine(dir, "truedat.db"));
+                    if (crash)
+                    {
+                        bool found = StoreResult.TryRead(resultPath, out var failed);
+                        assert(found && failed.Outcome == StoreResult.OutcomeFailed && failed.Reason?.Contains(CrashReason) == true
+                            && child.ExitCode != 0 && failed.ExitCode == child.ExitCode,
+                            $"StoreStop.Cli.Crash: unhandled process exit {child.ExitCode} matches the failed scan record ({failed?.ExitCode}, {failed?.Reason})");
+                        return;
+                    }
+                    int expected = mode is "exception" or "persistent" ? 130 : 0;
+                    assert(child.ExitCode == expected, $"StoreStop.Cli.{mode}: child exits {expected} (got {child.ExitCode})"
+                        + (child.ExitCode == expected ? "" : ": " + output.Substring(0, Math.Min(800, output.Length))));
+                    if (!File.Exists(Path.Combine(dir, "probe.txt"))) { assert(false, $"StoreStop.Cli.{mode}: missing child report"); return; }
                     var report = File.ReadAllLines(Path.Combine(dir, "probe.txt"))
                         .Select(line => line.Split(new[] { '=' }, 2)).ToDictionary(p => p[0], p => p.Length == 2 ? p[1] : "");
                     bool Flag(string key) => report.TryGetValue(key, out var value) && value == "True";
                     string Detail(string key) => report.TryGetValue(key, out var value) ? value : "missing";
+                    assert(Flag("guardExited"), $"StoreStop.Cli.{mode}: idle sibling remained until stdin EOF and exited cleanly");
                     assert(!report.ContainsKey("probeError"), $"StoreStop.Cli.{mode}: actual Main fixture ran ({Detail("probeError")})");
                     if (report.ContainsKey("probeError")) return;
+                    if (expected == 130)
+                        assert(StoreResult.TryRead(resultPath, out var record)
+                            && record.ExitCode == child.ExitCode && record.Outcome == StoreResult.OutcomeFailed,
+                            $"StoreStop.Cli.{mode}: the on-disk failure record matches the actual stop exit");
                     if (mode == "unarmed")
                     {
                         assert(Flag("exit") && output.Contains("[skipped missing]") && File.Exists(Path.Combine(dir, "mbxmoods-skipped.csv")),
@@ -117,7 +173,6 @@ namespace Truedat.Store
             finally { if (!keep) try { Directory.Delete(dir, true); } catch { } }
         }
 
-        static string PowerShell => Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         static TrackEntry Entry(string title) => new TrackEntry
         {
             Features = new TrackFeatures { Artist = "Stop CLI", Title = title, Bpm = 120, Mfcc = new[] { 1.5, -2.25 } },
@@ -125,37 +180,54 @@ namespace Truedat.Store
             LastModified = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc),
         };
 
-        // Invoked only by the private child host. Production Main owns Arm/BeginFinal/final writes/EndFinal throughout.
-        internal static void RunChildProbe(string mode, string dir)
+        // Private dispatch runs before normal startup. Never let a command line turn an existing library into a test fixture.
+        internal static int RunChild(string[] args)
         {
-            // PowerShell does not use truedat.exe.config's binding redirects. Resolve only this build's sibling DLLs,
-            // in managed code: the scan's worker threads have no PowerShell runspace for a script delegate.
-            ResolveEventHandler resolve = (_, args) =>
+            if (args is ["--self-test-child", "idle-guard"])
             {
-                string dependency = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location)!, new AssemblyName(args.Name).Name + ".dll");
-                return File.Exists(dependency) ? Assembly.LoadFrom(dependency) : null;
-            };
-            AppDomain.CurrentDomain.AssemblyResolve += resolve;
-            try { RunChildProbeCore(mode, dir); }
-            finally { AppDomain.CurrentDomain.AssemblyResolve -= resolve; }
+                Console.WriteLine("ready");
+                while (Console.In.Read() != -1) { }
+                return 0;
+            }
+            if (args is ["--self-test-child", "store-stop", var mode, var dir] && Modes.Contains(mode) && IsFixture(dir))
+                return RunChildProbe(mode, dir);
+            Console.Error.WriteLine(Rejected);
+            return Failure.RefusedExit;
         }
 
-        static void RunChildProbeCore(string mode, string dir)
+        static bool IsFixture(string dir)
         {
+            if (!Path.IsPathFullyQualified(dir) || !dir.Equals(Environment.CurrentDirectory, StringComparison.OrdinalIgnoreCase)) return false;
+            string leaf = Path.GetFileName(dir);
+            if (!leaf.StartsWith(FixturePrefix, StringComparison.Ordinal) || !Guid.TryParseExact(leaf.AsSpan(FixturePrefix.Length), "N", out _)) return false;
+            string temp = Path.Combine(dir, "temp");
+            try
+            {
+                return Path.TrimEndingDirectorySeparator(Path.GetTempPath()).Equals(temp, StringComparison.OrdinalIgnoreCase)
+                    && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0
+                    && Directory.Exists(temp) && (File.GetAttributes(temp) & FileAttributes.ReparsePoint) == 0
+                    && Directory.EnumerateFileSystemEntries(dir).SequenceEqual([temp]);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
+        }
+
+        static int RunChildProbe(string mode, string dir)
+        {
+            // FindTool checks existence. Inputs are absent or proven cache hits. This sentinel must NEVER execute.
+            string tools = Directory.CreateDirectory(Path.Combine(dir, "tools")).FullName;
+            File.WriteAllText(Path.Combine(tools, "essentia_streaming_extractor_music.exe"), "self-test sentinel; must never execute");
             var report = new Dictionary<string, string>();
+            bool crash = mode == "persistent" && Environment.GetEnvironmentVariable(CrashFixture) == dir;
+            ExceptionDispatchInfo? unhandled = null;
             // CleanupOrphanedFiles checks same-name processes. This idle, stdin-held host guarantees its sibling guard
             // even when a focused test was launched from a non-truedat process; no shared orphan directory is swept.
-            var guardStart = new ProcessStartInfo
-            {
-                FileName = PowerShell, Arguments = "-NoLogo -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine() | Out-Null\"",
-                WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            };
+            var guardStart = ChildStart(dir, "--self-test-child", "idle-guard");
             using (var sibling = Process.Start(guardStart) ?? throw new InvalidOperationException("Could not start the orphan-sweep guard."))
             {
                 try
                 {
-                    if (!SpinWait.SpinUntil(() => Program.CountSiblingTruedatProcesses() > 0, GuardMs))
+                    string? ready = sibling.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromMilliseconds(GuardMs)).GetAwaiter().GetResult();
+                    if (ready != "ready" || sibling.HasExited || Program.CountSiblingTruedatProcesses() == 0)
                         throw new InvalidOperationException("The child cannot prove its orphan-sweep sibling guard; refusing to run Main.");
                     if (mode == "unarmed")
                     {
@@ -164,18 +236,26 @@ namespace Truedat.Store
                         report["exit"] = (Environment.ExitCode == 0).ToString();
                     }
                     else if (mode == "exception") ExceptionProbe(dir, report);
-                    else if (mode == "persistent") PersistentProbe(dir, report);
+                    else if (mode == "persistent") PersistentProbe(dir, report, crash);
                     else if (mode == "cache-close") NoStoreCacheCloseProbe(dir, report);
                     else throw new ArgumentException("Unknown stop CLI probe: " + mode);
+                }
+                catch (InvalidOperationException ex) when (crash && ex.Message == CrashReason)
+                {
+                    // Let the runtime choose the real process exit, after releasing the guard even on a crash.
+                    unhandled = ExceptionDispatchInfo.Capture(ex);
                 }
                 catch (Exception ex) { report["probeError"] = ex.ToString(); }
                 finally
                 {
+                    bool waiting = !sibling.HasExited;
                     sibling.StandardInput.Close(); // EOF releases only this test's idle child, without process termination.
-                    if (!sibling.WaitForExit(GuardMs)) report["probeError"] = "The orphan-sweep guard did not exit after its stdin was closed.";
+                    report["guardExited"] = (sibling.WaitForExit(GuardMs) && waiting && sibling.ExitCode == 0).ToString();
                 }
             }
             File.WriteAllLines(Path.Combine(dir, "probe.txt"), report.Select(p => p.Key + "=" + p.Value.Replace('\r', ' ').Replace('\n', ' ')));
+            unhandled?.Throw();
+            return report.ContainsKey("probeError") ? 1 : Environment.ExitCode;
         }
 
         static void InvokeMain(string dir, string? catalog, string? store = null)
@@ -183,7 +263,7 @@ namespace Truedat.Store
             var args = new List<string> { "--no-config", "--no-edges", "--allow-sleep", "--file-list", "-", "--stage-dir", Path.Combine(dir, "stage") };
             if (catalog != null) { args.Add("--moods"); args.Add(catalog); }
             if (store == null) args.Add("--no-store"); else { args.Add("--store"); args.Add(store); }
-            typeof(Program).Assembly.EntryPoint!.Invoke(null, new object[] { args.ToArray() });
+            Program.Main(args.ToArray());
         }
 
         sealed class OnePathReader : TextReader
@@ -223,6 +303,13 @@ namespace Truedat.Store
                 Joined = reached && !_returned.IsSet;
             }
             internal bool Wait() => _returned.Wait(GuardMs);
+            internal bool FinishCtrlC()
+            {
+                if (!Wait() || Error != null) return false;
+                // The Ctrl+C caller exits 130 after Fire(130). Defer that exit until the probe has observed Main's own result.
+                Environment.ExitCode = 130;
+                return true;
+            }
             public void Dispose()
             {
                 ScanStop.EndFinal(); // Cleanup only, AFTER observations; cannot turn a failed assertion green.
@@ -255,14 +342,9 @@ namespace Truedat.Store
                     caught = Environment.ExitCode == Failure.ExitFor(Failure.Kind.CannotWrite);
                     report["error"] = "exit " + Environment.ExitCode;
                 }
-                catch (TargetInvocationException ex)
-                {
-                    var cause = ex.InnerException;
-                    report["error"] = cause?.GetType().Name + ": " + cause?.Message;
-                }
                 finally { AppDomain.CurrentDomain.FirstChanceException -= onException; }
                 report["fault"] = (fault == 1).ToString(); report["joined"] = stop.Joined.ToString(); report["caught"] = caught.ToString();
-                report["returned"] = (stop.Wait() && stop.Error == null).ToString();
+                report["returned"] = stop.FinishCtrlC().ToString();
                 string stopReport = (stop.Result ?? "").ToLowerInvariant();
                 report["claimedSaved"] = (stopReport.Contains("saved") && !stopReport.Contains("not saved") && !stopReport.Contains("failed")).ToString();
                 report["stop"] = stop.Result ?? stop.Error ?? "still waiting before cleanup";
@@ -321,7 +403,7 @@ namespace Truedat.Store
             report["details"] = $"attempts={periodic?.Attempts}, pending={periodic?.LastAttemptPending}, exit={Environment.ExitCode}";
         }
 
-        static void PersistentProbe(string dir, Dictionary<string, string> report)
+        static void PersistentProbe(string dir, Dictionary<string, string> report, bool crash)
         {
             string catalog = Path.Combine(dir, "mbxmoods.json"), store = Path.Combine(dir, "truedat.db"), path = Path.Combine(dir, "absent.flac");
             using (StoreLog.Quiet())
@@ -371,10 +453,12 @@ namespace Truedat.Store
                 // Main sets OutputEncoding before stdin, which can reset Console.Out/Error. Install hooks AFTER that.
                 Console.SetIn(new OnePathReader(path, () =>
                 {
+                    if (crash) throw new InvalidOperationException(CrashReason);
                     Console.SetOut(new LineHook(Console.Out, Observe));
                     Console.SetError(new LineHook(Console.Error, Observe));
                 }));
                 InvokeMain(dir, catalog, store);
+                if (startedStop) stop.FinishCtrlC();
                 report["joined"] = stop.Joined.ToString();
                 report["snapshot"] = (snapshotBeforeCleanup && snapshot != null && stop.Error == null).ToString();
                 report["failed"] = (snapshot?.Outcome == StoreResult.OutcomeFailed).ToString();

@@ -403,7 +403,7 @@ namespace Truedat
 
         static void TestCli(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")))
             {

@@ -116,7 +116,7 @@ namespace Truedat.Store
         /// in key order, each value with its type, so a NULL, an empty string and a number never read alike.</summary>
         internal static string CaptureHash(SqliteDb db)
         {
-            using var sha = SHA256.Create();
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             void Rows(string sql, int cols)
             {
                 // A v7 store from an earlier build may lack tag_item or tag_found: an absent table holds no rows.
@@ -132,15 +132,13 @@ namespace Truedat.Store
                         sb.Append(v == null ? "\u0001N" : "\u0001S" + v.Length + ":" + v);
                     }
                     sb.Append('\n');
-                    var b = Encoding.UTF8.GetBytes(sb.ToString());
-                    sha.TransformBlock(b, 0, b.Length, null, 0);
+                    sha.AppendData(Encoding.UTF8.GetBytes(sb.ToString()));
                 }
             }
             Rows("SELECT location_id, name, seq, value, source, mapped, updated_utc FROM tag_fact ORDER BY location_id, name, seq;", 7);
             Rows("SELECT location_id, seq, block, id, detail, kind, encoding, bytes, non_ascii, mime, picture_type, width, height, content_sha256 FROM tag_item ORDER BY location_id, seq;", 14);
             Rows("SELECT location_id, seq, source, name, value, origin FROM tag_found ORDER BY location_id, seq;", 6);
-            sha.TransformFinalBlock(new byte[0], 0, 0);
-            return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            return Convert.ToHexStringLower(sha.GetHashAndReset());
         }
     }
 }

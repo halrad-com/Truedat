@@ -14,7 +14,7 @@ namespace Truedat
     /// read-only, or cut short.</summary>
     internal static class CatalogWriteSelfTest
     {
-        static readonly string Exe = typeof(Program).Assembly.Location;
+        static readonly string Exe = ExecutableHost.CurrentExecutablePath;
         static readonly int CannotWrite = Failure.ExitFor(Failure.Kind.CannotWrite), Refused = Failure.ExitFor(Failure.Kind.Refused);
 
         internal static void Run(Action<bool, string> assert)

@@ -121,8 +121,8 @@ namespace Truedat
 
         static void Files(Action<bool, string> assert, string dir)
         {
-            var tools = AppDomain.CurrentDomain.BaseDirectory;
-            string ffmpeg = Path.Combine(tools, "ffmpeg.exe"), exe = typeof(Program).Assembly.Location;
+            var tools = ExecutableHost.BaseDirectory;
+            string ffmpeg = Path.Combine(tools, "ffmpeg.exe"), exe = ExecutableHost.CurrentExecutablePath;
             if (!System.IO.File.Exists(ffmpeg)) { Console.WriteLine("  NOT RUN  ogg hash: needs ffmpeg.exe beside the test binary to make the files"); return; }
             var music = Path.Combine(dir, "music"); Directory.CreateDirectory(music);
             var aside = Path.Combine(dir, "aside"); Directory.CreateDirectory(aside);
