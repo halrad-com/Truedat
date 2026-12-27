@@ -132,11 +132,8 @@ namespace Truedat
                 }
                 if (!resolved)
                 {
-                    // Fallback: use a hash suffix to guarantee uniqueness.
-                    // Note: string.GetHashCode() is deterministic on .NET Framework 4.8
-                    // but randomized per-process on .NET 6+. If retargeting, replace with
-                    // a stable hash (e.g. SHA-256 truncated).
-                    string hash = title.GetHashCode().ToString("x8");
+                    // Fallback: a suffix from the title's SHA-256. string.GetHashCode() differs in every process.
+                    string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(title)), 0, 4);
                     string altFilename = trackPrefix + " " + safeTitle.Substring(0, Math.Min(safeTitle.Length, 40)) + "_" + hash + ".mp3";
                     path = Path.Combine(outputDir, safeArtist, safeAlbum, altFilename);
                     normalizedPath = path.Replace('/', '\\').ToLowerInvariant();

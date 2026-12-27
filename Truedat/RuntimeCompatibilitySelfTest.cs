@@ -46,6 +46,13 @@ namespace Truedat
             assert(Program.TagDurationMilliseconds(fractional, fromAsf: true) == 34064,
                 "runtime: ASF durations measured directly in ticks keep their original truncation");
 
+            // The thousandth track with one name gets a suffix made from its title; the same library must give the same names on every run.
+            var taken = new System.Collections.Generic.HashSet<string>();
+            string last = "";
+            for (int i = 0; i < 1000; i++) last = PathSanitizer.BuildTrackPath(@"C:\out", "Artist", "Album", 1, "Same Name", taken);
+            assert(Path.GetFileName(last) == "01 Same Name_16c61a59.mp3" && taken.Count == 1000,
+                $"runtime: a synthesized name's hash suffix is the same in every process ({Path.GetFileName(last)})");
+
             bool rejected = false;
             try { ExecutableHost.RequireAppHost(@"C:\dotnet\dotnet.exe"); }
             catch (InvalidOperationException ex) { rejected = ex.Message.Contains("truedat.exe"); }
