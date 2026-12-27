@@ -11,7 +11,7 @@ namespace Truedat
     {
         internal static void Run(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var dir = Path.Combine(SelfTestTemp.Root, "review-changed-" + Guid.NewGuid().ToString("N"));
             var music = Directory.CreateDirectory(Path.Combine(dir, "music")).FullName;
             var catalog = Path.Combine(dir, "mbxmoods.json");

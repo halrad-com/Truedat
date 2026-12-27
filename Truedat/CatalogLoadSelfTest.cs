@@ -56,7 +56,7 @@ namespace Truedat
             var before = File.ReadAllBytes(catalog);
             string output; int exit;
             using (HoldForWriting(catalog))
-                output = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+                output = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                     "--no-config --no-store --folder " + Q(music) + " --moods " + Q(catalog), out exit);
             bool same = File.Exists(catalog) && File.ReadAllBytes(catalog).SequenceEqual(before);
             assert(exit == 2 && same, $"catalog load: a scan whose catalog another program is writing stops with exit 2 and leaves it as it was (exit {exit}, {(same ? "unchanged" : "CHANGED")})");
@@ -163,7 +163,7 @@ namespace Truedat
                 "<key>Track ID</key><integer>1</integer><key>Name</key><string>Song</string><key>Artist</key><string>Art</string>" +
                 "<key>Location</key><string>file://localhost/" + Path.Combine(music, "new.flac").Replace('\\', '/') + "</string></dict></dict></dict></plist>", new UTF8Encoding(false));
             File.WriteAllText(seeds, "{\"artist\":\"Art\",\"title\":\"Song\",\"bpm\":120,\"key\":\"C\",\"mode\":\"major\"}\n");
-            string Seed(out int exit) => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+            string Seed(out int exit) => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                 "--no-config " + Q(xml) + " --seed-moods --seed-catalog " + Q(seeds) + " --seed-target " + Q(catalog), out exit);
             string Held()
             {

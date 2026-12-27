@@ -16,7 +16,7 @@ namespace Truedat
         internal static void Run(Action<bool, string> assert)
         {
             Console.WriteLine("--duplicates --moods --audit writes its log");
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var root = Path.Combine(SelfTestTemp.Root, "dupes-audit-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             var catalog = Path.Combine(root, "mbxmoods.json");

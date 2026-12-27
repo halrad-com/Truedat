@@ -337,7 +337,7 @@ namespace Truedat
         // this process holds it open. The process exits 5; the progress file must say so too.
         static void TestSaveThatFails(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             {
                 Console.WriteLine("  NOT RUN  progress after a save that fails: needs essentia_streaming_extractor_music.exe beside the test binary");
@@ -481,7 +481,7 @@ namespace Truedat
 
         static void TestScanStoppedFromOutside(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             {
                 Console.WriteLine("  NOT RUN  control stop through a real scan: needs essentia_streaming_extractor_music.exe beside the test binary");

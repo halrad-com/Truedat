@@ -11,7 +11,7 @@ namespace Truedat
     /// and a verb that only reports leaves the store as it is.</summary>
     internal static class StoreUpkeepSelfTest
     {
-        static readonly string Exe = typeof(Program).Assembly.Location;
+        static readonly string Exe = ExecutableHost.CurrentExecutablePath;
         static readonly int Refused = Failure.ExitFor(Failure.Kind.Refused);
 
         internal static void Run(Action<bool, string> assert)

@@ -101,17 +101,8 @@ namespace Truedat
         static string BareInstall(string root)
         {
             var install = Folder(root, "install");
-            var from = Path.GetDirectoryName(typeof(Program).Assembly.Location)!;
-            foreach (var f in Directory.GetFiles(from))
-            {
-                var name = Path.GetFileName(f);
-                bool part = name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || name.Equals("truedat.exe", StringComparison.OrdinalIgnoreCase)
-                            || name.Equals("truedat.exe.config", StringComparison.OrdinalIgnoreCase);
-                if (part) File.Copy(f, Path.Combine(install, name));
-            }
-            return Path.Combine(install, "truedat.exe");
+            return RuntimeCompatibilitySelfTest.CopyHost(install, "truedat.exe");
         }
-
         static string Child(string exe, string cwd, string path, string args, out int exit)
         {
             var start = new ProcessStartInfo
@@ -211,7 +202,7 @@ namespace Truedat
             // A file with the library's name in the current folder and in a folder of PATH is not what gets loaded.
             string cwd = Folder(root, "cwd"), onPath = Folder(root, "on path");
             Plant(cwd, Sqlite); Plant(onPath, Sqlite);
-            string v = Child(typeof(Program).Assembly.Location, cwd, onPath + ";" + Environment.SystemDirectory, "--no-config --version", out int exit);
+            string v = Child(ExecutableHost.CurrentExecutablePath, cwd, onPath + ";" + Environment.SystemDirectory, "--no-config --version", out int exit);
             string row = Row(v, "SQLite");
             assert(exit == 0 && row.Contains("(Windows winsqlite3)") && !row.Contains("NOT USABLE"), $"sqlite import: --version still prints the SQLite version ({row})");
         }
@@ -301,7 +292,7 @@ namespace Truedat
                 ".truedat-write-probe-" + id + ".txt", "my-notes.txt" };
             foreach (var n in ours.Concat(theirs)) Old(stage, n);
             Program.SweepStageFolder(stage, "file(s)");
-            var left = new HashSet<string>(Directory.GetFiles(stage).Select(Path.GetFileName), StringComparer.Ordinal);
+            var left = new HashSet<string>(Directory.GetFiles(stage).Select(path => Path.GetFileName(path)), StringComparer.Ordinal);
             assert(theirs.All(left.Contains), $"stage sweep: an old file whose name only starts as truedat's do stays ({string.Join(", ", theirs.Where(t => !left.Contains(t)))} gone)");
             assert(!ours.Any(left.Contains), $"stage sweep: every name truedat writes there is removed ({string.Join(", ", ours.Where(left.Contains))} left)");
         }

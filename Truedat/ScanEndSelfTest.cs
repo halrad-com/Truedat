@@ -34,7 +34,7 @@ namespace Truedat
                         : "{\"trackCount\":1,\"tracks\":{\"a.wav\":{\"bpm\":100,\"valence\":0.5,\"arousal\":0.5,\"lastModified\":\"2026-05-01T00:00:00Z\"}}}");
                     // A file that is not audio: it fails, and a failure is something a store in use would record.
                     if (!empty) File.WriteAllText(Path.Combine(root, "music", "b.wav"), "not audio");
-                    var log = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, root, "--no-config --folder music --moods mbxmoods.json --store truedat.db --no-edges", out int exit);
+                    var log = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, root, "--no-config --folder music --moods mbxmoods.json --store truedat.db --no-edges", out int exit);
                     bool made = File.Exists(Path.Combine(root, "truedat.db"));
                     if (empty) assert(exit == 0 && !log.Contains("seeding did not complete") && log.Contains("this scan creates"), $"scan end: a new store over a catalog that lists nothing starts empty (exit {exit}) {(exit == 0 ? "" : log)}");
                     else assert(exit == 6 && !made && log.Contains("runs without a store"), $"scan end: a store that cannot be seeded leaves a scan that runs without one, as it says (exit {exit}, store made {made}) {(exit == 6 ? "" : log)}");
@@ -127,11 +127,13 @@ namespace Truedat
             assert(Program.DecidePostScanFixup(0, @"C:\lib\lib.xml", finished: false) == Program.PostScanFixup.SkipUnfinished,
                 "scan end: no fixup after a scan that was stopped, lost its music or could not save");
             var plain = Program.PostScanFixupArguments(@"C:\my lib\lib.xml", @"C:\lib\m.json", null, false, false, false, false, 1);
-            assert(plain == "--fixup \"C:\\my lib\\lib.xml\" --moods \"C:\\lib\\m.json\" --keep-backups 1", $"scan end: the fixup names the library and catalog ({plain})");
+            assert(plain.SequenceEqual(new[] { "--fixup", @"C:\my lib\lib.xml", "--moods", @"C:\lib\m.json", "--keep-backups", "1" }),
+                "scan end: the fixup names the library and catalog in separate arguments");
             var all = Program.PostScanFixupArguments("x", "m", @"C:\s\t.db", false, true, true, true, 3);
-            assert(all == "--no-config --fixup \"x\" --moods \"m\" --store \"C:\\s\\t.db\" --no-publish --file-md5 --keep-backups 3", $"scan end: the fixup uses the scan's store and settings ({all})");
+            assert(all.SequenceEqual(new[] { "--no-config", "--fixup", "x", "--moods", "m", "--store", @"C:\s\t.db", "--no-publish", "--file-md5", "--keep-backups", "3" }),
+                "scan end: the fixup uses the scan's store and settings");
             var none = Program.PostScanFixupArguments("x", "m", null, true, false, false, false, 1);
-            assert(none.Contains("--no-store") && !none.Contains("--store "), $"scan end: a scan told to use no store has a fixup that uses none ({none})");
+            assert(none.Contains("--no-store") && !none.Contains("--store"), "scan end: a scan told to use no store has a fixup that uses none");
             assert(Program.ExitAfterFixup(0, 3) == 3 && Program.ExitAfterFixup(6, 0) == 6 && Program.ExitAfterFixup(6, 3) == 6, "scan end: the scan's own failure stays the exit code");
         }
 

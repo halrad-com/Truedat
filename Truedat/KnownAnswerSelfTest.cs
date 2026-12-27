@@ -72,7 +72,7 @@ namespace Truedat
             assert(!ChromaOverSound.Apply(Saved(), new[] { 0f, 4f }, new[] { 14f }) && !ChromaOverSound.Apply(Saved(), new float[0], new float[0]),
                 "chroma over the sound: frames that do not match, or none, are a failure, never a guess");
             f = Saved();
-            assert(ChromaOverSound.Correct(f, null) != null && ChromaOverSound.Correct(f, typeof(Program).Assembly.Location) != null && f.HpcpEntropy == 1.1,
+            assert(ChromaOverSound.Correct(f, null) != null && ChromaOverSound.Correct(f, ExecutableHost.CurrentExecutablePath) != null && f.HpcpEntropy == 1.1,
                 "chroma over the sound: a frames file that is missing, or not one, gives a reason");
         }
 
@@ -80,7 +80,7 @@ namespace Truedat
         {
             OverSound(assert);
             Console.WriteLine("Known answers: loudness and spectral values against the EBU test signals and their own definitions");
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var extractor = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe");
             if (!File.Exists(extractor)) { Console.WriteLine("  NOT RUN  known answers: needs essentia_streaming_extractor_music.exe beside the test binary"); return; }
             if (!Program.AveragesSoundOnly(extractor)) { Console.WriteLine("  NOT RUN  known answers: the extractor beside the test binary is older than output-x64.10"); return; }

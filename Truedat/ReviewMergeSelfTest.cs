@@ -17,7 +17,7 @@ namespace Truedat
             string Q(string path) => "\"" + path + "\"";
             int Run(string args, out string log)
             {
-                log = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+                log = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                     "--no-config --no-store --moods " + Q(catalog) + " " + args, out int rc);
                 return rc;
             }
@@ -268,7 +268,7 @@ namespace Truedat
                 Load(replay.ToJson("test", stamp));
                 Check(Run(report, out _) == 0 && File.ReadAllText(manifest).Contains("test.flac"),
                     "once the hold ends, ordinary matching and ranking apply");
-                if (File.Exists(Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location)!, "essentia_streaming_extractor_music.exe")))
+                if (File.Exists(Path.Combine(ExecutableHost.BaseDirectory, "essentia_streaming_extractor_music.exe")))
                 {
                     // The same version is still present and cached. An explicit retry must bypass both holds.
                     var input = Path.Combine(dir, "input.txt");
@@ -298,7 +298,7 @@ namespace Truedat
                 File.Copy(catalog, Path.Combine(dir, "mbxmoods.left.json"));
                 File.Copy(catalog, Path.Combine(dir, "mbxmoods.right.json"));
                 File.WriteAllText(list, new ReviewLedger().ToJson("test", stamp).ToJsonString());
-                string Fold() => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+                string Fold() => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                     "--no-config --merge-moods --no-store --merge-source mbxmoods.left.json --merge-source mbxmoods.right.json --merge-output mbxmoods.json", out _);
                 var output = Fold();
                 Check(output.Contains("Review conflicts: 1") && Conflict(ReviewLedger.Load(list, out _)),
@@ -313,7 +313,7 @@ namespace Truedat
                 var originalList = File.ReadAllText(list);
                 File.WriteAllText(catalog, "{\"trackCount\":0,\"tracks\":{}}");
                 var originalCatalog = File.ReadAllText(catalog);
-                var diagnostic = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+                var diagnostic = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                     "--no-config --merge-moods --no-store --merge-source mbxmoods.left.json --merge-source mbxmoods.right.json --merge-output mbxmoods.json", out int code);
                 Check(code == 2 && diagnostic.Contains("inconsistent evidence") && File.ReadAllText(list) == originalList
                     && File.ReadAllText(catalog) == originalCatalog, "a reused ID with different evidence refuses the merge before either output changes");

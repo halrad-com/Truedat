@@ -17,7 +17,7 @@ namespace Truedat
             var gone = Path.Combine(music, "removed track.flac");
             var list = Path.Combine(dir, ReviewLedger.FileName);
             var report = Path.Combine(dir, QuickVerify.ReportName);
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             string Q(string p) => "\"" + p + "\"";
             int Run(string args, out string log)
             {

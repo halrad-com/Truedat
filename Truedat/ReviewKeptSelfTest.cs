@@ -60,7 +60,7 @@ namespace Truedat
             foreach (var n in new[] { "PC1", "PC2" })
                 File.WriteAllText(Path.Combine(dir, $"mbxmoods.{n}.json"), "{\"trackCount\":1,\"tracks\":{\"D:\\\\m\\\\" + n + ".wav\":" + Entry + "}}");
             var list = Path.Combine(dir, ReviewLedger.FileName);
-            string Go() => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir, "--no-config --merge-moods --no-store --merge-source mbxmoods.PC1.json --merge-source mbxmoods.PC2.json --merge-output mbxmoods.json", out _);
+            string Go() => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir, "--no-config --merge-moods --no-store --merge-source mbxmoods.PC1.json --merge-source mbxmoods.PC2.json --merge-output mbxmoods.json", out _);
             Program.SaveReviewLedger(List((@"D:\m\ignored.mp3", true)), list, out _);
             Program.SaveReviewLedger(List((@"D:\m\new.mp3", false)), Path.Combine(dir, "mbxmoods-review.PC1.json"), out _);
             var log = Go();
@@ -86,7 +86,7 @@ namespace Truedat
             File.WriteAllText(Path.Combine(dir, "mbxmoods.json"), "{\"trackCount\":61,\"tracks\":{"
                 + string.Join(",", names.Select(n => "\"D:\\\\m\\\\" + n + ".wav\":{\"bpm\":100,\"valence\":0.5,\"arousal\":0.5,\"lastModified\":\"2026-05-01T00:00:00Z\"}")) + "}}");
             File.WriteAllText(file, "{\"schemaVersion\":1,\"rules\":[{\"kind\":\"playlist\",\"action\":\"exclude\",\"playlist\":\"talk.m3u8\"}]}");
-            var log = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir, "--no-config --stats mbxmoods.json", out _);
+            var log = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir, "--no-config --stats mbxmoods.json", out _);
             assert(log.Contains("1 entries an exclusion rule covers"), $"kept: --stats counts the entries a playlist rule covers {(log.Contains("1 entries an exclusion rule covers") ? "" : log)}");
         }
 

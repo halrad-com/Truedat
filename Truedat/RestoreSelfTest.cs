@@ -57,7 +57,7 @@ namespace Truedat
         static string[] Staged(string dir) => Directory.GetFiles(dir, "*.tmp", SearchOption.AllDirectories);
 
         static string Restore(string dir, string archive, out int exit, string extra = "--no-store")
-            => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+            => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                 "--no-config " + extra + " --moods " + Q(Path.Combine(dir, "mbxmoods.json")) + " --restore " + Q(archive), out exit);
 
         /// <summary>A catalog of three tracks beside its one backup, which holds the single track it had before.</summary>
@@ -174,7 +174,7 @@ namespace Truedat
             var archive = Path.Combine(from, "truedat.db");
             using (StoreLog.Quiet())
                 ImportCommand.ExecuteEntries(archive, Tracks("z.flac"), @"D:\Music", "primary", true, "essentia", "x", "fixture", null, null);
-            var output = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir,
+            var output = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir,
                 "--no-config --store " + Q(Path.Combine(from, "live.db")) + " --restore " + Q(archive), out int exit);
             assert(exit != 0 && File.ReadAllBytes(catalog).SequenceEqual(before),
                 $"restore: with no catalog named, a store restore does not publish over the one in the current folder (exit {exit}, {(File.ReadAllBytes(catalog).SequenceEqual(before) ? "unchanged" : "CHANGED")})");

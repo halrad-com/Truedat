@@ -398,7 +398,7 @@ namespace Truedat
     {
         public static readonly PathComparer Instance = new PathComparer();
 
-        public bool Equals(string x, string y)
+        public bool Equals(string? x, string? y)
         {
             if (ReferenceEquals(x, y)) return true;
             if (x is null || y is null) return false;
@@ -1315,7 +1315,7 @@ namespace Truedat
         /// </summary>
         static void RunConfigCommand(string[] args)
         {
-            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, TruedatConfig.FileName);
+            string path = Path.Combine(ExecutableHost.BaseDirectory, TruedatConfig.FileName);
 
             // Tokens after --config, minus the flag itself.
             int configAt = FlagPositionIndex(args, "config");
@@ -1326,7 +1326,7 @@ namespace Truedat
                 if (!File.Exists(path)) { Console.WriteLine($"Nothing to reset - {path} does not exist."); return; }
                 // Name what is discarded. A reset that silently empties the file is how an
                 // operator loses a setting they tuned months ago and never notices.
-                var probe = TruedatConfig.Load(AppDomain.CurrentDomain.BaseDirectory);
+                var probe = TruedatConfig.Load(ExecutableHost.BaseDirectory);
                 Console.WriteLine($"Removing {path}");
                 foreach (var kv in probe.Values) Console.WriteLine($"  discarding  {kv.Key} = {kv.Value}");
                 try { File.Delete(path); Console.WriteLine("Done."); }
@@ -1355,7 +1355,7 @@ namespace Truedat
 
             // Bare --config: what is in force, then everything settable. Self-describing on
             // purpose - the list of keys IS the documentation.
-            var cfg = TruedatConfig.Load(AppDomain.CurrentDomain.BaseDirectory);
+            var cfg = TruedatConfig.Load(ExecutableHost.BaseDirectory);
             Console.WriteLine("=== truedat configuration ===");
             Console.WriteLine($"  file: {path}{(File.Exists(path) ? "" : "   (not present)")}");
             Console.WriteLine();
@@ -3121,8 +3121,14 @@ namespace Truedat
                 "remote stream URL (not a file)", skippedPath);
         }
 
-        static void Main(string[] args)
+        internal static void Main(string[] args)
         {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            if (args.Length > 0 && string.Equals(args[0], "--self-test-child", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = global::Truedat.Store.StoreStopCliSelfTest.RunChild(args);
+                return;
+            }
             // --pause: opt-in "hold the console open at exit" for double-click /
             // shortcut launches whose window would close before the summary can be
             // read. Wrapper-level so it fires on EVERY exit path (returns, error
@@ -3253,7 +3259,7 @@ namespace Truedat
             bool resetVerb = FlagPositionHas(args, ResetCommand.Flag);
             if (ConfigApplies(noConfig, resetVerb))
             {
-                var exeDir = AppDomain.CurrentDomain.BaseDirectory;
+                var exeDir = ExecutableHost.BaseDirectory;
                 var cfg = TruedatConfig.Load(exeDir);
                 if (cfg.Errors.Count > 0)
                 {
@@ -3873,7 +3879,7 @@ namespace Truedat
             _storeDirOpt = storeDir;
             // Working files live beside the catalog. A writing run's first use of a library moves back what an earlier build put in a
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
-            WorkFolder.Configure(AppDomain.CurrentDomain.BaseDirectory);
+            WorkFolder.Configure(ExecutableHost.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
             WorkFolder.BeginOnFirstUse = null;
             if (!IsReadingRun(statsMode, storeInfoMode || browseMode || tagMatrixPath != null, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
@@ -4111,6 +4117,13 @@ namespace Truedat
 
             if (selfTest)
             {
+                try { _ = ExecutableHost.CurrentExecutablePath; }
+                catch (InvalidOperationException ex)
+                {
+                    Console.Error.WriteLine(ex.Message);
+                    Environment.ExitCode = Failure.RefusedExit;
+                    return;
+                }
                 Environment.ExitCode = RunSelfTest();
                 return;
             }
@@ -7339,7 +7352,7 @@ namespace Truedat
                 if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return;
             }
 
-            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var baseDir = ExecutableHost.BaseDirectory;
             var essentiaExe = FindTool("essentia_streaming_extractor_music.exe"); NoteExtractorForMarker(essentiaExe);
             var catalogPath = DefaultCatalog(out _, atScanStart: true);
 
@@ -9150,18 +9163,21 @@ namespace Truedat
 
         /// <summary>The command line of the fixup a scan starts: the same library, store and settings the scan had. The config
         /// file is read by the fixup itself, unless the scan was told not to.</summary>
-        internal static string PostScanFixupArguments(string xmlPath, string moodsPath, string? store, bool noStore, bool noConfig, bool noPublish, bool fileMd5, int keepBackups)
+        internal static List<string> PostScanFixupArguments(string xmlPath, string moodsPath, string? store, bool noStore, bool noConfig, bool noPublish, bool fileMd5, int keepBackups)
         {
             var a = new List<string>();
             if (noConfig) a.Add("--no-config");
-            a.Add("--fixup " + PathHelper.QuoteArg(xmlPath));
-            a.Add("--moods " + PathHelper.QuoteArg(moodsPath));
-            if (store != null) a.Add("--store " + PathHelper.QuoteArg(store));
+            a.Add("--fixup");
+            a.Add(xmlPath);
+            a.Add("--moods");
+            a.Add(moodsPath);
+            if (store != null) { a.Add("--store"); a.Add(store); }
             else if (noStore) a.Add("--no-store");
             if (noPublish) a.Add("--no-publish");
             if (fileMd5) a.Add("--file-md5");
-            a.Add("--keep-backups " + keepBackups.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            return string.Join(" ", a);
+            a.Add("--keep-backups");
+            a.Add(keepBackups.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return a;
         }
 
         /// <summary>A scan that ended with a failure keeps its own code; the fixup's counts only after a scan that worked.</summary>
@@ -9226,23 +9242,18 @@ namespace Truedat
                 return;
             }
 
-            string exe = Process.GetCurrentProcess().MainModule?.FileName ?? "truedat.exe";
             Console.WriteLine("=== Post-scan fixup ===");
-            string fixupArguments = PostScanFixupArguments(xmlPath!, moodsPath, _storePath, _noStoreTyped, _noConfigGiven,
-                global::Truedat.Store.StoreScan.PublishOff, _fileMd5Enabled, _keepBackups);
-            Console.WriteLine($"  {Path.GetFileName(exe)} {fixupArguments}");
-            Console.WriteLine("  (separate process: fixup loads the whole catalog again, and doing that");
-            Console.WriteLine("   inside a finished scan stacks it on memory the scan still holds)");
-            Console.WriteLine();
             try
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = exe,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                psi.Arguments = fixupArguments;
+                var args = PostScanFixupArguments(xmlPath!, moodsPath, _storePath, _noStoreTyped, _noConfigGiven,
+                    global::Truedat.Store.StoreScan.PublishOff, _fileMd5Enabled, _keepBackups);
+                var psi = ExecutableHost.CreateStartInfo(args, Environment.CurrentDirectory);
+                psi.CreateNoWindow = true;
+                var display = string.Join(" ", args.Select(a => a.Contains(' ') ? PathHelper.QuoteArg(a) : a));
+                Console.WriteLine($"  {Path.GetFileName(psi.FileName)} {display}");
+                Console.WriteLine("  (separate process: fixup loads the whole catalog again, and doing that");
+                Console.WriteLine("   inside a finished scan stacks it on memory the scan still holds)");
+                Console.WriteLine();
                 ReleaseLibrary();   // the scan is over, and the fixup takes the library for itself
                 using var proc = Process.Start(psi);
                 if (proc == null) { Console.Error.WriteLine("Post-scan fixup: could not start truedat."); Environment.ExitCode = Failure.ExitFor(Failure.Kind.Crash); return; }
@@ -10691,16 +10702,18 @@ namespace Truedat
         }
 
         /// <summary>The refusal for a <c>--remap</c> whose old or new prefix holds a character no Windows path can hold (the
-        /// framework's list: a double quote, &lt;, &gt;, | and the control characters), or null. A colon and a leading \\ are
+        /// .NET Framework list: a double quote, &lt;, &gt;, | and the control characters), or null. A colon and a leading \\ are
         /// not on that list. The usual cause is a backslash before the closing quote: Windows then keeps the quote, and
         /// whatever follows it, as part of the argument, and every key would be rewritten to a path that cannot exist.</summary>
         internal static string? RemapPrefixProblem(string oldPrefix, string newPrefix)
         {
-            var invalid = Path.GetInvalidPathChars();
+            // Modern GetInvalidPathChars omits quotes and angle brackets. Preserve the old
+            // refusal before any catalog or backup is written, including a swallowed quote.
             foreach (var (which, prefix) in new[] { ("old", oldPrefix), ("new", newPrefix) })
             {
-                int at = prefix.IndexOfAny(invalid);
-                if (at < 0) continue;
+                int at = 0;
+                while (at < prefix.Length && prefix[at] is >= ' ' and not ('"' or '<' or '>' or '|')) at++;
+                if (at == prefix.Length) continue;
                 string held = prefix[at] < ' ' ? $"a control character (code {(int)prefix[at]})" : prefix[at] == '"' ? "a double quote" : $"the character {prefix[at]}";
                 return $"Error: the {which} prefix of --remap holds {held}, which no path can hold: {prefix}. "
                      + "A backslash before the closing quote makes Windows keep the quote and what follows it as part of the prefix. "
@@ -15691,7 +15704,7 @@ namespace Truedat
                 Console.WriteLine("  " + name.PadRight(10) + " " + value);
                 if (path != null) Console.WriteLine("  " + "".PadRight(10) + " " + path);
             }
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string baseDir = ExecutableHost.BaseDirectory;
             Row("Windows", RuntimeInformation.OSDescription.Replace("Microsoft Windows ", "").Trim() + (Environment.Is64BitProcess ? " x64" : " x86"));
             Row(".NET", RuntimeInformation.FrameworkDescription.Replace(".NET Framework ", ""));
             Row("CPU", $"{Environment.ProcessorCount} logical cores, {Math.Max(1, Environment.ProcessorCount - 2)} workers by default");
@@ -15710,7 +15723,7 @@ namespace Truedat
 
             var sq = global::Truedat.Store.SqliteProbe.Probe();
             Row("SQLite", sq.Ok ? $"{sq.VersionText} (Windows winsqlite3)" : "NOT USABLE: " + sq.Message);
-            Row("TagLib#", typeof(TagLib.File).Assembly.GetName().Version.ToString());
+            Row("TagLib#", typeof(TagLib.File).Assembly.GetName().Version?.ToString() ?? "version unreadable");
             Row("JSON", "System.Text.Json " + typeof(System.Text.Json.JsonDocument).Assembly.GetName().Version);
             string cfg = Path.Combine(baseDir, "truedat.config.json");
             Row("config", File.Exists(cfg) ? "present" : "none (built-in defaults)", cfg);
@@ -15760,7 +15773,7 @@ namespace Truedat
         /// there with the music. Every lookup of the extractor, ffmpeg, ffprobe and fpcalc goes through here.</summary>
         internal static string? FindTool(string exeName)
         {
-            var found = FindToolIn(exeName, AppDomain.CurrentDomain.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
+            var found = FindToolIn(exeName, ExecutableHost.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
             try
             {
                 var here = Path.Combine(Environment.CurrentDirectory, exeName);
@@ -16386,7 +16399,7 @@ namespace Truedat
         /// the shared folder only when it is on a local drive (<see cref="LooksInSharedFolder"/>).</summary>
         internal static string? DefaultCatalog(out string where, bool atScanStart = false)
         {
-            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            var baseDir = ExecutableHost.BaseDirectory;
             var shared = SharedCatalogs.Folder(out var sharedNote);
             if (shared != null && !LooksInSharedFolder(atScanStart, global::Truedat.Store.StoreLocation.IsNetworkPath(shared)))
             {
@@ -16896,7 +16909,7 @@ namespace Truedat
             // invisible-until-wrong failure --paths exists to remove. Both candidates are
             // listed even when absent, so the operator can see WHERE to put one.
             Add("config", "config",
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, TruedatConfig.FileName),
+                Path.Combine(ExecutableHost.BaseDirectory, TruedatConfig.FileName),
                 _configValues.Count > 0
                     ? "in force: " + string.Join(", ", TruedatConfig.Settings
                         .Where(s => _configValues.ContainsKey(s.Key))
@@ -20981,6 +20994,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             Console.SetOut(notRun);
             var selfTestTemp = SelfTestTemp.Begin();
             SelfTestTempSelfTest.Run(Assert);
+            RuntimeCompatibilitySelfTest.Run(Assert);
             TypedArgumentSelfTest.Run(Assert);
             QuickVerifySelfTest.Run(Assert);
             CatalogLoadSelfTest.Run(Assert);
@@ -21712,18 +21726,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     var s = Encoding.UTF8.GetString(ms.ToArray());
                     return s.Substring(1, s.Length - 2);   // strip [ ]
                 }
-                string NfBaseline(double v)
-                {
-                    using var ms = new MemoryStream();
-                    using (var w = new Utf8JsonWriter(ms))
-                    {
-                        w.WriteStartArray();
-                        w.WriteNumberValue(v);
-                        w.WriteEndArray();
-                    }
-                    var s = Encoding.UTF8.GetString(ms.ToArray());
-                    return s.Substring(1, s.Length - 2);
-                }
+
                 double NfParse(string text) =>
                     double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
                 bool NfBitIdentical(double a, double b) =>
@@ -21764,12 +21767,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 Assert(NfBitIdentical(NfParse(NfValue(nfTiny)), nfTiny),
                     "number-format: 1e-30 rejects the decimal path, parse-back bit-identical");
 
-                // Zero guard: (double)((decimal)(-0.0)) == -0.0 is TRUE under ==, so without
-                // the explicit v != 0.0 check the decimal path would launder the sign bit.
-                // Both zeros must take the plain double writer.
-                Assert(NfValue(-0.0) == NfBaseline(-0.0) && NfValue(0.0) == NfBaseline(0.0),
-                    "number-format: both zeros take the fallback writer (sign bit never laundered)");
-
+                // Pin the bytes shipped by the Framework writer, independent of the current runtime.
+                Assert(NfValue(-0.0) == "0" && NfValue(0.0) == "0",
+                    "number-format: positive and negative zero both produce a single zero digit");
                 // (d) --compact normalizes number text in an EXISTING catalog, losslessly.
                 var nfDir = Path.Combine(Path.GetTempPath(), ".truedat-selftest-numfmt-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(nfDir);
@@ -23865,7 +23865,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
                 // Cheap IO smoke test: the running exe's own drive root answers (no
                 // network path — a bogus UNC would block on the SMB timeout).
-                var liveRoot = ReachabilityRoot(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                var liveRoot = ReachabilityRoot(ExecutableHost.CurrentExecutablePath);
                 Assert(ProbeRootReachable(liveRoot, out _), $"reachability: the running exe's own root is reachable ({liveRoot})");
 
                 // Pure decision: all roots up -> proceed; any root down -> refuse, and
@@ -30210,7 +30210,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
 
             // 5. The file set.
-            var configFile = ResetCommand.ConfigToTake(verb, _noConfigGiven, AppDomain.CurrentDomain.BaseDirectory);
+            var configFile = ResetCommand.ConfigToTake(verb, _noConfigGiven, ExecutableHost.BaseDirectory);
             var files = ResetCommand.Collect(verb, moodsPath, store, ledgerPath, configFile);
 
             // 5a. The rule files this run names on its command line are resolved now, before anything is removed. One the
@@ -32104,12 +32104,8 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return ("unknown", null);
         }
 
-        /// <summary>True when v has a provably-lossless shortest decimal form. Zero is
-        /// excluded on purpose: (double)((decimal)(-0.0)) == -0.0 compares TRUE under ==,
-        /// so the decimal path would silently launder the sign bit of a negative zero —
-        /// both zeros take the plain double writer instead (same bytes as today).</summary>
-        // The store holds every field at its declared precision, so the export writes the same bytes the scan writer does.
-
+        /// <summary>True for nonzero values with a lossless short decimal form.
+        /// Catalog writers handle zero explicitly to match the store's integer zero.</summary>
         static bool TryShortestDecimal(double v, out decimal m)
         {
             if (!double.IsNaN(v) && !double.IsInfinity(v) && v != 0.0 && Math.Abs(v) < 7.9e28)
@@ -32121,24 +32117,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return false;
         }
 
-        /// <summary>Write a double in shortest text form when provably lossless.
-        /// net48's Utf8JsonWriter prints G17 ("0.10100000000000001") because the
-        /// shortest-round-trip formatter is .NET Core 3+ only. Casting the (already
-        /// dp-rounded) double to decimal yields the short form ("0.101") — but ONLY
-        /// when converting back gives the bit-identical double do we use it, so this
-        /// can never change a parsed value: full-precision, huge (>=~7.9e28), tiny
-        /// (<~1e-28 nonzero) and non-finite doubles all fall back to the double writer
-        /// (same bytes as today).</summary>
+        /// <summary>Keep the catalog's lossless decimal formatting. Framework 4.8 emitted
+        /// both signs of zero as 0. Modern Utf8JsonWriter would otherwise emit -0.</summary>
         static void WriteShortestNumber(Utf8JsonWriter jw, double v)
         {
-            if (TryShortestDecimal(v, out var m)) jw.WriteNumberValue(m);
+            if (v == 0) jw.WriteNumberValue(0);
+            else if (TryShortestDecimal(v, out var m)) jw.WriteNumberValue(m);
             else jw.WriteNumberValue(v);
         }
 
         /// <summary>Property-name overload of WriteShortestNumber.</summary>
         static void WriteShortestNumber(Utf8JsonWriter jw, string name, double v)
         {
-            if (TryShortestDecimal(v, out var m)) jw.WriteNumber(name, m);
+            if (v == 0) jw.WriteNumber(name, 0);
+            else if (TryShortestDecimal(v, out var m)) jw.WriteNumber(name, m);
             else jw.WriteNumber(name, v);
         }
 
@@ -35070,7 +35062,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 bool regionValid = region.End > region.Start && region.Start >= 0 && region.End <= fileSize;
                 using var md5 = wantMd5 ? MD5.Create() : null;
-                using var sha = regionValid ? new SHA256Cng() : null;
+                using var sha = regionValid ? SHA256.Create() : null;
                 using var packets = new OggPacketHasher();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 var buf = new byte[81920];
@@ -35633,8 +35625,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 bool shaValid = invariantEnd > invariantStart && invariantStart >= 0 && invariantEnd <= fileSize;
                 if (!wantMd5 && !shaValid) return (null, null);   // nothing wanted — skip the read
                 using var md5 = wantMd5 ? MD5.Create() : null;
-                // SHA256Cng: SHA-NI hardware accel; SHA256.Create() is managed-only on net48.
-                using var sha = new SHA256Cng();
+                using var sha = SHA256.Create();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 var buf = new byte[81920];
                 long pos = 0;
@@ -35685,7 +35676,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         {
             error = null;
             failure = null;
-            var shas = regions.Select(g => g.End > g.Start && g.Start >= 0 && g.End <= fileSize ? new SHA256Cng() : null).ToArray();
+            var shas = regions.Select(g => g.End > g.Start && g.Start >= 0 && g.End <= fileSize ? SHA256.Create() : null).ToArray();
             try
             {
                 using var md5 = wantMd5 ? MD5.Create() : null;
@@ -35722,7 +35713,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         /// <summary>
         /// Streaming SHA-256 of the audio region [invariantStart, invariantEnd).
-        /// Disk-bound; SHA-NI makes CPU cost negligible on modern hardware (SHA256Cng — the default SHA256.Create() on net48 is managed-only).
+        /// Disk-bound; SHA-NI makes CPU cost negligible on modern hardware.
         /// </summary>
         static string? ComputeAudioStreamSha256(string filePath, long invariantStart, long invariantEnd, out string? error)
             => ComputeAudioStreamSha256(filePath, invariantStart, invariantEnd, out error, out _);
@@ -35743,10 +35734,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     error = "empty audio region";
                     return null;
                 }
-                // SHA256Cng (CNG / bcrypt) uses SHA-NI on modern CPUs. SHA256.Create() on
-                // .NET Framework resolves to SHA256Managed — no hardware accel, ~5-10x
-                // slower, which makes mass tag-edit rescans CPU-bound. Same algorithm, same output.
-                using var sha = new SHA256Cng();
+                using var sha = SHA256.Create();
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
                 fs.Seek(invariantStart, SeekOrigin.Begin);
                 var buf = new byte[81920];

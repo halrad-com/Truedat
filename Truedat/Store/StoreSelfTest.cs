@@ -3238,7 +3238,7 @@ namespace Truedat.Store
                 f.SpectralDecrease = -0.00000007;                 // 7e-8 at 12 dp -> -70000 scaled
                 f.Danceability = 0;                               // zero
                 f.DynamicRange = null;                            // null stays null
-                f.SpectralRms = 0.022454000000000002;     // the 1-ulp case: net48 renders this double as 17 digits; it IS the double nearest 0.022454
+                f.SpectralRms = 0.022454000000000002;     // one representable step above the rounded six-place value
                 var hist = new double[250]; hist[10] = 0.1234; hist[120] = 0.5; hist[249] = 0.0001; f.BpmHistogram = hist;
                 f.Mfcc = new double[13]; for (int i = 0; i < 13; i++) f.Mfcc[i] = -800.1234 + i;
                 ScanSink.Record(@"D:\Music\Tool\a.flac", entries[@"D:\Music\Tool\a.flac"]);
@@ -3266,15 +3266,14 @@ namespace Truedat.Store
                     assert(V("spectralSpread") is double ss && ss == 22500000.1234 && V("melKurtosis") is double mk && mk == 1200000000.5678 && V("spectralDecrease") is double sd && sd == -0.00000007
                         && V("danceability") is double dz && dz == 0 && V("dynamicRange") == null,
                         $"read-back is EXACT, no six-figure rounding: spread {V("spectralSpread")}, melKurtosis {V("melKurtosis")}, decrease {V("spectralDecrease"):R}, zero {V("danceability")}, null {(V("dynamicRange") == null ? "null" : V("dynamicRange"))}");
-                    // THE 1-ULP CASE, measured on .NET Framework 4.8 x64: the literal 0.022454000000000002 IS the double nearest
-                    // 0.022454 (its "R" text is "0.022454"); Math.Round(it, 6) returns the double ONE ULP BELOW ("0.022453999999999998"), and so
-                    // does 22454.0 / 1e6. The parser's output for this family is therefore the lower neighbour, the scan writes that double, and
-                    // the store must reproduce IT — not the shortest-text decimal — for the catalog bytes to round-trip. FromScaled is defined
-                    // as Math.Round((double)s / scale, dp), i.e. whatever Math.Round produces, so the three agree by construction.
-                    string R(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-                    double parserForm = Math.Round(0.022454000000000002, 6);
-                    assert(V("spectralRms") is double se && se == parserForm && se == Math.Round(0.022454, 6) && R(se) == "0.022453999999999998" && R(0.022454000000000002) == "0.022454",
-                        $"the 1-ulp case: the store reproduces the parser's double (Math.Round at 6 dp), one ulp below the shortest-text decimal: read back {R((double)V("spectralRms")!)}, parser form {R(parserForm)}, literal {R(0.022454000000000002)}, 22454/1e6 {R(22454.0 / 1e6)}");
+                    // The two runtimes print different round-trip strings for these same bits.
+                    // Pin the exact adjacent doubles measured on Framework 4.8, including the parser and store paths.
+                    const double source = 0.022454000000000002;
+                    double parserForm = Math.Round(source, 6);
+                    assert(V("spectralRms") is double se && se == parserForm && se == Math.Round(0.022454, 6)
+                        && BitConverter.DoubleToInt64Bits(source) == 0x3F96FE2E6EA85448L
+                        && BitConverter.DoubleToInt64Bits(se) == 0x3F96FE2E6EA85447L && se == 22454.0 / 1e6,
+                        $"the 1-ulp case: six-place rounding and store read-back preserve the lower neighbor (read {V("spectralRms"):G17}, expected {parserForm:G17})");
                     var hb = V("bpmHistogram") as double[]; var mb = V("mfcc") as double[];
                     bool histOk = hb != null && hb.Length == 250; if (histOk) for (int i = 0; i < 250; i++) if (hb![i] != hist[i]) { histOk = false; break; }
                     bool mfccOk = mb != null && mb.Length == 13; if (mfccOk) for (int i = 0; i < 13; i++) if (mb![i] != f.Mfcc[i]) { mfccOk = false; break; }

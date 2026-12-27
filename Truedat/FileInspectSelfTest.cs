@@ -445,7 +445,7 @@ namespace Truedat
         /// the report itself says why.</summary>
         static void JsonCli(Action<bool, string> assert, string dir)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var clip = Path.Combine(dir, "clip.flac");
             var src = Path.Combine(Path.GetDirectoryName(exe) ?? ".", "..", "..", "..", "..", "tests", "edges", "fixtures", "clip-44k-stereo-short.flac");
             if (!File.Exists(src)) { Console.WriteLine("  NOT RUN  inspect json through the command line: the repo's test clip is not beside the build"); return; }

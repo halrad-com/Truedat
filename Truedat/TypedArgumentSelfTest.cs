@@ -11,7 +11,7 @@ namespace Truedat
     /// read as a verb; a level that does not exist is refused; the config file and a catalog in --synth-output are not cut or replaced.</summary>
     internal static class TypedArgumentSelfTest
     {
-        static readonly string Exe = typeof(Program).Assembly.Location;
+        static readonly string Exe = ExecutableHost.CurrentExecutablePath;
         static readonly int Refused = Failure.ExitFor(Failure.Kind.Refused);
 
         internal static void Run(Action<bool, string> assert)
@@ -358,11 +358,8 @@ namespace Truedat
 
             // Through the real command line, in a copy of the program so the setting is this test's own.
             var tool = Path.Combine(dir, "tool"); Directory.CreateDirectory(tool);
-            var from = Path.GetDirectoryName(Exe) ?? ".";
-            foreach (var f in Directory.GetFiles(from).Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(f).StartsWith("truedat.exe", StringComparison.OrdinalIgnoreCase)))
-                File.Copy(f, Path.Combine(tool, Path.GetFileName(f)));
+            var copy = RuntimeCompatibilitySelfTest.CopyHost(tool);
             int filesWas = Directory.GetFiles(tool).Length;
-            var copy = Path.Combine(tool, Path.GetFileName(Exe));
             ListRecordSelfTest.RunChild(copy, tool, "--config keep-backups 3", out int one);
             var log = ListRecordSelfTest.RunChild(copy, tool, "--config long-track-mins 45", out int two);
             var typed = TruedatConfig.Load(tool);

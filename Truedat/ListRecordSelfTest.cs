@@ -275,7 +275,7 @@ namespace Truedat
         /// <summary>Through the command line: real list files, a real catalog, and a path that is not ASCII.</summary>
         static void TestCli(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")))
             {

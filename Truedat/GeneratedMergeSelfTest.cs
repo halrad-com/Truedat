@@ -171,7 +171,7 @@ namespace Truedat
 
         static void WithStore(Action<bool, string> assert, string dir, int seed0, int cases)
         {
-            string exe = typeof(Program).Assembly.Location;
+            string exe = ExecutableHost.CurrentExecutablePath;
             var faults = new List<string>(); int values = 0, merges = 0;
             for (int c = 0; c < cases; c++)
             {
@@ -261,7 +261,7 @@ namespace Truedat
         /// nothing in the library it is merged into.</summary>
         static void FromAMergedStore(Action<bool, string> assert, string dir)
         {
-            string exe = typeof(Program).Assembly.Location, caseDir = Path.Combine(dir, "chain"), partDir = Path.Combine(caseDir, "part");
+            string exe = ExecutableHost.CurrentExecutablePath, caseDir = Path.Combine(dir, "chain"), partDir = Path.Combine(caseDir, "part");
             Directory.CreateDirectory(partDir);
             (Cell, string)[] All(Cell cell) => Fields.Select(f => (cell, cell == Cell.Value ? f.Values[0] : "")).ToArray();
             (Cell, string)[] TitleOnly()
@@ -329,7 +329,7 @@ namespace Truedat
         }
 
         static string MergeInto(string dir, string store, IEnumerable<string> sources, out int exit)
-            => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, dir, "--no-config --store " + Q(store) + " --merge-moods"
+            => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, dir, "--no-config --store " + Q(store) + " --merge-moods"
                 + string.Concat(sources.Select(s => " --merge-source " + Q(s))) + " --merge-output " + Q(Path.Combine(dir, "mbxmoods.json")), out exit);
 
         /// <summary>How many entries the merge that last ran in the folder wrote into its store.</summary>
@@ -587,7 +587,7 @@ namespace Truedat
                     Write(both, caseDir, "both");
                     Write(title, caseDir, "title");
                     string catalog = Path.Combine(outDir, "mbxmoods.json");
-                    string output = ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location, caseDir, "--no-config --no-store --merge-moods --merge-source " + Q(both.File)
+                    string output = ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath, caseDir, "--no-config --no-store --merge-moods --merge-source " + Q(both.File)
                         + " --merge-source " + Q(title.File) + " --merge-output " + Q(catalog), out int exit);
                     string have = $"exit {exit}: {Last(output)}";
                     if (exit == 0)
@@ -655,7 +655,7 @@ namespace Truedat
 
         static void WithoutStore(Action<bool, string> assert, string dir, int seed0, int cases)
         {
-            string exe = typeof(Program).Assembly.Location;
+            string exe = ExecutableHost.CurrentExecutablePath;
             var faults = new List<string>(); int entries = 0;
             for (int c = 0; c < cases; c++)
             {

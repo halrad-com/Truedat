@@ -73,7 +73,7 @@ namespace Truedat
         {
             var start = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = typeof(Program).Assembly.Location, WorkingDirectory = cwd, Arguments = "--no-config " + args, UseShellExecute = false, CreateNoWindow = true,
+                FileName = ExecutableHost.CurrentExecutablePath, WorkingDirectory = cwd, Arguments = "--no-config " + args, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             };
             using var child = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("could not start the child");

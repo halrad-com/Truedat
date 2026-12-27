@@ -40,7 +40,7 @@ namespace Truedat
             string At(string name) => Path.Combine(dir, name);
             string catalog = At("mbxmoods.json"), report = At("mbxmoods-verify-quick.csv");
             string Q(string path) => "\"" + path + "\"";
-            string Child(string flags, out int exit) => ListRecordSelfTest.RunChild(typeof(Program).Assembly.Location,
+            string Child(string flags, out int exit) => ListRecordSelfTest.RunChild(ExecutableHost.CurrentExecutablePath,
                 dir, "--no-config --no-store --moods " + Q(catalog) + " " + flags, out exit);
             const string quick = "--verify --quick";
             foreach (var invalid in new[] { "--quick", quick + " --backfill", quick + " --duplicates", quick + " --chunk 1/2" })
@@ -115,7 +115,7 @@ namespace Truedat
                 assert(code == 3 && File.ReadAllLines(report).Last().StartsWith("UNAVAILABLE,"),
                     "quick: unreachable root exits source-unreachable");
                 string away = "--no-config --no-store --moods " + Q(offline + @"lib\mbxmoods.json") + " ";
-                string exe = typeof(Program).Assembly.Location;
+                string exe = ExecutableHost.CurrentExecutablePath;
                 ListRecordSelfTest.RunChild(exe, dir, away + quick, out int quickAway);
                 ListRecordSelfTest.RunChild(exe, dir, away + "--verify", out int fullAway);
                 assert(quickAway == 3 && fullAway == 3,
@@ -256,7 +256,7 @@ namespace Truedat
         /// the scan records the size it has now.</summary>
         static void TestScanRefreshesSize(Action<bool, string> assert)
         {
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "essentia_streaming_extractor_music.exe")))
             { Console.WriteLine("  NOT RUN  quick: a size change through a scan: needs essentia_streaming_extractor_music.exe beside the test binary"); return; }
             var root = Path.Combine(SelfTestTemp.Root, "quick-scan-" + Guid.NewGuid().ToString("N"));

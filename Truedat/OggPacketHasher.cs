@@ -15,7 +15,7 @@ namespace Truedat
     {
         enum State { Header, Lacing, Payload, Raw }
 
-        readonly SHA256Cng _sha = new SHA256Cng();   // SHA-NI where the processor has it; SHA256.Create() is managed code on this framework
+        readonly SHA256 _sha = SHA256.Create();
         readonly byte[] _head = new byte[27], _lacing = new byte[255], _magic = new byte[8];
         State _state = State.Header;
         int _headFill, _lacingFill, _segments, _magicFill;

@@ -23,7 +23,7 @@ namespace Truedat
         internal static void Run(Action<bool, string> assert)
         {
             Console.WriteLine("Scan summary: the advice for entries without the newest fields");
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             var exeDir = Path.GetDirectoryName(exe) ?? ".";
             if (!File.Exists(Path.Combine(exeDir, "essentia_streaming_extractor_music.exe")))
             {

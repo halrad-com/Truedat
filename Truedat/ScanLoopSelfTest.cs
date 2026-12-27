@@ -43,7 +43,7 @@ namespace Truedat
 
         static string Q(string s) => "\"" + s + "\"";
 
-        static bool HasExtractor => File.Exists(Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location) ?? ".", "essentia_streaming_extractor_music.exe"));
+        static bool HasExtractor => File.Exists(Path.Combine(ExecutableHost.BaseDirectory, "essentia_streaming_extractor_music.exe"));
 
         static void Tone(string path, double hz, int seconds)
         {
@@ -200,7 +200,7 @@ namespace Truedat
                 var files = new string[4]; var seconds = new[] { 90, 80, 70, 60 };
                 for (int i = 0; i < files.Length; i++) { files[i] = Path.Combine(music, "t" + i + ".wav"); Tone(files[i], 220 + 110 * i, seconds[i]); }
                 var xml = LibraryXml(lib, files, seconds);
-                var exe = typeof(Program).Assembly.Location;
+                var exe = ExecutableHost.CurrentExecutablePath;
                 string common = "--no-config " + Q(xml) + " --no-store --stage-dir " + Q(stage) + " -p 1 --fixup-after-scan";
 
                 var progress = Path.Combine(root, "progress.json");
@@ -251,7 +251,7 @@ namespace Truedat
                 var seconds = new[] { 700, 2, 6 };   // the lengths the library gives: past the ceiling, under the minimum, analyzed
                 Tone(files[0], 220, 6); Tone(files[1], 330, 6); Tone(files[2], 440, 6);
                 var xml = LibraryXml(lib, files, seconds);
-                var exe = typeof(Program).Assembly.Location;
+                var exe = ExecutableHost.CurrentExecutablePath;
                 var log = ListRecordSelfTest.RunChild(exe, lib, "--no-config " + Q(xml) + " --no-store --stage-dir " + Q(stage) + " -p 1 --audit --max-duration 600", out int exit);
                 File.WriteAllText(Path.Combine(root, "scan.log"), log);
 
@@ -330,7 +330,7 @@ namespace Truedat
                     tagged.Save();
                 }
                 var catalog = Path.Combine(root, "mbxmoods.json");
-                var exe = typeof(Program).Assembly.Location;
+                var exe = ExecutableHost.CurrentExecutablePath;
                 string folderScan = "--no-config --folder " + Q(music) + " --moods " + Q(catalog) + " --no-store --stage-dir " + Q(stage) + " -p 1";
 
                 var first = ListRecordSelfTest.RunChild(exe, root, folderScan, out int exit);
@@ -581,7 +581,7 @@ namespace Truedat
                     File.WriteAllLines(list, files);
                     input = " --file-list " + Q(list) + " --store " + Q(store);
                 }
-                var exe = typeof(Program).Assembly.Location;
+                var exe = ExecutableHost.CurrentExecutablePath;
                 var args = "--no-config" + input + " --moods " + Q(moods) + " --stage-dir " + Q(Path.Combine(root, "stage")) + " -p 1";
                 var command = new StringBuilder(Q(exe) + " " + args + " --progress " + Q(progress));
 

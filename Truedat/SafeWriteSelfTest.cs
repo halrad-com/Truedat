@@ -91,7 +91,7 @@ namespace Truedat
 
         static void Convert(Action<bool, string> assert, string dir)
         {
-            var ffmpeg = Path.Combine(Path.GetDirectoryName(typeof(Program).Assembly.Location) ?? ".", "ffmpeg.exe");
+            var ffmpeg = Path.Combine(ExecutableHost.BaseDirectory, "ffmpeg.exe");
             if (!File.Exists(ffmpeg)) { Console.WriteLine("  NOT RUN  safe: conversion needs ffmpeg.exe beside the test binary"); return; }
             string bad = Path.Combine(dir, "bad.wav"), good = Path.Combine(dir, "good.wav"), there = Path.Combine(dir, "there.flac"), made = Path.Combine(dir, "made.flac");
             File.WriteAllText(bad, "not audio"); File.WriteAllText(there, "kept");
@@ -134,7 +134,7 @@ namespace Truedat
         static void Reports(Action<bool, string> assert, string dir)
         {
             Directory.CreateDirectory(dir);
-            var exe = typeof(Program).Assembly.Location;
+            var exe = ExecutableHost.CurrentExecutablePath;
             File.WriteAllText(Path.Combine(dir, "mbxmoods.json"), "{\"trackCount\":1,\"tracks\":{\"D:\\\\m\\\\a.wav\":{\"bpm\":100,\"valence\":0.5,\"arousal\":0.5,\"lastModified\":\"2026-05-01T00:00:00Z\"}}}");
             foreach (var (verb, file) in new[] { ("--list-speech", "mbxmoods-speech.csv"), ("--list-missing-smfm", "mbxmoods-smfm-missing.csv"), ("--list-smfm", "mbxmoods-smfm.csv"), ("--list-formats", "mbxmoods-formats.csv") })
             {

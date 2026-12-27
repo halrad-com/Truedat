@@ -50,8 +50,8 @@ namespace Truedat
 
         static void Files(Action<bool, string> assert, string dir)
         {
-            var tools = AppDomain.CurrentDomain.BaseDirectory;
-            string ffmpeg = Path.Combine(tools, "ffmpeg.exe"), exe = typeof(Program).Assembly.Location;
+            var tools = ExecutableHost.BaseDirectory;
+            string ffmpeg = Path.Combine(tools, "ffmpeg.exe"), exe = ExecutableHost.CurrentExecutablePath;
             if (!File.Exists(ffmpeg) || !File.Exists(Path.Combine(tools, "essentia_streaming_extractor_music.exe"))) return;
             var music = Path.Combine(dir, "music"); Directory.CreateDirectory(music);
             var track = Path.Combine(music, "tone.flac"); var catalog = Path.Combine(dir, "mbxmoods.json");
