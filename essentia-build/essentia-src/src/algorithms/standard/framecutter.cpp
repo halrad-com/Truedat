@@ -361,7 +361,7 @@ AlgorithmStatus FrameCutter::process() {
 
   _startIndex += _hopSize;
 
-  if (isSilent(frame)) {
+  if (_silentFrames != KEEP && isSilent(frame)) {
     switch (_silentFrames) {
     case DROP:
       E_INFO("FrameCutter: dropping silent frame");
