@@ -169,8 +169,7 @@ namespace Truedat
             using (decompressed)
             using (var reader = new StreamReader(decompressed, Encoding.UTF8))
             {
-                string line;
-                while ((line = reader.ReadLine()) != null)
+                while (reader.ReadLine() is string line)
                 {
                     if (string.IsNullOrWhiteSpace(line)) continue;
                     try
