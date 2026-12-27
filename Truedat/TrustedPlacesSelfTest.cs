@@ -93,6 +93,17 @@ namespace Truedat
             Plant(first, "tool.exe");
             assert(Find("tool.exe", first) == beside, $"tool lookup: beside the exe wins over PATH ({Find("tool.exe", first)})");
             assert(Find("nowhere.exe", first + ";" + second) == "(none)", "tool lookup: a tool that is in none of them is not found");
+
+            // fpcalc: also from the MusicBee folder truedat is installed under.
+            string player = Folder(root, "player"), tools = Folder(player, "Library\\truedat"), fpcalc = Fpcalc.ExeName;
+            string onPath = Plant(first, fpcalc);
+            string? Fp() => Program.FindToolIn(fpcalc, tools, first, cwd, Program.MusicBeeFolderAbove(tools));
+            string inPlayer = Plant(player, fpcalc);
+            assert(Program.MusicBeeFolderAbove(tools) != player && Fp() == onPath, $"fpcalc lookup: a folder above truedat without MusicBee in it is not searched ({Fp()})");
+            Plant(player, "MusicBee.exe");
+            assert(Program.MusicBeeFolderAbove(tools) == player && Fp() == inPlayer, $"fpcalc lookup: the MusicBee folder truedat is under is searched before PATH ({Fp()})");
+            string besideTools = Plant(tools, fpcalc);
+            assert(Fp() == besideTools, $"fpcalc lookup: the one beside truedat wins over the MusicBee folder ({Fp()})");
         }
 
         // ---- the same through the command line ----

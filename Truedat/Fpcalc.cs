@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace Truedat
 {
-    /// <summary>The Chromaprint fingerprint of a file, from <c>fpcalc.exe</c> when it is found beside truedat or on PATH. Optional: with no
+    /// <summary>The Chromaprint fingerprint of a file, from <c>fpcalc.exe</c> when it is found (<see cref="Path"/>). Optional: with no
     /// fpcalc nothing is computed and nothing is said. The call is the one MusicBrainz Picard makes
     /// (<c>fpcalc -json -length 120</c>), so the fingerprint is the one an AcoustID lookup would send. truedat sends nothing.</summary>
     internal static class Fpcalc
@@ -56,9 +56,9 @@ namespace Truedat
 
         internal static string ProducerVersionOf(string toolVersion) => toolVersion + ";len" + LengthSec.ToString(CultureInfo.InvariantCulture);
 
-        static readonly Lazy<string?> _path = new Lazy<string?>(() => Program.FindTool(ExeName));
+        static readonly Lazy<string?> _path = new Lazy<string?>(Program.FindFpcalc);
 
-        /// <summary>Where fpcalc is, or null: beside truedat, then the folders of PATH (<see cref="Program.FindTool"/>). Looked up once.</summary>
+        /// <summary>Where fpcalc is, or null: beside truedat, then the MusicBee folder truedat is under, then the folders of PATH (<see cref="Program.FindFpcalc"/>). Looked up once.</summary>
         internal static string? Path => _path.Value;
 
         static readonly Lazy<string> _producerVersion = new Lazy<string>(() =>

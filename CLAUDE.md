@@ -27,7 +27,8 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
     bitUsage and HF authenticity checks, `--transcode`. `ComputeCompanions` shares a native-rate decode when both
     checks use the same window. The conversion to 44.1 kHz for Essentia is separate.
   - `ffprobe.exe`: optional. Source rate and depth for `--transcode`.
-  - `fpcalc.exe`: optional, used only with a store: when `--chromaprint` is on, or when `--verify --backfill
+  - `fpcalc.exe`: optional. The one tool also taken from the MusicBee folder truedat is installed under, after the one
+    beside the exe and before PATH (`Program.FindFpcalc`). Used only with a store: when `--chromaprint` is on, or when `--verify --backfill
     --backfill-level fingerprint` asks for it by name. `--no-chromaprint` stops both. Its fingerprint goes in the store's
     `value` table (producer `fpcalc`, the data in `vec`, the length in `num`; a reader takes `txt` when present). Never a
     catalog field. `Truedat/Fpcalc.cs`, `Store/ChromaprintStore.cs`.

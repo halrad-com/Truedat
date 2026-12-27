@@ -860,7 +860,7 @@ namespace Truedat
             Console.WriteLine("                        identity  fast tier only (TagLib + cheap file IO)");
             Console.WriteLine("                        features  ffmpeg tier only (bitUsage / hfEnergyRatio / hfSpectralStructure)");
             Console.WriteLine("                        fingerprint  the Chromaprint fingerprint only, for files the store has none for");
-            Console.WriteLine("                                  (needs a store and fpcalc.exe beside truedat; kept in the store, not the catalog)");
+            Console.WriteLine("                                  (needs a store and fpcalc.exe; kept in the store, not the catalog)");
             Console.WriteLine("  --accept-flac-tag-drift  With --verify --backfill: re-key FLAC entries whose stored sha");
             Console.WriteLine("                      predates the frame-anchored hash AND whose tags were rewritten after");
             Console.WriteLine("                      scan (audio props must still match) instead of REANALYZE_NEEDED.");
@@ -12188,7 +12188,7 @@ namespace Truedat
                 if (level == BackfillLevel.Fingerprint)
                     Console.WriteLine(_storePath == null
                         ? "No fingerprints will be computed: they are kept in the store, and this run has none (add --store)."
-                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found beside truedat or on PATH.");
+                        : $"No fingerprints will be computed: {Fpcalc.ExeName} was not found beside truedat, in the MusicBee folder or on PATH.");
                 return;
             }
             try { _chromaprintLacking = global::Truedat.Store.ChromaprintStore.Lacking(_storePath); }
@@ -15786,9 +15786,29 @@ namespace Truedat
         /// <summary>Where a program truedat starts is: beside truedat.exe, then in the folders of PATH. Nowhere else: not the
         /// current folder, the catalog's, the library's or the audio file's, because a file with a tool's name can arrive
         /// there with the music. Every lookup of the extractor, ffmpeg, ffprobe and fpcalc goes through here.</summary>
-        internal static string? FindTool(string exeName)
+        internal static string? FindTool(string exeName) => FindTool(exeName, null);
+
+        /// <summary>The same for fpcalc, which is also taken from the MusicBee folder truedat is installed under: after the
+        /// one beside truedat.exe and before PATH.</summary>
+        internal static string? FindFpcalc() => FindTool(Fpcalc.ExeName, MusicBeeFolderAbove(ExecutableHost.BaseDirectory));
+
+        /// <summary>The nearest folder above <paramref name="exeDir"/> that MusicBee is installed in, or null.</summary>
+        internal static string? MusicBeeFolderAbove(string? exeDir)
         {
-            var found = FindToolIn(exeName, ExecutableHost.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory);
+            try
+            {
+                if (string.IsNullOrEmpty(exeDir)) return null;
+                for (var folder = Directory.GetParent(Path.GetFullPath(exeDir!).TrimEnd('\\', '/')); folder != null; folder = folder.Parent)
+                    if (File.Exists(Path.Combine(folder.FullName, "MusicBee.exe")) || File.Exists(Path.Combine(folder.FullName, "Plugins", "mb_MBXHub.dll")))
+                        return folder.FullName;
+            }
+            catch { }
+            return null;
+        }
+
+        static string? FindTool(string exeName, string? musicBeeDir)
+        {
+            var found = FindToolIn(exeName, ExecutableHost.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory, musicBeeDir);
             try
             {
                 var here = Path.Combine(Environment.CurrentDirectory, exeName);
@@ -15803,11 +15823,12 @@ namespace Truedat
         /// started to search it. An entry of PATH is passed over when it is empty, when it is not a full path (<c>.</c>,
         /// <c>tools</c>, <c>\tools</c>, <c>D:tools</c>: each is read against the current folder or drive), and when it is
         /// the current folder itself.</summary>
-        internal static string? FindToolIn(string exeName, string? exeDir, string? pathVariable, string? currentDir)
+        internal static string? FindToolIn(string exeName, string? exeDir, string? pathVariable, string? currentDir, string? musicBeeDir = null)
         {
-            if (!string.IsNullOrEmpty(exeDir))
+            foreach (var dir in new[] { exeDir, musicBeeDir })
             {
-                try { var beside = Path.Combine(exeDir!, exeName); if (File.Exists(beside)) return beside; } catch { }
+                if (string.IsNullOrEmpty(dir)) continue;
+                try { var there = Path.Combine(dir!, exeName); if (File.Exists(there)) return there; } catch { }
             }
             string? current = null;
             try { if (!string.IsNullOrEmpty(currentDir)) current = Path.GetFullPath(currentDir!).TrimEnd('\\', '/'); } catch { }
