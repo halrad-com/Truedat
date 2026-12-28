@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "installs": {
+    "main": {"musicBee": "Bee", "storage": "Saved", "truedat": "Scanner", "tools": "Helpers", "data": "Data", "fpcalc": "Fingerprinter", "libraries": ["Studio", "Archive"]},
+    "alternate": {"musicBee": "Bee", "storage": "Second", "truedat": "Scanner2", "tools": "Helpers2", "data": "Data2", "libraries": []},
+    "roaming": {"musicBee": "Installed", "storage": "Roaming/MusicBee", "truedat": "Roaming/MusicBee/truedat", "tools": "Roaming/MusicBee/tools", "data": "Roaming/MusicBee/waxmatter", "libraries": []},
+    "standalone": {"storage": "Standalone", "truedat": "Standalone/truedat", "tools": "Standalone/tools", "data": "Standalone/waxmatter", "libraries": []}
+  },
+  "cases": [
+    {"id": "E1", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "installs": ["main"], "expect": {"source": "locations.json", "storage": "Saved", "musicBee": "Bee", "truedat": "Scanner", "tools": "Helpers", "data": "Data", "libraries": ["Studio", "Archive"]}},
+    {"id": "E2", "program": "App", "storage": "Saved", "installs": ["main"], "expect": {"source": "arguments", "storage": "Saved", "musicBee": "Bee", "data": "Data"}},
+    {"id": "E3", "program": "Scanner", "installs": ["main"], "expect": {"source": "locations.json", "storage": "Saved", "musicBee": "Bee"}},
+    {"id": "E3-tools", "program": "Helpers", "installs": ["main"], "expect": {"source": "locations.json", "storage": "Saved", "truedat": "Scanner"}},
+    {"id": "E4", "program": "App", "musicBee": "Bee", "installs": ["main", "alternate"], "warn": ["Saved", "Second"], "expect": {"source": "layout", "storage": "Roaming/MusicBee", "ambiguous": true}},
+    {"id": "E4-storage", "program": "App", "musicBee": "Bee", "storage": "Second", "installs": ["main", "alternate"], "expect": {"source": "arguments", "storage": "Second", "data": "Data2"}},
+    {"id": "E5", "program": "Other", "installs": ["main"], "expect": {"source": "legacy", "storage": null, "musicBee": null, "data": null}},
+    {"id": "M1", "program": "Scanner", "musicBee": "Portable", "folders": ["Portable/AppData"], "installs": ["main"], "expect": {"source": "layout", "storage": "Portable/AppData", "musicBee": "Portable"}},
+    {"id": "M2", "program": "Scanner", "installs": ["main"], "expect": {"source": "locations.json", "storage": "Saved", "musicBee": "Bee"}},
+    {"id": "M3", "program": "App", "storage": "Bee/Custom", "files": ["Bee/MusicBee.exe"], "expect": {"source": "arguments", "storage": "Bee/Custom", "musicBee": "Bee"}},
+    {"id": "M4", "program": "Standalone/truedat", "installs": ["standalone"], "expect": {"source": "locations.json", "storage": "Standalone", "musicBee": null}},
+    {"id": "1", "program": "Bee/Plugins", "musicBee": "Bee", "storage": "Chosen", "files": ["Bee/MusicBee.exe"], "installs": ["main"], "warn": ["Chosen"], "expect": {"source": "arguments", "storage": "Chosen", "tools": "Chosen/tools", "data": "Chosen/waxmatter"}},
+    {"id": "2", "program": "App", "musicBee": "Bee", "installs": ["main"], "expect": {"source": "locations.json", "storage": "Saved", "tools": "Helpers"}},
+    {"id": "3", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "folders": ["Bee/AppData"], "installs": ["main"], "missing": "Saved", "warn": ["Saved"], "expect": {"source": "layout", "storage": "Bee/AppData", "tools": "Bee/AppData/tools"}},
+    {"id": "3-host", "program": "Scanner", "installs": ["main"], "missing": "Bee", "warn": ["Bee"], "expect": {"source": "legacy", "storage": null}},
+    {"id": "3a", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "installs": ["main"], "missing": "Helpers", "expect": {"source": "locations.json", "storage": "Saved", "tools": "Helpers", "fpcalc": "Fingerprinter"}},
+    {"id": "3a-data", "program": "Scanner", "installs": ["main"], "missing": "Data", "expect": {"source": "locations.json", "storage": "Saved", "data": "Data"}},
+    {"id": "3a-program", "program": "Helpers", "installs": ["main"], "missing": "Scanner", "expect": {"source": "locations.json", "storage": "Saved", "truedat": "Scanner"}},
+    {"id": "4", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "folders": ["Bee/AppData"], "expect": {"source": "layout", "storage": "Bee/AppData", "data": "Bee/AppData/waxmatter"}},
+    {"id": "5", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "folders": ["Bee/AppData"], "malformed": true, "warn": ["locations.json"], "expect": {"source": "layout", "storage": "Bee/AppData"}},
+    {"id": "6", "program": "Custom/truedat", "files": ["Custom/MusicBee3Settings.ini"], "expect": {"source": "layout", "storage": "Custom", "musicBee": null}},
+    {"id": "6-tools", "program": "Custom/tools", "files": ["Custom/MusicBee3Settings.ini"], "expect": {"source": "layout", "storage": "Custom"}},
+    {"id": "6a", "program": "Bee/AppData/truedat", "files": ["Bee/MusicBee.exe"], "expect": {"source": "layout", "storage": "Bee/AppData", "musicBee": "Bee"}},
+    {"id": "7", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "folders": ["Bee/AppData"], "expect": {"source": "layout", "storage": "Bee/AppData", "musicBee": "Bee"}},
+    {"id": "8", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "folders": ["Bee/AppData", "Roaming/MusicBee"], "expect": {"source": "layout", "storage": "Bee/AppData"}},
+    {"id": "9", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe"], "folders": ["Roaming/MusicBee"], "expect": {"source": "layout", "storage": "Roaming/MusicBee", "musicBee": "Bee"}},
+    {"id": "9a", "program": "Roaming/MusicBee/Plugins", "installs": ["roaming"], "expect": {"source": "locations.json", "storage": "Roaming/MusicBee", "musicBee": "Installed"}},
+    {"id": "10", "program": "Portable/truedat", "expect": {"source": "legacy", "storage": null, "musicBee": null, "tools": null}},
+    {"id": "10a", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe", "Installed/MusicBee.exe"], "folders": ["Bee/AppData"], "installs": ["main", "roaming"], "expect": {"source": "locations.json", "storage": "Saved", "musicBee": "Bee"}},
+    {"id": "10b", "program": "Bee/Plugins", "files": ["Bee/MusicBee.exe", "Installed/MusicBee.exe"], "folders": ["Bee/AppData", "Roaming/MusicBee"], "expect": {"source": "layout", "storage": "Bee/AppData", "musicBee": "Bee"}},
+    {"id": "downloads", "program": "Scanner", "installs": ["main"], "downloads": "New", "catalogFolder": "Old", "expect": {"source": "locations.json", "storage": "Saved", "downloads": "New"}},
+    {"id": "catalogs", "program": "App", "catalogFolder": "Old", "expect": {"source": "legacy", "storage": null, "downloads": "Old"}}
+  ],
+  "normalize": [
+    ["\\\\?\\R:\\PORTAB~1\\appdata/", "R:\\PORTAB~1\\appdata"],
+    ["\\\\?\\UNC\\machine\\share\\a/b/", "\\\\machine\\share\\a\\b"],
+    ["R:/", "R:\\"],
+    ["\\\\machine\\share", "\\\\machine\\share\\"]
+  ]
+}

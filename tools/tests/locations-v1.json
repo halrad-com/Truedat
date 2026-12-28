@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "locations": {
+    "old": "MusicBee/Library",
+    "new": "MusicBee/AppData/waxmatter/Studio/truedat",
+    "proposed": "MusicBee/AppData/waxmatter/Library-2/truedat",
+    "unused": "MusicBee/AppData/waxmatter/Library/truedat",
+    "local": "Local/truedat/{id}",
+    "custom": "Other"
+  },
+  "cases": [
+    {"id":"11","description":"One ready binding","layout":"ready","state":"ready","catalog":"new","store":"new"},
+    {"id":"12","description":"Interrupted move","layout":"copying","state":"copying","catalog":"old","store":"old"},
+    {"id":"13","description":"Unmoved library","layout":"old","state":"legacy","catalog":"old","store":"old"},
+    {"id":"14","description":"New library, folder name taken","layout":"new","state":"new","catalog":"proposed","store":"proposed"},
+    {"id":"15","description":"Two ready bindings","layout":"double","state":"ambiguous","catalog":null,"store":null},
+    {"id":"16","description":"Relative binding after drive change","layout":"relative","state":"ready","catalog":"new","store":"new"},
+    {"id":"17","description":"Another library with the same leaf","layout":"same-leaf","state":"ready","catalog":"new","store":"new"},
+    {"id":"18","description":"Path spelling and separators","layout":"spelling","state":"ready","catalog":"new","store":"new"},
+    {"id":"19","description":"Explicit old paths","layout":"old-args","state":"ready","catalog":"new","store":"new"},
+    {"id":"20","description":"Unrelated explicit paths","layout":"custom","state":"ready","catalog":"custom","store":"custom"},
+    {"id":"21","description":"Explicit path into unfinished copy","layout":"copy-args","state":"copying","catalog":"old","store":"old"},
+    {"id":"22","description":"Moved portable library with old paths","layout":"drive-args","state":"ready","catalog":"new","store":"new"},
+    {"id":"22a","description":"Unreadable identity","layout":"corrupt","state":"unavailable","catalog":null,"store":null},
+    {"id":"22b","description":"Unsupported identity version","layout":"future","state":"unavailable","catalog":null,"store":null},
+    {"id":"22c","description":"Ready despite another unreadable file","layout":"mixed","state":"ready","catalog":"new","store":"new"},
+    {"id":"22d","description":"Hub-only fallback is not used by TrueDat","layout":"hub-only","state":"new","catalog":"unused","store":"unused"},
+    {"id":"23","description":"Local storage","layout":"ready","state":"ready","catalog":"new","store":"new"},
+    {"id":"24","description":"Network storage with saved id","layout":"network","state":"ready","catalog":"new","store":"local"},
+    {"id":"25","description":"Existing network data with computed id","layout":"old-network","state":"legacy","catalog":"old","store":"local"},
+    {"id":"26","description":"Explicit local store that did not move","layout":"same-store","state":"ready","catalog":"new","store":"local"},
+    {"id":"extra-1","description":"Missing library","layout":"missing","state":"disconnected","catalog":null,"store":null},
+    {"id":"extra-2","description":"Unknown state","layout":"unknown","state":"copying","catalog":"old","store":"old"},
+    {"id":"extra-3","description":"Relative path leaves installation","layout":"escape","state":"unavailable","catalog":null,"store":null},
+    {"id":"extra-4","description":"Relative directory not trusted by name","layout":"unrelated","state":"legacy","catalog":"old","store":"old"}
+  ]
+}

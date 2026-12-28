@@ -798,6 +798,7 @@ namespace Truedat
             Console.WriteLine("                        edges on, also re-analyze tracks the store lists as lacking edge rows");
             Console.WriteLine("                        (resumable; run in sessions until coverage completes)");
             Console.WriteLine("  --stats [path]        read-only catalog summary + recommended next commands");
+            Console.WriteLine("  --data [folder]       view data and preview backup cleanup (start with --data --help)");
             Console.WriteLine("  --verify --quick      compare size and modification time without reading audio");
             Console.WriteLine("  --verify --backfill   integrity check + fill missing fields (no re-analysis)");
             Console.WriteLine("  --duplicates [path]   duplicates report + interactive review page");
@@ -909,6 +910,7 @@ namespace Truedat
             Console.WriteLine("  --merge-output <path> Output moods file path");
             Console.WriteLine();
             Console.WriteLine("Backup & snapshot:");
+            Console.WriteLine("  --data [folder]     Preview file locations, sizes and backup retention. See --data --help.");
             Console.WriteLine("  --snapshot [path]   Read-only: bundle the current catalog + a manifest (trackCount,");
             Console.WriteLine("                      content SHA-256) + mbxmoods-exclude.json into a restorable, double-");
             Console.WriteLine("                      clickable ZIP (default mbxmoods-snapshot-<ts>.zip beside the catalog).");
@@ -1243,7 +1245,7 @@ namespace Truedat
             "accept-flac-tag-drift", "force-clean", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma", "pause", "allow-sleep",
             "stage-dir", "max-duration", "enableshortfiles", "no-bitusage", "no-hf-analysis", "no-smfm", "smfm", "version", "v",
             "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs", "log-max-mb",
-            "compact", "prettify", "paths", "json",
+            "compact", "prettify", "paths", "json", "data",
             "config", "no-config", "fixup-after-scan",
             // The store: its path is explicit, never guessed (a default beside a mirror
             // catalog would put SQLite on SMB).
@@ -3129,6 +3131,11 @@ namespace Truedat
         internal static void Main(string[] args)
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            if (args.Length > 0 && string.Equals(args[0], "--data", StringComparison.OrdinalIgnoreCase))
+            {
+                Environment.ExitCode = DataCommand.Run(args);
+                return;
+            }
             if (args.Length > 0 && string.Equals(args[0], "--self-test-child", StringComparison.OrdinalIgnoreCase))
             {
                 Environment.ExitCode = global::Truedat.Store.StoreStopCliSelfTest.RunChild(args);

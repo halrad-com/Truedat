@@ -207,6 +207,22 @@ dates", never "what wrote this value". An evicted line's pointers are set to not
 line, which would make the store claim a run wrote values it never touched, so the rows it was pointing at then record
 no run. The scan says what it evicted and how far back the history now reaches.
 
+### Review library data and trim old backups (`--data`)
+
+To see where a library keeps its data and how much space its backups use, put `--data` first and name the MusicBee library folder.
+
+```powershell
+truedat --data "D:\MusicBee\Library" --keep-backups 3 --view
+```
+
+`--view` opens a temporary offline report in your browser. Search by file name or filter to eligible backups to see why each copy can be removed. Omit `--view` for a text summary, replace it with `--json` for scripts, or use `--html report.html` to save a new file outside the library and its data folders. Reports contain local paths.
+
+The preview reads the installation and library locations, including `locations.json` and `library.json` when available. It distinguishes current data from a proposed destination. It does not scan music, move files, change `--paths` or save a retention setting. Use `truedat --data --help` for installation and data path overrides.
+
+`--keep-backups 3` protects the newest three automatic catalog backups and the newest three store backups. It also protects the newest three in each group that are at least half the size of the largest copy in that group. The default is one. Use `0` to keep everything. A missing or empty live file protects its backups. The preview checks backup structure only. It cannot tell you whether a restore will succeed.
+
+**Cleanup is permanent.** Review every eligible file, close any writers, then run the exact PowerShell command shown under **Backup cleanup**. Filters only change what you see. The command rechecks the plan and refuses a changed backup list, a writer lock or an unfinished move. Run a fresh preview after any change. Snapshots, reset archives, library decisions, music and current data stay in place.
+
 ### Backups & snapshots (`--snapshot`, `--restore`, `--keep-backups`)
 
 `--fixup`, `--migrate` and `--duplicates` stop with exit 2 when there is no catalog where they look. So does `--duplicates` when you name no catalog and it finds no library. `--merge-moods` stops with exit 2, and merges nothing, when one of its sources is not a mood catalog or a store. The commands that rewrite the catalog (`--fixup`, `--remap`, `--merge-moods`, `--migrate`) write a timestamped, compressed backup first (`mbxmoods.json.bak.<ts>.zip`). `--keep-backups N` keeps the newest N (default 1; `0` keeps all); older ones are removed only once the rewritten catalog is in place, so a command that cannot write the catalog (exit 5) leaves every earlier backup. The same count applies to whole-store copies (`truedat.db.bak.*`, taken before a schema update, a `--purge`, a `--remap`, a repair or a restore). Saved scan summaries are not rotated — every one is kept; `--no-scan-summary` skips writing one for a run, and the config key `scan-summary` turns them off for an instance. A backup is never written over, is read back before it counts, and is never made from an empty or truncated catalog — the command stops instead. Rotation also keeps the newest N that are at least half the size of the largest, so a run of small backups cannot push the full ones out.
@@ -418,6 +434,7 @@ Checking and repairing a catalog
   --merge-moods           Merge catalogs (--merge-source, repeatable; --merge-output)
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
+  --data [library folder] Preview data locations and automatic backup cleanup (--view, --html or --json)
   --keep-backups N        Backups of the catalog and of the store to keep (default 1; 0 = all)
   --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --log-max-mb N          With a store: MB its log may take (default 200, 0 = no cap)
