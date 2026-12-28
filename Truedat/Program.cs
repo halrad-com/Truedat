@@ -791,6 +791,7 @@ namespace Truedat
             Console.WriteLine("Zero-arg is the canonical run: truedat auto-discovers the iTunes XML (exe-dir parent,");
             Console.WriteLine("exe dir, then current directory) and runs the default full library scan, writing");
             Console.WriteLine("mbxmoods.json next to the XML (Essentia analysis, cache-aware).");
+            Console.WriteLine("With no XML the scan takes the tracks mbxmoods.json lists; --folder <dir> scans a music folder.");
             Console.WriteLine();
             Console.WriteLine("Everyday:");
             Console.WriteLine("  (zero-arg)            scan the library");
@@ -821,6 +822,7 @@ namespace Truedat
             Console.WriteLine("Zero-arg is the canonical run: truedat auto-discovers the iTunes XML (exe-dir parent,");
             Console.WriteLine("exe dir, then current directory) and runs the default full library scan, writing");
             Console.WriteLine("mbxmoods.json next to the XML (Essentia analysis, cache-aware).");
+            Console.WriteLine("With no XML the scan takes the tracks mbxmoods.json lists; --folder <dir> scans a music folder.");
             Console.WriteLine();
             Console.WriteLine("Common:");
             Console.WriteLine($"  -p, --parallel      Parallel threads (default: {Math.Max(1, Environment.ProcessorCount - 2)} = cores-2, leaves 2 for foreground;");
@@ -1035,6 +1037,12 @@ namespace Truedat
             Console.WriteLine("                      for --analyze-file / --file-list / --folder; default mbxmoods.json");
             Console.WriteLine("                      next to the XML, else auto-discovered beside the exe (exe-dir");
             Console.WriteLine("                      parent, then exe dir), else current directory)");
+            Console.WriteLine("  --library <dir>     The MusicBee library folder. Every command then uses that library's files, in");
+            Console.WriteLine("                      its data folder or its library folder, and needs no --moods");
+            Console.WriteLine("  --musicbee <dir>    The MusicBee the library belongs to, for a truedat kept somewhere else");
+            Console.WriteLine("  --musicbee-storage <dir>");
+            Console.WriteLine("                      Its storage folder: AppData in a portable MusicBee, %APPDATA%\\MusicBee");
+            Console.WriteLine("                      in an installed one");
             Console.WriteLine("  --json-output       With --analyze-file / --file-list: emit the result / run summary as");
             Console.WriteLine("                      JSON on stdout");
             Console.WriteLine("  --chunk M/N         Scan share M of N, to split one library across N machines. Output");
@@ -1244,6 +1252,7 @@ namespace Truedat
             "no-quick-cache", "no-dir-batch", "file-md5", "apply-exclusions", "preview",
             "long-track-mins", "exclusions", "no-exclusions", "exclude-playlist",
             "accept-flac-tag-drift", "force-clean", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma", "pause", "allow-sleep",
+            "musicbee", "musicbee-storage", "library",
             "stage-dir", "max-duration", "enableshortfiles", "no-bitusage", "no-hf-analysis", "no-smfm", "smfm", "version", "v",
             "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs", "log-max-mb",
             "compact", "prettify", "paths", "json", "data", "move-data",
@@ -1298,6 +1307,7 @@ namespace Truedat
             "library-root", "root-role", "store-export", "export-root", "store-roundtrip", "page-size", "store-dir",
             "budget",   // "edges-export" is deliberately absent: its value is optional (bare = beside the catalog).
             "split-mb", "lyrics-files", "tag-matrix",
+            "musicbee", "musicbee-storage", "library",
         };
 
         /// <summary>True when <paramref name="canonical"/> consumes the next token as its value.</summary>
@@ -1463,7 +1473,7 @@ namespace Truedat
             if (arg == null) return "";
             if (arg.StartsWith("--")) return arg.Substring(2);
             if (arg.Length > 1 && (arg[0] == '-' || arg[0] == '/')) return arg.Substring(1);
-            return arg;
+            return arg is "library" or "musicbee" ? "" : arg;   // without a dash these are the names of folders
         }
 
         /// <summary>Where the flag <paramref name="name"/> stands on the command line: the index of the first word that is that flag
@@ -3423,6 +3433,7 @@ namespace Truedat
             bool analyzeFileMode = false;
             string? analyzeFilePath = null;
             string? analyzeFileMoods = null;
+            string? musicBeeFolder = null, storageFolder = null, libraryFolder = null;   // --musicbee, --musicbee-storage, --library
             bool jsonOutput = false;
 
             bool fileListMode = false;
@@ -3676,6 +3687,9 @@ namespace Truedat
                 else if (canonical == "wma-lossless-only") wmaLosslessOnly = true;
                 else if (canonical == "compression-level" && i + 1 < args.Length && int.TryParse(args[i + 1], out var clvl) && clvl >= 0 && clvl <= 8) { compressionLevelOpt = clvl; i++; }
                 else if (canonical == "moods" && i + 1 < args.Length) analyzeFileMoods = args[++i];
+                else if (canonical == "musicbee" && i + 1 < args.Length) musicBeeFolder = args[++i];
+                else if (canonical == "musicbee-storage" && i + 1 < args.Length) storageFolder = args[++i];
+                else if (canonical == "library" && i + 1 < args.Length) libraryFolder = args[++i];
                 else if (canonical == "json-output") jsonOutput = true;
                 else if (canonical == "output" && i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
                     hashOutputPath = args[++i];
@@ -3893,6 +3907,15 @@ namespace Truedat
             _noStoreTyped = noStore;
             _noEdgesTyped = noEdges;
             global::Truedat.Store.StoreScan.PublishOff = global::Truedat.Store.StoreScan.ResolvePublishOff(noPublish, publishTyped, ConfigSaysOff("publish"));
+            // Which MusicBee and which library: settled first, because everything after this asks where a file is.
+            LibraryHome.Reset();
+            bool moodsTyped = !string.IsNullOrEmpty(analyzeFileMoods);
+            if (!showHelp && !selfTest && LibraryHome.Name(musicBeeFolder, storageFolder, libraryFolder, ref analyzeFileMoods, storePath, out int namedExit) is string namedWhy)
+            {
+                Console.Error.WriteLine(namedWhy);
+                Environment.ExitCode = namedExit;
+                return;
+            }
             if (deferPublish && (!analyzeFileMode || string.IsNullOrEmpty(analyzeFileMoods)))
             {
                 Console.Error.WriteLine("Error: --defer-publish goes with --analyze-file <file> --moods <catalog>: it saves that one file to the store and leaves the published files for the next run.");
@@ -3904,7 +3927,6 @@ namespace Truedat
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
             WorkFolder.Configure(ExecutableHost.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
-            LibraryHome.Reset();
             WorkFolder.BeginOnFirstUse = null;
             if (!IsReadingRun(statsMode, storeInfoMode || browseMode || tagMatrixPath != null, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
                               noLibrary: transcodeMode || convertDirMode || synthesize || seedMoods || inspectPath != null))
@@ -3935,7 +3957,7 @@ namespace Truedat
                         try { var xml = ResolveITunesXml(xmlPath); if (File.Exists(xml)) found = CatalogBeside(xml, out _); } catch { }
                     if (found == null)
                     {
-                        Console.Error.WriteLine("Error: --adopt-store found no library here to give the store to. Name it: truedat \"<library>.xml\" --adopt-store ..., or --moods <path to mbxmoods.json>. Nothing was changed.");
+                        Console.Error.WriteLine("Error: --adopt-store found no library here to give the store to. Name it: --library <library folder>, or --moods <path to mbxmoods.json>. Nothing was changed.");
                         Environment.ExitCode = 2;
                         return;
                     }
@@ -3947,7 +3969,13 @@ namespace Truedat
             if (string.Equals(analyzeFileMoods, "library", StringComparison.OrdinalIgnoreCase) && !File.Exists(analyzeFileMoods!))
             {
                 string? libraryForMoods = null;
-                try { var found = ResolveITunesXml(xmlPath); if (File.Exists(found)) libraryForMoods = found; } catch { }
+                try
+                {
+                    var found = ResolveITunesXml(xmlPath);
+                    if (!File.Exists(found) && CatalogWithoutXml(xmlPath, null) is string alone) libraryForMoods = Path.Combine(Path.GetDirectoryName(alone)!, ITunesXmlName);   // only its folder is used
+                    else if (File.Exists(found)) libraryForMoods = found;
+                }
+                catch { }
                 analyzeFileMoods = ResolveMoodsArgument(analyzeFileMoods, File.Exists, libraryForMoods, out var moodsNote, out var moodsError);
                 if (moodsError != null) { Console.Error.WriteLine(moodsError); Environment.ExitCode = 2; return; }
                 if (moodsNote != null) Console.Error.WriteLine(moodsNote);
@@ -4344,7 +4372,7 @@ namespace Truedat
                 }
                 if (xmlPath == null)
                 {
-                    Console.WriteLine("Error: --seed-moods requires an iTunes XML library path");
+                    Console.WriteLine("Error: --seed-moods looks tracks up by artist and title, from an iTunes Music Library.xml. Name that file.");
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
@@ -4644,13 +4672,14 @@ namespace Truedat
                 }
 
                 string origin;
-                if (!string.IsNullOrEmpty(analyzeFileMoods)) origin = "--moods argument";
+                if (!moodsTyped && LibraryHome.NamedLibrary != null) origin = "--library argument";
+                else if (!string.IsNullOrEmpty(analyzeFileMoods)) origin = "--moods argument";
                 else if (!string.IsNullOrEmpty(xmlPath)) origin = "the library you named";
                 else
                 {
                     var discovered = DiscoverCatalogBesideExe();
                     origin = string.IsNullOrEmpty(discovered)
-                        ? "current directory (nothing else matched)"
+                        ? LibraryHome.IsUnmade(Path.GetDirectoryName(Path.GetFullPath(pathsCatalog!))) ? "a new library: its data folder is made by the first scan" : "current directory (nothing else matched)"
                         : "auto-discovered: " + (Path.GetDirectoryName(discovered!) ?? discovered!);
                 }
 
@@ -5138,8 +5167,7 @@ namespace Truedat
                     // while --preview and the scan read the library's file and exclude nothing.
                     // All three modes must agree on which file they mean.
                     var discoveredXml = ResolveITunesXml(null);
-                    if (File.Exists(discoveredXml))
-                        moodsForExcl = CatalogBeside(discoveredXml, out _);
+                    moodsForExcl = File.Exists(discoveredXml) ? CatalogBeside(discoveredXml, out _) : CatalogWithoutXml(null, null);
                 }
                 else moodsForExcl = Directory.Exists(moodsForExcl) ? LibraryHome.Catalog(Path.Combine(moodsForExcl, MoodsFileName), out _)
                     : moodsForExcl!.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? CatalogBeside(moodsForExcl, out _)
@@ -5151,13 +5179,14 @@ namespace Truedat
                     // legitimate — first use has none, and Merge creates it — but creating it in
                     // an arbitrary directory is indistinguishable from success while achieving
                     // nothing. Make the operator name the target.
-                    Console.Error.WriteLine("Error: cannot tell which library to apply exclusions to — no iTunes Music Library.xml found.");
-                    Console.Error.WriteLine("  Pass the library (or the folder holding it) as a positional argument, or name the exclusion file directly with --exclusions <path>.");
+                    Console.Error.WriteLine("Error: no library was found to apply the exclusions to.");
+                    Console.Error.WriteLine("  Name its folder with --library <folder>, its catalog with --moods <mbxmoods.json>, or the exclusion file with --exclusions <path>.");
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
 
                 var canonicalExcl = _exclusionsPath ?? ExclusionStore.Resolve(moodsForExcl!);
+                if (_exclusionsPath == null && !MakeDataFolder(moodsForExcl)) return;
                 // Print the target BEFORE merging, not only on success: if this is not the file
                 // the operator expected, they need to see that even when the merge then fails.
                 Console.WriteLine($"Applying to: {canonicalExcl}");
@@ -5250,7 +5279,7 @@ namespace Truedat
                 xmlPath = ResolveITunesXml(xmlPath);
                 if (!File.Exists(xmlPath))
                 {
-                    Console.Error.WriteLine("Error: --preview needs the iTunes XML (pass it positionally, or run from the library directory).");
+                    Console.Error.WriteLine("Error: --preview goes by the genres and podcast marks in the library's iTunes Music Library.xml, and none was found. Name the library's folder with --library <folder>.");
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
@@ -6142,6 +6171,27 @@ namespace Truedat
                 return;
             }
 
+            // The library scan of a library with no iTunes XML goes over the tracks its catalog lists, by the same worker code.
+            List<string>? catalogTracks = null;
+            if (!fileListMode && chunkTotal == 0 && !checkFilenames && !duplicatesMode && !migrateMode && !fixupMode && CatalogWithoutXml(xmlPath, analyzeFileMoods) is string listing)
+            {
+                catalogTracks = TracksWithoutXml(listing, ignoredToo: false, out int failedBefore, out var unread);
+                if (catalogTracks == null)
+                {
+                    Failure.Report(Failure.Kind.Refused, $"{listing} could not be read ({unread}), and there is no iTunes Music Library.xml. Nothing was changed. "
+                        + "--restore brings back a snapshot or a backup; --folder <music folder> with --moods <a new mbxmoods.json> starts another catalog.");
+                    return;
+                }
+                if (catalogTracks.Count > 0)
+                {
+                    fileListMode = true;
+                    analyzeFileMoods = listing;
+                    Console.Error.WriteLine($"  Scan:       the {catalogTracks.Count - failedBefore:N0} track(s) {listing} lists" + (failedBefore > 0 ? $", and {failedBefore:N0} that failed before" : "")
+                        + " (no iTunes XML). --folder <music folder> finds new files.");
+                    if (workBudgetText != null) Console.Error.WriteLine("  WARNING: --budget caps the scan of an iTunes library; it does nothing here");
+                }
+            }
+
             // --file-list / --folder mode: batch analysis from one of three path sources.
             //   --folder <dir>      walk each selected directory recursively for audio files
             //   --file-list <path>  read paths from a UTF-8 text file
@@ -6260,6 +6310,7 @@ namespace Truedat
                         (walkSkipped > 0 ? $" (skipped {walkSkipped} non-audio: DSD/video/playlist — see mbxmoods-skipped.csv)" : "") +
                         (walkPassedOver > 0 ? $"; passed over {walkPassedOver} hidden, system or unreadable item(s)" + (_audit ? "" : " (--audit lists each)") : ""));
                 }
+                else if (catalogTracks != null) filePaths = catalogTracks;
                 else if (fileListPaths.Count > 1)
                 {
                     // Several lists on one command line are one work list: keeping only the last --file-list
@@ -6382,7 +6433,7 @@ namespace Truedat
 
                 Console.Error.WriteLine($"Processing {filePaths.Count} files (parallelism: {parallelism})");
                 if (!folderMode)
-                    global::Truedat.Store.StoreResult.BeginList(fileListPaths.Count > 1 ? string.Join("|", fileListPaths) : (fileListPath ?? ""), filePaths.Count);
+                    global::Truedat.Store.StoreResult.BeginList(fileListPaths.Count > 1 ? string.Join("|", fileListPaths) : (fileListPath ?? (catalogTracks != null ? analyzeFileMoods! : "")), filePaths.Count);
                 _scanWorkPaths = filePaths.ToArray();   // the store's root hint: the whole list, never just what is analysed so far
                 _scanLibraryLengths = null;
 
@@ -7238,10 +7289,12 @@ namespace Truedat
                 return;
             }
 
-            // From here on this is the library scan unless one of the four XML-using verbs below takes over — the scan's provisional
+            // From here on this is the library scan unless one of the four verbs below takes over — the scan's provisional
             // store-result.json begins now, so an XML / extractor refusal cannot leave the PREVIOUS verb's record in place.
             bool libraryScan = !checkFilenames && !duplicatesMode && !migrateMode && !fixupMode;
             bool xmlExplicit = !string.IsNullOrEmpty(xmlPath);
+            string? catalogAlone = libraryScan ? null : CatalogWithoutXml(xmlPath, analyzeFileMoods);   // those four go by the catalog when there is no XML
+            if (catalogAlone != null && (migrateMode || fixupMode) && !TakeLibrary(migrateMode ? "--migrate" : "--fixup", catalogAlone, _storePath)) return;
             // Under --reset the record begins after the reset (EnsureDefaultStore / EdgesPreflight below): the previous run's
             // store-result.json is one of the files being archived, and a reset that is refused must leave it as it was.
             // One writer of a library at a time. Before the run record (it sits where the running scan's does and would replace it), before
@@ -7259,33 +7312,36 @@ namespace Truedat
             }
             if (libraryScan && !StartOverRequested) global::Truedat.Store.StoreResult.BeginScan(_storePath, _scanStartedUtc);
             xmlPath = ResolveITunesXml(xmlPath);
+            string? libraryXml = catalogAlone == null ? xmlPath : null;
 
-            if (!File.Exists(xmlPath))
+            if (catalogAlone == null && !File.Exists(xmlPath))
             {
                 // A refusal is a refusal: exit 2 like the other not-found cases whenever the operator NAMED the library or a
                 // store is in force, so the run record never says completed. Only the bare "truedat" with nothing found and no store
                 // keeps the help page + exit 0.
                 // --reset names what it wants as plainly as a typed library does: with none found it is a refusal, never the help
                 // page and exit 0, which a script would record as a reset that happened.
-                if (XmlNotFoundRefuses(libraryScan, migrateMode || fixupMode, xmlExplicit || StartOverRequested, _storePath != null, !string.IsNullOrEmpty(analyzeFileMoods), duplicatesMode))
+                if (XmlNotFoundRefuses(libraryScan, migrateMode || fixupMode, xmlExplicit || StartOverRequested || LibraryHome.NamedLibrary != null, _storePath != null, !string.IsNullOrEmpty(analyzeFileMoods), duplicatesMode))
                 {
                     if (duplicatesMode)
                     {
-                        Console.Error.WriteLine((xmlExplicit ? $"Error: iTunes library not found: {xmlPath}." : "Error: no library was found (run --paths to see where truedat looked).")
-                            + " --duplicates reads a mood catalog. Name the catalog, --duplicates --moods <mbxmoods.json>, or the library, <library.xml> --duplicates.");
+                        Console.Error.WriteLine((xmlExplicit ? $"Error: library not found: {xmlPath}." : "Error: no library was found (run --paths to see where truedat looked).")
+                            + " --duplicates reads a mood catalog. Name it with --moods <mbxmoods.json>, or the library's folder with --library <folder>.");
                         Environment.ExitCode = xmlExplicit ? MissingExit(xmlPath) : Failure.RefusedExit;
                     }
-                    else if (libraryScan) Environment.ExitCode = RefuseScan(_storePath, $"Error: iTunes library not found: {xmlPath} (run --paths to see what resolved)", 2);
+                    else if (libraryScan) Environment.ExitCode = RefuseScan(_storePath, xmlExplicit ? $"Error: library not found: {xmlPath} (run --paths to see what resolved)"
+                        : $"Error: nothing says which tracks to scan: there is no {xmlPath} and no catalog. Scan a music folder with --folder <music folder>.", 2);
                     else
                     {
-                        // --migrate / --fixup given --moods but no positional: the help page and exit 0 would read as success to a launcher.
-                        Console.Error.WriteLine($"Error: iTunes library not found: {xmlPath} (run --paths to see what resolved). " +
-                                                $"{(migrateMode ? "--migrate" : "--fixup")} takes the library — its iTunes XML, or the folder holding it — as the positional argument; --moods does not select it.");
+                        // The help page and exit 0 would read as success to a launcher.
+                        Console.Error.WriteLine((xmlExplicit ? $"Error: library not found: {xmlPath}." : "Error: no library was found (run --paths to see where truedat looked).")
+                                                + $" Name its folder with {(migrateMode ? "--migrate" : "--fixup")} --library <folder>.");
                         Environment.ExitCode = 2;
                     }
                     return;
                 }
-                Console.WriteLine($"iTunes library not found: {xmlPath}");
+                Console.WriteLine($"No library was found: no {xmlPath} and no {MoodsFileName}.");
+                Console.WriteLine($"To scan a music folder: truedat --folder <music folder> --moods <{MoodsFileName}>");
                 Console.WriteLine("Probed: exe-dir and its parent (bare and \\Library), each ancestor up to "
                     + LibrarySearchMaxAncestors + " levels, any folder holding " + LibraryMarkerName
                     + " within " + LibraryScanMaxDepth + " of those, AppData children, %APPDATA%\\MusicBee, then the working directory.");
@@ -7303,7 +7359,7 @@ namespace Truedat
             // would pass a stray `.\truedat.db` and put a
             // SQLite store into the XML reader. Refuse here, naming what it actually is, so
             // the operator is sent to the wrong ARGUMENT rather than to a parser error.
-            var notLibrary = ITunesParser.NotALibraryReason(xmlPath);
+            var notLibrary = libraryXml == null ? null : ITunesParser.NotALibraryReason(libraryXml);
             if (notLibrary != null)
             {
                 var notLibraryMsg = $"Error: not an iTunes library: {xmlPath} — {notLibrary}. "
@@ -7313,8 +7369,10 @@ namespace Truedat
                 return;
             }
 
-            var moodsPath = LibraryCatalogPath(xmlPath, chunkTotal, out string? chunkHostSuffix);
+            string? chunkHostSuffix = null;
+            var moodsPath = catalogAlone ?? LibraryCatalogPath(xmlPath, chunkTotal, out chunkHostSuffix);
             var outputDir = Path.GetDirectoryName(moodsPath) ?? ".";   // every file of a scan is in its catalog's folder
+            if (checkFilenames && !MakeDataFolder(moodsPath)) return;   // its report goes there
             // The work folder: settled, and the working files already beside the catalog moved into it, before the reset collects
             // them and before the errors list is read. Said in the tool-check block below, where the --audit log sees it.
             // Not before a --clear / --reset: a refused one must move nothing, so the reset settles the folder itself once it
@@ -7360,7 +7418,7 @@ namespace Truedat
             // Clean up orphaned hardlinks from previous crashed runs
             CleanupOrphanedFiles();
 
-            if (checkFilenames) { RunCheckFilenames(xmlPath, outputDir); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
+            if (checkFilenames) { RunCheckFilenames(libraryXml, moodsPath, outputDir); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
             if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, MoodsFileName), provisionalRank); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
             if (migrateMode)
             {
@@ -7370,12 +7428,12 @@ namespace Truedat
             }
             if (fixupMode)
             {
-                if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("fixup", "--fixup", moodsPath, () => { RunFixup(xmlPath, moodsPath); return Environment.ExitCode; });
-                else RunFixup(xmlPath, moodsPath);
+                if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("fixup", "--fixup", moodsPath, () => { RunFixup(libraryXml, moodsPath); return Environment.ExitCode; });
+                else RunFixup(libraryXml, moodsPath);
                 // The ledger half, against the REAL catalog path (under a store the verb above ran on a
                 // working copy). Only after a fixup that was not refused: a run that declined to judge
                 // the catalog because a volume was down must not judge the ledger either.
-                if (Environment.ExitCode == 0) ReconcileReviewLedger(xmlPath, moodsPath);
+                if (Environment.ExitCode == 0) ReconcileReviewLedger(libraryXml, moodsPath);
                 if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return;
             }
 
@@ -9274,6 +9332,7 @@ namespace Truedat
             {
                 var args = PostScanFixupArguments(xmlPath!, moodsPath, _storePath, _noStoreTyped, _noConfigGiven,
                     global::Truedat.Store.StoreScan.PublishOff, _fileMd5Enabled, _keepBackups);
+                args.AddRange(LibraryHome.Arguments());
                 var psi = ExecutableHost.CreateStartInfo(args, Environment.CurrentDirectory);
                 psi.CreateNoWindow = true;
                 var display = string.Join(" ", args.Select(a => a.Contains(' ') ? PathHelper.QuoteArg(a) : a));
@@ -9347,13 +9406,16 @@ namespace Truedat
             }
         }
 
-        static void RunCheckFilenames(string xmlPath, string outputDir)
+        static void RunCheckFilenames(string? xmlPath, string moodsPath, string outputDir)
         {
             Console.WriteLine("=== Check Filenames ===");
             Console.WriteLine();
 
-            Console.WriteLine($"Loading iTunes library: {xmlPath}");
-            var tracks = ITunesParser.Parse(xmlPath, out _);
+            Console.WriteLine(xmlPath != null ? $"Loading iTunes library: {xmlPath}" : $"Loading the tracks of {moodsPath}");
+            string? unread = null;
+            var tracks = xmlPath != null ? ITunesParser.Parse(xmlPath, out _)
+                : CatalogTrackPaths(moodsPath, out unread)?.Select(p => new ITunesTrack { Location = p, Name = Path.GetFileName(p) }).ToList();
+            if (tracks == null) { Failure.Report(Failure.Kind.Refused, $"{moodsPath} could not be read ({unread}). Nothing was changed."); return; }
             Console.WriteLine($"Found {tracks.Count} tracks");
             // Deliberately does NOT consult _exclusions: --check-filenames reports
             // FILESYSTEM problems (over-length paths, zero-byte files), which are worth
@@ -10296,7 +10358,7 @@ namespace Truedat
             return false;
         }
 
-        static void RunFixup(string xmlPath, string moodsPath)
+        static void RunFixup(string? xmlPath, string moodsPath)
         {
             Console.WriteLine("=== Fixup Mode ===");
             Console.WriteLine();
@@ -10329,9 +10391,14 @@ namespace Truedat
             int totalEntries = tracks.Count;  // captured before the loop drains `tracks`
             Console.WriteLine($"Moods entries: {tracks.Count:N0}   ({timing.MarkFile("load catalog", phase, moodsPath)})");
 
-            Console.WriteLine($"Loading iTunes library: {xmlPath}");
-            var library = ITunesParser.Parse(xmlPath, out _);
-            Console.WriteLine($"Library tracks: {library.Count:N0}   ({timing.MarkFile("parse library XML", phase, xmlPath)})");
+            var library = new List<ITunesTrack>();
+            if (xmlPath == null) Console.WriteLine("No iTunes XML: an entry whose file is gone is removed. Where a moved file is now is not looked for; a scan finds it.");
+            else
+            {
+                Console.WriteLine($"Loading iTunes library: {xmlPath}");
+                library = ITunesParser.Parse(xmlPath, out _);
+                Console.WriteLine($"Library tracks: {library.Count:N0}   ({timing.MarkFile("parse library XML", phase, xmlPath)})");
+            }
 
             // --- Library reachability guard (before any orphan decision) ---
             // A fixup decides "this file is gone" from the filesystem, and both
@@ -14639,7 +14706,7 @@ namespace Truedat
 
         /// <summary>The exit code for a file or folder that was named and is not there: a refusal, or source unreachable when its
         /// drive or share does not answer.</summary>
-        static int MissingExit(string? path) => Failure.ExitFor(AbsentKind(path ?? "", root => ProbeRootReachable(root, out _)));
+        internal static int MissingExit(string? path) => Failure.ExitFor(AbsentKind(path ?? "", root => ProbeRootReachable(root, out _)));
 
         /// <summary>The exit code for a change the store did not take: the store's own answer when it gave one (a refusal is 2),
         /// the store's code for an error from SQLite, else the cause's.</summary>
@@ -16067,7 +16134,7 @@ namespace Truedat
         /// <see cref="DiscoverAnchorCatalog"/>.</param>
         internal static IEnumerable<string> LibrarySearchDirs(string? exeDirRaw, bool includeMarkerScan = true)
         {
-            string exeDir = (exeDirRaw ?? string.Empty)
+            string exeDir = (LibraryHome.SearchFrom(exeDirRaw) ?? string.Empty)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (exeDir.Length == 0) yield break;
 
@@ -16315,8 +16382,8 @@ namespace Truedat
             => $"Error: {verb} needs the catalog named explicitly." + Environment.NewLine
              + $"  With no path it would act on the current directory: {wouldHaveWritten}" + Environment.NewLine
              + $"  That file is whatever happens to be here — not necessarily a library catalog —" + Environment.NewLine
-             + $"  and {verb} rewrites it. Pass the path (or --moods <path>), or run from the library folder"
-             + Environment.NewLine + "  with its iTunes XML as the positional argument.";
+             + $"  and {verb} rewrites it. Pass the path (or --moods <path>), or name"
+             + Environment.NewLine + "  the library's folder with --library <folder>.";
 
         /// <param name="includeMarkerScan">Must match whatever ladder the CALLER used for its
         /// anchor test. The mutating verbs guard with <see cref="DiscoverAnchorCatalog"/> (marker
@@ -16352,20 +16419,27 @@ namespace Truedat
                 return Placed(explicitPath, out refusal);
             }
 
-            // Nothing given: the catalog sits beside the library, so use the library's DIRECTORY.
+            // Nothing given: the library's own catalog, which sits beside the library or in its data folder.
             if (!string.IsNullOrEmpty(libraryXmlPath))
             {
                 var dir = Directory.Exists(libraryXmlPath)
                     ? libraryXmlPath!
                     : Path.GetDirectoryName(Path.GetFullPath(libraryXmlPath!));
                 if (!string.IsNullOrEmpty(dir))
-                    return Placed(Path.Combine(dir!, MoodsFileName), out refusal);
+                {
+                    var own = LibraryHome.CatalogOf(dir!, out refusal);
+                    return refusal == null ? own : null;
+                }
             }
 
             // Nothing named at all: look beside the installed exe before assuming the cwd, so the
             // drop-in layout works for these modes exactly as it already does for a bare scan.
             var discovered = ProbeCatalogBesideExe(exeDirForTest ?? AppContext.BaseDirectory, includeMarkerScan);
             if (!string.IsNullOrEmpty(discovered)) return Placed(discovered!, out refusal);
+
+            // No catalog anywhere: the place the first scan of the library found from here will give it, when that is a data folder.
+            if (exeDirForTest == null && includeMarkerScan && ResolveITunesXml(null) is var xml && File.Exists(xml)
+                && LibraryHome.StartsIn(Path.GetDirectoryName(Path.GetFullPath(xml)) ?? ".") is string starts) return starts;
 
             return Placed(Path.Combine(Environment.CurrentDirectory, MoodsFileName), out refusal);
         }
@@ -16381,7 +16455,7 @@ namespace Truedat
         /// <summary>The catalog of the library whose iTunes XML is <paramref name="libraryXml"/>: beside it, or in the library's data
         /// folder when its data was moved.</summary>
         static string CatalogBeside(string libraryXml, out string? refusal)
-            => LibraryHome.Catalog(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(libraryXml)) ?? ".", MoodsFileName), out refusal);
+            => LibraryHome.CatalogOf(Path.GetDirectoryName(Path.GetFullPath(libraryXml)) ?? ".", out refusal);
 
         /// <summary>The file a <c>--moods</c> value names: a folder means the catalog in it.</summary>
         static string CatalogNamed(string moods) => Directory.Exists(moods) ? Path.Combine(moods, MoodsFileName) : moods;
@@ -16426,6 +16500,7 @@ namespace Truedat
         /// once more is known. A lock that cannot be made is a note and the run goes on.</summary>
         static bool TakeLibrary(string doing, string? catalogPath, string? storePath)
         {
+            if (!MakeDataFolder(catalogPath)) return false;
             foreach (var guarded in new[] { catalogPath, storePath })
             {
                 if (string.IsNullOrEmpty(guarded)) continue;
@@ -16442,6 +16517,15 @@ namespace Truedat
                 LogNote($"no writer lock beside {key} ({why}): another truedat writing this library would not be refused");
             }
             return true;
+        }
+
+        /// <summary>Makes the data folder of a library that starts there (<see cref="LibraryHome.Make"/>). False when it could not be made:
+        /// said, exit code set, nothing written.</summary>
+        static bool MakeDataFolder(string? catalogPath)
+        {
+            if (LibraryHome.Make(catalogPath) is not { } failed) return true;
+            Failure.Report(failed.Kind, "Error: " + failed.Say);
+            return false;
         }
 
         static void ReleaseLibrary()
@@ -16463,6 +16547,7 @@ namespace Truedat
         {
             const string XmlName = ITunesXmlName;
             if (!string.IsNullOrEmpty(explicitArg)) return explicitArg!;
+            if (LibraryHome.NamedLibrary is string named) return Path.Combine(named, XmlName);   // and no other library's
 
             // Same ladder the catalog uses (LibrarySearchDirs): exe-dir parent, exe dir, their
             // \Library arms, then bounded ancestors. The two resolvers MUST agree on where a
@@ -18044,6 +18129,22 @@ namespace Truedat
             return false;
         }
 
+        /// <summary>What to say when a setting that is on or off was typed as a flag with a value (<c>--tag-capture true</c>). Without
+        /// this the value would be taken for the path of a library. Null when it is not one.</summary>
+        internal static string? SettingTypedWithValue(string flag, string value)
+        {
+            if (!StoreValueIsSettingWord(value)) return null;
+            string name = CanonicalFlag(flag);
+            bool Switch(string key) => key != "store" && TruedatConfig.Settings.Any(s => s.Key == key && s.Kind == TruedatConfig.Kind.Bool);
+            bool negative = !Switch(name) && name.StartsWith("no-", StringComparison.Ordinal) && Switch(name.Substring(3));
+            if (!negative && !Switch(name)) return null;
+            string key = negative ? name.Substring(3) : name;
+            bool on = new[] { "true", "on", "yes", "1" }.Contains(value, StringComparer.OrdinalIgnoreCase) != negative;
+            string once = on ? key : "no-" + key;
+            return $"Error: {flag} takes no value." + Environment.NewLine + $"  To save the setting:   truedat --config {key} {(on ? "true" : "false")}"
+                + (KnownFlags.Contains(once) ? Environment.NewLine + $"  For one run:           truedat --{once}" : "");
+        }
+
         /// <summary>Whether <c>args[i + 1]</c> is this flag's value. Three conditions; the third is
         /// that a value must come from the same origin segment as its flag.
         /// Config settings are built into args and PREPENDED (see the call in Main), so a config
@@ -18094,6 +18195,7 @@ namespace Truedat
             ["transcode"] = "a path",             ["transcode-out"] = "a path",
             ["inspect"] = "a path",
             ["progress"] = "a path",              ["control"] = "a path",
+            ["musicbee"] = "a folder",            ["musicbee-storage"] = "a folder",   ["library"] = "a folder",
         };
 
         /// <summary>Flag-shaped, by the same test the parse loop applies.</summary>
@@ -18114,6 +18216,7 @@ namespace Truedat
             if (args == null) return true;
             for (int i = 0; i < args.Length; i++)
             {
+                if (i >= configCount && i + 1 < args.Length && (error = SettingTypedWithValue(args[i], args[i + 1])) != null) return false;
                 if (!LooksLikeFlag(args[i])) continue;
                 if (!ValueTakingFlags.TryGetValue(CanonicalFlag(args[i]), out var what)) continue;
                 if (ArgValueFollows(args, i, configCount)) { i++; continue; }   // value taken; skip over it
@@ -30289,17 +30392,40 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (string.IsNullOrEmpty(moods)) return Refuse($"{verbFlag} found no library here: no iTunes Music Library.xml and no {MoodsFileName}.");
             if (folders) { source = new ResetCommand.ScanSource(); return true; }
 
-            var tracks = CatalogTrackPaths(moods!, out var unread);
+            var tracks = TracksWithoutXml(moods!, _resetRequested, out int failed, out var unread);
             if (tracks == null) return Refuse($"{verbFlag} takes the tracks to analyze from the catalog when there is no iTunes Music Library.xml, and {moods} could not be read ({unread}).");
             if (tracks.Count == 0) return Refuse($"There is no iTunes Music Library.xml, and {moods} lists no tracks, so there is nothing for {verbFlag} to analyze again.");
-            // A file that failed is in the review list and not in the catalog. --clear leaves out the ones on ignore, as its scan does.
-            var listed = new HashSet<string>(tracks, PathComparer.Instance);
-            var failed = ReviewLedger.Load(ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moods!)) ?? "."), out _).Records
-                .Where(r => r.Disposition == ReviewDisposition.Failed && (r.State != ReviewState.Ignore || _resetRequested))
-                .Select(r => r.Path).Where(p => !string.IsNullOrEmpty(p) && listed.Add(p)).ToList();
-            source = new ResetCommand.ScanSource { Tracks = tracks.Concat(failed).ToList(), FailedBefore = failed.Count };
-            global::Truedat.Store.StoreLog.Debug($"{verbFlag}: no iTunes XML; {tracks.Count} tracks from {moods}, {failed.Count} from the review list");
+            // --clear leaves out the failed files on ignore, as its scan does.
+            source = new ResetCommand.ScanSource { Tracks = tracks, FailedBefore = failed };
+            global::Truedat.Store.StoreLog.Debug($"{verbFlag}: no iTunes XML; {tracks.Count - failed} tracks from {moods}, {failed} from the review list");
             return true;
+        }
+
+        /// <summary>The catalog of a library that has no iTunes XML, which then says which tracks it holds: the one --moods names, else
+        /// the one the search from truedat's folder finds, never one that merely sits in the current folder. Null when a library was
+        /// typed, when there is an XML, or when there is no catalog either.</summary>
+        static string? CatalogWithoutXml(string? typedLibrary, string? moods)
+        {
+            if (!string.IsNullOrEmpty(typedLibrary) || File.Exists(ResolveITunesXml(null))) return null;
+            var found = string.IsNullOrEmpty(moods) ? DiscoverCatalogBesideExe() : CatalogNamed(moods!);
+            if (string.IsNullOrEmpty(found)) return null;
+            found = LibraryHome.Catalog(found!, out var refusal);
+            return refusal == null && global::Truedat.CatalogArchive.CatalogFiles(found).Count > 0 ? found : null;
+        }
+
+        /// <summary>The tracks to scan when there is no iTunes XML: the ones the catalog lists, and after them the ones that failed,
+        /// which are in the review list and not in the catalog. Null when the catalog cannot be read, with the reason.</summary>
+        static List<string>? TracksWithoutXml(string catalog, bool ignoredToo, out int failed, out string? unread)
+        {
+            failed = 0;
+            var tracks = CatalogTrackPaths(catalog, out unread);
+            if (tracks == null || tracks.Count == 0) return tracks;
+            var listed = new HashSet<string>(tracks, PathComparer.Instance);
+            var more = ReviewLedger.Load(ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(catalog)) ?? "."), out _).Records
+                .Where(r => r.Disposition == ReviewDisposition.Failed && (r.State != ReviewState.Ignore || ignoredToo))
+                .Select(r => r.Path).Where(p => !string.IsNullOrEmpty(p) && listed.Add(p)).ToList();
+            failed = more.Count;
+            return tracks.Concat(more).ToList();
         }
 
         /// <summary>The path of every track a catalog lists, its numbered parts included, sorted. Null when it cannot be read, with
@@ -31225,7 +31351,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary><c>--fixup</c>'s half of the ledger: after the catalog is reconciled, retire the
         /// review records the library no longer lists and the ones whose file is gone. A skipped file has
         /// no catalog entry, so looking at entries alone would leave deleted files on the list.</summary>
-        static void ReconcileReviewLedger(string xmlPath, string moodsPath)
+        static void ReconcileReviewLedger(string? xmlPath, string moodsPath)
         {
             try
             {
@@ -31240,7 +31366,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 }
                 if (led.Count == 0) return;
 
-                var library = ITunesParser.Parse(xmlPath, out _);
+                var library = xmlPath == null ? new List<ITunesTrack>() : ITunesParser.Parse(xmlPath, out _);   // with no XML nothing is unlisted
                 var listed = new HashSet<string>(
                     library.Where(t => !string.IsNullOrEmpty(t.Location)).Select(t => t.Location!), PathComparer.Instance);
                 int unlisted = listed.Count > 0 ? led.RetireNotListed(listed) : 0;

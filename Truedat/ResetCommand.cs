@@ -75,6 +75,7 @@ namespace Truedat
             "enableshortfiles", "max-duration", "long-track-mins",
             "exclusions", "no-exclusions", "exclude-playlist", "accept-flac-tag-drift",
             "retry-errors", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma",
+            "musicbee", "musicbee-storage", "library",   // which library, for the scan and for what is archived
             "?", "h", "help", "version", "v",   // these print and exit before any scan, so nothing is reset beside them
             "store", "store-dir", "no-store", "edges", "no-edges", "edge-arrays", "no-edge-arrays", "chromaprint", "no-chromaprint", "tag-capture", "no-tag-capture",
             "publish", "no-publish", "split-mb", "keep-backups", "keep-runs", "log-max-mb", "scan-summary", "no-scan-summary", "fixup-after-scan", "lyrics-files",

@@ -306,7 +306,6 @@ namespace Truedat
             said = SmfmCaptureSelfTest.Child(bee.Exe, bee.Folder, $"\"{bee.Library}\" --dry-run {MoveData.Flag}", out int late, out _);
             check(late == 0 && said.Contains("would be copied") && Equal(before, Snap(bee.Folder)), $"the option can stand after the folder (exit {late}) {said}");
             check(Move(bee, "--help", out var help) == 0 && help.Contains("--dry-run"), "--help is there");
-            check(!bee.Run("--help all", out _, out _).Contains("--musicbee-storage"), "--help all does not name --musicbee-storage, which tells the hub that scans take it");
 
             var alone = Path.Combine(root, "alone"); Directory.CreateDirectory(alone);
             var exe = RuntimeCompatibilitySelfTest.CopyHost(alone);
@@ -357,7 +356,7 @@ namespace Truedat
                 + "<key>Track ID</key><integer>1</integer><key>Name</key><string>chord</string><key>Artist</key><string>test</string><key>Total Time</key><integer>6000</integer>"
                 + "<key>Location</key><string>" + new Uri(song).AbsoluteUri.Replace("file:///", "file://localhost/") + "</string></dict></dict></dict></plist>");
             string Line(string text, string start) => text.Split('\n').FirstOrDefault(l => l.TrimStart().StartsWith(start, StringComparison.Ordinal))?.Trim() ?? "";
-            var first = bee.Run("--store", out int exit, out var err);
+            var first = bee.Run($"--store --moods \"{bee.Old}\"", out int exit, out var err);   // named, so that it is not a new library
             check(exit == 0 && Line(first, "Analyzed:").EndsWith(" 1"), $"the library is scanned in its old place (exit {exit}, {Line(first, "Analyzed:")}) {err}");
             exit = Move(bee, "", out var moved);
             check(exit == 0, $"and moved (exit {exit}) {moved}");

@@ -599,17 +599,22 @@ namespace Truedat
             foreach (var row in rows.Where(r => r.By == Mine))
                 files.Add(new JsonObject { ["by"] = Mine, ["from"] = Relative(row.From, p.Above), ["to"] = Relative(row.To, p.DataFolder), ["size"] = row.Size, ["sha256"] = row.Sha });
             note["files"] = files;
-            var temp = p.NotePath + ".tmp";
+            SaveJson(note, p.NotePath + ".tmp", p.NotePath);
+        }
+
+        /// <summary>Saves a library.json in one step, by way of <paramref name="temp"/> beside it.</summary>
+        internal static void SaveJson(JsonObject note, string temp, string path)
+        {
             using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 file.Write(Encoding.UTF8.GetBytes(note.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })));
                 file.Flush(true);
             }
-            File.Move(temp, p.NotePath, overwrite: true);
+            File.Move(temp, path, overwrite: true);
         }
 
         /// <summary>A path as library.json holds it: from <paramref name="root"/> when it is inside, else the full path.</summary>
-        static string Relative(string path, string root)
+        internal static string Relative(string path, string root)
         {
             var relative = Path.GetRelativePath(root, path);
             return Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(@"..\", StringComparison.Ordinal) ? path : relative;
@@ -617,7 +622,7 @@ namespace Truedat
 
         /// <summary>The folder for a library that has none: the proposed one, or an earlier name that is an empty folder, which is what a
         /// move that stopped before its first save leaves.</summary>
-        static string FirstFree(string root, string library, string proposed)
+        internal static string FirstFree(string root, string library, string proposed)
         {
             var leaf = Path.GetFileName(library.TrimEnd('\\'));
             if (string.IsNullOrEmpty(leaf)) leaf = "Library";

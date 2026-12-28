@@ -78,7 +78,7 @@ One run produces the whole per-track record:
 
 ### Scanning a folder (`--folder`)
 
-The library scan takes its track list from the library XML, and MusicBee writes that file when it exits — a track added while MusicBee is open is not in it yet. A folder scan does not use the XML: it walks a folder and its subfolders for audio files, serves the ones already in the catalog from the cache, and analyzes the rest.
+The library scan takes its track list from the library XML, and MusicBee writes that file when it exits — a track added while MusicBee is open is not in it yet. With no XML it takes the tracks the catalog lists, so new files need a folder scan. A folder scan does not use the XML: it walks a folder and its subfolders for audio files, serves the ones already in the catalog from the cache, and analyzes the rest.
 
 ```
 truedat --folder "D:\Music" --moods "D:\MusicBee\Library\mbxmoods.json"
@@ -396,6 +396,9 @@ Scanning
   --file-list <path>      Analyze the files listed in a text file (one per line, UTF-8, # comments;
                           - reads the list from standard input)
   --moods <path>          The catalog for the per-file modes, --verify and --stats
+  --library <folder>      The MusicBee library folder. Any command then uses that library's files
+  --musicbee <folder>     The MusicBee the library belongs to, for a truedat kept somewhere else
+  --musicbee-storage <folder>  Its storage folder: AppData in a portable MusicBee, %APPDATA%\MusicBee in an installed one
   --retry-errors          Try failed files again, except ones you ignore or marked, and
                           ones truedat gave up on (those wait until the file changes)
   --refresh               Re-analyze entries missing the newest fields; with a store, tracks without edges
@@ -840,6 +843,14 @@ Before updating, keep the prior package, configuration and a store snapshot. Use
 
 A library's files can be in a data folder instead of the library folder: `waxmatter\<library>\truedat\` in MusicBee's storage folder. When the `library.json` in that data folder says `ready`, every command uses the files there, also when you name the old catalog or the old store. While a move is unfinished the old files stay in use. If truedat cannot tell where a library's data is, because a `library.json` cannot be read or two of them claim the library, it stops with exit 2, names the files and changes nothing. truedat moves nothing by itself. `--paths` shows which files a run would use.
 
+A library with no truedat files yet starts in its data folder when truedat is in MusicBee's storage folder, or when you name the folders. The first run that writes makes it; `--moods <file>` keeps the catalog somewhere else.
+
+A truedat that is not in MusicBee's folders finds a library when you name it:
+
+```cmd
+truedat.exe --library "D:\MusicBee\Library" --musicbee-storage "D:\MusicBee\AppData"
+```
+
 To move a library there, close MusicBee and run the `truedat.exe` in MusicBee's storage folder:
 
 ```cmd
@@ -1257,7 +1268,7 @@ A scatter plot of your library's mood distribution.
 
 ## iTunes Music Library XML
 
-Truedat reads the iTunes Music Library XML format. MusicBee writes it:
+Truedat reads the iTunes Music Library XML format. It is how a scan learns of tracks you added. Without it a scan takes the tracks the catalog already lists, and `--folder` scans a music folder. Only `--preview` and `--seed-moods` need the XML. MusicBee writes it:
 
 1. In MusicBee, go to **Edit > Preferences > Library**
 2. Enable **"iTunes Music Library.xml"** export

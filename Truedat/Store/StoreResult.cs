@@ -185,6 +185,7 @@ namespace Truedat.Store
             string at;
             try
             {
+                if (LibraryHome.IsUnmade(Path.GetDirectoryName(Path.GetFullPath(catalogPath!)))) return;   // a refused scan of a new library leaves nothing behind
                 at = StoreLocation.Resolve(null, storeDir, catalogPath!, out _);
                 var dir = Path.GetDirectoryName(at);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir!);

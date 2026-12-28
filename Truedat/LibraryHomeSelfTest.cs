@@ -27,6 +27,8 @@ namespace Truedat
                 Scans(root, Check);
                 Stops(root, Check);
                 Tools(root, Check);
+                Named(root, Check);
+                Starts(root, Check);
             }
             catch (Exception ex) { keep = true; assert(false, "library home: threw " + ex); }
             finally { if (keep) Console.WriteLine("  fixture kept: " + root); else { try { Directory.Delete(root, true); } catch { } } }
@@ -144,12 +146,7 @@ namespace Truedat
             var extractor = Path.Combine(here, Program.ExtractorExeName);
             if (!File.Exists(extractor)) { Console.WriteLine("  NOT RUN  library home: a scan needs the extractor beside the test binary"); return; }
             File.Copy(extractor, Path.Combine(Path.GetDirectoryName(bee.Exe)!, Program.ExtractorExeName));
-            var song = Path.Combine(bee.Folder, "music", "chord.wav");
-            Directory.CreateDirectory(Path.GetDirectoryName(song)!);
-            KnownAnswerSelfTest.WriteWav(song, KnownAnswerSelfTest.Chord(6, 4, 20));
-            File.WriteAllText(Path.Combine(bee.Library, Program.ITunesXmlName), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>Tracks</key><dict><key>1</key><dict>"
-                + "<key>Track ID</key><integer>1</integer><key>Name</key><string>chord</string><key>Artist</key><string>test</string><key>Total Time</key><integer>6000</integer>"
-                + "<key>Location</key><string>" + new Uri(song).AbsoluteUri.Replace("file:///", "file://localhost/") + "</string></dict></dict></dict></plist>");
+            Song(bee);
             string[] Names() => Directory.EnumerateFileSystemEntries(bee.Library).Select(p => Path.GetFileName(p)!).OrderBy(n => n, StringComparer.Ordinal).ToArray();
             var names = Names(); var old = File.ReadAllBytes(bee.Old);
             var text = bee.Run("--store --audit", out int exit, out var err);
@@ -184,6 +181,170 @@ namespace Truedat
             var mixed = new Bee(root, "mixed", "ready"); mixed.NoteText("Broken", "{");
             var at = mixed.At("catalog", "", out int ok, out var note);
             check(ok == 0 && Same(at, mixed.Moved) && note.Contains(@"Broken\library.json"), $"an unreadable library.json beside a ready one is named and does not stop the run (exit {ok}, {at}) {note}");
+        }
+
+        /// <summary>One short song in the MusicBee's music folder, and the iTunes XML of its library that lists it.</summary>
+        static string Song(Bee bee)
+        {
+            var song = Path.Combine(bee.Folder, "music", "chord.wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(song)!);
+            KnownAnswerSelfTest.WriteWav(song, KnownAnswerSelfTest.Chord(6, 4, 20));
+            File.WriteAllText(Path.Combine(bee.Library, Program.ITunesXmlName), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>Tracks</key><dict><key>1</key><dict>"
+                + "<key>Track ID</key><integer>1</integer><key>Name</key><string>chord</string><key>Artist</key><string>test</string><key>Total Time</key><integer>6000</integer>"
+                + "<key>Location</key><string>" + new Uri(song).AbsoluteUri.Replace("file:///", "file://localhost/") + "</string></dict></dict></dict></plist>");
+            return song;
+        }
+
+        /// <summary>A truedat that is in no MusicBee, told where everything is.</summary>
+        sealed class Outside
+        {
+            internal readonly string Folder, Exe;
+            internal Outside(string root) { Folder = Path.Combine(root, "outside"); Directory.CreateDirectory(Folder); Exe = RuntimeCompatibilitySelfTest.CopyHost(Folder); }
+            internal static string Names(Bee bee) => $"--musicbee \"{bee.Folder}\" --musicbee-storage \"{bee.Storage}\" --library \"{bee.Library}\" ";
+            internal string Run(string args, out int exit, out string stderr)
+                => SmfmCaptureSelfTest.Child(Exe, Folder, "--no-config " + args, out exit, out string stdout, out stderr) == null ? "" : stdout;
+            internal string At(string key, string args, out int exit, out string said)
+            {
+                var text = Run("--paths --json " + args, out exit, out said);
+                if (exit != 0) return "";
+                using var doc = JsonDocument.Parse(text);
+                return doc.RootElement.GetProperty("paths").GetProperty(key).GetProperty("path").GetString() ?? "";
+            }
+        }
+
+        static string[] All(string folder) => Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+
+        /// <summary>--musicbee, --musicbee-storage and --library: the same places as a truedat in that MusicBee finds.</summary>
+        static void Named(string root, Action<bool, string> check)
+        {
+            var truedat = new Outside(root);
+            var moved = new Bee(root, "named-moved", "ready");
+            string three = Outside.Names(moved);
+            var at = truedat.At("catalog", three, out int exit, out var err);
+            check(exit == 0 && Same(at, moved.Moved), $"the three folders lead to the moved catalog (exit {exit}, {at}) {err}");
+            check(Same(truedat.At("store", three, out _, out _), Path.Combine(moved.Data, "truedat", "truedat.db")), "and to its store");
+            check(Same(truedat.At("catalog", three + $"--moods \"{moved.Old}\"", out exit, out err), moved.Moved) && err.Contains(moved.Old, StringComparison.OrdinalIgnoreCase), $"with --moods naming the old catalog it is the moved one still, and the run says so (exit {exit}) {err}");
+            var other = Path.Combine(root, "named-other", Program.MoodsFileName); Catalog(other, "other.mp3");
+            check(Same(truedat.At("catalog", three + $"--moods \"{other}\"", out _, out _), other), "with --moods naming another catalog it is that one");
+            check(Same(truedat.At("catalog", $"--musicbee-storage \"{moved.Storage}\"", out exit, out err), moved.Moved), $"the storage folder alone is enough to find the library in it (exit {exit}) {err}");
+            var text = truedat.Run("--stats " + three, out exit, out err);
+            check(exit == 0 && text.Contains("2 tracks"), $"--stats reads the moved catalog (exit {exit}) {text} {err}");
+
+            var plain = new Bee(root, "named-plain", null);
+            foreach (var names in new[] { Outside.Names(plain), $"--library \"{plain.Library}\" ", $"--library \"{plain.Library.ToUpperInvariant().Replace('\\', '/')}/\" " })
+            {
+                at = truedat.At("catalog", names, out exit, out err);
+                check(exit == 0 && Same(at, plain.Old), $"a library with files in the old place is used there: {names.Split(' ')[0]} (exit {exit}, {at}) {err}");
+            }
+            check(Same(truedat.At("store", Outside.Names(plain), out _, out _), plain.At("store", $"--moods \"{plain.Old}\"", out _, out _)), "with the store --moods with the old catalog gives");
+            truedat.Run("--prettify " + Outside.Names(plain), out exit, out err);
+            check(exit == 0 && File.ReadAllText(plain.Old).Contains('\n'), $"a command that rewrites the catalog takes the named library's (exit {exit}) {err}");
+            var copying = new Bee(root, "named-copying", "copying");
+            check(Same(truedat.At("catalog", Outside.Names(copying), out _, out _), copying.Old), "an unfinished move leaves the old catalog in use");
+
+            var word = plain.Run("--paths --json library --no-store", out exit, out err);
+            check(exit == 0 && word.Contains("the library you named"), $"a folder called library can still be named without a dash (exit {exit}) {err}");
+
+            void Refused(string args, int expect, params string[] says)
+            {
+                truedat.Run("--stats " + args, out int code, out var why);
+                check(code == expect && says.All(s => why.Contains(s, StringComparison.OrdinalIgnoreCase)), $"{args.Split(' ')[0]}: exit {expect} and says why (exit {code}) {why}");
+            }
+            Refused($"--library \"{Path.Combine(root, "nowhere")}\"", 2, "--library", "nowhere");
+            Refused($"--musicbee-storage \"{Path.Combine(root, "nowhere")}\" --library \"{plain.Library}\"", 2, "--musicbee-storage", "nowhere");
+            Refused($"--musicbee \"{Path.Combine(root, "nowhere")}\"", 2, "--musicbee", "nowhere");
+            Refused("--library", 2, "--library");
+            var two = new Bee(root, "named-two", "ready"); two.Note("ready", "Library-2");
+            Refused(Outside.Names(two), 2, @"waxmatter\Library", "Library-2");
+            var broken = new Bee(root, "named-broken", "ready"); broken.NoteText("Library", "{");
+            Refused(Outside.Names(broken), 2, @"waxmatter\Library\library.json");
+            check(truedat.Run("--help all", out _, out _).Contains("--musicbee-storage"), "--help all names --musicbee-storage, which tells the hub that scans take the three folders");
+        }
+
+        /// <summary>A library with no files yet gets its data folder from the first run that writes, and only from that.</summary>
+        static void Starts(string root, Action<bool, string> check)
+        {
+            var truedat = new Outside(Path.Combine(root, "starts"));
+            Bee Empty(string name) { var bee = new Bee(root, name, null); File.Delete(bee.Old); return bee; }
+            string Waxmatter(Bee bee) => Path.Combine(bee.Storage, "waxmatter");
+
+            var asked = Empty("asked"); var before = All(asked.Folder);
+            var at = truedat.At("catalog", Outside.Names(asked), out int exit, out var err);
+            check(exit == 0 && Same(at, asked.Moved), $"a library with no files anywhere gets a place in the storage folder (exit {exit}, {at}) {err}");
+            check(Same(truedat.At("store", Outside.Names(asked), out _, out _), Path.Combine(asked.Data, "truedat", "truedat.db")), "its store too");
+            foreach (var reading in new[] { "--stats", "--stats --audit", "--list-review", "--verify --quick", "--duplicates", "--store-info", "--verify-coverage" })
+            {
+                truedat.Run($"{reading} {Outside.Names(asked)}", out exit, out err);
+                check(exit is 0 or Failure.RefusedExit or Program.VerifyFoundExit, $"{reading} on it is no crash (exit {exit}) {err}");
+            }
+            truedat.Run($"--store {Outside.Names(asked)}", out exit, out err);
+            check(exit == 2 && err.Contains(Path.Combine(asked.Library, Program.ITunesXmlName), StringComparison.OrdinalIgnoreCase), $"a library scan with no iTunes XML in the named folder is refused, and no other library is taken (exit {exit}) {err}");
+            check(All(asked.Folder).SequenceEqual(before), "and none of these makes anything: " + string.Join(", ", All(asked.Folder).Except(before)));
+
+            var rules = Empty("rules");
+            var delta = Path.Combine(root, "decisions.json");
+            File.WriteAllText(delta, "{\"schemaVersion\":1,\"kind\":\"exclusion-decisions\",\"add\":[{\"kind\":\"folder\",\"pattern\":\"\\\\talk\\\\**\",\"action\":\"exclude\"}]}");
+            truedat.Run($"--apply-exclusions \"{delta}\" {Outside.Names(rules)}", out exit, out err);
+            check(exit == 0 && File.Exists(Path.Combine(rules.Data, "truedat", "mbxmoods-exclude.json")) && File.Exists(Path.Combine(rules.Data, "library.json"))
+                && Same(truedat.At("exclusions", Outside.Names(rules), out _, out _), Path.Combine(rules.Data, "truedat", "mbxmoods-exclude.json")), $"exclusion rules saved first start the data folder too (exit {exit}) {err}");
+
+            var race = Empty("race"); var ends = new int[4]; var words = new string[4];
+            System.Threading.Tasks.Parallel.For(0, 4, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, i => { truedat.Run($"--apply-exclusions \"{delta}\" {Outside.Names(race)}", out ends[i], out words[i]); });
+            check(ends.Contains(0) && Directory.GetFileSystemEntries(Waxmatter(race)).Length == 1 && Same(truedat.At("catalog", Outside.Names(race), out _, out _), race.Moved),
+                $"four runs at once make one data folder ({string.Join(", ", ends)}) {string.Join(" ", words)}");
+
+            var extractor = Path.Combine(ExecutableHost.BaseDirectory, Program.ExtractorExeName);
+            if (!File.Exists(extractor)) { Console.WriteLine("  NOT RUN  library home: a new library needs the extractor beside the test binary"); return; }
+            File.Copy(extractor, Path.Combine(truedat.Folder, Program.ExtractorExeName));
+
+            var bee = Empty("first"); var song = Song(bee); var library = All(bee.Library);
+            var text = truedat.Run($"--store --fixup-after-scan {Outside.Names(bee)}", out exit, out err);
+            var data = Path.Combine(bee.Data, "truedat");
+            check(exit == 0 && File.Exists(bee.Moved) && File.ReadAllText(bee.Moved).Contains("chord.wav") && File.Exists(Path.Combine(data, "truedat.db")) && text.Contains("Post-scan fixup"),
+                $"the first scan writes in the data folder (exit {exit}) {err}{(exit == 0 ? "" : text)}");
+            check(All(bee.Library).SequenceEqual(library), "and nothing in the library folder, the fixup after it included: " + string.Join(", ", All(bee.Library).Except(library)));
+            using (var note = JsonDocument.Parse(File.ReadAllText(Path.Combine(bee.Data, "library.json"))))
+            {
+                var json = note.RootElement;
+                check(json.GetProperty("version").GetInt32() == 1 && json.GetProperty("state").GetString() == "ready" && json.GetProperty("library").GetString() == "Library"
+                    && json.GetProperty("id").GetString() == global::Truedat.Store.StoreLocation.LibraryId(bee.Library) && !json.TryGetProperty("movedFrom", out _) && !json.TryGetProperty("files", out _),
+                    "library.json says ready, with the library folder and its id: " + json.GetRawText());
+            }
+            check(!All(bee.Storage).Any(p => p.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".starting", StringComparison.OrdinalIgnoreCase)), "and no temporary file is left");
+            text = truedat.Run($"--store {Outside.Names(bee)}", out exit, out err);
+            check(exit == 0 && text.Split('\n').Any(l => l.TrimStart().StartsWith("Cached:") && l.TrimEnd().EndsWith(" 1")), $"the next scan finds it there and analyzes nothing (exit {exit}) {err}{text}");
+            check(Same(bee.At("catalog", "", out _, out _), bee.Moved), "and so does the truedat in the storage folder with no folders named");
+
+            var second = new Bee(root, "first-second", null); File.Delete(second.Old);
+            var there = Path.Combine(bee.Folder, "More", "Library"); Directory.CreateDirectory(there);
+            truedat.Run($"--folder \"{Path.GetDirectoryName(song)}\" --musicbee-storage \"{bee.Storage}\" --library \"{there}\"", out exit, out err);
+            check(exit == 0 && File.Exists(Path.Combine(Waxmatter(bee), "Library-2", "truedat", Program.MoodsFileName)) && All(there).Length == 0, $"a second library of the same name gets a folder of its own, from a --folder scan (exit {exit}) {err}");
+            truedat.Run($"--analyze-file \"{song}\" {Outside.Names(second)}", out exit, out err);
+            check(exit == 0 && File.Exists(second.Moved) && File.ReadAllText(second.Moved).Contains("chord.wav"), $"--analyze-file with the library named saves to its catalog (exit {exit}) {err}");
+            var far = Path.Combine(root, "far", Program.MoodsFileName); Directory.CreateDirectory(Path.GetDirectoryName(far)!);
+            truedat.Run($"{Outside.Names(bee)} --moods \"{far}\"", out exit, out err);
+            check(exit == 0 && File.Exists(far), $"a library scan with the library and another --moods writes that catalog (exit {exit}) {err}");
+            truedat.Run($"--clear --imeanit {Outside.Names(bee)}", out exit, out err);
+            check(exit == 0 && File.ReadAllText(bee.Moved).Contains("chord.wav") && All(bee.Library).SequenceEqual(library), $"--clear takes the three folders (exit {exit}) {err}");
+
+            // No folders named: the truedat in the storage folder starts a MusicBee library there, and one named with --moods stays where it says.
+            var alone = Empty("alone"); Song(alone); library = All(alone.Library);
+            File.Copy(extractor, Path.Combine(Path.GetDirectoryName(alone.Exe)!, Program.ExtractorExeName));
+            at = alone.At("catalog", "", out exit, out err);
+            check(exit == 0 && Same(at, alone.Moved) && !Directory.Exists(Waxmatter(alone)), $"with no folders named --paths shows the new place and makes nothing (exit {exit}, {at}) {err}");
+            alone.Run("", out exit, out err);
+            check(exit == 0 && File.Exists(alone.Moved) && All(alone.Library).SequenceEqual(library), $"and a scan starts there (exit {exit}) {err}");
+            var kept = Empty("kept"); song = Song(kept);
+            File.Copy(extractor, Path.Combine(Path.GetDirectoryName(kept.Exe)!, Program.ExtractorExeName));
+            kept.Run($"--folder \"{Path.GetDirectoryName(song)}\" --moods \"{kept.Old}\"", out exit, out err);
+            check(exit == 0 && File.Exists(kept.Old) && !Directory.Exists(Waxmatter(kept)), $"--moods with a file in the library folder is that file (exit {exit}) {err}");
+
+            var blocked = Empty("blocked"); song = Song(blocked); File.WriteAllText(Waxmatter(blocked), "in the way"); before = All(blocked.Folder);
+            truedat.Run($"--folder \"{Path.GetDirectoryName(song)}\" {Outside.Names(blocked)}", out exit, out err);
+            check(exit is 2 or 5 && err.Contains("waxmatter") && All(blocked.Folder).SequenceEqual(before), $"when the data folder cannot be made nothing is analyzed or written anywhere else (exit {exit}) {err}");
+
+            var hub = Empty("hub"); var hubs = Path.Combine(hub.Storage, "MBXHub", Program.MoodsFileName); Catalog(hubs, "hub.mp3");
+            check(Same(truedat.At("catalog", Outside.Names(hub), out exit, out err), hubs), $"a catalog in MBXHub's folder is used when the library folder has none (exit {exit}) {err}");
         }
 
         /// <summary>The order of the places a program is looked for in.</summary>

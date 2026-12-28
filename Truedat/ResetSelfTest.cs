@@ -1164,6 +1164,34 @@ namespace Truedat
                     $"reset-noxml: --reset --folder archives and scans that folder from nothing (exit {resetExit}, {Listed().Count} tracks)");
                 Check(Files("mbxmoods-reset-*.txt").Length == 0, "reset-noxml: and needs no track list");
 
+                // ---- every other command that goes by the library, with no XML
+                string Without(string args, int expect, string says, string what)
+                {
+                    var text = Go(args, out int exit);
+                    Check(exit == expect && text.Contains(says) && !text.Contains("iTunes library not found"),
+                        "no xml: " + what + " (exit " + exit + ") " + string.Join(" | ", text.Split('\n').Where(l => l.Contains("rror")).Take(2)).Trim());
+                    return text;
+                }
+                Without("", 0, "2 cached, 0 analyzed", "a plain scan goes over the tracks the catalog lists");
+                Without("--retry-errors --moods " + Q(catalog), 0, "2 cached, 0 analyzed", "and so does one with --moods");
+                Without("--store --tag-capture", 0, "2 cached, 0 analyzed", "and one that turns a capture on");
+                Without("--duplicates", 0, "uplicate", "--duplicates reads the catalog");
+                Without("--moods library --stats", 0, "2 tracks", "--moods library is that catalog");
+                Without("--check-filenames", 0, "Found 2 tracks", "--check-filenames goes over the catalog's tracks");
+                Without("--migrate", 0, "igrat", "--migrate takes the catalog");
+                var rules = Path.Combine(root, "rules.json");
+                File.WriteAllText(rules, "{\"schemaVersion\":1,\"kind\":\"exclusion-decisions\",\"add\":[{\"kind\":\"genre\",\"action\":\"exclude\",\"value\":\"Podcast\"}]}");
+                Without("--apply-exclusions " + Q(rules), 0, "Added:      1", "--apply-exclusions saves its rules");
+                Check(File.Exists(Path.Combine(lib, "mbxmoods-exclude.json")) && Listed().SetEquals(new[] { one, two }), "no xml: beside the catalog, which still lists its 2 tracks");
+                File.Delete(two);
+                Without("--fixup", 0, "Unchanged:   1", "--fixup removes the entry of a file that is gone");
+                Check(Listed().SetEquals(new[] { one }), "no xml: and only that one");
+
+                // ---- a setting typed with a value is not the path of a library
+                foreach (var (typed, says) in new[] { ("-tag-capture true", "truedat --config tag-capture true"), ("--tag-capture OFF", "truedat --config tag-capture false"),
+                    ("--no-tag-capture true", "truedat --config tag-capture false"), ("--edges yes", "truedat --config edges true"), ("--publish 0", "truedat --config publish false") })
+                    Without(typed, 2, says, typed + " says how to save the setting");
+
                 // ---- nothing to say which tracks: no XML and no catalog, or a catalog that cannot be read
                 File.WriteAllText(catalog, "{ \"tracks\": { \"broken");
                 var broken = Go("--clear --imeanit --no-store", out int brokenExit);
@@ -1172,6 +1200,8 @@ namespace Truedat
                 foreach (var f in Files("mbxmoods*.json").Concat(Files("truedat.db*"))) File.Delete(f);
                 var nothing = Go("--clear --imeanit", out int nothingExit);
                 Check(nothingExit == 2 && nothing.Contains("--folder") && nothing.Contains("Nothing was changed"), $"reset-noxml: with neither an XML nor a catalog the refusal names --folder (exit {nothingExit})");
+                Without("--retry-errors", 0, "--folder", "with no catalog either, a plain scan says --folder scans a folder");
+                Without("--fixup --moods " + Q(catalog), 2, "no library was found", "and --fixup says there is no library");
             }
             catch (Exception ex) { keep = true; assert(false, "reset-noxml: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }
