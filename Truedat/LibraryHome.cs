@@ -37,10 +37,7 @@ namespace Truedat
                 InstallationPaths? found = null;
                 try
                 {
-                    var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                    found = InstallationLocations.Resolve(exeDir, null, null, roaming, LocalAppData);
-                    if (found.Storage == null && !found.Ambiguous && Program.MusicBeeFolderAbove(exeDir) is string above)
-                        found = InstallationLocations.Resolve(exeDir, above, null, roaming, LocalAppData);
+                    found = Find(exeDir);
                     if (found.Storage == null && !found.Ambiguous) found = null;
                 }
                 catch (ArgumentException ex) { Program.LogNote($"  no installation found for {exeDir}: {ex.Message}"); }
@@ -51,6 +48,16 @@ namespace Truedat
                 }
                 return _installs[exeDir] = found;
             }
+        }
+
+        /// <summary>The installation this truedat belongs to, or the one the folders name. Its storage folder is null when there is none.</summary>
+        internal static InstallationPaths Find(string exeDir, string? musicBee = null, string? storage = null)
+        {
+            var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var found = InstallationLocations.Resolve(exeDir, musicBee, storage, roaming, LocalAppData);
+            if (found.Storage == null && !found.Ambiguous && Program.MusicBeeFolderAbove(exeDir) is string above)
+                found = InstallationLocations.Resolve(exeDir, above, null, roaming, LocalAppData);
+            return found;
         }
 
         static void Say(string line)
@@ -133,7 +140,7 @@ namespace Truedat
             try { return File.GetLastWriteTimeUtc(Path.Combine(library, Program.LibraryDbName)); } catch { return DateTime.MinValue; }
         }
 
-        static bool IsLibraryFolder(string folder)
+        internal static bool IsLibraryFolder(string folder)
             => File.Exists(Path.Combine(folder, Program.LibraryMarkerName)) || File.Exists(Path.Combine(folder, Program.ITunesXmlName));
 
         static bool Same(string a, string b)

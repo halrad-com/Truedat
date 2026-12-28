@@ -285,6 +285,13 @@ the hub's maintainers first.
   `LibraryLocations`). A library whose `library.json` is `ready` is used from its data folder, whatever old path was typed or
   saved; an unfinished move keeps the old place; an answer that cannot be given is exit 2 before anything is read or
   written. A new command takes its catalog from `ResolveMoodsCatalog` or `CatalogBeside`, never from the XML's folder.
+- **`--move-data`** (`MoveData.cs`) copies a library's files to its data folder and switches by setting `state` in `library.json`.
+  A move never changes or removes an old file, and the old place stays in use until every copy is read back, the copied stores
+  pass `quick_check` and no old file changed. Only `--back` writes in the old place: files that changed since, never over one
+  that changed there too. A file's row is saved before the file gets its real name. A new kind of file truedat writes beside
+  the catalog must be one `MoveData.Files` finds, or a move leaves it behind. Rows and fields it did not write stay as they
+  are. The `--json` field names (`state`, `dataFolder`, `files`, `bytes`, `mbxgo`, `problems`) are read by other programs.
+  `--musicbee-storage` stays out of `--help all` until scans take it: the hub reads that text to know.
 - **Every file truedat writes for a library lives beside that library's catalog.** `WorkFolder` only moves back what an
   older build left beside the exe; `WorkFolder.IsWorkingFile` defines which files are working files.
 - **`--preview`** writes `preview.json` (the review manifest the hub serves) and the page into the review folder. It

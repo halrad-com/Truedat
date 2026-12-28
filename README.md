@@ -454,6 +454,7 @@ Checking and repairing a catalog
   --compact [path]        Rewrite a catalog as minimal JSON (the form every save writes)
   --prettify [path] [out] Rewrite it indented; with <out> the source is left alone
   --data [library folder] Preview data locations and automatic backup cleanup (--view, --html or --json)
+  --move-data [library folder] Move the library's files to its data folder (--dry-run, --back, --json)
   --keep-backups N        Backups of the catalog and of the store to keep (default 1; 0 = all)
   --keep-runs N           With a store: runs kept per track and producer (default 0 = all)
   --log-max-mb N          With a store: MB its log may take (default 200, 0 = no cap)
@@ -838,6 +839,20 @@ Before updating, keep the prior package, configuration and a store snapshot. Use
 #### A library with a data folder
 
 A library's files can be in a data folder instead of the library folder: `waxmatter\<library>\truedat\` in MusicBee's storage folder. When the `library.json` in that data folder says `ready`, every command uses the files there, also when you name the old catalog or the old store. While a move is unfinished the old files stay in use. If truedat cannot tell where a library's data is, because a `library.json` cannot be read or two of them claim the library, it stops with exit 2, names the files and changes nothing. truedat moves nothing by itself. `--paths` shows which files a run would use.
+
+To move a library there, close MusicBee and run the `truedat.exe` in MusicBee's storage folder:
+
+```cmd
+truedat.exe --move-data "D:\MusicBee\Library" --dry-run
+truedat.exe --move-data "D:\MusicBee\Library"
+```
+
+`--dry-run` lists the files, their sizes and the new folder, and changes nothing. The move copies the catalog and all its parts, the store, edges, review list, exclusions, reports, logs, backups and snapshots, and leaves every other file alone. It reads each copy back and compares it, tests the copied store, and only then uses the new files. Nothing is analyzed again. The old files stay where they are, so there must be room for a second copy.
+
+- If the move stops for any reason, the old files are still in use. Run the same command again: it keeps the copies that are whole.
+- `truedat.exe --move-data "D:\MusicBee\Library" --back` returns to the old place. Files that changed since the move are copied back first. A file that changed in both places is never written over: the command names it and stops.
+- If MBXGO has its own files beside the store, the move stops and gives you the `mbxgo` command that copies them. Run that, then the move again.
+- `--json` prints the result for a script. `--move-data --help` lists the rest.
 
 ### Dependencies
 

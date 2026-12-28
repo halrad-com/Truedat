@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bee = Truedat.LibraryHomeSelfTest.Bee;
+
+namespace Truedat
+{
+    /// <summary><see cref="MoveData"/> through the command line, on portable MusicBees made of small files: what is copied, when the
+    /// new place is used, what stops a move, going on after a stop, and going back.</summary>
+    internal static class MoveDataSelfTest
+    {
+        const string Free = "TRUEDAT_SELFTEST_FREE";
+
+        internal static void Run(Action<bool, string> assert)
+        {
+            Console.WriteLine("Move data: a library's files are copied, checked and switched to in one step, and back");
+            var root = Path.Combine(SelfTestTemp.Root, "move-" + Guid.NewGuid().ToString("N"));
+            bool keep = false;
+            void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "move data: " + what); }
+            try
+            {
+                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, Refusals, Which, Scans })
+                    try { test(root, Check); }
+                    catch (Exception ex) { Check(false, $"{test.Method.Name} threw {ex}"); }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(Free, null);
+                if (keep) Console.WriteLine("  fixture kept: " + root); else { try { Directory.Delete(root, true); } catch { } }
+            }
+        }
+
+        // ---- helpers -------------------------------------------------------------------------------------
+
+        static int Move(Bee bee, string args, out string text, string? cwd = null)
+        {
+            text = SmfmCaptureSelfTest.Child(bee.Exe, cwd ?? bee.Folder, MoveData.Flag + " " + args, out int exit, out _);
+            return exit;
+        }
+
+        static JsonObject Json(Bee bee, string args)
+        {
+            SmfmCaptureSelfTest.Child(bee.Exe, bee.Folder, MoveData.Flag + " --json " + args, out _, out string stdout, out _);
+            return JsonNode.Parse(stdout)!.AsObject();
+        }
+
+        static string NotePath(Bee bee, string folder = "Library") => Path.Combine(bee.Storage, "waxmatter", folder, "library.json");
+        static JsonObject Note(Bee bee, string folder = "Library") => JsonNode.Parse(File.ReadAllText(NotePath(bee, folder)))!.AsObject();
+        static void Edit(Bee bee, Action<JsonObject> change) { var note = Note(bee); change(note); File.WriteAllText(NotePath(bee), note.ToJsonString()); }
+        static string State(Bee bee) => (string)Note(bee)["state"]!;
+        static string New(Bee bee, string name) => Path.Combine(bee.Data, "truedat", name);
+        static string Old(Bee bee, string name) => Path.Combine(bee.Library, name);
+        static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        static string InUse(Bee bee) => bee.At("catalog", "", out _, out _);
+
+        /// <summary>Every file under a folder with its content and time, to see that nothing changed.</summary>
+        static Dictionary<string, string> Snap(string folder) => !Directory.Exists(folder) ? new Dictionary<string, string>()
+            : Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(f => Path.GetRelativePath(folder, f),
+                f => Store.StoreTransfer.Sha256File(f) + File.GetLastWriteTimeUtc(f).Ticks, StringComparer.OrdinalIgnoreCase);
+
+        static bool Equal(Dictionary<string, string> a, Dictionary<string, string> b) => a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var v) && v == p.Value);
+
+        static readonly string[] Ours =
+        {
+            "mbxmoods.json", "truedat.db", "mbxmoods-review.json", "mbxmoods-exclude.json", "mbxmoods-errors.csv", "mbxmoods.BOXA.json",
+            "mbxmoods.BOXB.json.1", "mbxmoods.BOXB.json.2", "truedat.BOXA.db", "mbxmoods-snapshot-20260101-000000.zip", "mbxmoods-reset-20260101-000000.zip",
+            "mbxmoods.json.bak.20260101-000000.zip", "truedat.db.bak.v7.20260101", "mbxmoods-scan-20260101-1.txt",
+        };
+        static readonly string[] Theirs = { "notes.txt", "mbxmoods-exclude.m3u8", "truedat.db-shm", "mbxmoods-schema.json", "waxmatter.txt", "MusicBee3Settings.ini" };
+
+        /// <summary>A library with a store and one of each kind of file.</summary>
+        static Bee Full(string root, string name)
+        {
+            var bee = new Bee(root, name, null);
+            bee.Run($"--store-import --moods \"{bee.Old}\" --store \"{Old(bee, "truedat.db")}\"", out int exit, out var err);
+            if (exit != 0) throw new InvalidOperationException($"no store was made (exit {exit}) {err}");
+            File.Copy(Old(bee, "truedat.db"), Old(bee, "truedat.BOXA.db"));
+            foreach (var file in Ours.Concat(Theirs))
+                if (!File.Exists(Old(bee, file))) File.WriteAllText(Old(bee, file), file == "mbxmoods-review.json" ? "{\"version\":1,\"records\":[]}" : file == "mbxmoods-exclude.json" ? "{}" : file);
+            File.Delete(Old(bee, "truedat.db-shm"));
+            return bee;
+        }
+
+        // ---- the cases -----------------------------------------------------------------------------------
+
+        static void Moves(string root, Action<bool, string> check)
+        {
+            var bee = Full(root, "plain");
+            var before = Snap(bee.Folder);
+            var dry = Json(bee, "--dry-run");
+            var listed = dry["files"]!.AsArray().Select(f => Path.GetFileName((string)f!["from"]!)).ToList();
+            check(Equal(before, Snap(bee.Folder)), "--dry-run changes nothing");
+            check(Ours.All(f => listed.Contains(f)) && !Theirs.Any(f => listed.Contains(f)),
+                $"and lists the library's files, and no other: missing {string.Join(", ", Ours.Except(listed))}; extra {string.Join(", ", listed.Intersect(Theirs))}");
+            check((long)dry["bytes"]! == dry["files"]!.AsArray().Sum(f => new FileInfo((string)f!["from"]!).Length) && Same((string)dry["dataFolder"]!, bee.Data),
+                "with their size and the new folder");
+
+            before = Snap(bee.Library);
+            int exit = Move(bee, "", out var text);
+            var after = Snap(bee.Library);
+            check(exit == 0 && State(bee) == "ready", $"a move ends with the new place in use (exit {exit}) {text}");
+            check(before.All(p => after.TryGetValue(p.Key, out var v) && v == p.Value), "every old file is as it was");
+            var made = Snap(Path.Combine(bee.Data, "truedat"));
+            check(listed.All(f => made.TryGetValue(f, out var v) && v == before[f]), "every copy has the content and time of its file");
+            check(!made.Keys.Any(f => f.EndsWith(".copying", StringComparison.Ordinal) || f.EndsWith(".lock", StringComparison.Ordinal)), "and no temporary file stays: " + string.Join(", ", made.Keys));
+            check(Same(InUse(bee), New(bee, "mbxmoods.json")) && Same(bee.At("store", "", out _, out _), New(bee, "truedat.db")), "the commands use the new catalog and store");
+            bee.Run("--stats", out exit, out var err);
+            check(exit == 0, $"and read them (exit {exit}) {err}");
+
+            var note = Note(bee);
+            check((string)note["library"]! == "Library" && (string)note["movedFrom"]!["library"]! == "Library" && (string)note["movedFrom"]!["store"]! == "Library"
+                && (string)note["id"]! == Store.StoreLocation.LibraryId(bee.Library), "library.json has the library, its id and the old folders, relative to MusicBee: " + note.ToJsonString());
+            check(note["files"]!.AsArray().Any(f => (string)f!["from"]! == @"Library\mbxmoods.json" && (string)f["to"]! == @"truedat\mbxmoods.json" && (string)f["by"]! == "truedat"
+                && (string)f["sha256"]! == Store.StoreTransfer.Sha256File(bee.Old)), "and a row with the SHA-256 for each file");
+
+            var state = Snap(bee.Data);
+            check(Move(bee, "", out text) == 0 && Equal(state, Snap(bee.Data)), "a second move has nothing to do: " + text);
+
+            // The folder above MusicBee can move, and the drive letter with it.
+            var elsewhere = Path.Combine(root, "carried"); Directory.Move(bee.Folder, elsewhere);
+            var stats = SmfmCaptureSelfTest.Child(Path.Combine(elsewhere, "AppData", "truedat", Path.GetFileName(bee.Exe)), elsewhere, "--no-config --paths --json", out exit, out _);
+            check(exit == 0 && stats.Contains(JsonEncodedText.Encode(Path.Combine(elsewhere, "AppData", "waxmatter", "Library", "truedat", "mbxmoods.json")).ToString(), StringComparison.OrdinalIgnoreCase),
+                $"a portable MusicBee carried to another folder finds its moved library (exit {exit}) {stats}");
+        }
+
+        /// <summary>A large catalog is numbered parts and no mbxmoods.json.</summary>
+        static void Parts(string root, Action<bool, string> check)
+        {
+            var bee = new Bee(root, "parts", null);
+            File.Move(bee.Old, bee.Old + ".1");
+            LibraryHomeSelfTest.Catalog(bee.Old + ".2", "second.mp3", "third.mp3");
+            int exit = Move(bee, "", out var text);
+            check(exit == 0 && File.Exists(New(bee, "mbxmoods.json.1")) && File.Exists(New(bee, "mbxmoods.json.2")) && !File.Exists(New(bee, "mbxmoods.json")),
+                $"a catalog in parts is moved, every part (exit {exit}) {text}");
+            var report = bee.Run($"--duplicates --moods \"{bee.Old}\"", out exit, out var err);
+            check(exit == 0 && report.Contains("across 3 entries"), $"and is read from its parts (exit {exit}) {err}{report}");
+
+            // The catalog is one file now. The old parts would be read beside it.
+            foreach (var part in new[] { ".1", ".2" }) File.Delete(New(bee, "mbxmoods.json" + part));
+            LibraryHomeSelfTest.Catalog(New(bee, "mbxmoods.json"), "one.mp3");
+            exit = Move(bee, "--back", out text);
+            check(exit == 0 && File.ReadAllText(bee.Old).Contains("one.mp3") && !File.Exists(bee.Old + ".1") && !File.Exists(bee.Old + ".2")
+                && Directory.GetFiles(bee.Library, "mbxmoods.json.?.moved-*").Length == 2, $"going back with one catalog file puts the old parts aside (exit {exit}) {text}");
+        }
+
+        /// <summary>A move that ended early goes on: in the same folder, with what is already whole.</summary>
+        static void Stopped(string root, Action<bool, string> check)
+        {
+            var bee = Full(root, "stopped");
+            int exit = Move(bee, "--prepare", out var text);
+            check(exit == 0 && State(bee) == "copying" && Same(InUse(bee), bee.Old) && !Directory.Exists(Path.Combine(bee.Data, "truedat")),
+                $"--prepare makes the folder and its library.json, and the old files stay in use (exit {exit}) {text}");
+            Edit(bee, n => { n["later"] = "kept"; n["movedFrom"]!["also"] = 1; });
+            exit = Move(bee, "", out text);
+            check(exit == 0 && (string?)Note(bee)["later"] == "kept" && (int?)Note(bee)["movedFrom"]!["also"] == 1 && State(bee) == "ready", $"the move goes on from there and keeps fields it does not know (exit {exit}) {text}");
+
+            // As after a power cut: not ready, one copy damaged, one gone, one half made.
+            Edit(bee, n => n["state"] = "copying");
+            var spoiled = New(bee, "mbxmoods-errors.csv"); var time = File.GetLastWriteTimeUtc(spoiled);
+            File.WriteAllText(spoiled, new string('x', (int)new FileInfo(spoiled).Length)); File.SetLastWriteTimeUtc(spoiled, time);
+            File.Delete(New(bee, "mbxmoods-review.json"));
+            File.WriteAllText(New(bee, "mbxmoods-review.json.copying"), "half");
+            check(Same(InUse(bee), bee.Old), "a move that stopped leaves the old files in use");
+            exit = Move(bee, "", out text);
+            check(exit == 0 && text.Contains("truedat.db (") && text.Contains("already copied") && File.ReadAllText(spoiled) == "mbxmoods-errors.csv"
+                && File.Exists(New(bee, "mbxmoods-review.json")) && !File.Exists(New(bee, "mbxmoods-review.json.copying")),
+                $"run again, it keeps the whole copies and makes the others again (exit {exit}) {text}");
+            check(!Directory.Exists(bee.Data + "-2"), "in the same folder");
+
+            Edit(bee, n => n["state"] = "copying");
+            LibraryHomeSelfTest.Catalog(bee.Old, "changed.mp3");
+            File.Delete(Old(bee, "mbxmoods-errors.csv"));
+            // The store is behind the catalog now, which is a scan's business and not the move's.
+            exit = Move(bee, "", out text);
+            check(exit == 0 && File.ReadAllText(bee.Moved).Contains("changed.mp3") && !File.Exists(spoiled), $"an old file that changed is copied again, and the copy of one that is gone goes (exit {exit}) {text}");
+
+            Edit(bee, n => { n["state"] = "copying"; n["files"]!.AsArray().Clear(); });
+            exit = Move(bee, "", out text);
+            check(exit == Failure.RefusedExit && File.ReadAllText(bee.Moved).Contains("changed.mp3") && text.Contains("is already there"), $"a file that library.json does not list is not written over (exit {exit}) {text}");
+        }
+
+        /// <summary>What ends a move, each with the old files as they were and in use.</summary>
+        static void Stops(string root, Action<bool, string> check)
+        {
+            void Case(string name, int expect, string says, Func<Bee, IDisposable?> spoil)
+            {
+                var bee = Full(root, name);
+                string text; int exit; bool same = true;
+                using (var hold = spoil(bee))
+                {
+                    var before = hold == null ? Snap(bee.Library) : null;
+                    exit = Move(bee, "", out text);
+                    if (before != null) same = Equal(before, Snap(bee.Library));
+                }
+                check(exit == expect && text.Contains(says, StringComparison.OrdinalIgnoreCase), $"{name}: exit {expect} and says why (exit {exit}) {text}");
+                check(same && Same(InUse(bee), bee.Old), $"{name}: the old files are as they were and in use");
+                check(!Directory.Exists(bee.Data) || !Directory.EnumerateFiles(bee.Data, "*.copying", SearchOption.AllDirectories).Any(), $"{name}: no half copy stays");
+            }
+            Case("open file", 5, "mbxmoods-errors.csv", b => new FileStream(Old(b, "mbxmoods-errors.csv"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite));
+            Case("scan running", 5, "already working", b => WriterLock.TryTake(b.Old, "a scan", "2026-01-01T00:00:00Z", out _, out _, out _));
+            Case("no room", 4, "free", b => { Environment.SetEnvironmentVariable(Free, "1000"); return null; });
+            Environment.SetEnvironmentVariable(Free, null);
+            Case("damaged store", 7, "truedat.db", b =>
+            {
+                using var file = new FileStream(Old(b, "truedat.db"), FileMode.Open, FileAccess.Write);
+                file.Position = 3 * 4096; file.Write(Enumerable.Repeat((byte)0xEE, (int)(file.Length - file.Position)).ToArray());
+                return null;
+            });
+        }
+
+        /// <summary>MBXGO's files are its own to copy, and the switch waits for them.</summary>
+        static void Matches(string root, Action<bool, string> check)
+        {
+            var bee = Full(root, "matches");
+            string old = Old(bee, "waxmatter.db"), now = Path.Combine(bee.Data, "waxmatter.db");
+            File.WriteAllText(old, "matches");
+            check(Json(bee, "--dry-run")["mbxgo"]!.AsArray().Count == 1, "--dry-run says MBXGO has a file to copy");
+            int exit = Move(bee, "", out var text);
+            check(exit == Failure.RefusedExit && State(bee) == "copying" && text.Contains("mbxgo move-data") && text.Contains(bee.Data) && !File.Exists(now),
+                $"the move waits for MBXGO's copy and gives its command (exit {exit}) {text}");
+            void Copied()
+            {
+                File.Copy(old, now, true);
+                Edit(bee, n =>
+                {
+                    var files = n["files"]!.AsArray();
+                    foreach (var row in files.Where(r => (string)r!["by"]! == "mbxgo").ToList()) files.Remove(row);
+                    files.Add(new JsonObject { ["by"] = "mbxgo", ["from"] = @"Library\waxmatter.db", ["to"] = "waxmatter.db", ["size"] = new FileInfo(old).Length, ["sha256"] = Store.StoreTransfer.Sha256File(old), ["more"] = true });
+                });
+            }
+            Copied(); File.WriteAllText(old, "MATCHES");
+            exit = Move(bee, "", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "copying", $"a file that changed after MBXGO copied it is waited for too (exit {exit}) {text}");
+            Copied();
+            exit = Move(bee, "", out text);
+            check(exit == 0 && State(bee) == "ready" && Note(bee)["files"]!.AsArray().Any(r => (string)r!["by"]! == "mbxgo" && (bool?)r["more"] == true),
+                $"with its copy there the move ends, and its row is kept (exit {exit}) {text}");
+
+            File.WriteAllText(now, "newer matches");
+            exit = Move(bee, "--back", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "ready" && text.Contains("--back") && text.Contains("mbxgo move-data"), $"going back waits for MBXGO's newer file (exit {exit}) {text}");
+            File.Copy(now, old, true);
+            check(Move(bee, "--back", out text) == 0 && State(bee) == "copying", "and goes on when it is copied: " + text);
+        }
+
+        static void Back(string root, Action<bool, string> check)
+        {
+            var bee = Full(root, "back");
+            int exit = Move(bee, "--back", out var text);
+            check(exit == Failure.RefusedExit, $"--back of a library that was not moved is refused (exit {exit}) {text}");
+            Move(bee, "", out _);
+            var before = Snap(bee.Library);
+            var back = Json(bee, "--back --dry-run")["files"]!.AsArray();
+            check(back.Count == 1 && Same((string)back[0]!["from"]!, New(bee, "truedat.log")) && State(bee) == "ready" && Equal(before, Snap(bee.Library)),
+                "--back --dry-run lists only the log of the move when nothing else changed, and changes nothing: " + back.ToJsonString());
+            exit = Move(bee, "--back", out text);
+            var after = Snap(bee.Library);
+            check(exit == 0 && State(bee) == "copying" && Same(InUse(bee), bee.Old) && before.All(p => p.Key == "truedat.log" || after[p.Key] == p.Value),
+                $"--back returns to the old files as they were (exit {exit}) {text}");
+            exit = Move(bee, "", out text);
+            check(exit == 0 && State(bee) == "ready" && text.Contains("already copied"), $"and the library can move again (exit {exit}) {text}");
+
+            File.WriteAllText(New(bee, "mbxmoods-exclude.json"), "{ }");
+            File.WriteAllText(New(bee, "mbxmoods-verify.csv"), "made after the move");
+            bee.Run("--prettify", out _, out _);
+            var pretty = File.ReadAllBytes(bee.Moved);
+            var listed = Json(bee, "--back --dry-run")["files"]!.AsArray().Select(f => Path.GetFileName((string)f!["from"]!)).ToList();
+            check(listed.Contains("mbxmoods.json") && listed.Contains("mbxmoods-exclude.json") && listed.Contains("mbxmoods-verify.csv") && !listed.Contains("mbxmoods-errors.csv"),
+                "--back --dry-run lists what changed since the move: " + string.Join(", ", listed));
+            exit = Move(bee, "--back", out text);
+            check(exit == 0 && File.ReadAllBytes(bee.Old).SequenceEqual(pretty) && File.ReadAllText(Old(bee, "mbxmoods-exclude.json")) == "{ }" && File.Exists(Old(bee, "mbxmoods-verify.csv")),
+                $"--back copies the newer files to the old place (exit {exit}) {text}");
+            check(Move(bee, "", out text) == 0 && File.ReadAllBytes(bee.Moved).SequenceEqual(pretty), "and a move after that has them too: " + text);
+
+            File.WriteAllText(New(bee, "mbxmoods-exclude.json"), "{  }"); File.WriteAllText(Old(bee, "mbxmoods-exclude.json"), "{   }");
+            exit = Move(bee, "--back", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "ready" && text.Contains(Old(bee, "mbxmoods-exclude.json")) && File.ReadAllText(Old(bee, "mbxmoods-exclude.json")) == "{   }",
+                $"a file that changed in both places is not written over (exit {exit}) {text}");
+            File.Copy(New(bee, "mbxmoods-exclude.json"), Old(bee, "mbxmoods-exclude.json"), true);
+            File.Delete(Old(bee, "truedat.db"));
+            exit = Move(bee, "--back", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "ready", $"with the old store removed there is no way back (exit {exit}) {text}");
+        }
+
+        static void Refusals(string root, Action<bool, string> check)
+        {
+            var bee = new Bee(root, "refusals", null);
+            var before = Snap(bee.Folder);
+            void Case(string args, int expect, string says)
+            {
+                int exit = Move(bee, args, out var text);
+                check(exit == expect && text.Contains(says, StringComparison.OrdinalIgnoreCase), $"{args}: exit {expect} and says why (exit {exit}) {text}");
+            }
+            Case("--forward", 2, "--forward");
+            Case("--dry-run --dry-run", 2, "twice");
+            Case("--prepare --dry-run", 2, "alone");
+            Case("--library", 2, "--library");
+            Case($"\"{Path.Combine(root, "nowhere")}\"", 3, "nowhere");
+            Case($"--moods \"{Old(bee, "other.json")}\"", 2, "other.json");
+            check(Equal(before, Snap(bee.Folder)), "a refused move changes nothing");
+            string said;
+            said = SmfmCaptureSelfTest.Child(bee.Exe, bee.Folder, $"\"{bee.Library}\" --dry-run {MoveData.Flag}", out int late, out _);
+            check(late == 0 && said.Contains("would be copied") && Equal(before, Snap(bee.Folder)), $"the option can stand after the folder (exit {late}) {said}");
+            check(Move(bee, "--help", out var help) == 0 && help.Contains("--dry-run"), "--help is there");
+            check(!bee.Run("--help all", out _, out _).Contains("--musicbee-storage"), "--help all does not name --musicbee-storage, which tells the hub that scans take it");
+
+            var alone = Path.Combine(root, "alone"); Directory.CreateDirectory(alone);
+            var exe = RuntimeCompatibilitySelfTest.CopyHost(alone);
+            said = SmfmCaptureSelfTest.Child(exe, alone, MoveData.Flag, out int none, out _);
+            check(none == 2 && said.Contains("--musicbee-storage"), $"a truedat with no MusicBee is refused and says what to name (exit {none}) {said}");
+            // It could copy, but would then go on with the old files.
+            said = SmfmCaptureSelfTest.Child(exe, alone, $"{MoveData.Flag} --library \"{bee.Library}\" --musicbee-storage \"{bee.Storage}\"", out none, out _);
+            check(none == 2 && !Directory.Exists(bee.Data), $"and one that would not find the moved files does not move them (exit {none}) {said}");
+        }
+
+        /// <summary>Which library, and which folder it gets.</summary>
+        static void Which(string root, Action<bool, string> check)
+        {
+            var bee = Full(root, "which");
+            check(Move(bee, "", out var text) == 0, "the first library is moved: " + text);
+            var other = Path.Combine(bee.Folder, "Other", "Library"); Directory.CreateDirectory(other);
+            File.WriteAllText(Path.Combine(other, Program.LibraryMarkerName), "");
+            LibraryHomeSelfTest.Catalog(Path.Combine(other, "mbxmoods.json"), "other.mp3");
+            Directory.CreateDirectory(bee.Data + "-2");   // what a move that stopped at once leaves
+            int exit = Move(bee, $"\"{other}\"", out text);
+            check(exit == 0 && (string)Note(bee, "Library-2")["library"]! == @"Other\Library" && File.Exists(Path.Combine(bee.Data + "-2", "truedat", "mbxmoods.json")),
+                $"a second library of the same name gets a folder of its own (exit {exit}) {text}");
+            check(Same(bee.At("catalog", $"--moods \"{Path.Combine(other, "mbxmoods.json")}\"", out _, out _), Path.Combine(bee.Data + "-2", "truedat", "mbxmoods.json")) && Same(InUse(bee), bee.Moved),
+                "and each is found by its own folder");
+
+            var hub = new Bee(root, "hub", null);
+            var there = Path.Combine(hub.Storage, "MBXHub", "mbxmoods.json");
+            LibraryHomeSelfTest.Catalog(there, "hub.mp3");
+            exit = Move(hub, "--dry-run", out text);
+            check(exit == 0 && text.Contains("not moved: " + there), $"a catalog in MBXHub's folder beside the library's own is named and left (exit {exit}) {text}");
+            File.Delete(hub.Old);
+            exit = Move(hub, $"\"{hub.Library}\"", out text);
+            check(exit == 0 && File.ReadAllText(hub.Moved).Contains("hub.mp3") && Same(InUse(hub), hub.Moved), $"and is the one that moves when the library folder has none (exit {exit}) {text}");
+        }
+
+        /// <summary>After a move a scan has nothing to analyze again.</summary>
+        static void Scans(string root, Action<bool, string> check)
+        {
+            var bee = new Bee(root, "scan", null);
+            var extractor = Path.Combine(ExecutableHost.BaseDirectory, Program.ExtractorExeName);
+            if (!File.Exists(extractor)) { Console.WriteLine("  NOT RUN  move data: a scan needs the extractor beside the test binary"); return; }
+            File.Copy(extractor, Path.Combine(Path.GetDirectoryName(bee.Exe)!, Program.ExtractorExeName));
+            File.Delete(bee.Old);
+            var song = Path.Combine(bee.Folder, "music", "chord.wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(song)!);
+            KnownAnswerSelfTest.WriteWav(song, KnownAnswerSelfTest.Chord(6, 4, 20));
+            File.WriteAllText(Path.Combine(bee.Library, Program.ITunesXmlName), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>Tracks</key><dict><key>1</key><dict>"
+                + "<key>Track ID</key><integer>1</integer><key>Name</key><string>chord</string><key>Artist</key><string>test</string><key>Total Time</key><integer>6000</integer>"
+                + "<key>Location</key><string>" + new Uri(song).AbsoluteUri.Replace("file:///", "file://localhost/") + "</string></dict></dict></dict></plist>");
+            string Line(string text, string start) => text.Split('\n').FirstOrDefault(l => l.TrimStart().StartsWith(start, StringComparison.Ordinal))?.Trim() ?? "";
+            var first = bee.Run("--store", out int exit, out var err);
+            check(exit == 0 && Line(first, "Analyzed:").EndsWith(" 1"), $"the library is scanned in its old place (exit {exit}, {Line(first, "Analyzed:")}) {err}");
+            exit = Move(bee, "", out var moved);
+            check(exit == 0, $"and moved (exit {exit}) {moved}");
+            var old = Snap(bee.Library);
+            var second = bee.Run("--store", out exit, out err);
+            check(exit == 0 && Line(second, "Analyzed:").EndsWith(" 0") && Line(second, "Cached:").EndsWith(" 1") && Equal(old, Snap(bee.Library)),
+                $"the next scan analyzes nothing and leaves the library folder alone (exit {exit}, {Line(second, "Analyzed:")}, {Line(second, "Cached:")}) {err}");
+            exit = Move(bee, "--back", out moved);
+            check(exit == 0 && Same(InUse(bee), bee.Old), $"going back after the scan (exit {exit}) {moved}");
+            var third = bee.Run("--store", out exit, out err);
+            check(exit == 0 && Line(third, "Analyzed:").EndsWith(" 0"), $"loses no analysis either (exit {exit}, {Line(third, "Analyzed:")}) {err}");
+        }
+    }
+}

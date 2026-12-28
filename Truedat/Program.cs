@@ -911,6 +911,7 @@ namespace Truedat
             Console.WriteLine();
             Console.WriteLine("Backup & snapshot:");
             Console.WriteLine("  --data [folder]     Preview file locations, sizes and backup retention. See --data --help.");
+            Console.WriteLine("  --move-data [folder] Move a library's files out of the library folder. See --move-data --help.");
             Console.WriteLine("  --snapshot [path]   Read-only: bundle the current catalog + a manifest (trackCount,");
             Console.WriteLine("                      content SHA-256) + mbxmoods-exclude.json into a restorable, double-");
             Console.WriteLine("                      clickable ZIP (default mbxmoods-snapshot-<ts>.zip beside the catalog).");
@@ -1245,7 +1246,7 @@ namespace Truedat
             "accept-flac-tag-drift", "force-clean", "refresh", "refresh-features", "refresh-smfm", "refresh-authenticity", "refresh-chroma", "pause", "allow-sleep",
             "stage-dir", "max-duration", "enableshortfiles", "no-bitusage", "no-hf-analysis", "no-smfm", "smfm", "version", "v",
             "background", "cpu-limit", "snapshot", "restore", "keep-backups", "keep-runs", "log-max-mb",
-            "compact", "prettify", "paths", "json", "data",
+            "compact", "prettify", "paths", "json", "data", "move-data",
             "config", "no-config", "fixup-after-scan",
             // The store: its path is explicit, never guessed (a default beside a mirror
             // catalog would put SQLite on SMB).
@@ -3138,6 +3139,12 @@ namespace Truedat
             if (args.Length > 0 && string.Equals(args[0], "--data", StringComparison.OrdinalIgnoreCase))
             {
                 Environment.ExitCode = DataCommand.Run(args);
+                return;
+            }
+            int move = Array.FindIndex(args, a => string.Equals(a, MoveData.Flag, StringComparison.OrdinalIgnoreCase));
+            if (move >= 0)
+            {
+                Environment.ExitCode = MoveData.Run(args.Where((_, i) => i != move).ToArray());
                 return;
             }
             if (args.Length > 0 && string.Equals(args[0], "--self-test-child", StringComparison.OrdinalIgnoreCase))
@@ -21163,6 +21170,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ReviewGoneSelfTest.Run(Assert);
             ReviewChangedSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
+            MoveDataSelfTest.Run(Assert);                            // a library's files are copied to its data folder, checked, switched to, and back
             LibraryHomeSelfTest.Run(Assert);                         // a moved library is used from its data folder, every other one from its library folder
             CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);

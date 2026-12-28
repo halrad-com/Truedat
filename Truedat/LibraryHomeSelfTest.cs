@@ -33,7 +33,7 @@ namespace Truedat
         }
 
         /// <summary>A portable MusicBee with one library, its old catalog of one track and, when asked, a data folder with another.</summary>
-        sealed class Bee
+        internal sealed class Bee
         {
             internal readonly string Folder, Library, Storage, Data, Exe;
             internal string Old => Path.Combine(Library, Program.MoodsFileName);
@@ -79,7 +79,7 @@ namespace Truedat
             }
         }
 
-        static void Catalog(string path, params string[] songs)
+        internal static void Catalog(string path, params string[] songs)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var tracks = songs.ToDictionary(s => @"X:\music\" + s, _ => new { bpm = 120 });
