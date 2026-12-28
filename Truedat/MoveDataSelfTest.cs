@@ -392,6 +392,15 @@ namespace Truedat
                 check(left == 2 && Equal(old, Snap(torn.Library)) && why.Contains(New(torn, catalog + ".3"), StringComparison.OrdinalIgnoreCase) && !why.Contains("copy " + Old(torn, ""), StringComparison.OrdinalIgnoreCase),
                     $"nor do newer parts of {catalog} go back with one missing, and the old part is not offered for it (exit {left}) {why}");
 
+                var less = Moved("short");   // whole JSON that says it holds a track it does not
+                File.WriteAllText(New(less, catalog + ".3"), "{\"version\":\"1.0\",\"trackCount\":1,\"totalTrackCount\":3,\"tracks\":{}}");
+                old = Snap(less.Library);
+                foreach (var args in catalog == "mbxmoods.json" ? new[] { "--check", "--back --dry-run", "--back" } : new[] { "--back --dry-run", "--back" })
+                {
+                    left = Move(less, args, out why);
+                    check(left == 2 && Equal(old, Snap(less.Library)) && State(less) == "ready" && why.Contains("2 of 3"), $"{args} counts the tracks of {catalog} itself, and changes nothing when one is missing (exit {left}) {why}");
+                }
+
                 var fewer = Moved("fewer");
                 Write(New(fewer, catalog + ".1"), 2, "one.mp3"); Write(New(fewer, catalog + ".2"), 2, "two.mp3"); File.Delete(New(fewer, catalog + ".3"));
                 left = Move(fewer, "--back", out why);

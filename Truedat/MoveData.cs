@@ -317,17 +317,18 @@ namespace Truedat
                 ["problems"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()),
             }.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-        /// <summary>The tracks of a catalog, one file or numbered parts. Parts that hold fewer than they declare are refused.</summary>
+        /// <summary>The tracks of a catalog, one file or numbered parts. Parts are refused when the tracks in them, counted one by one, are not as many
+        /// as they declare together.</summary>
         static long CountTracks(List<string> files)
         {
             var all = new HashSet<string>(PathComparer.Instance);
             long held = 0; long? declared = null;
             foreach (var path in files)
             {
-                var here = new HashSet<string>(PathComparer.Instance); var numbers = new Dictionary<string, string?>();
+                var here = new HashSet<string>(PathComparer.Instance); long tracks = 0; var numbers = new Dictionary<string, string?>();
                 using var stream = Program.OpenCatalogToRead(path);
-                if (!Program.StreamCatalog(stream, (name, _) => here.Add(name), numbers, onTracksStart: here.Clear)) throw new InvalidDataException($"{Path.GetFileName(path)} has no list of tracks.");
-                held += Program.RootCount(numbers, "trackCount") ?? here.Count;
+                if (!Program.StreamCatalog(stream, (name, _) => { here.Add(name); tracks++; }, numbers, onTracksStart: () => { here.Clear(); tracks = 0; })) throw new InvalidDataException($"{Path.GetFileName(path)} has no list of tracks.");
+                held += tracks;
                 declared ??= Program.RootCount(numbers, "totalTrackCount");
                 all.UnionWith(here);
             }
