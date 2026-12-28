@@ -40,7 +40,8 @@ namespace Truedat
             else if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
                 path = path[4..];
 
-            if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+            if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\.\", StringComparison.Ordinal)
+                || path.StartsWith(@"\??\", StringComparison.Ordinal))
                 throw new ArgumentException($"Expected a full folder path, got '{path}'.");
 
             var root = Path.GetPathRoot(path)!;

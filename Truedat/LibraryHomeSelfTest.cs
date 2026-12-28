@@ -127,6 +127,12 @@ namespace Truedat
             at = copying.At("catalog", "", out exit, out err);
             check(exit == 0 && Same(at, copying.Old), $"an unfinished move leaves the old catalog in use (exit {exit}, {at}) {err}");
             check(Same(copying.At("catalog", $"--moods \"{copying.Moved}\"", out _, out _), copying.Old), "even when the unfinished copy is named");
+            var another = Path.Combine(Path.GetDirectoryName(copying.Moved)!, "mbxmoods-other.json"); Catalog(another, "other.mp3");
+            check(Same(copying.At("catalog", $"--moods \"{another}\"", out exit, out err), copying.Old), $"or another file beside it (exit {exit}) {err}");
+            var stray = Path.Combine(copying.Data, Program.MoodsFileName); Catalog(stray, "stray.mp3");
+            check(Same(copying.At("catalog", $"--moods \"{stray}\"", out exit, out err), copying.Old), $"or one in the data folder itself (exit {exit}) {err}");
+            check(Same(copying.At("store", $"--moods \"{copying.Old}\" --store \"{Path.Combine(copying.Data, "truedat", "other.db")}\"", out exit, out err), Path.Combine(copying.Library, "truedat.db")), $"or another store in it (exit {exit}) {err}");
+            Letter(moved, copying, root, check);
             var plain = new Bee(root, "plain", null);
             at = plain.At("catalog", "", out exit, out err);
             check(exit == 0 && Same(at, plain.Old) && !Directory.Exists(Path.Combine(plain.Storage, "waxmatter")),
@@ -136,6 +142,48 @@ namespace Truedat
             check(exit == 0 && Same(at, oldProgram.Moved), $"a truedat still in the library folder finds the moved catalog (exit {exit}, {at}) {err}");
             File.Delete(oldProgram.Old);
             check(Same(oldProgram.At("catalog", "", out _, out _), oldProgram.Moved), "also when the old catalog is gone");
+        }
+
+        /// <summary>A path saved before a portable MusicBee's drive letter changed names the old place of its library.</summary>
+        static void Letter(Bee moved, Bee copying, string root, Action<bool, string> check)
+        {
+            var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
+            char free = Enumerable.Range('D', 23).Select(c => (char)c).LastOrDefault(c => !used.Contains(c));
+            if (free == 0) { Console.WriteLine("  NOT RUN  library home: no free drive letter"); return; }
+            string Before(string path) => free + path[1..];
+            var truedat = new Outside(Path.Combine(root, "letter"));
+            string store = Path.Combine(moved.Data, "truedat", "truedat.db"), oldStore = Path.Combine(moved.Library, "truedat.db");
+            foreach (var (how, ask) in new (string, Func<string, string, (string, int, string)>)[]
+            {
+                ("its own truedat", (key, args) => (moved.At(key, args, out int e, out var s), e, s)),
+                ("the three folders", (key, args) => (truedat.At(key, Outside.Names(moved) + args, out int e, out var s), e, s)),
+            })
+            {
+                var (at, exit, err) = ask("catalog", $"--moods \"{Before(moved.Old)}\"");
+                check(exit == 0 && Same(at, moved.Moved), $"{how}: --moods with the old catalog under the letter from before is the moved one (exit {exit}, {at}) {err}");
+                (at, exit, err) = ask("store", $"--store \"{Before(oldStore)}\"");
+                check(exit == 0 && Same(at, store), $"{how}: so is --store (exit {exit}, {at}) {err}");
+                (at, exit, err) = ask("catalog", $"--moods \"{Before(Path.Combine(root, "elsewhere", Program.MoodsFileName))}\"");
+                check(!Same(at, moved.Moved), $"{how}: another folder under that letter is not (exit {exit}, {at}) {err}");
+            }
+            check(Same(copying.At("catalog", $"--moods \"{Before(copying.Old)}\"", out int code, out var said), copying.Old), $"while the move is unfinished it is the old one (exit {code}) {said}");
+            var full = new Bee(root, "letter-full", "ready");
+            full.NoteText("Library", JsonSerializer.Serialize(new { version = 1, library = "Library", id = Id, state = "ready", movedFrom = new { library = full.Library, startedUtc = "2026-01-01T00:00:00Z" } }));
+            check(!Same(full.At("catalog", $"--moods \"{Before(full.Old)}\"", out code, out said), full.Moved), $"an old place saved as a full path is that path only (exit {code}) {said}");
+            check(Same(full.At("catalog", $"--moods \"{full.Old}\"", out code, out said), full.Moved), $"and is found by it (exit {code}) {said}");
+
+            bool refused = false;
+            try { InstallationLocations.Normalize(@"\??\C:\MusicBee"); } catch (ArgumentException) { refused = true; }
+            check(refused, @"a path that starts with \??\ is not a full folder path");
+            var app = Path.Combine(root, "letter-app"); Directory.CreateDirectory(Path.Combine(app, "halrad"));
+            foreach (var name in new[] { "catalogs.json", "locations.json" })
+            {
+                foreach (var old in Directory.GetFiles(Path.Combine(app, "halrad"))) File.Delete(old);
+                File.WriteAllText(Path.Combine(app, "halrad", name), "{\"version\":1,\"installs\":[],\"catalogFolder\":\"C:/\\ud800\",\"downloads\":\"C:/\\ud800\"}");
+                string got;
+                try { got = string.Join(" ", InstallationLocations.Resolve(root, null, null, app, app).Warnings); } catch (Exception ex) { got = "threw " + ex.GetType().Name; }
+                check(got.Contains(name) && !got.StartsWith("threw"), $"{name} with a broken character in it is a warning that names the file: {got}");
+            }
         }
 
         /// <summary>A scan of a moved library: everything it writes is in the data folder.</summary>

@@ -98,15 +98,16 @@ namespace Truedat
         /// <summary>
         /// The catalog to use for <paramref name="path"/>, a catalog's usual place beside a library or one that was named: the moved
         /// one when the library's data was moved, the old one while a move is unfinished, else the path itself. A catalog with
-        /// another file name is used as named. <paramref name="refusal"/> says why no place can be given, and then nothing may be
-        /// read or written; a folder that is no library folder is not refused.
+        /// another file name is used as named, except in the folder of an unfinished move. <paramref name="refusal"/> says why no
+        /// place can be given, and then nothing may be read or written; a folder that is no library folder is not refused.
         /// </summary>
         internal static string Catalog(string path, out string? refusal, string? exeDir = null)
         {
             refusal = null;
-            if (!string.Equals(Path.GetFileName(path), Program.MoodsFileName, StringComparison.OrdinalIgnoreCase)) return path;
             string folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
             var home = For(folder, null, exeDir);
+            if (!string.Equals(Path.GetFileName(path), Program.MoodsFileName, StringComparison.OrdinalIgnoreCase)
+                && !(home?.State == "copying" && (folder + "\\").StartsWith(home.ProposedFolder + "\\", StringComparison.OrdinalIgnoreCase))) return path;
             if (home == null) return path;
             if (home.Catalog != null) return Same(home.Catalog, path) ? path : home.Catalog;
             if (!IsLibraryFolder(folder)) return path;

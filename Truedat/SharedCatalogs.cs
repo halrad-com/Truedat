@@ -41,7 +41,8 @@ namespace Truedat
                 }
                 note = $"{path} names no {FolderKey}";
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException
+                || ex is InvalidOperationException)   // a string in it that is not text
             {
                 note = $"{path} could not be read ({ex.Message})";
             }

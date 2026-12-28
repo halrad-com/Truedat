@@ -18,9 +18,21 @@ namespace Truedat
     internal static class LibraryLocations
     {
         private sealed record Binding(string Folder, string Library, string Id, bool Ready,
-            string? OldLibrary, string? OldStore);
+            string? OldLibrary, string? OldStore, bool OldLibraryMoves, bool OldStoreMoves);
 
         private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        private static bool Inside(string? path, string folder) =>
+            path != null && path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether <paramref name="folder"/> is the old place. One saved relative goes with a portable MusicBee, so the
+        /// same folder under the drive letter from before is the old place too, unless there is a folder there.</summary>
+        private static bool IsOld(string? folder, string? old, bool moves) => folder != null && old != null && (Same(folder, old)
+            || (moves && folder.Length > 2 && folder[1] == ':' && old[1] == ':' && Same(folder[1..], old[1..]) && !Directory.Exists(folder)));
+        private static bool IsOldCatalog(string? path, Binding b) =>
+            path != null && Same(Path.GetFileName(path), Program.MoodsFileName) && IsOld(Path.GetDirectoryName(path), b.OldLibrary, b.OldLibraryMoves);
+        private static bool IsOldStore(string? path, Binding b) =>
+            path != null && Same(Path.GetFileName(path), StoreLocation.FileName) && IsOld(Path.GetDirectoryName(path), b.OldStore, b.OldStoreMoves);
+
         private static string Full(string path) => InstallationLocations.Normalize(path);
         private static string Catalog(string dir) => Path.Combine(dir, Program.MoodsFileName);
         private static string Database(string dir) => Path.Combine(dir, StoreLocation.FileName);
@@ -81,8 +93,7 @@ namespace Truedat
                 var folder = Path.Combine(binding.Folder, "truedat");
                 var catalog = Catalog(folder);
                 var db = network(install.Storage) ? LocalStore(binding.Id) : Database(folder);
-                bool oldCatalog = binding.OldLibrary != null && Same(moods, Catalog(binding.OldLibrary));
-                bool oldStore = binding.OldStore != null && Same(store, Database(binding.OldStore));
+                bool oldCatalog = IsOldCatalog(moods, binding), oldStore = IsOldStore(store, binding);
                 if (moods != null && !oldCatalog) catalog = moods;
                 if (store != null && !oldStore) db = store;
                 return new("ready", oldCatalog || oldStore
@@ -96,9 +107,9 @@ namespace Truedat
             if (matches.Count == 1)
             {
                 var pending = matches[0];
-                string copying = Path.Combine(pending.Folder, "truedat");
-                if (Same(moods, Catalog(copying))) moods = null;
-                if (Same(store, Database(copying)) || (network(install.Storage) && Same(store, LocalStore(pending.Id))))
+                // Nothing in the unfinished folder is used, whatever its name.
+                if (Inside(moods, pending.Folder) || IsOldCatalog(moods, pending)) moods = null;
+                if (Inside(store, pending.Folder) || IsOldStore(store, pending) || (network(install.Storage) && Same(store, LocalStore(pending.Id))))
                     store = null;
                 return Legacy("copying", "The copy is incomplete. Continue using the old data.", pending.Folder,
                     pending.OldLibrary, pending.OldStore);
@@ -142,8 +153,9 @@ namespace Truedat
             string? storeFolder = store == null ? null : Path.GetDirectoryName(Full(store));
             var named = bindings.Find(b => Same(Path.Combine(b.Folder, "truedat"), folder))
                 ?? bindings.Find(b => Same(b.Library, folder))
-                ?? bindings.Find(b => Same(b.OldLibrary, folder))
-                ?? (storeFolder == null ? null : bindings.Find(b => Same(b.OldStore, storeFolder)));
+                ?? bindings.Find(b => !b.Ready && (Same(b.Folder, folder) || Inside(folder, b.Folder)))
+                ?? bindings.Find(b => IsOld(folder, b.OldLibrary, b.OldLibraryMoves))
+                ?? bindings.Find(b => IsOld(storeFolder, b.OldStore, b.OldStoreMoves));
             if (named == null)
                 return unreadable ? Stop("unavailable", "A library.json cannot be read, and no other one names this library.") : null;
             bool byLibrary = Same(named.Library, folder);
@@ -223,12 +235,18 @@ namespace Truedat
             var ready = json.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String
                 && state.GetString() == "ready";
             string? oldLibrary = null, oldStore = null;
+            bool libraryMoves = false, storeMoves = false;
             if (json.TryGetProperty("movedFrom", out var moved))
             {
                 oldLibrary = BoundPath(moved, "library");
-                if (moved.TryGetProperty("store", out _)) oldStore = BoundPath(moved, "store");
+                libraryMoves = !Path.IsPathRooted(moved.GetProperty("library").GetString()!);
+                if (moved.TryGetProperty("store", out var from))
+                {
+                    oldStore = BoundPath(moved, "store");
+                    storeMoves = !Path.IsPathRooted(from.GetString()!);
+                }
             }
-            return new(Path.GetDirectoryName(note)!, library, id, ready, oldLibrary, oldStore);
+            return new(Path.GetDirectoryName(note)!, library, id, ready, oldLibrary, oldStore, libraryMoves, storeMoves);
         }
     }
 }

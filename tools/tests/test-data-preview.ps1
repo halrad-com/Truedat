@@ -20,6 +20,9 @@ function Get-FilesDigest([string]$Folder) {
         if (!$_.PSIsContainer) { (Get-FileHash -LiteralPath $_.FullName).Hash }
     }) -join '|'
 }
+# A drive letter nothing uses: where a portable MusicBee was before its letter changed.
+$used = [IO.DriveInfo]::GetDrives().Name | ForEach-Object { $_[0] }
+$free = [string](68..90 | ForEach-Object { [char]$_ } | Where-Object { $_ -notin $used } | Select-Object -Last 1)
 foreach ($c in $spec.cases) {
     $base = Join-Path $root $c.id
     $bee = "$base\MusicBee"
@@ -34,7 +37,7 @@ foreach ($c in $spec.cases) {
     $setup = $install.Invoke($null, [object[]]@("$storage\truedat",$bee,$storage,"$base\Roaming",$local))
     $binding = [ordered]@{ version=1; library='Library'; state='ready'; id='abcdef0123456789' }
     $moods = $store = $null
-    if ($c.layout -in 'copying','copy-args') { $binding.state = 'copying' }
+    if ($c.layout -in 'copying','copy-args','copy-other','letter-copying') { $binding.state = 'copying' }
     if ($c.layout -eq 'unknown') { $binding.state = 'pending' }
     if ($c.layout -eq 'future') { $binding.version = 2 }
     if ($c.layout -eq 'escape') { $binding.library = '..\Library' }
@@ -48,6 +51,12 @@ foreach ($c in $spec.cases) {
             $store = "$lib\truedat.db"
         } else { $store = "$local\truedat\$($binding.id)\truedat.db" }
     }
+    if ($c.layout -like 'letter-*') {
+        $from = if ($c.layout -eq 'letter-full') { $lib } else { 'Library' }
+        $binding.movedFrom = @{ library=$from; store=$from; startedUtc='2026-01-01T00:00:00Z' }
+        $moods = "$free$($lib.Substring(1))\mbxmoods.json"
+        $store = "$free$($lib.Substring(1))\truedat.db"
+    }
     if ($c.layout -eq 'custom') {
         $moods = "$base\Other\mbxmoods.json"
         $store = "$base\Other\truedat.db"
@@ -55,6 +64,10 @@ foreach ($c in $spec.cases) {
     if ($c.layout -eq 'copy-args') {
         $moods = "$folder\truedat\mbxmoods.json"
         $store = "$folder\truedat\truedat.db"
+    }
+    if ($c.layout -eq 'copy-other') {
+        $moods = "$folder\truedat\mbxmoods-other.json"
+        $store = "$folder\other.db"
     }
     if ($c.layout -in 'old','old-network','unrelated','mixed','corrupt','future') {
         [IO.File]::WriteAllText("$lib\mbxmoods.json",'{"tracks":[]}')
@@ -88,8 +101,8 @@ foreach ($c in $spec.cases) {
         $expected = $null
         if ($c.$field) {
             $file = if ($field -eq 'store') { 'truedat.db' } else { 'mbxmoods.json' }
-            $dir = $spec.locations.($c.$field).Replace('{id}',$id)
-            $expected = [IO.Path]::GetFullPath("$base\$dir\$file")
+            $dir = "$($spec.locations.($c.$field))".Replace('{id}',$id)
+            $expected = if ($c.$field -eq 'letter') { "$free$($lib.Substring(1))\$file" } else { [IO.Path]::GetFullPath("$base\$dir\$file") }
         }
         Require-Result ($r.$field -eq $expected) "$why $field should be '$expected', got '$($r.$field)'"
     }
@@ -201,7 +214,7 @@ $token = Get-PlanToken $preview
 Invoke-DataCase @($folder,'--keep-backups','0','--trim',$token) 2 | Out-Null
 Invoke-DataCase @($folder,'--view','--trim',$token) 2 | Out-Null
 Invoke-DataCase @($folder,'--musicbee-storage',"$root\AppData",'--trim',$token) 2 | Out-Null
-Require-Result (!((& $Exe --help all | Out-String).Contains('--musicbee-storage'))) 'Do not advertise scan redirection before it exists'
+Require-Result ((& $Exe --help all | Out-String).Contains('--musicbee-storage')) 'Help must name --musicbee-storage, which other programs look for'
 $report = "$root\example.html"
 Invoke-DataCase ($cli + @('--html',$report)) | Out-Null
 $markup = Get-Content -LiteralPath $report -Raw
