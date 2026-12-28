@@ -17,12 +17,14 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 ### Changed
 
 - A new library keeps its TrueDat files in MusicBee's storage folder when truedat runs from there or you name the library with `--library`.
+- `--verify --backfill` lists the files it could make no Chromaprint signature for, and why. Files under 5 seconds are left out.
 - Scans and most commands no longer need an iTunes XML. `--preview` and `--seed-moods` still do.
 - truedat uses the `fpcalc.exe` in the MusicBee folder first. It is no longer in the full ZIP.
 - truedat looks for `ffmpeg.exe` and `ffprobe.exe` in the `tools` folder of MusicBee's storage folder first.
 
 ### Fixed
 
+- A file with junk after its end gets its Chromaprint signature.
 - `--analyze-file`, `--file-list` and `--folder` no longer lose the other tracks of a catalog kept in several parts.
 - `--stats`, `--preview` and the `--list` commands read a catalog kept in several parts.
 - A setting typed with a value, such as `--tag-capture true`, shows the command that saves it.

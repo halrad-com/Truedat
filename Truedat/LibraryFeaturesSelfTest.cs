@@ -499,6 +499,24 @@ namespace Truedat
                 int off = Run(backfill + " --no-tag-capture --no-smfm --no-chromaprint");
                 Check(off == 0 && Has("Two") && !Has("Three") && Smfm() == b.Length.ToString(),
                     $"--no-tag-capture and --no-smfm each keep a backfill from reading theirs (exit {off}, Two {Has("Two")}, Three {Has("Three")}, smfm {Smfm()} of {b.Length})");
+
+                // A file under 5 seconds gets no fingerprint and is not counted; a damaged one is named with the reason.
+                if (!fpcalc) return;
+                SmfmCaptureSelfTest.Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=520:duration=4 -ac 2 -ar 44100 -y short.flac", out _, out _);
+                SmfmCaptureSelfTest.Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=600:duration=60 -ac 2 -ar 44100 -b:a 128k -y hit.mp3", out _, out _);
+                var bad = Path.Combine(music, "hit.mp3"); var bytes = File.ReadAllBytes(bad); var noise = new byte[6000]; new Random(1).NextBytes(noise);
+                Array.Copy(noise, 0, bytes, bytes.Length / 2, noise.Length); File.WriteAllBytes(bad, bytes);
+                before = Prints();
+                int more = Run(scan + " --chromaprint"); string tracks = One("SELECT count(*) FROM track_content;");
+                Check(more == 0 && tracks == "5" && Prints() == before, $"a scan makes no fingerprint for a file under 5 seconds or a damaged one, and still analyzes both (exit {more}, {tracks} tracks, {before} before, {Prints()} after)");
+                int filled = Run(backfill); var list = Path.Combine(root, "mbxmoods-no-fingerprint.csv");
+                string listed = File.Exists(list) ? File.ReadAllText(list) : "no list";
+                Check(filled == 0 && Prints() == before && listed.Contains("hit.mp3") && listed.Contains("bad data at 0:") && !listed.Contains("short.flac"),
+                    $"a backfill lists the damaged file with the reason, and not the short one (exit {filled}, {Prints()} fingerprints) {listed}");
+                Check(said[said.Count - 1].Contains("1 file(s) still have none") && said[said.Count - 1].Contains(list), "and its count leaves the short one out and names the list");
+                SmfmCaptureSelfTest.Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=600:duration=61 -ac 2 -ar 44100 -b:a 128k -y hit.mp3", out _, out _);   // another length: a copy of the same size and beginning is taken as unchanged
+                Run(scan); Run(backfill);
+                Check(!File.Exists(list) && int.Parse(Prints()) == int.Parse(before) + 1, $"once the file is replaced it gets one and the list goes ({Prints()} fingerprints)");
             }
             catch (Exception ex) { keep = true; assert(false, "features backfill cli: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }
             finally { if (!keep) { try { Directory.Delete(root, true); } catch { } } }

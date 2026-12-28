@@ -4454,7 +4454,8 @@ namespace Truedat
                     int walkExit = 0;
                     Environment.ExitCode = RunStoreBackedVerb("backfill", "--verify --backfill", verifyPath!,
                         () => walkExit = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal));
-                    Environment.ExitCode = ExitAfterBackfill(Environment.ExitCode, FinishChromaprintBackfill(walkExit));   // after the verb has closed the store
+                    Environment.ExitCode = ExitAfterBackfill(Environment.ExitCode, FinishChromaprintBackfill(walkExit, WorkFolder.Write(Path.GetDirectoryName(verifyPath) ?? ".",
+                        chunkTotal > 0 ? InsertFilenameSuffix(NoFingerprintListName, $"{SanitizeForFilename(Environment.MachineName)}.{chunkIndex}of{chunkTotal}") : NoFingerprintListName)));   // after the verb has closed the store
                 }
                 else
                     Environment.ExitCode = RunVerify(verifyPath!, parallelism, verifyBackfill, backfillLevel, chunkIndex, chunkTotal);
@@ -12184,6 +12185,8 @@ namespace Truedat
             if (!_chromaprintOn && !_tagCaptureOn) return;
             ReadTagsInto(entry, target, fallback.Length >= 260 ? ExtendedLengthPath(fallback) : fallback);
             if (!_chromaprintOn || Fpcalc.Path == null) return;
+            double sec = Math.Max(entry.Features?.AnalyzedLengthSec ?? 0, (entry.FingerprintV1?.DurationMs ?? 0) / 1000.0);
+            if (sec > 0 && sec < Fpcalc.MinSec) return;
             entry.Chromaprint = Fpcalc.Run(target, out var error);
             if (entry.Chromaprint == null) global::Truedat.Store.StoreLog.Debug($"no fingerprint for {fallback}: {error}");
         }
@@ -12248,10 +12251,13 @@ namespace Truedat
         /// <summary>Files the store has no fingerprint for, read once before a backfill walk; null = the tier is not running.</summary>
         static HashSet<string>? _chromaprintLacking;
         static readonly ConcurrentDictionary<string, Fpcalc.Result> _chromaprintBackfilled = new ConcurrentDictionary<string, Fpcalc.Result>(PathComparer.Instance);
+        /// <summary>The files this backfill could make no fingerprint for, with the reason.</summary>
+        static readonly ConcurrentDictionary<string, string> _chromaprintNone = new ConcurrentDictionary<string, string>(PathComparer.Instance);
+        internal const string NoFingerprintListName = "mbxmoods-no-fingerprint.csv";
 
         static void BeginChromaprintBackfill(BackfillLevel level)
         {
-            _chromaprintLacking = null; _chromaprintBackfilled.Clear(); _tagFactsBackfilled.Clear();
+            _chromaprintLacking = null; _chromaprintBackfilled.Clear(); _chromaprintNone.Clear(); _tagFactsBackfilled.Clear();
             if (level != BackfillLevel.All && level != BackfillLevel.Fingerprint) return;
             if (!ChromaprintWantedForBackfill(_chromaprintOn, _chromaprintRefused, level == BackfillLevel.Fingerprint))
             {
@@ -12278,7 +12284,26 @@ namespace Truedat
             if (lacking == null || !lacking.Contains(path)) return;
             var r = Fpcalc.Run(path.Length >= 260 ? ExtendedLengthPath(path) : path, out var error);
             if (r != null) _chromaprintBackfilled[path] = r;
-            else global::Truedat.Store.StoreLog.Debug($"no fingerprint for {path}: {error}");
+            else
+            {
+                _chromaprintNone[path] = error ?? "could not be read";
+                global::Truedat.Store.StoreLog.Debug($"no fingerprint for {path}: {error}");
+            }
+        }
+
+        /// <summary>The list of files with no fingerprint, beside the catalog: written anew by a backfill that found some, removed by
+        /// one that found none. Returns the list's path when there is one.</summary>
+        static string? WriteNoFingerprintList(string? listPath)
+        {
+            if (listPath == null) return null;
+            try
+            {
+                if (_chromaprintNone.IsEmpty) { File.Delete(listPath); return null; }
+                File.WriteAllLines(listPath, new[] { "path,reason" }.Concat(_chromaprintNone.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(kv => CsvEscape(kv.Key) + "," + CsvEscape(kv.Value))), Encoding.UTF8);
+                return listPath;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Console.WriteLine($"WARNING: could not write {listPath}: {ex.Message}"); return null; }
         }
 
         /// <summary>A backfill whose last store write failed ends with that failure's code. A walk that had already failed keeps its own.</summary>
@@ -12287,7 +12312,7 @@ namespace Truedat
 
         /// <summary>After the walk: writes what the backfill computed into the store. A run that refused because the library went
         /// away (exit 3) writes nothing, like the rest of that run.</summary>
-        internal static Exception? FinishChromaprintBackfill(int verifyExit)
+        internal static Exception? FinishChromaprintBackfill(int verifyExit, string? listPath = null)
         {
             Exception? failed = null;
             var lacking = _chromaprintLacking;
@@ -12318,6 +12343,7 @@ namespace Truedat
             try { if (_chromaprintBackfilled.Count > 0) written = global::Truedat.Store.ChromaprintStore.WriteByPath(_storePath, _chromaprintBackfilled, "backfill"); }
             catch (Exception ex) { failed ??= ex; Console.WriteLine($"ERROR: the fingerprints were not written to the store: {ex.Message}"); _chromaprintBackfilled.Clear(); return failed; }
             Console.WriteLine($"Fingerprints: {written:N0} computed and written to the store; {lacking.Count - written:N0} file(s) still have none");
+            if (WriteNoFingerprintList(listPath) is string list) Console.WriteLine($"  why, file by file: {list}");
             _chromaprintBackfilled.Clear();
             return failed;
         }

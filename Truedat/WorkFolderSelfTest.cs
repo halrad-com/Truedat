@@ -225,7 +225,7 @@ namespace Truedat
                 "mbxmoods-skipped.host7.csv", "mbxmoods-scan-2026-11-21-1.txt", "truedat.log", "mbxmoods.json.bak.20261121.010203.zip",
                 "mbxmoods.json.bak.20261121.010203-2.zip", "mbxmoods.json.imported.c9458a2dafbe6763.zip", "mbxmoods.json.retired.20261121.010203.zip",
                 "mbxmoods.json.damaged.20261121.010203.zip", "truedat.db.bak.v4.20261121-010203", "truedat.db.bak.roots.20261121-010203",
-                "truedat.db.bak.20261121.010203.db", "truedat.db.bak.remap.20261121-010203", "mbxmoods-verify.csv", "mbxmoods-verify.host7.1of2.csv",
+                "truedat.db.bak.20261121.010203.db", "truedat.db.bak.remap.20261121-010203", "mbxmoods-verify.csv", "mbxmoods-verify.host7.1of2.csv", "mbxmoods-no-fingerprint.csv",
                 "mbxmoods-speech.csv", "mbxmoods-smfm.csv", "mbxmoods-smfm-missing.csv", "mbxmoods-formats.csv",
                 "mbxmoods-store-disagree.csv", "mbxmoods-snapshot-20261121.010203.zip", "mbxmoods-reset-20261121-010203.zip",
                 "mbxmoods-errors.csv.moved-20261121-010203",

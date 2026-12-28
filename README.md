@@ -341,6 +341,8 @@ REM Add them for files analyzed earlier, without analyzing again
 truedat.exe --verify --backfill --backfill-level fingerprint --moods "D:\MusicBee\Library\mbxmoods.json"
 ```
 
+A file under 5 seconds gets no signature. Neither does one with damage in its first 2 minutes, because the signature would cover only part of the track. A backfill lists those files and the reasons in `mbxmoods-no-fingerprint.csv`, beside the catalog.
+
 Once the store holds signatures, later scans add them for new and changed files. `--browse` shows a file's signature with `fingerprint`.
 
 The signature covers the first 120 seconds, made with the same `fpcalc` call as MusicBrainz Picard, and the file's length is kept with it. An AcoustID lookup takes those two values. Truedat records them and does not look them up: it sends nothing online. [STORE.md](STORE.md#chromaprint) shows where another program reads them.

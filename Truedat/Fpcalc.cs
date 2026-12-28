@@ -17,6 +17,10 @@ namespace Truedat
         internal const int LengthSec = 120;
         internal const string ExeName = "fpcalc.exe";
         const int TimeoutMs = 60000;
+        /// <summary>A file shorter than this gets no fingerprint and is not counted as lacking one.</summary>
+        internal const int MinSec = 5;
+        /// <summary>What fpcalc exits with when it met bad data after it had some of the fingerprint.</summary>
+        const int BadDataExit = 3;
 
         internal sealed class Result
         {
@@ -47,6 +51,40 @@ namespace Truedat
             catch (JsonException) { return null; }
         }
 
+        /// <summary>Seconds of sound a fingerprint covers, from the count of items in its header. An item is one step of 1365 samples
+        /// at 11025 Hz; the first takes 4096 samples and 18 more steps.</summary>
+        internal static double CoveredSec(string fingerprint)
+        {
+            if (fingerprint.Length < 6) return 0;
+            try
+            {
+                var b = Convert.FromBase64String(fingerprint.Substring(0, 6).Replace('-', '+').Replace('_', '/') + "==");
+                int items = (b[1] << 16) | (b[2] << 8) | b[3];
+                return items == 0 ? 0 : ((items + 18) * 1365.0 + 4096) / 11025;
+            }
+            catch (FormatException) { return 0; }
+        }
+
+        /// <summary>What one run gave: the fingerprint, or null with the reason. fpcalc ends with an error for any bad data, also
+        /// when it is junk after the end of the sound and the fingerprint is whole. One that stops at the damage is not kept,
+        /// because it would not match the same recording whole.</summary>
+        internal static Result? Judge(string? output, int exit, string said, string producerVersion, out string? why)
+        {
+            why = null;
+            said = said.Replace("ERROR: ", "").Trim();
+            var r = exit == 0 || exit == BadDataExit ? Parse(output, producerVersion) : null;
+            if (r == null)
+            {
+                why = said.Contains("Empty fingerprint") ? "under 3 seconds of sound could be read" : "could not be read" + (said.Length > 0 ? ": " + said : "");
+                return null;
+            }
+            if (exit == 0) return r;
+            double covered = CoveredSec(r.Fingerprint), whole = r.DurationSec > 0 ? Math.Min(r.DurationSec, LengthSec) : LengthSec;
+            if (covered >= whole - 2) return r;
+            why = "bad data at " + TimeSpan.FromSeconds(covered).ToString(@"m\:ss", CultureInfo.InvariantCulture);
+            return null;
+        }
+
         /// <summary>The version number in the first line of <c>fpcalc -version</c>; "unknown" when there is none.</summary>
         internal static string ParseVersion(string? versionOutput)
         {
@@ -63,7 +101,7 @@ namespace Truedat
 
         static readonly Lazy<string> _producerVersion = new Lazy<string>(() =>
         {
-            string? output = Path == null ? null : Exec(Path, "-version", out _);
+            string? output = Path == null ? null : Exec(Path, "-version", out _, out _);
             return ProducerVersionOf(ParseVersion(output));
         });
 
@@ -73,17 +111,15 @@ namespace Truedat
             error = null;
             var exe = Path;
             if (exe == null) { error = ExeName + " not found"; return null; }
-            string? output = Exec(exe, "-json -length " + LengthSec.ToString(CultureInfo.InvariantCulture) + " " + PathHelper.QuoteArg(file), out error);
-            if (output == null) return null;
-            var r = Parse(output, _producerVersion.Value);
-            if (r == null) error = error ?? "no fingerprint in the output";
-            return r;
+            string? output = Exec(exe, "-json -length " + LengthSec.ToString(CultureInfo.InvariantCulture) + " " + PathHelper.QuoteArg(file), out int exit, out error);
+            return output == null ? null : Judge(output, exit, error ?? "", _producerVersion.Value, out error);
         }
 
-        /// <summary>Standard output of one run; null with the reason when it could not start, timed out or exited non-zero.</summary>
-        static string? Exec(string exe, string arguments, out string? error)
+        /// <summary>Standard output of one run, with its exit code and what it wrote to standard error; null with the reason when it
+        /// could not start or timed out.</summary>
+        static string? Exec(string exe, string arguments, out int exit, out string? error)
         {
-            error = null;
+            error = null; exit = -1;
             try
             {
                 var psi = new ProcessStartInfo(exe, arguments)
@@ -107,7 +143,8 @@ namespace Truedat
                     }
                     p.WaitForExit();
                     string text = stdout.Result;
-                    if (p.ExitCode != 0) { error = "exit " + p.ExitCode + (stderr.Length > 0 ? ": " + stderr.ToString().Trim() : ""); return null; }
+                    exit = p.ExitCode;
+                    if (stderr.Length > 0) error = stderr.ToString().Trim();
                     return text;
                 }
             }

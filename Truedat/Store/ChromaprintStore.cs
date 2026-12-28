@@ -67,7 +67,8 @@ namespace Truedat.Store
             dal.UpsertValue(contentKey, contentKeyKind, 0, FingerprintField, ProducerKey, r.ProducerVersion, runId, r.DurationSec, packed == null ? r.Fingerprint : null, packed, null, "s", packed == null ? null : DType);
         }
 
-        /// <summary>Paths of present files whose audio has no fingerprint in the store.</summary>
+        /// <summary>Paths of present files whose audio has no fingerprint in the store. A file every known length puts under
+        /// <see cref="Fpcalc.MinSec"/> is not one of them.</summary>
         internal static HashSet<string> Lacking(string storePath)
         {
             var set = new HashSet<string>(PathComparer.Instance);
@@ -75,7 +76,8 @@ namespace Truedat.Store
             using (var st = os.Db.Prepare(
                 "SELECT l.display_path FROM track_location l JOIN track_content c ON c.entity_id = l.entity_id WHERE l.state = 'present' " +
                 "AND NOT EXISTS (SELECT 1 FROM value v WHERE v.content_hash = c.content_key AND v.producer_key = '" + ProducerKey + "' " +
-                "AND v.segment_id = 0 AND v.field = '" + FingerprintField + "');"))
+                "AND v.segment_id = 0 AND v.field = '" + FingerprintField + "') " +
+                "AND coalesce((SELECT max(d.ms) FROM duration d WHERE d.location_id = l.id AND d.ms > 0), " + Fpcalc.MinSec * 1000 + ") >= " + Fpcalc.MinSec * 1000 + ";"))
                 while (st.Step()) { var p = st.GetString(0); if (p != null) set.Add(p); }
             return set;
         }

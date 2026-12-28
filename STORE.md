@@ -255,7 +255,8 @@ length in seconds is `num`. An AcoustID lookup wants text: URL-safe base64 of `v
 is not NULL, use it as it is.
 It covers the first 120 seconds (`fpcalc -length 120`, the call MusicBrainz Picard makes). `producer_version` gives the tool's
 version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off, and a plain
-`--verify --backfill` computes them when the store already holds fingerprints.
+`--verify --backfill` computes them when the store already holds fingerprints. A file under 5 seconds has none, and neither has one
+with bad data in the part the fingerprint covers.
 
 ### SMFM
 

@@ -18,6 +18,7 @@ namespace Truedat
                 Directory.CreateDirectory(root);
                 using (StoreLog.Quiet()) { Stored(assert, root); Packed(assert, root); }
                 Limited(assert, root);
+                Damaged(assert, root);
             }
             catch (Exception ex) { assert(false, "chromaprint: threw " + ex.GetType().Name + ": " + ex.Message); }
             finally { try { Directory.Delete(root, true); } catch { } }
@@ -42,6 +43,26 @@ namespace Truedat
                 assert(read && BitConverter.ToInt32(info, 36) >= 1, $"chromaprint: fpcalc runs under the CPU limit ({BitConverter.ToInt32(info, 36)} processes in the limited job)");
             }
             finally { Program._jobHandle = was; }
+        }
+
+        /// <summary>fpcalc ends with an error when it meets bad data, also when it has the whole fingerprint by then. A whole one is
+        /// kept; one that stops at the damage is not, and the reason says where.</summary>
+        static void Damaged(Action<bool, string> assert, string root)
+        {
+            var ffmpeg = Path.Combine(ExecutableHost.BaseDirectory, "ffmpeg.exe");
+            if (Fpcalc.Path == null || !File.Exists(ffmpeg)) { Console.WriteLine("  NOT RUN  chromaprint: damaged files need fpcalc.exe and ffmpeg.exe beside the test binary"); return; }
+            var good = Path.Combine(root, "good.mp3");
+            SmfmCaptureSelfTest.Child(ffmpeg, root, "-v error -f lavfi -i \"aevalsrc=0.4*sin(2*PI*t*(220+40*floor(mod(t*2\\,12)))):d=60:s=44100\" -b:a 128k -y good.mp3", out _, out _);
+            var bytes = File.ReadAllBytes(good); var noise = new byte[6000]; new Random(1).NextBytes(noise);
+            string Make(string name, byte[] b) { var p = Path.Combine(root, name); File.WriteAllBytes(p, b); return p; }
+            var hit = (byte[])bytes.Clone(); Array.Copy(noise, 0, hit, bytes.Length / 2, noise.Length);
+            var whole = Fpcalc.Run(good, out var why);
+            var junk = Fpcalc.Run(Make("junk.mp3", bytes.Concat(noise).ToArray()), out var junkWhy);
+            assert(whole != null && junk != null && junk.Fingerprint == whole.Fingerprint, $"chromaprint: junk after the end of the sound does not cost a file its fingerprint ({why}{junkWhy})");
+            var cut = Fpcalc.Run(Make("hit.mp3", hit), out var cutWhy);
+            assert(cut == null && (cutWhy ?? "").Contains("bad data at 0:"), $"chromaprint: a fingerprint that stops at bad data is not kept, and the reason says where ({cut?.Fingerprint.Length}; {cutWhy})");
+            Fpcalc.Run(Make("noise.mp3", noise), out var noiseWhy);
+            assert((noiseWhy ?? "").StartsWith("could not be read"), $"chromaprint: a file that is not sound says so ({noiseWhy})");
         }
 
         static void Output(Action<bool, string> assert)
