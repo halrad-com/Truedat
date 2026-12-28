@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="103 112 1010 1010" role="img" aria-label="TrueDat">
+  <defs>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="290" y1="287" x2="864" y2="837">
+      <stop stop-color="#00aecb"/>
+      <stop offset=".47" stop-color="#007ce5"/>
+      <stop offset="1" stop-color="#133db5"/>
+    </linearGradient>
+    <linearGradient id="crest" gradientUnits="userSpaceOnUse" x1="715" y1="453" x2="841" y2="393">
+      <stop stop-color="#0076dd"/>
+      <stop offset=".48" stop-color="#174cc4"/>
+      <stop offset="1" stop-color="#ee8700"/>
+    </linearGradient>
+    <linearGradient id="echo" gradientUnits="userSpaceOnUse" x1="636" y1="540" x2="953" y2="540">
+      <stop stop-color="#0075db"/>
+      <stop offset=".29" stop-color="#ed8600"/>
+      <stop offset=".77" stop-color="#ed8600"/>
+      <stop offset="1" stop-color="#1345be"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="37">
+    <path stroke-width="32" d="M373 288 Q451 223 519 217 C548 215 550 245 571 201 L594 247 L616 164 L640 248 L662 194 Q679 228 706 215 C769 216 840 263 885 311"/>
+    <path d="M270 462 Q347 357 395 356 Q428 357 441 330 L465 364 L499 281 L531 350 L557 298 Q572 321 604 306 C709 267 877 350 951 461"/>
+    <path stroke="url(#crest)" d="M244 631 C314 497 504 388 609 401 Q639 407 649 379 L673 421 L701 358 L729 453 L752 391 L773 432 Q783 418 808 431 Q901 472 965 572"/>
+    <path stroke="url(#echo)" d="M251 769 C278 688 304 672 331 661 L359 594 L387 627 L423 534 L450 592 L478 528 Q497 547 520 524 C582 469 670 478 784 543 L806 524 L828 581 L848 518 L868 579 Q879 565 901 589 Q965 655 971 737"/>
+    <path d="M288 893 C306 773 403 787 480 667 C547 563 642 546 718 598 C793 651 955 695 909 892"/>
+    <path d="M352 984 Q364 895 412 844 Q425 829 437 831 L460 784 L482 803 C509 791 526 694 591 663 Q668 618 721 733 L745 698 L767 845 L797 766 L814 814 C867 778 858 962 809 1010"/>
+    <path stroke-width="36" d="M433 1048 C390 909 482 912 556 807 C610 716 696 745 697 862 Q697 930 677 946 L660 918 L640 984 L618 854 L595 1049 L570 918 L551 968 Q536 934 518 972 Q485 1021 518 1081"/>
+    <path stroke-width="42" d="M642 1082 C735 1049 752 980 766 925"/>
+  </g>
+</svg>

@@ -331,7 +331,7 @@ Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--adopt-sto
 
 Truedat can record a Chromaprint signature for each track. It is made from the sound, not the tags, so it can identify a file with wrong or missing tags. AcoustID matches it to MusicBrainz recording IDs.
 
-You need `fpcalc.exe` in the MusicBee folder, next to `MusicBee.exe`, in the tools folder, or beside `truedat.exe`, and a [store](#store-preview).
+You need a [store](#store-preview) and `fpcalc.exe`. See [where TrueDat looks for fpcalc](#fpcalc).
 
 ```cmd
 REM Record signatures for the files this scan analyzes
@@ -341,7 +341,7 @@ REM Add them for files analyzed earlier, without analyzing again
 truedat.exe --verify --backfill --backfill-level fingerprint --moods "D:\MusicBee\Library\mbxmoods.json"
 ```
 
-A file under 5 seconds gets no signature. Neither does one with damage in its first 2 minutes, because the signature would cover only part of the track. A backfill lists those files and the reasons in `mbxmoods-no-fingerprint.csv`, beside the catalog.
+TrueDat skips files shorter than five seconds and leaves them off the failure list. If damage in the first two minutes prevents a complete signature, backfill records the file and the reason in `mbxmoods-no-fingerprint.csv` beside the catalog.
 
 Once the store holds signatures, later scans add them for new and changed files. `--browse` shows a file's signature with `fingerprint`.
 
@@ -598,7 +598,7 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 **Optional tools**, in the tools folder, beside `truedat.exe` or on PATH. truedat looks in that order. The tools folder is `tools` in MusicBee's storage folder: `AppData` beside `MusicBee.exe` for a portable MusicBee, `%APPDATA%\MusicBee` for an installed one. It never takes a tool from the current folder, the library's folder or a music folder, and it passes over a PATH entry that is not a full path (such as `.`) or that is the current folder.
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
-- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. Keep one copy in the MusicBee folder, next to `MusicBee.exe`: truedat looks there first, and MusicBee uses the same file. After it comes the `fpcalc` folder named in `locations.json`, then the places above. With no MusicBee, keep it beside `truedat.exe`. It is not in the truedat ZIP. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files, and `--verify --backfill` computes the ones still missing. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. Config `chromaprint false` turns it off for scans and a plain backfill, and keeps the fingerprints already in the store. truedat sends it nowhere.
+- <a id="fpcalc"></a>`fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) is optional and requires a store. TrueDat checks the MusicBee folder first, followed by the `fpcalc` folder in `locations.json`, the tools folder, the folder beside `truedat.exe`, and PATH. Keep one copy next to `MusicBee.exe` so both programs can use it. Without MusicBee, put it beside `truedat.exe`. The ZIPs omit this tool. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files, and `--verify --backfill` computes the ones still missing. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. Config `chromaprint false` turns it off for scans and a plain backfill, and keeps the fingerprints already in the store. truedat sends it nowhere.
 
 ### Started by another program (`--progress`, `--control`)
 

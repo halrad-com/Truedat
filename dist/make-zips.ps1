@@ -8,7 +8,7 @@
 #   truedat_latest.zip  lightweight updater: truedat.exe + README.md + SBOM.md +
 #                       LICENSE at the zip root (drop-in over an existing install)
 #
-# Both zips always include README.md, SBOM.md and LICENSE.
+# Both zips include README.md, its local logo, SBOM.md and LICENSE.
 # Run after build-truedat.cmd. The exe's version stamp is printed first so a
 # stale-exe zip is caught by eye before it ships (the tag-the-build lesson).
 #
@@ -85,7 +85,7 @@ if (!$BundleDirectory) { $BundleDirectory = Join-Path $PSScriptRoot 'truedat' }
 $bundle = Get-Item -LiteralPath $BundleDirectory
 if (!$bundle.PSIsContainer) { throw "Expected a bundle directory at $BundleDirectory" }
 $source = $bundle.FullName.TrimEnd('\')
-$latestFiles = @('truedat.exe','README.md','SBOM.md','LICENSE')
+$latestFiles = @('truedat.exe','README.md','SBOM.md','LICENSE','assets/truedat-logo-light.svg')
 $fullFiles = $latestFiles + @('STORE.md','mbxmoods-schema.json','truedat-tag-names.json',
     'essentia_streaming_extractor_music.exe','ffmpeg.exe','ffprobe.exe')
 if (Test-Path -LiteralPath "$source\ffplay.exe" -PathType Leaf) { $fullFiles += 'ffplay.exe' }

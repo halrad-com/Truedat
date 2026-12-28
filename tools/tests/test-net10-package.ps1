@@ -27,6 +27,8 @@ function Test-BuildGuards {
     $artifacts = Join-Path $run 'private artifacts'
     [IO.Directory]::CreateDirectory($out) | Out-Null
     [IO.Directory]::CreateDirectory("$stub\dist") | Out-Null
+    [IO.Directory]::CreateDirectory("$stub\assets") | Out-Null
+    Copy-Item -LiteralPath "$repo\assets\truedat-logo-light.svg" -Destination "$stub\assets"
     Copy-Item -LiteralPath "$repo\build-truedat.cmd" -Destination $stub
     Copy-Item -LiteralPath "$shared\make-zips.ps1" -Destination "$stub\dist"
     foreach ($doc in 'README.md','SBOM.md','STORE.md','mbxmoods-schema.json','truedat-tag-names.json') {
@@ -93,6 +95,9 @@ exit /b 0
                 throw 'A valid package must replace the sentinel outside the repository.'
             }
         }
+        if ($PackageDirectory -and (Get-FileHash "$out\assets\truedat-logo-light.svg").Hash -ne (Get-FileHash "$repo\assets\truedat-logo-light.svg").Hash) {
+            throw 'The staged README logo is missing or different.'
+        }
         if (Test-Path -LiteralPath "$stub\dist\truedat") { throw 'Build wrote to its default dist.' }
     } finally {
         Pop-Location
@@ -106,7 +111,7 @@ function Test-LooseAppHost([string[]]$Files) {
     # A loose build can launch with its DLLs present. The ZIPs would omit them.
     $loose = Join-Path $run 'loose build'
     $reject = Join-Path $run 'rejected archives'
-    [IO.Directory]::CreateDirectory($loose) | Out-Null
+    [IO.Directory]::CreateDirectory("$loose\assets") | Out-Null
     Copy-Item -LiteralPath $UnbundledExe -Destination "$loose\truedat.exe"
     $bin = Split-Path -Parent $UnbundledExe
     foreach ($name in 'truedat.dll','TagLibSharp.dll','truedat.deps.json','truedat.runtimeconfig.json') {
@@ -173,7 +178,7 @@ try {
     Test-BuildGuards
     if (!$NegativeOnly) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $update = @('truedat.exe','README.md','SBOM.md','LICENSE')
+        $update = @('truedat.exe','README.md','SBOM.md','LICENSE','assets/truedat-logo-light.svg')
         $full = $update + @('STORE.md','mbxmoods-schema.json','truedat-tag-names.json',
             'essentia_streaming_extractor_music.exe','ffmpeg.exe','ffprobe.exe')
         if (Test-Path -LiteralPath "$PackageDirectory\ffplay.exe") { $full += 'ffplay.exe' }

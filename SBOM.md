@@ -123,7 +123,7 @@ the recorded ones. The branch also carries the signed extractor shipped here (`o
 
 ### Chromaprint fpcalc (Optional Dependency)
 
-With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` in the MusicBee folder above truedat, beside `truedat.exe` or on PATH, and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
+TrueDat uses the unmodified Windows x86-64 build of `fpcalc.exe` from the Chromaprint release. With a store and `--chromaprint` enabled, TrueDat saves a fingerprint for each file it analyzes. This option is off by default. See [where TrueDat looks for fpcalc](README.md#fpcalc).
 
 Source: [Chromaprint](https://acoustid.org/chromaprint) ([acoustid/chromaprint](https://github.com/acoustid/chromaprint))
 

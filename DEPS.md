@@ -23,7 +23,7 @@ Enables the hi-res resample to 44.1 kHz before analysis (with its libsoxr), mult
 
 ## Chromaprint fpcalc (Optional)
 
-With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` in the MusicBee folder above truedat, beside `truedat.exe` or on PATH, and a store in force, truedat keeps each analyzed file's Chromaprint fingerprint in the store. The unmodified Windows x86-64 binary from the Chromaprint release.
+TrueDat uses the unmodified Windows x86-64 build of `fpcalc.exe` from the Chromaprint release. With a store and `--chromaprint` enabled, TrueDat saves a fingerprint for each file it analyzes. This option is off by default. See [where TrueDat looks for fpcalc](README.md#fpcalc).
 
 | File | Size | SHA-256 |
 |------|------|---------|

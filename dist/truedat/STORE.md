@@ -166,7 +166,7 @@ do. `truedat --paths --json` gives the same under `features`.
 | Option | Keeps | Off for one run |
 |---|---|---|
 | `--tag-capture` | what each file's tags hold | `--no-tag-capture` |
-| `--chromaprint` | a Chromaprint fingerprint (needs `fpcalc.exe` in the MusicBee folder above truedat, beside truedat or on PATH) | `--no-chromaprint` |
+| `--chromaprint` | a Chromaprint fingerprint (requires [fpcalc.exe](README.md#fpcalc)) | `--no-chromaprint` |
 | `--smfm` | the whole Sony SMFM payload (the decoded values go in `mbxmoods.json`) | `--no-smfm` |
 | `--edge-arrays` | the edges' series and vectors | `--no-edge-arrays` |
 

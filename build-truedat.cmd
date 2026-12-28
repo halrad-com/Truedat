@@ -96,6 +96,9 @@ for %%f in (README.md SBOM.md STORE.md mbxmoods-schema.json truedat-tag-names.js
         exit /b 1
     )
 )
+if not exist "%TD_DIST%\assets\" mkdir "%TD_DIST%\assets" || exit /b 1
+copy /y "assets\truedat-logo-light.svg" "%TD_DIST%\assets\truedat-logo-light.svg" >nul
+if errorlevel 1 exit /b 1
 copy /y "%TD_EXE%" "%TD_DIST%\truedat.exe" >nul
 if not "%errorlevel%"=="0" (
     echo ERROR: Could not update "%TD_DIST%\truedat.exe" - is it open or locked?
