@@ -865,6 +865,7 @@ truedat.exe --move-data "D:\MusicBee\Library"
 - If the move stops for any reason, the old files are still in use. Run the same command again: it keeps the copies that are whole.
 - `truedat.exe --move-data "D:\MusicBee\Library" --back` returns to the old place. Files that changed since the move are copied back first. A file that changed in both places is never written over: the command names it and stops.
 - If MBXGO has its own files beside the store, the move stops and gives you the `mbxgo` command that copies them. Run that, then the move again.
+- `truedat.exe --move-data "D:\MusicBee\Library" --check` counts the library's tracks and tests its store. Run it before and after the move and compare the counts before you remove the old files.
 - `--json` prints the result for a script. `--move-data --help` lists the rest.
 
 ### Dependencies

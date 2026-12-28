@@ -23,7 +23,7 @@ namespace Truedat
             void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "move data: " + what); }
             try
             {
-                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, Refusals, Which, Scans })
+                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, Refusals, Which, Checks, Scans })
                     try { test(root, Check); }
                     catch (Exception ex) { Check(false, $"{test.Method.Name} threw {ex}"); }
             }
@@ -339,6 +339,71 @@ namespace Truedat
             File.Delete(hub.Old);
             exit = Move(hub, $"\"{hub.Library}\"", out text);
             check(exit == 0 && File.ReadAllText(hub.Moved).Contains("hub.mp3") && Same(InUse(hub), hub.Moved), $"and is the one that moves when the library folder has none (exit {exit}) {text}");
+        }
+
+        /// <summary>--check: the same library before and after its move, and what is wrong with one that cannot be read. It writes nothing.</summary>
+        static void Checks(string root, Action<bool, string> check)
+        {
+            JsonObject Ask(Bee bee, out int exit, string args = "")
+            {
+                SmfmCaptureSelfTest.Child(bee.Exe, bee.Folder, MoveData.Flag + " --check --json " + args, out exit, out string stdout, out string err);
+                try { return JsonNode.Parse(stdout)!.AsObject(); } catch (JsonException) { return new JsonObject { ["state"] = "no JSON: " + stdout + err, ["problems"] = new JsonArray() }; }
+            }
+            static string Path_(JsonObject answer, string file) => (string?)answer[file]?["path"] ?? "";
+            static bool Fine(JsonObject answer) => answer["problems"]!.AsArray().Count == 0;
+
+            var bee = Full(root, "check");
+            var before = Snap(bee.Folder);
+            var a = Ask(bee, out int exit);
+            check(exit == 0 && Fine(a) && (string?)a["state"] == "none" && a["dataFolder"] == null && a["id"] == null && Same((string?)a["library"], bee.Library) && (int?)a["version"] == 1,
+                $"--check of a library that was not moved (exit {exit}) {a.ToJsonString()}");
+            check((long?)a["tracks"] == 1 && (long?)a["store"]?["tracks"] == 1 && (long?)a["catalog"]?["tracks"] == 1 && (bool?)a["store"]?["opens"] == true && a["store"]?["generation"] != null
+                && Same(Path_(a, "catalog"), bee.Old) && Same(Path_(a, "store"), Old(bee, "truedat.db")), "counts its tracks and names its files: " + a.ToJsonString());
+            check(Equal(before, Snap(bee.Folder)), "and changes nothing");
+            Move(bee, "--prepare", out _);
+            var c = Ask(bee, out exit);
+            check(exit == 0 && (string?)c["state"] == "copying" && Same((string?)c["dataFolder"], bee.Data) && (string?)c["id"] == (string?)Note(bee)["id"] && Same(Path_(c, "store"), Old(bee, "truedat.db")),
+                $"an unfinished move still has the old files in use (exit {exit}) {c.ToJsonString()}");
+            Move(bee, "", out _);
+            before = Snap(bee.Folder);
+            var b = Ask(bee, out exit);
+            check(exit == 0 && Fine(b) && (string?)b["state"] == "ready" && Same((string?)b["dataFolder"], bee.Data) && (long?)b["tracks"] == (long?)a["tracks"]
+                && b["store"]!["generation"]!.ToJsonString() == a["store"]!["generation"]!.ToJsonString() && Same(Path_(b, "catalog"), bee.Moved) && Same(Path_(b, "store"), New(bee, "truedat.db")),
+                $"after the move it has the same tracks in the new place (exit {exit}) {b.ToJsonString()}");
+            check(Equal(before, Snap(bee.Folder)), "and that changes nothing either");
+            check(Move(bee, "--check", out var text) == 0 && text.Contains(bee.Moved, StringComparison.OrdinalIgnoreCase) && text.Contains("1 track"), "it reads as text too: " + text);
+            foreach (var other in new[] { "--back", "--dry-run", "--prepare" })
+                check(Move(bee, "--check " + other, out text) == Failure.RefusedExit && text.Contains("alone"), $"--check with {other} is refused: {text}");
+
+            // The catalog alone would give the same count, so a store that is gone or damaged has to be said.
+            var store = New(bee, "truedat.db"); var whole = File.ReadAllBytes(store);
+            File.Delete(store);
+            b = Ask(bee, out exit);
+            check(exit == 7 && !Fine(b) && b["tracks"] == null && (bool?)b["store"]?["present"] == false, $"a moved store that is gone (exit {exit}) {b.ToJsonString()}");
+            var bad = (byte[])whole.Clone(); for (int i = 3 * 4096; i < bad.Length; i++) bad[i] = 0xEE;
+            File.WriteAllBytes(store, bad);
+            b = Ask(bee, out exit);
+            check(exit == 7 && !Fine(b) && b["tracks"] == null && (bool?)b["store"]?["opens"] == false, $"a damaged one (exit {exit}) {b.ToJsonString()}");
+            File.WriteAllBytes(store, whole);
+            File.WriteAllText(bee.Moved, "{ \"tracks\": { \"a");
+            b = Ask(bee, out exit);
+            check(exit == 2 && !Fine(b) && b["catalog"]?["tracks"] == null && (long?)b["tracks"] == 1 && !Directory.GetFiles(Path.GetDirectoryName(bee.Moved)!, "*.corrupt.*").Any(),
+                $"a damaged catalog, with no copy made of it (exit {exit}) {b.ToJsonString()}");
+
+            var parts = new Bee(root, "check parts", null);
+            File.WriteAllText(parts.Old + ".1", "{\"trackCount\":1,\"totalTrackCount\":3,\"tracks\":{\"X:\\\\a.mp3\":{}}}");
+            File.WriteAllText(parts.Old + ".2", "{\"trackCount\":2,\"totalTrackCount\":3,\"tracks\":{\"X:\\\\b.mp3\":{},\"X:\\\\c.mp3\":{}}}");
+            File.Delete(parts.Old);
+            b = Ask(parts, out exit);
+            check(exit == 0 && (long?)b["tracks"] == 3 && (bool?)b["store"]?["present"] == false, $"a catalog in parts and no store (exit {exit}) {b.ToJsonString()}");
+            File.Delete(parts.Old + ".2");
+            b = Ask(parts, out exit);
+            check(exit == 2 && b["tracks"] == null && !Fine(b), $"a part that is missing (exit {exit}) {b.ToJsonString()}");
+            File.Delete(parts.Old + ".1");
+            b = Ask(parts, out exit, $"--library \"{parts.Library}\"");
+            check(exit == 0 && Fine(b) && b["tracks"] == null && (string?)b["state"] == "none" && !Directory.Exists(parts.Data), $"a library with no files yet (exit {exit}) {b.ToJsonString()}");
+            b = Ask(parts, out exit, $"\"{Path.Combine(root, "nowhere")}\"");
+            check(exit == 3 && !Fine(b) && (string?)b["state"] == "unavailable" && Same((string?)b["library"], Path.Combine(root, "nowhere")), $"a library folder that is not there (exit {exit}) {b.ToJsonString()}");
         }
 
         /// <summary>After a move a scan has nothing to analyze again.</summary>

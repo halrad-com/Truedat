@@ -31,6 +31,7 @@ namespace Truedat
               truedat --move-data [library folder] [--dry-run] [--json]
               truedat --move-data [library folder] --back [--dry-run] [--json]
               truedat --move-data [library folder] --prepare [--json]
+              truedat --move-data [library folder] --check [--json]
 
             Copies the catalog and its parts, the store, edges, review list, exclusions, reports,
             logs and backups to waxmatter\<library>\truedat\ in MusicBee's storage folder, checks
@@ -40,6 +41,7 @@ namespace Truedat
             --dry-run   list the files, their sizes and the folders. Changes nothing.
             --back      return to the old place. Files that changed since the move are copied back.
             --prepare   only make the new folder, for mbxgo to copy its files into.
+            --check     count the library's tracks and test its store, before or after a move. Changes nothing.
             --json      print the result as JSON.
             --moods, --store, --musicbee, --musicbee-storage   name a folder TrueDat does not find itself.
             """;
@@ -101,14 +103,19 @@ namespace Truedat
             var locks = new List<WriterLock>();
             var held = new List<FileStream>();
             Places? places = null;
+            bool check = args.Contains("--check", StringComparer.OrdinalIgnoreCase);
+            string? asked = null, stuck = "unavailable";
             try
             {
                 var opts = Parse(args);
                 bool dryRun = opts.ContainsKey("--dry-run"), back = opts.ContainsKey("--back"), prepare = opts.ContainsKey("--prepare"), json = opts.ContainsKey("--json");
                 if (prepare && (back || dryRun)) throw Refuse("--prepare makes the new folder and nothing else. Use it alone.");
+                if (check && (back || dryRun || prepare)) throw Refuse("--check only reads. Use it alone.");
+                asked = opts.GetValueOrDefault("--library");
                 WorkFolder.Configure(ExecutableHost.BaseDirectory);
                 LibraryHome.Reset();
                 var install = LibraryHome.Find(ExecutableHost.BaseDirectory, opts.GetValueOrDefault("--musicbee"), opts.GetValueOrDefault("--musicbee-storage"));
+                if (install.Ambiguous) stuck = "ambiguous";
                 if (install.Ambiguous) throw Refuse("More than one MusicBee matches this truedat. Name its folder with --musicbee. " + string.Join(" ", install.Warnings));
                 if (install.Storage == null || install.Data == null)
                     throw Refuse("No MusicBee was found for this truedat. Name MusicBee's storage folder with --musicbee-storage.");
@@ -117,9 +124,11 @@ namespace Truedat
                 if (moods != null && !Same(Path.GetFileName(moods), Program.MoodsFileName)) throw Refuse($"--move-data moves a catalog named {Program.MoodsFileName}. {moods} is not.");
                 if (store != null && !Same(Path.GetFileName(store), StoreLocation.FileName)) throw Refuse($"--move-data moves a store named {StoreLocation.FileName}. {store} is not.");
                 string library = opts.GetValueOrDefault("--library") ?? TheLibrary(install, moods);
+                asked = library;
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 var found = LibraryLocations.Resolve(install, library, moods, store, local);
                 foreach (var warning in found.Warnings) Console.Error.WriteLine("  NOTE: " + warning);
+                if (found.State == "ambiguous") stuck = "ambiguous";
                 switch (found.State)
                 {
                     case "disconnected": throw new StopException(Failure.Kind.SourceUnreachable, found.Reason);
@@ -127,6 +136,11 @@ namespace Truedat
                 }
 
                 var storeDir = StoreDirSetting();
+                if (check)
+                {
+                    if (HubHolds(found, library, moods, install) is string inHub && install.Libraries.Length < 2) found = LibraryLocations.Resolve(install, library, inHub, store, local);
+                    return Check(found, library, store == null ? storeDir : null, json);
+                }
                 if (back)
                 {
                     if (found.State != "ready") throw Refuse($"{library} was not moved, so there is nothing to go back from.");
@@ -138,8 +152,7 @@ namespace Truedat
 
                 if (found.State == "ready") return Done(json, found, library, "This library is already in its data folder.");
                 string? hub = HubCatalog(install.Storage);
-                bool hasCatalog = CatalogArchive.CatalogFiles(found.Catalog!).Count > 0;
-                if (hub != null && moods == null && found.State != "copying" && !hasCatalog && !File.Exists(found.State == "new" ? Path.Combine(library, StoreLocation.FileName) : found.Store!))
+                if (HubHolds(found, library, moods, install) != null)
                 {
                     if (install.Libraries.Length > 1)
                         throw Refuse($"{library} has no catalog, and there is one in MBXHub's folder: {hub}. If it is this library's, add --moods \"{hub}\".");
@@ -190,9 +203,125 @@ namespace Truedat
 
             int Fail(Failure.Kind kind, string why)
             {
+                if (check && args.Contains("--json", StringComparer.OrdinalIgnoreCase)) Console.WriteLine(Answer(asked, stuck, null, null, null, null, null, new List<string> { why.TrimEnd() }));
                 Console.Error.WriteLine("Error: " + why.TrimEnd());
                 return Failure.ExitFor(kind);
             }
+        }
+
+        // ---- check ---------------------------------------------------------------------------------------
+
+        /// <summary>MBXHub's catalog, when it is the one a move would take: the library folder has neither a catalog nor a store.</summary>
+        static string? HubHolds(LibraryPaths found, string library, string? moods, InstallationPaths install)
+            => moods == null && found.State is not ("copying" or "ready") && CatalogArchive.CatalogFiles(found.Catalog!).Count == 0
+                && !File.Exists(found.State == "new" ? Path.Combine(library, StoreLocation.FileName) : found.Store!) ? HubCatalog(install.Storage!) : null;
+
+        /// <summary>What the library has in the place it uses now, for a comparison of before and after a move. Reads only: no lock is
+        /// taken, and nothing is made or written. A count is null when it could not be read, never 0.</summary>
+        static int Check(LibraryPaths found, string library, string? storeDir, bool json)
+        {
+            var problems = new List<string>();
+            int exit = 0;
+            void Problem(Failure.Kind kind, string why)
+            {
+                problems.Add(why);
+                int code = Failure.ExitFor(kind);   // a place that does not answer says the most, then the store
+                if (exit == 0 || code == 3 || (code == 7 && exit != 3)) exit = code;
+            }
+            bool Answers(string path)
+            {
+                if (Path.GetPathRoot(path) is not string drive || Directory.Exists(drive)) return true;
+                Problem(Failure.Kind.SourceUnreachable, $"{drive} does not answer, so {path} could not be read.");
+                return false;
+            }
+
+            string state = found.State is "ready" or "copying" ? found.State : "none";
+            string? folder = state == "ready" ? found.DataFolder : state == "copying" ? found.ProposedFolder : null;
+            var note = folder == null ? null : ReadNote(folder);
+            string? id = note?["id"]?.GetValue<string>();
+            string catalog = found.Catalog!, store = found.Store!;
+            if (storeDir != null) store = Path.Combine(storeDir, id ?? StoreLocation.LibraryId(Path.GetDirectoryName(catalog)!), StoreLocation.FileName);
+
+            long? inCatalog = null, inStore = null, generation = null;
+            bool catalogThere = false, storeThere = false, opens = false;
+            if (Answers(catalog))
+            {
+                var files = CatalogArchive.CatalogFiles(catalog);
+                catalogThere = files.Count > 0;
+                try { if (catalogThere) inCatalog = CountTracks(files); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException or InvalidOperationException)
+                { Problem(Failure.Kind.Refused, $"The catalog {catalog} could not be read: {ex.Message}"); }
+            }
+            bool storeKnown = Answers(store);
+            if (storeKnown && File.Exists(store))
+            {
+                storeThere = true;
+                string? why;
+                try
+                {
+                    why = StoreProblem(store, db =>
+                    {
+                        inStore = long.Parse(db.ExecScalar("SELECT count(*) FROM track_copy p JOIN track_location l ON l.id = p.location_id WHERE l.state = 'present';")!);
+                        generation = long.TryParse(db.ExecScalar($"SELECT value FROM store_meta WHERE key = '{StoreDal.GenerationKey}';"), out var g) ? g : 0;
+                    });
+                }
+                catch (Exception ex) when (ex is SqliteException or StoreException or IOException or UnauthorizedAccessException) { why = $"The store {store} could not be opened: {ex.Message}"; }
+                opens = why == null;
+                if (why != null) { inStore = generation = null; storeKnown = false; Problem(Failure.Kind.StoreUnusable, why); }
+            }
+            else if (storeKnown && state == "ready" && (note!["files"] as JsonArray ?? new JsonArray()).Any(f => f?["by"]?.GetValue<string>() == Mine
+                && Same(Path.GetFullPath(f["to"]!.GetValue<string>(), folder!), store)))
+            {
+                storeKnown = false;
+                Problem(Failure.Kind.StoreUnusable, $"The store that was moved is not there: {store}");
+            }
+
+            // The catalog's count stands in only for a library that has no store, not for a store that cannot be read.
+            long? tracks = storeThere ? inStore : storeKnown ? inCatalog : null;
+            if (json)
+            {
+                Console.WriteLine(Answer(library, state, id, folder, tracks,
+                    new JsonObject { ["path"] = catalog, ["present"] = catalogThere, ["tracks"] = inCatalog },
+                    new JsonObject { ["path"] = store, ["present"] = storeThere, ["opens"] = opens, ["generation"] = generation, ["tracks"] = inStore }, problems));
+                return exit;
+            }
+            static string Count(long? n) => n == null ? "could not be read" : n == 1 ? "1 track" : $"{n:N0} tracks";
+            Console.WriteLine($"  Library:  {library}");
+            Console.WriteLine($"  Catalog:  {catalog} ({(catalogThere ? Count(inCatalog) : "not there")})");
+            Console.WriteLine($"  Store:    {store} ({(storeThere ? Count(inStore) : "not there")})");
+            Console.WriteLine(state switch
+            {
+                "ready" => "The library is in its data folder.",
+                "copying" => "A move was started and is not finished. The old files are still in use.",
+                _ => "The library was not moved.",
+            });
+            foreach (var one in problems) Console.Error.WriteLine("Error: " + one);
+            return exit;
+        }
+
+        static string Answer(string? library, string? state, string? id, string? folder, long? tracks, JsonObject? catalog, JsonObject? store, List<string> problems)
+            => new JsonObject
+            {
+                ["version"] = 1, ["library"] = library, ["state"] = state, ["id"] = id, ["dataFolder"] = folder, ["tracks"] = tracks, ["catalog"] = catalog, ["store"] = store,
+                ["problems"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()),
+            }.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+        /// <summary>The tracks of a catalog, one file or numbered parts. Parts that hold fewer than they declare are refused.</summary>
+        static long CountTracks(List<string> files)
+        {
+            var all = new HashSet<string>(PathComparer.Instance);
+            long held = 0; long? declared = null;
+            foreach (var path in files)
+            {
+                var here = new HashSet<string>(PathComparer.Instance); var numbers = new Dictionary<string, string?>();
+                using var stream = Program.OpenCatalogToRead(path);
+                if (!Program.StreamCatalog(stream, (name, _) => here.Add(name), numbers, onTracksStart: here.Clear)) throw new InvalidDataException($"{Path.GetFileName(path)} has no list of tracks.");
+                held += Program.RootCount(numbers, "trackCount") ?? here.Count;
+                declared ??= Program.RootCount(numbers, "totalTrackCount");
+                all.UnionWith(here);
+            }
+            if (files.Count > 0 && declared is long total && total != held) throw new InvalidDataException($"its parts hold {held:N0} of {total:N0} tracks.");
+            return all.Count;
         }
 
         // ---- forward -------------------------------------------------------------------------------------
@@ -465,13 +594,21 @@ namespace Truedat
         static void CheckStore(string store)
         {
             Console.Error.WriteLine($"  checking {Path.GetFileName(store)}");
+            if (StoreProblem(store) is string why) throw new StoreException(why + " The old files are still in use.");
+        }
+
+        /// <summary>What is wrong with a store, or null when it opens and passes its test. <paramref name="read"/> then reads from it.</summary>
+        static string? StoreProblem(string store, Action<SqliteDb>? read = null)
+        {
             using var db = SqliteDb.OpenReadOnly(store, leaveNoSideFiles: true);
             int schema = SchemaMigrator.ReadVersion(db);
             if (schema <= 0 || schema > StoreSchema.CurrentVersion)
-                throw new StoreException($"{Path.GetFileName(store)} is not a store this truedat can read. The old files are still in use.");
+                return $"{Path.GetFileName(store)} is not a store this truedat can read.";
             var answer = db.ExecScalar("PRAGMA quick_check;");
             if (!string.Equals(answer, "ok", StringComparison.OrdinalIgnoreCase))
-                throw new StoreException($"{Path.GetFileName(store)} is damaged ({answer}). The old files are still in use.");
+                return $"{Path.GetFileName(store)} is damaged ({answer}).";
+            read?.Invoke(db);
+            return null;
         }
 
         /// <summary>Is the copy of an earlier try there, as large and as old as the file is now? Its content is compared before it is
@@ -745,7 +882,7 @@ namespace Truedat
                 string key = args[i].ToLowerInvariant(), value = "";
                 bool positional = !key.StartsWith('-');
                 if (positional) key = "--library";
-                if (key is not ("--dry-run" or "--back" or "--prepare" or "--json"))
+                if (key is not ("--dry-run" or "--back" or "--prepare" or "--check" or "--json"))
                 {
                     if (key is not ("--library" or "--moods" or "--store" or "--musicbee" or "--musicbee-storage"))
                         throw Refuse($"Unknown option '{args[i]}' for --move-data. See truedat --move-data --help.");
