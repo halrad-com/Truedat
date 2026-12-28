@@ -235,6 +235,13 @@ namespace Truedat
             var mixed = new Bee(root, "mixed", "ready"); mixed.NoteText("Broken", "{");
             var at = mixed.At("catalog", "", out int ok, out var note);
             check(ok == 0 && Same(at, mixed.Moved) && note.Contains(@"Broken\library.json"), $"an unreadable library.json beside a ready one is named and does not stop the run (exit {ok}, {at}) {note}");
+
+            // A chosen data folder on a drive that is there and is another one: only the folder above it tells.
+            var chosen = Path.Combine(root, "another drive", "data", "waxmatter");
+            string? State() => LibraryLocations.ForFolder(new InstallationPaths(null, mixed.Storage, null, null, chosen, null, "locations.json", [], [], false, null), mixed.Library, null, root)?.State;
+            check(State() == "unavailable", $"a data folder whose folder above is gone too is not taken for a library that was not moved ({State() ?? "not moved"})");
+            Directory.CreateDirectory(Path.GetDirectoryName(chosen)!);
+            check(State() == null, $"one that is only not made yet is ({State()})");
         }
 
         /// <summary>One short song in the MusicBee's music folder, and the iTunes XML of its library that lists it.</summary>

@@ -154,7 +154,7 @@ namespace Truedat
             if (install.Ambiguous) return Stop("ambiguous", "More than one MusicBee matches this truedat.");
             if (install.Storage == null || install.Data == null) return null;
             if (!Directory.Exists(install.Data))
-                return install.Source != "layout" && !Directory.Exists(Path.GetPathRoot(install.Data))
+                return install.Source != "layout" && !Directory.Exists(Path.GetDirectoryName(install.Data))   // another drive can have the letter
                     ? Stop("unavailable", $"The data folder {install.Data} cannot be reached.") : null;
 
             var bindings = ReadAll(install.Data, install.Storage, new HashSet<string>(StringComparer.OrdinalIgnoreCase), warnings,
