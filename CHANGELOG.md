@@ -10,7 +10,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 ### Added
 
-- `--move-data` moves a library's TrueDat files out of the MusicBee library folder into MusicBee's storage folder. `--move-data --back` moves them back. `--move-data --check` counts the library's tracks and tests its store.
+- `--move-data` moves a library's TrueDat files out of the MusicBee library folder into MusicBee's storage folder. `--move-data --back` moves them back. `--move-data --check` counts the library's tracks and tests its store. Logs and automatic backups are not copied, and the old files stay until you remove them.
 - `--library`, `--musicbee` and `--musicbee-storage` tell any command which library to use.
 - `--data` shows where a library's files are and which old backups can be removed.
 
