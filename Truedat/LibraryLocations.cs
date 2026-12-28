@@ -85,7 +85,7 @@ namespace Truedat
             if (install.Storage == null || install.Data == null)
                 return Legacy("legacy", "No version 1 installation. Using the existing layout.", null);
 
-            var root = install.Data;
+            var root = install.Data;   // its drive decides where the store is; MusicBee's settings can be on another one
             var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var bindings = ReadAll(root, install.Storage, occupied, warnings, out bool unreadable, out string? problem);
             if (problem != null) return Stop("unavailable", problem);
@@ -102,7 +102,7 @@ namespace Truedat
                 var binding = ready[0];
                 var folder = Path.Combine(binding.Folder, "truedat");
                 var catalog = Catalog(folder);
-                var db = network(install.Storage) ? LocalStore(binding.Id) : Database(folder);
+                var db = network(root) ? LocalStore(binding.Id) : Database(folder);
                 bool oldCatalog = IsOldCatalog(moods, binding), oldStore = IsOldStore(store, binding);
                 if (moods != null && !oldCatalog && !IsFileOf(moods, Program.MoodsFileName, folder)) catalog = moods;
                 if (store != null && !oldStore && !IsFileOf(store, StoreLocation.FileName, Path.GetDirectoryName(db)!)) db = store;
@@ -119,7 +119,7 @@ namespace Truedat
                 var pending = matches[0];
                 // Nothing in the unfinished folder is used, whatever its name.
                 if (IsIn(Path.GetDirectoryName(moods), pending.Folder) || IsOldCatalog(moods, pending)) moods = null;
-                if (IsIn(Path.GetDirectoryName(store), pending.Folder) || IsOldStore(store, pending) || (network(install.Storage) && Same(store, LocalStore(pending.Id))))
+                if (IsIn(Path.GetDirectoryName(store), pending.Folder) || IsOldStore(store, pending) || (network(root) && Same(store, LocalStore(pending.Id))))
                     store = null;
                 return Legacy("copying", "The copy is incomplete. Continue using the old data.", pending.Folder,
                     pending.OldLibrary, pending.OldStore);
@@ -138,7 +138,7 @@ namespace Truedat
             var newId = StoreLocation.LibraryId(library);
             var dest = Path.Combine(target, "truedat");
             return new("new", "Proposed location only. No data folder has been created.", null, target,
-                Catalog(dest), network(install.Storage) ? LocalStore(newId) : Database(dest), newId, warnings.ToArray());
+                Catalog(dest), network(root) ? LocalStore(newId) : Database(dest), newId, warnings.ToArray());
         }
 
         /// <summary>What a folder means to an installed truedat, when it is a data folder's truedat folder, a library folder or a folder

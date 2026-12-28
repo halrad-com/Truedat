@@ -87,6 +87,8 @@ namespace Truedat
             internal string Library = "", DataFolder = "", Above = "", Id = "";
             internal string OldDir = "", OldStoreDir = "", NewDir = "", NewStoreDir = "";
             internal bool StoreMoves => !Same(OldStoreDir, NewStoreDir);
+            /// <summary>The library was moved and went back, which is not a move that stopped.</summary>
+            internal bool WentBack;
             internal string OldCatalog => Path.Combine(OldDir, Program.MoodsFileName);
             internal string NewCatalog => Path.Combine(NewDir, Program.MoodsFileName);
             internal string OldStore => Path.Combine(OldStoreDir, StoreLocation.FileName);
@@ -285,7 +287,7 @@ namespace Truedat
             {
                 Console.WriteLine(Answer(library, state, id, folder, tracks,
                     new JsonObject { ["path"] = catalog, ["present"] = catalogThere, ["tracks"] = inCatalog },
-                    new JsonObject { ["path"] = store, ["present"] = storeThere, ["opens"] = opens, ["generation"] = generation, ["tracks"] = inStore }, problems, litter));
+                    new JsonObject { ["path"] = store, ["present"] = storeThere, ["opens"] = opens, ["generation"] = generation, ["tracks"] = inStore }, problems, litter, DidGoBack(note)));
                 return exit;
             }
             static string Count(long? n) => n == null ? "could not be read" : n == 1 ? "1 track" : $"{n:N0} tracks";
@@ -295,7 +297,7 @@ namespace Truedat
             Console.WriteLine(state switch
             {
                 "ready" => "The library is in its data folder.",
-                "copying" => "A move was started and is not finished. The old files are still in use.",
+                "copying" => DidGoBack(note) ? "The library went back to its old place. The old files are in use." : "A move was started and is not finished. The old files are still in use.",
                 _ => "The library was not moved.",
             });
             if (litter?.Count > 0)
@@ -307,10 +309,10 @@ namespace Truedat
             return exit;
         }
 
-        static string Answer(string? library, string? state, string? id, string? folder, long? tracks, JsonObject? catalog, JsonObject? store, List<string> problems, List<FileInfo>? litter = null)
+        static string Answer(string? library, string? state, string? id, string? folder, long? tracks, JsonObject? catalog, JsonObject? store, List<string> problems, List<FileInfo>? litter = null, bool wentBack = false)
             => new JsonObject
             {
-                ["version"] = 1, ["library"] = library, ["state"] = state, ["id"] = id, ["dataFolder"] = folder, ["tracks"] = tracks, ["catalog"] = catalog, ["store"] = store,
+                ["version"] = 1, ["library"] = library, ["state"] = state, ["wentBack"] = wentBack, ["id"] = id, ["dataFolder"] = folder, ["tracks"] = tracks, ["catalog"] = catalog, ["store"] = store,
                 ["oldByproducts"] = litter == null ? null : new JsonArray(litter.Select(f => (JsonNode?)new JsonObject { ["path"] = f.FullName, ["size"] = f.Length }).ToArray()),
                 ["problems"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()),
             }.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
@@ -504,6 +506,7 @@ namespace Truedat
             if (both.Count > 0)
                 throw Refuse("These old files changed after the move, so an older program is still using them: " + string.Join(", ", both)
                     + ". Nothing was changed, and the new files are still in use. Move the ones you do not want away, then try again.");
+            CheckBack(p, rows, copies.Select(c => c.Item).ToList());
             var full = NoRoom(copies.Select(c => c.Item));
             if (dryRun)
             {
@@ -538,6 +541,41 @@ namespace Truedat
             Show(json, p, "back", copies.Select(c => c.Item).ToList(), new List<string>(), new List<string>(), Array.Empty<string?>());
             return 0;
         }
+
+        /// <summary>Stops going back when a file it would put over an old one is damaged, or when the store or the catalog that was
+        /// moved is gone: the old one may be the only good copy. Nothing is changed before this.</summary>
+        static void CheckBack(Places p, List<Row> rows, List<Item> changed)
+        {
+            StopException Bad(Failure.Kind kind, string what, string now, string? old) => new StopException(kind, $"{what} Nothing was changed, and the new files are still in use."
+                + (old != null && File.Exists(old) ? $"{Environment.NewLine}To go on from the old file, copy {old} to {now}, then try again." : ""));
+            bool Moved(Func<string, bool> which) => rows.Any(r => r.By == Mine && which(r.To));
+
+            if (!File.Exists(p.NewStore) && Moved(to => Same(to, p.NewStore)))
+                throw Bad(Failure.Kind.StoreUnusable, $"The store that was moved is not there: {p.NewStore}.", p.NewStore, p.OldStore);
+            // With a store the catalog can be gone on purpose (--no-publish), and a scan writes it again.
+            if (!File.Exists(p.NewStore) && CatalogArchive.CatalogFiles(p.NewCatalog).Count == 0 && Moved(to => IsMainCatalog(Path.GetFileName(to))))
+                throw Bad(Failure.Kind.Refused, $"The catalog that was moved is not there: {p.NewCatalog}.", p.NewCatalog, p.OldCatalog);
+
+            bool counted = false;
+            foreach (var item in changed)
+            {
+                string name = Path.GetFileName(item.From); string? why = null;
+                bool store = IsStoreFile(name), main = IsMainCatalog(name);
+                try
+                {
+                    if (store) { Console.Error.WriteLine($"  checking {name}"); why = StoreProblem(item.From); }
+                    else if (main) { if (!counted) CountTracks(CatalogArchive.CatalogFiles(p.NewCatalog)); counted = true; }
+                    else if (!Same(Path.GetExtension(name), ".json") || name.StartsWith("mbxedges", StringComparison.OrdinalIgnoreCase)) continue;   // the edges file is written from the store
+                    else if (name.StartsWith("mbxmoods.", StringComparison.OrdinalIgnoreCase)) CountTracks(new List<string> { item.From });
+                    else { using var file = File.OpenRead(item.From); using var doc = JsonDocument.Parse(file, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
+                }
+                catch (Exception ex) when (ex is SqliteException or StoreException or IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException or InvalidOperationException)
+                { why = ex.Message; }
+                if (why != null) throw Bad(store ? Failure.Kind.StoreUnusable : Failure.Kind.Refused, $"{item.From} cannot be read: {why}", item.From, item.To);
+            }
+        }
+
+        static bool IsMainCatalog(string name) => Same(name, Program.MoodsFileName) || WorkFolder.IsCatalogPart(name, Program.MoodsFileName);
 
         // ---- the files -----------------------------------------------------------------------------------
 
@@ -730,7 +768,7 @@ namespace Truedat
             var from = note["movedFrom"] as JsonObject;
             string above = Path.GetDirectoryName(storage) ?? storage, id = note["id"]!.GetValue<string>();
             string oldDir = from?["library"]?.GetValue<string>() is string text ? Path.GetFullPath(text, above) : library;
-            var p = Fill(new Places { Library = library, DataFolder = folder, Id = id, OldDir = oldDir }, storage, local, null);
+            var p = Fill(new Places { Library = library, DataFolder = folder, Id = id, OldDir = oldDir, WentBack = DidGoBack(note) }, storage, local, null);
             // With no old store folder in the record the store is where it was: in --store-dir, or on this computer for a network drive.
             if (from?["store"]?.GetValue<string>() is string store) p.OldStoreDir = Path.GetFullPath(store, above);
             else p.OldStoreDir = p.NewStoreDir = storeDir != null ? Path.Combine(storeDir, id) : p.NewStoreDir;
@@ -741,9 +779,16 @@ namespace Truedat
         {
             p.Above = Path.GetDirectoryName(storage) ?? storage;
             p.NewDir = Path.Combine(p.DataFolder, "truedat");
-            p.NewStoreDir = storeDir != null ? p.OldStoreDir : StoreLocation.IsNetworkPath(storage) ? Path.Combine(local, "truedat", p.Id) : p.NewDir;
+            p.NewStoreDir = storeDir != null ? p.OldStoreDir : StoreFolder(p.DataFolder, p.Id, local, StoreLocation.IsNetworkPath);
             return p;
         }
+
+        /// <summary>The folder of a moved library's store: in its data folder, or on this computer when that is on a network drive.</summary>
+        internal static string StoreFolder(string dataFolder, string id, string local, Func<string, bool> network)
+            => network(dataFolder) ? Path.Combine(local, "truedat", id) : Path.Combine(dataFolder, "truedat");
+
+        /// <summary>Going back takes the start time out of library.json, and a new move writes it again.</summary>
+        static bool DidGoBack(JsonObject? note) => note?["movedFrom"] is JsonObject from && !from.ContainsKey("startedUtc") && note["state"]?.GetValue<string>() != "ready";
 
         static List<Row> Rows(JsonObject note, Places p)
         {
@@ -867,7 +912,7 @@ namespace Truedat
                     ["version"] = 1, ["library"] = p.Library, ["state"] = state, ["dataFolder"] = p.DataFolder,
                     ["oldCatalog"] = p.OldCatalog, ["oldStore"] = p.OldStore, ["catalog"] = p.NewCatalog, ["store"] = p.NewStore,
                     ["files"] = new JsonArray(items.Select(i => (JsonNode?)new JsonObject { ["from"] = i.From, ["to"] = i.To, ["size"] = i.Size }).ToArray()),
-                    ["bytes"] = bytes, ["left"] = List(left), ["mbxgo"] = List(matches), ["problems"] = List(problems),
+                    ["bytes"] = bytes, ["wentBack"] = state == "back" || (state == "dry-run" && p.WentBack), ["left"] = List(left), ["mbxgo"] = List(matches), ["problems"] = List(problems),
                 }.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
                 return;
             }

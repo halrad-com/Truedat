@@ -242,6 +242,26 @@ namespace Truedat
             check(State() == "unavailable", $"a data folder whose folder above is gone too is not taken for a library that was not moved ({State() ?? "not moved"})");
             Directory.CreateDirectory(Path.GetDirectoryName(chosen)!);
             check(State() == null, $"one that is only not made yet is ({State()})");
+
+            // The store goes by the drive of the data folder, not of MusicBee's settings.
+            var split = new Bee(root, "split", null);
+            string data = Path.Combine(root, "split data", "waxmatter"), note1 = Path.Combine(data, "Library", "library.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(note1)!);
+            var here = new InstallationPaths(null, split.Storage, null, null, data, null, "locations.json", [], [], false, null);
+            string inData = Path.Combine(data, "Library", "truedat", "truedat.db"), local = Path.Combine(root, "local");
+            foreach (var state in new[] { "ready", "copying", "new" })
+            {
+                if (state == "new") { Directory.Delete(Path.GetDirectoryName(note1)!, true); File.Delete(split.Old); }
+                else File.WriteAllText(note1, JsonSerializer.Serialize(new Dictionary<string, object> { ["version"] = 1, ["library"] = split.Library, ["id"] = Id, ["state"] = state }));
+                string? Store(string far) => LibraryLocations.Resolve(here, split.Library, null, state == "copying" ? Path.Combine(local, "truedat", Id, "truedat.db") : null, local, p => LibraryLocations.IsIn(p, far)).Store;
+                string? settings = Store(split.Storage), chosenData = Store(data);
+                if (state == "copying")
+                    check(Same(chosenData, Path.Combine(split.Library, "truedat.db")) && !Same(settings, chosenData), $"copying: only with the data on a network drive is the store on this computer the unfinished one ({settings}, {chosenData})");
+                else
+                    check(Same(settings, inData) && chosenData!.StartsWith(local, StringComparison.OrdinalIgnoreCase), $"{state}: settings on a network drive leave the store in the data folder, and data on one keeps it on this computer ({settings}, {chosenData})");
+            }
+            check(Same(MoveData.StoreFolder(@"D:\data\waxmatter\Library", Id, local, p => p.StartsWith("D:")), Path.Combine(local, "truedat", Id))
+                && Same(MoveData.StoreFolder(@"D:\data\waxmatter\Library", Id, local, p => !p.StartsWith("D:")), @"D:\data\waxmatter\Library\truedat"), "and a move puts it in the same place");
         }
 
         /// <summary>One short song in the MusicBee's music folder, and the iTunes XML of its library that lists it.</summary>

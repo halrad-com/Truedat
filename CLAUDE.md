@@ -302,7 +302,10 @@ the hub's maintainers first.
   that changed there too. A file's row is saved before the file gets its real name. A new kind of file truedat writes beside
   the catalog must be one `MoveData.Files` finds, or a move leaves it behind, as it does with logs and automatic backups on
   purpose (`IsByproduct`); `--check` names those in `oldByproducts`, so that they are removed with the old files. The switch
-  waits for MBXGO's files, but not for a catalog MBXGO names in `rebuild` of `library.json`. Rows and fields it did not write stay as they
+  waits for MBXGO's files, but not for a catalog MBXGO names in `rebuild` of `library.json`. `--back` tests every file it would
+  put over an old one, and that the moved store is there, before it changes anything (`CheckBack`). A library that went back has
+  no `movedFrom.startedUtc`, and `--dry-run` and `--check` say `wentBack`. A store is kept on this computer when the data folder
+  is on a network drive (`StoreFolder`); where MusicBee's settings are does not matter, and MBXGO and the hub follow the same rule. Rows and fields it did not write stay as they
   are. The `--json` field names (`state`, `dataFolder`, `files`, `bytes`, `mbxgo`, `problems`) are read by other programs.
   `--check` reads only and takes no lock. Its answer (`library`, `state`, `id`, `dataFolder`, `tracks`, `catalog`, `store`,
   `oldByproducts`, `problems`) decides whether old files may be removed, so a count it could not read is null, never 0 and never the catalog's

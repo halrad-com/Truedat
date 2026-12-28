@@ -23,7 +23,7 @@ namespace Truedat
             void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "move data: " + what); }
             try
             {
-                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, Refusals, Which, Checks, Scans })
+                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, BackFromBad, WentBack, Refusals, Which, Checks, Scans })
                     try { test(root, Check); }
                     catch (Exception ex) { Check(false, $"{test.Method.Name} threw {ex}"); }
             }
@@ -309,6 +309,64 @@ namespace Truedat
             File.Delete(Old(bee, "truedat.db"));
             exit = Move(bee, "--back", out text);
             check(exit == Failure.RefusedExit && State(bee) == "ready", $"with the old store removed there is no way back (exit {exit}) {text}");
+        }
+
+        /// <summary>Going back puts the new files over the old ones, so a new one that is damaged or gone stops it.</summary>
+        static void BackFromBad(string root, Action<bool, string> check)
+        {
+            void Case(string name, string file, int expect, Action<string> harm)
+            {
+                var bee = Full(root, "bad " + name);
+                Move(bee, "", out _);
+                var whole = File.ReadAllBytes(New(bee, file));
+                harm(New(bee, file));
+                var before = Snap(bee.Library);
+                foreach (var args in new[] { "--back --dry-run", "--back" })
+                {
+                    int exit = Move(bee, args, out var text);
+                    check(exit == expect && Equal(before, Snap(bee.Library)) && State(bee) == "ready" && text.Contains(New(bee, file), StringComparison.OrdinalIgnoreCase),
+                        $"{args} with {name} is refused, and the old files stay as they were (exit {exit}) {text}");
+                }
+                File.WriteAllBytes(New(bee, file), whole);
+                int again = Move(bee, "--back", out var said);
+                check(again == 0 && State(bee) == "copying" && File.ReadAllBytes(Old(bee, file)).SequenceEqual(whole), $"and goes back once {file} is whole again (exit {again}) {said}");
+            }
+            Case("a store that is not one", "truedat.db", 7, f => File.WriteAllText(f, "not a database file"));
+            Case("a damaged store", "truedat.db", 7, f => { var b = File.ReadAllBytes(f); for (int i = 3 * 4096; i < b.Length; i++) b[i] = 0xEE; File.WriteAllBytes(f, b); });
+            Case("a store that is gone", "truedat.db", 7, File.Delete);
+            Case("an empty store", "truedat.db", 7, f => File.WriteAllBytes(f, Array.Empty<byte>()));
+            Case("a damaged catalog", "mbxmoods.json", 2, f => File.WriteAllText(f, "{ \"tracks\": { \"a"));
+            Case("a damaged exclusion file", "mbxmoods-exclude.json", 2, f => File.WriteAllText(f, "{ \"rules\": ["));
+
+            var bare = new Bee(root, "bad no store", null);   // with no store the catalog is all there is
+            Move(bare, "", out _);
+            File.Delete(bare.Moved);
+            var old = File.ReadAllBytes(bare.Old);
+            int left = Move(bare, "--back", out var why);
+            check(left == 2 && File.Exists(bare.Old) && File.ReadAllBytes(bare.Old).SequenceEqual(old) && State(bare) == "ready", $"a catalog that is gone, with no store, stops it too (exit {left}) {why}");
+        }
+
+        /// <summary>A library that went back is told from a move that stopped, and moves again with what it has then.</summary>
+        static void WentBack(string root, Action<bool, string> check)
+        {
+            var bee = Full(root, "went back");
+            bool? Dry() => (bool?)Json(bee, "--dry-run")["wentBack"];
+            bool? Checked() => (bool?)Json(bee, "--check")["wentBack"];
+            check(Dry() == false && Checked() == false, "a library that was never moved did not go back");
+            Move(bee, "--prepare", out _);
+            check(Dry() == false && Checked() == false, "nor did one whose move is not finished");
+            Move(bee, "", out _);
+            check(Checked() == false, "nor one that is moved");
+            Move(bee, "--back", out _);
+            check(State(bee) == "copying" && Dry() == true && Checked() == true, "one that went back says so");
+            Move(bee, "--check", out var text);
+            check(text.Contains("went back") && !text.Contains("not finished"), "and in words: " + text);
+            LibraryHomeSelfTest.Catalog(bee.Old, "old.mp3", "added since.mp3");
+            File.Delete(Old(bee, "truedat.db"));
+            bee.Run($"--store-import --moods \"{bee.Old}\" --store \"{Old(bee, "truedat.db")}\"", out _, out _);
+            check(Move(bee, "--prepare", out _) == 0 && Checked() == false, "a new move ends that");
+            int exit = Move(bee, "", out text);
+            check(exit == 0 && (long?)Json(bee, "--check")["tracks"] == 2, $"and takes the tracks added since (exit {exit}) {text}");
         }
 
         static void Refusals(string root, Action<bool, string> check)
