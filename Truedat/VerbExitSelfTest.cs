@@ -290,6 +290,16 @@ namespace Truedat
             made = Program.DownmixToStereo(tone, new System.Threading.CancellationToken(true));
             assert(made == null, "verb: a downmix does not run on once the scan is stopped");
             if (made != null) File.Delete(made);
+
+            // A file neither the extractor nor ffmpeg can read: the error says what ffmpeg said, not its version.
+            if (!File.Exists(Path.Combine(Path.GetDirectoryName(Exe) ?? ".", Program.ExtractorExeName)))
+            { Console.WriteLine("  NOT RUN  verb: a file nothing can read needs the extractor beside the test binary"); return; }
+            var junk = Path.Combine(dir, "junk.opus");
+            File.WriteAllBytes(junk, Enumerable.Range(0, 40000).Select(i => (byte)(i * 7919 >> 3)).ToArray());
+            var said = ListRecordSelfTest.RunChild(Exe, dir, $"--no-config --analyze-file {Q(junk)}", out int exit);
+            var line = said.Split('\n').FirstOrDefault(l => l.StartsWith("Error:", StringComparison.Ordinal))?.Trim() ?? "";
+            assert(exit != 0 && line.Contains("ffmpeg could not read it either: ") && line.EndsWith("Invalid data found when processing input") && !said.Contains("ffmpeg version"),
+                $"verb: a file neither decoder can read says what ffmpeg said (exit {exit}) {said}");
         }
 
         /// <summary>A run with no catalog leaves no list behind, in the music folder or in the folder it was started from. One with a

@@ -26,6 +26,7 @@ release state: a version is a snapshot along the arc, never promoted to a bare
 
 - A file with junk after its end gets its Chromaprint signature.
 - A scan analyzes again every file `--verify` found changed.
+- A file that cannot be read shows ffmpeg's reason too.
 - `--analyze-file`, `--file-list` and `--folder` no longer lose the other tracks of a catalog kept in several parts.
 - `--stats`, `--preview` and the `--list` commands read a catalog kept in several parts.
 - A setting typed with a value, such as `--tag-capture true`, shows the command that saves it.

@@ -29365,6 +29365,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// </summary>
         internal static string? DownmixToStereo(string audioPath, CancellationToken ct)
         {
+            var made = DownmixToStereo(audioPath, ct, out var why);
+            if (why != null) Console.Error.WriteLine($"  WARNING: ffmpeg could not convert it to stereo: {why}  [{Path.GetFileName(audioPath)}]");
+            return made;
+        }
+
+        /// <summary>What ffmpeg says went wrong: its last line, without the address it puts before some, and without a closing
+        /// "Conversion failed!", which gives no reason.</summary>
+        internal static string FfmpegReason(string? stderr, int exitCode)
+        {
+            var line = (stderr ?? "").Split('\r', '\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0 && l != "Conversion failed!");
+            return line == null ? $"exit code {exitCode}, with no message" : System.Text.RegularExpressions.Regex.Replace(line, @"^(\[[^\]]* @ [0-9a-fA-Fx]+\]\s*)+", "");
+        }
+
+        /// <param name="why">Why there is no file, for the track's own error. Null when there is one, when there is no ffmpeg, and
+        /// when the scan was stopped.</param>
+        static string? DownmixToStereo(string audioPath, CancellationToken ct, out string? why)
+        {
+            why = null;
             var ffmpeg = _ffmpegPath.Value;
             if (ffmpeg == null || ct.IsCancellationRequested) return null;
 
@@ -29381,7 +29399,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 var psi = new ProcessStartInfo
                 {
                     FileName = ffmpeg,
-                    Arguments = $"-i {PathHelper.QuoteArg(audioPath)} -ac 2 -y {PathHelper.QuoteArg(tempPath)}",
+                    Arguments = $"-v error -i {PathHelper.QuoteArg(audioPath)} -ac 2 -y {PathHelper.QuoteArg(tempPath)}",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -29396,9 +29414,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (downmixWait != SubprocessWait.Outcome.Exited)
                 {
                     try { proc.Kill(); proc.WaitForExit(5000); } catch { }
-                    if (downmixWait != SubprocessWait.Outcome.Cancelled) Console.Error.WriteLine(downmixWait == SubprocessWait.Outcome.Overran
-                        ? $"  WARNING: downmix to stereo stopped — it ran longer than the track could last  [{Path.GetFileName(audioPath)}]"
-                        : $"  WARNING: downmix to stereo stalled (no progress for {EssentiaPollSeconds * EssentiaStallIdlePolls} s)  [{Path.GetFileName(audioPath)}]");
+                    if (downmixWait != SubprocessWait.Outcome.Cancelled) why = downmixWait == SubprocessWait.Outcome.Overran
+                        ? "stopped, because it ran longer than the track could last"
+                        : $"stopped, because it made no progress for {EssentiaPollSeconds * EssentiaStallIdlePolls} s";
                     try { File.Delete(tempPath); } catch { }
                     return null;
                 }
@@ -29415,12 +29433,12 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                     return tempPath;
                 }
                 var stderr = stderrTask.Wait(5000) ? stderrTask.Result : "";
-                Console.Error.WriteLine($"  DEBUG downmix failed (exit {proc.ExitCode}): {stderr.Substring(0, Math.Min(200, stderr.Length))}");
+                why = FfmpegReason(stderr, proc.ExitCode);
                 try { File.Delete(tempPath); } catch { }
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"  DEBUG downmix exception: {ex.Message}");
+                why = ex.Message;
                 try { File.Delete(tempPath); } catch { }
             }
             return null;
@@ -33593,10 +33611,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             if (resampled != null && result.Features != null)
                 global::Truedat.Store.ScanSink.Rekey(resampled, audioPath);   // the stash follows the source the scan records
 
+            string? why = null;   // what ffmpeg said, when it could not read the file either
             // Multi-channel files: downmix to stereo and retry
             if (result.Features == null && result.Error != null && result.Error.Contains("more than 2 channels"))
             {
-                var stereoPath = DownmixToStereo(audioPath, ct);
+                var stereoPath = DownmixToStereo(audioPath, ct, out why);
                 if (stereoPath != null)
                 {
                     try
@@ -33615,6 +33634,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     result = (null, result.Error + " (install ffmpeg on PATH to auto-downmix)");
                 }
+                else if (why != null) result = (null, $"{result.Error} | ffmpeg could not downmix it: {why}");
             }
 
             // Essentia can't read the source: transcode to WAV via ffmpeg and retry. Same
@@ -33628,10 +33648,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             //     .mpa/.aac files that ffmpeg decodes fine. The file already passed the
             //     File.Exists gate at the top, so the "File does not exist" half of that
             //     message can't apply — the transcode is the right remedy either way.
-            if (result.Features == null && result.Error != null
+            if (result.Features == null && result.Error != null && why == null
                 && (result.Error.Contains("Unsupported codec") || result.Error.Contains("pcmMetadata")))
             {
-                var wavPath = DownmixToStereo(audioPath, ct);
+                var wavPath = DownmixToStereo(audioPath, ct, out why);
                 if (wavPath != null)
                 {
                     try
@@ -33650,6 +33670,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     result = (null, result.Error + " (install ffmpeg on PATH to auto-transcode)");
                 }
+                else if (why != null) result = (null, $"{result.Error} | ffmpeg could not read it either: {why}");
             }
 
             return result;
