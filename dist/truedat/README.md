@@ -529,7 +529,7 @@ The commands that rewrite a catalog (`--compact`, `--prettify`, `--restore`, `--
 A first scan of a large library takes a long time. The scan is built for that:
 
 - **Incremental** — a track already in the catalog with the same path and date is skipped.
-- **Tag edits do not cost an analysis** — when a file's date changes but its audio does not, truedat checks the first 64 KB, or recomputes `audioStreamSha256`, and keeps the features. A library-wide retag is followed by a quick rescan, not a new analysis.
+- **Tag edits do not cost an analysis** — when a file's date changes but its audio does not, truedat checks the first 64 KB, or recomputes `audioStreamSha256`, and keeps the features. A library-wide retag is followed by a quick rescan, not a new analysis. When `--verify` finds that a file's audio changed, the next scan analyzes it again.
 - **Moves and renames** — a file found at a new path with known audio keeps its entry under the new path.
 - **Same audio once** — two files with identical audio are analyzed once.
 - **Resumable** — progress is saved every 5 minutes. Ctrl+C twice, closing the console, logging off or shutting down saves what has completed before the process ends, and `store-result.json` records that the run was stopped. Only a hard kill falls back to the last save.
@@ -860,11 +860,12 @@ truedat.exe --move-data "D:\MusicBee\Library" --dry-run
 truedat.exe --move-data "D:\MusicBee\Library"
 ```
 
-`--dry-run` lists the files, their sizes and the new folder, and changes nothing. The move copies the catalog and all its parts, the store, edges, review list, exclusions, reports, logs, backups and snapshots, and leaves every other file alone. It reads each copy back and compares it, tests the copied store, and only then uses the new files. Nothing is analyzed again. The old files stay where they are, so there must be room for a second copy.
+`--dry-run` lists the files, their sizes and the new folder, and changes nothing. The move copies the catalog and all its parts, the store, edges, review list, exclusions, reports and snapshots, and leaves every other file alone. Old logs and automatic backups are not copied. It reads each copy back and compares it, tests the copied store, and only then uses the new files. Nothing is analyzed again. The old files stay until you remove them, so there must be room for a second copy.
 
 - If the move stops for any reason, the old files are still in use. Run the same command again: it keeps the copies that are whole.
-- `truedat.exe --move-data "D:\MusicBee\Library" --back` returns to the old place. Files that changed since the move are copied back first. A file that changed in both places is never written over: the command names it and stops.
+- `truedat.exe --move-data "D:\MusicBee\Library" --back` returns to the old place. Files that changed since the move are copied back first. A file that changed in both places is never written over: the command names it and stops. It also stops, with the old files untouched, when the moved store is gone or a file it would copy back is damaged.
 - If MBXGO has its own files beside the store, the move stops and gives you the `mbxgo` command that copies them. Run that, then the move again.
+- `truedat.exe --move-data "D:\MusicBee\Library" --check` counts the library's tracks and tests its store. Run it before and after the move and compare the counts before you remove the old files. After the move it also lists the old logs and backups, so you can remove those too.
 - `--json` prints the result for a script. `--move-data --help` lists the rest.
 
 ### Dependencies
