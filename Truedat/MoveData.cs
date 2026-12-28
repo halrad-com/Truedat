@@ -142,7 +142,8 @@ namespace Truedat
                 var storeDir = StoreDirSetting();
                 if (check)
                 {
-                    if (HubHolds(found, library, moods, install) is string inHub && install.Libraries.Length < 2) found = LibraryLocations.Resolve(install, library, inHub, store, local);
+                    if (install.Libraries.Length < 2 && NeedsHubCatalog(found, library, moods) && LibraryHome.HubCatalog(install) is string inHub)
+                        found = LibraryLocations.Resolve(install, library, inHub, store, local);
                     return Check(found, library, install.Storage, local, store == null ? storeDir : null, json);
                 }
                 if (back)
@@ -155,8 +156,8 @@ namespace Truedat
                 }
 
                 if (found.State == "ready") return Done(json, found, library, "This library is already in its data folder.");
-                string? hub = HubCatalog(install.Storage);
-                if (HubHolds(found, library, moods, install) != null)
+                string? hub = LibraryHome.HubCatalog(install);
+                if (hub != null && NeedsHubCatalog(found, library, moods))
                 {
                     if (install.Libraries.Length > 1)
                         throw Refuse($"{library} has no catalog, and there is one in MBXHub's folder: {hub}. If it is this library's, add --moods \"{hub}\".");
@@ -215,10 +216,10 @@ namespace Truedat
 
         // ---- check ---------------------------------------------------------------------------------------
 
-        /// <summary>MBXHub's catalog, when it is the one a move would take: the library folder has neither a catalog nor a store.</summary>
-        static string? HubHolds(LibraryPaths found, string library, string? moods, InstallationPaths install)
+        /// <summary>A move can use the Hub catalog only when the library has neither a catalog nor a store.</summary>
+        static bool NeedsHubCatalog(LibraryPaths found, string library, string? moods)
             => moods == null && found.State is not ("copying" or "ready") && CatalogArchive.CatalogFiles(found.Catalog!).Count == 0
-                && !File.Exists(found.State == "new" ? Path.Combine(library, StoreLocation.FileName) : found.Store!) ? HubCatalog(install.Storage!) : null;
+                && !File.Exists(found.State == "new" ? Path.Combine(library, StoreLocation.FileName) : found.Store!);
 
         /// <summary>What the library has in the place it uses now, for a comparison of before and after a move. Reads only: no lock is
         /// taken, and nothing is made or written. A count is null when it could not be read, never 0.</summary>
@@ -885,12 +886,6 @@ namespace Truedat
             }
             throw Refuse("Name the library folder: truedat --move-data \"<library folder>\"."
                 + (install.Libraries.Length > 1 ? " This MusicBee has: " + string.Join(", ", install.Libraries) : ""));
-        }
-
-        static string? HubCatalog(string storage)
-        {
-            var path = Path.Combine(storage, "MBXHub", Program.MoodsFileName);
-            return CatalogArchive.CatalogFiles(path).Count > 0 ? path : null;
         }
 
         /// <summary>The folder config <c>store-dir</c> names. A store kept there stays there.</summary>

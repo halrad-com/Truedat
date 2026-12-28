@@ -49,20 +49,20 @@ namespace Truedat
 
         internal static LibraryPaths Resolve(InstallationPaths install, string library, string? moods, string? store,
             string localAppData, Func<string, bool>? network = null)
-            => ResolveBinding(install, library, moods, store, localAppData, network, libraryMayBeGone: false);
+            => ResolveBinding(install, library, moods, store, localAppData, network, null);
 
         private static LibraryPaths ResolveBinding(InstallationPaths install, string library, string? moods, string? store,
-            string localAppData, Func<string, bool>? network, bool libraryMayBeGone)
+            string localAppData, Func<string, bool>? network, LibraryIndex? known)
         {
             library = Full(library);
             if (moods != null) moods = Full(moods);
             if (store != null) store = Full(store);
             network ??= StoreLocation.IsNetworkPath;
-            var warnings = new List<string>(install.Warnings);
+            var warnings = known?.Warnings ?? new List<string>(install.Warnings);
             LibraryPaths Stop(string state, string reason) =>
                 new(state, reason, null, null, null, null, null, warnings.ToArray());
             if (install.Ambiguous) return Stop("ambiguous", "Specify the installation before selecting data.");
-            if (!libraryMayBeGone && !Directory.Exists(library))
+            if (known == null && !Directory.Exists(library))
                 return Stop("disconnected", "Library folder unavailable: " + library);
 
             string LocalStore(string id)
@@ -86,16 +86,15 @@ namespace Truedat
                 return Legacy("legacy", "No version 1 installation. Using the existing layout.", null);
 
             var root = install.Data;   // its drive decides where the store is; MusicBee's settings can be on another one
-            var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var bindings = ReadAll(root, install.Storage, occupied, warnings, out bool unreadable, out string? problem);
-            if (problem != null) return Stop("unavailable", problem);
+            var index = known ?? ReadAll(root, install.Storage, warnings);
+            if (index.Problem != null) return Stop("unavailable", index.Problem);
 
-            var matches = bindings.Where(b => Same(b.Library, library)).ToList();
+            var matches = index.Bindings.Where(b => Same(b.Library, library)).ToList();
             var ready = matches.Where(b => b.Ready).ToList();
             if (ready.Count > 1)
                 return Stop("ambiguous", "Several ready folders name this library: " +
                     string.Join(" | ", ready.Select(b => b.Folder)));
-            if (ready.Count == 0 && unreadable)
+            if (ready.Count == 0 && index.Unreadable)
                 return Stop("unavailable", "Cannot establish the data location. Check the library files listed below.");
             if (ready.Count == 1)
             {
@@ -129,7 +128,7 @@ namespace Truedat
             var leaf = Path.GetFileName(library);
             if (string.IsNullOrEmpty(leaf)) leaf = "Library";
             var target = Path.Combine(root, leaf);
-            for (int n = 2; occupied.Contains(target); n++) target = Path.Combine(root, $"{leaf}-{n}");
+            for (int n = 2; index.Occupied.Contains(target); n++) target = Path.Combine(root, $"{leaf}-{n}");
             var old = Legacy("legacy", "Existing data has no ready replacement.", target);
             if (moods != null || store != null || File.Exists(old.Catalog) || File.Exists(old.Store) ||
                 File.Exists(Path.Combine(library, "mbxmoods-exclude.json")) || File.Exists(Path.Combine(library, "waxmatter.db")) ||
@@ -157,9 +156,9 @@ namespace Truedat
                 return install.Source != "layout" && !Directory.Exists(Path.GetDirectoryName(install.Data))   // another drive can have the letter
                     ? Stop("unavailable", $"The data folder {install.Data} cannot be reached.") : null;
 
-            var bindings = ReadAll(install.Data, install.Storage, new HashSet<string>(StringComparer.OrdinalIgnoreCase), warnings,
-                out bool unreadable, out string? problem);
-            if (problem != null) return Stop("unavailable", problem);
+            var index = ReadAll(install.Data, install.Storage, warnings);
+            if (index.Problem != null) return Stop("unavailable", index.Problem);
+            var bindings = index.Bindings;
             string? storeFolder = store == null ? null : Path.GetDirectoryName(Full(store));
             var named = bindings.Find(b => Same(Path.Combine(b.Folder, "truedat"), folder))
                 ?? bindings.Find(b => Same(b.Library, folder))
@@ -168,18 +167,23 @@ namespace Truedat
                 ?? bindings.Find(b => IsOld(folder, b.OldLibrary, b.OldLibraryMoves))
                 ?? bindings.Find(b => IsOld(storeFolder, b.OldStore, b.OldStoreMoves));
             if (named == null)
-                return unreadable ? Stop("unavailable", "A library.json cannot be read, and no other one names this library.") : null;
+                return index.Unreadable ? Stop("unavailable", "A library.json cannot be read, and no other one names this library.") : null;
             bool byLibrary = Same(named.Library, folder);
-            return ResolveBinding(install, named.Library, byLibrary ? null : Catalog(folder), store, localAppData, network, libraryMayBeGone: true)
+            return ResolveBinding(install, named.Library, byLibrary ? null : Catalog(folder), store, localAppData, network, index)
                 with { Library = named.Library };
         }
 
-        /// <summary>Every library.json under the data root. <paramref name="unreadable"/>: one is there and cannot be used.</summary>
-        private static List<Binding> ReadAll(string root, string storage, HashSet<string> occupied, List<string> warnings,
-            out bool unreadable, out string? problem)
+        // Identifying a folder and resolving its library must use the same read of library.json.
+        // Keep this local to one lookup so the next call can see a completed migration.
+        private sealed record LibraryIndex(List<Binding> Bindings, HashSet<string> Occupied,
+            List<string> Warnings, bool Unreadable, string? Problem);
+
+        private static LibraryIndex ReadAll(string root, string storage, List<string> warnings)
         {
             var bindings = new List<Binding>();
-            unreadable = false; problem = null;
+            var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool unreadable = false;
+            string? problem = null;
             var parent = Path.GetDirectoryName(storage) ?? storage;
             try
             {
@@ -210,7 +214,7 @@ namespace Truedat
             {
                 problem = $"Cannot inspect {root}: {ex.Message}";
             }
-            return bindings;
+            return new(bindings, occupied, warnings, unreadable, problem);
         }
 
         private static Binding? Read(string note, string parent)

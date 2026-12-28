@@ -242,7 +242,7 @@ namespace Truedat
         static bool IsOwn(string? exeDir)
             => exeDir == null || string.Equals(exeDir.TrimEnd('\\', '/'), ExecutableHost.BaseDirectory.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
-        static string? HubCatalog(InstallationPaths install)
+        internal static string? HubCatalog(InstallationPaths install)
         {
             if (install.Storage == null) return null;
             var path = Path.Combine(install.Storage, "MBXHub", Program.MoodsFileName);

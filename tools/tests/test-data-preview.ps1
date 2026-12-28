@@ -93,7 +93,7 @@ foreach ($c in $spec.cases) {
         $content = if ($c.layout -eq 'mixed') { '{' } else { $binding | ConvertTo-Json -Depth 5 }
         [IO.File]::WriteAllText("$data\Library\library.json",$content)
     }
-    $network = [Func[string,bool]]{ param($p) ($c.layout -in 'network','same-store' -and $p -eq $storage) -or
+    $network = [Func[string,bool]]{ param($p) ($c.layout -in 'network','same-store' -and $p -eq $data) -or
         ($c.layout -eq 'old-network' -and $p -eq $lib) }
     $before = Get-FilesDigest $base
     $r = $resolve.Invoke($null, [object[]]@($setup,$lib,$moods,$store,$local,$network))

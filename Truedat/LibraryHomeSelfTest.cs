@@ -267,6 +267,16 @@ namespace Truedat
             var at = mixed.At("catalog", "", out int ok, out var note);
             check(ok == 0 && Same(at, mixed.Moved) && note.Contains(@"Broken\library.json"), $"an unreadable library.json beside a ready one is named and does not stop the run (exit {ok}, {at}) {note}");
 
+            var mixedInstall = new InstallationPaths(null, mixed.Storage, null, null, Path.Combine(mixed.Storage, "waxmatter"),
+                null, "locations.json", [], [], false, null);
+            var resolved = LibraryLocations.ForFolder(mixedInstall, mixed.Library, null, root);
+            check(resolved?.State == "ready" && Same(resolved.Catalog, mixed.Moved) &&
+                resolved.Warnings.Count(w => w.Contains(@"Broken\library.json")) == 1,
+                "folder lookup reports an unreadable sibling once");
+            mixed.Note("ready", "Library-2");
+            check(LibraryLocations.ForFolder(mixedInstall, mixed.Library, null, root)?.State == "ambiguous",
+                "a new lookup sees a second binding created since the previous call");
+
             // A chosen data folder on a drive that is there and is another one: only the folder above it tells.
             var chosen = Path.Combine(root, "another drive", "data", "waxmatter");
             string? State() => LibraryLocations.ForFolder(new InstallationPaths(null, mixed.Storage, null, null, chosen, null, "locations.json", [], [], false, null), mixed.Library, null, root)?.State;
