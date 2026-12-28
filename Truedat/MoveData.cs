@@ -19,7 +19,8 @@ namespace Truedat
     /// row in <c>library.json</c> is saved before that last step, so a file under its real name always has one. A move that stopped
     /// starts again in the same folder and keeps the copies that are whole.
     ///
-    /// MBXGO's files (<see cref="MatchFiles"/>) are its own to copy. The switch waits for them.
+    /// MBXGO's files (<see cref="MatchFiles"/>) are its own to copy. The switch waits for them, but not for a catalog that MBXGO
+    /// names in <c>rebuild</c> of library.json: that one has to be built again, so it is not copied.
     /// </summary>
     internal static class MoveData
     {
@@ -35,8 +36,8 @@ namespace Truedat
 
             Copies the catalog and its parts, the store, edges, review list, exclusions, reports
             and snapshots to waxmatter\<library>\truedat\ in MusicBee's storage folder, checks
-            every copy, and uses them from then on. The old files stay where they are. Logs and
-            automatic backups are not copied.
+            every copy, and uses them from then on. The old files stay until you remove them.
+            Old logs and automatic backups are not copied. --check lists them, to remove too.
             Close MusicBee first. The files take up their space twice until the old ones are removed.
 
             --dry-run   list the files, their sizes and the folders. Changes nothing.
@@ -140,7 +141,7 @@ namespace Truedat
                 if (check)
                 {
                     if (HubHolds(found, library, moods, install) is string inHub && install.Libraries.Length < 2) found = LibraryLocations.Resolve(install, library, inHub, store, local);
-                    return Check(found, library, store == null ? storeDir : null, json);
+                    return Check(found, library, install.Storage, local, store == null ? storeDir : null, json);
                 }
                 if (back)
                 {
@@ -219,7 +220,7 @@ namespace Truedat
 
         /// <summary>What the library has in the place it uses now, for a comparison of before and after a move. Reads only: no lock is
         /// taken, and nothing is made or written. A count is null when it could not be read, never 0.</summary>
-        static int Check(LibraryPaths found, string library, string? storeDir, bool json)
+        static int Check(LibraryPaths found, string library, string storage, string local, string? storeDir, bool json)
         {
             var problems = new List<string>();
             int exit = 0;
@@ -279,11 +280,12 @@ namespace Truedat
 
             // The catalog's count stands in only for a library that has no store, not for a store that cannot be read.
             long? tracks = storeThere ? inStore : storeKnown ? inCatalog : null;
+            var litter = state == "ready" && note!["movedFrom"] != null ? Byproducts(PlacesOf(note, folder!, storage, library, local, storeDir)) : null;
             if (json)
             {
                 Console.WriteLine(Answer(library, state, id, folder, tracks,
                     new JsonObject { ["path"] = catalog, ["present"] = catalogThere, ["tracks"] = inCatalog },
-                    new JsonObject { ["path"] = store, ["present"] = storeThere, ["opens"] = opens, ["generation"] = generation, ["tracks"] = inStore }, problems));
+                    new JsonObject { ["path"] = store, ["present"] = storeThere, ["opens"] = opens, ["generation"] = generation, ["tracks"] = inStore }, problems, litter));
                 return exit;
             }
             static string Count(long? n) => n == null ? "could not be read" : n == 1 ? "1 track" : $"{n:N0} tracks";
@@ -296,14 +298,20 @@ namespace Truedat
                 "copying" => "A move was started and is not finished. The old files are still in use.",
                 _ => "The library was not moved.",
             });
+            if (litter?.Count > 0)
+            {
+                Console.WriteLine($"Old logs and backups that were not copied, {Size(litter.Sum(f => f.Length))}:");
+                foreach (var file in litter) Console.WriteLine($"  {Size(file.Length),10}  {file.FullName}");
+            }
             foreach (var one in problems) Console.Error.WriteLine("Error: " + one);
             return exit;
         }
 
-        static string Answer(string? library, string? state, string? id, string? folder, long? tracks, JsonObject? catalog, JsonObject? store, List<string> problems)
+        static string Answer(string? library, string? state, string? id, string? folder, long? tracks, JsonObject? catalog, JsonObject? store, List<string> problems, List<FileInfo>? litter = null)
             => new JsonObject
             {
                 ["version"] = 1, ["library"] = library, ["state"] = state, ["id"] = id, ["dataFolder"] = folder, ["tracks"] = tracks, ["catalog"] = catalog, ["store"] = store,
+                ["oldByproducts"] = litter == null ? null : new JsonArray(litter.Select(f => (JsonNode?)new JsonObject { ["path"] = f.FullName, ["size"] = f.Length }).ToArray()),
                 ["problems"] = new JsonArray(problems.Select(p => (JsonNode?)p).ToArray()),
             }.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
@@ -339,7 +347,7 @@ namespace Truedat
                 if (unfound != null) Console.Error.WriteLine("  NOTE: " + unfound);
                 var room = NoRoom(items.Where(i => !Kept(i, rows)));
                 if (room != null) Console.Error.WriteLine("  NOTE: " + room);
-                Show(json, p, "dry-run", items, left, MatchesLeft(p, rows, read: false), new[] { unfound, room });
+                Show(json, p, "dry-run", items, left, MatchesLeft(p, rows, read: false, note: note), new[] { unfound, room });
                 return 0;
             }
             if (unfound != null) throw Refuse(unfound + " Nothing was changed.");
@@ -355,10 +363,10 @@ namespace Truedat
             Save(note, rows, p);
             if (prepare)
             {
-                Show(json, p, "copying", items, left, MatchesLeft(p, rows, read: false), Array.Empty<string?>());
+                Show(json, p, "copying", items, left, MatchesLeft(p, rows, read: false, note: note), Array.Empty<string?>());
                 return 0;
             }
-            var waiting = MatchesLeft(p, rows, read: false);
+            var waiting = MatchesLeft(p, rows, read: false, note: note);
             if (waiting.Count > 0) throw Refuse(MatchesFirst(p, waiting));
 
             WorkFolder.Begin(p.OldDir);
@@ -408,7 +416,7 @@ namespace Truedat
             }
 
             foreach (var item in items.Where(i => IsStoreFile(Path.GetFileName(i.To)))) CheckStore(item.To);
-            waiting = MatchesLeft(p, rows, read: true, held);
+            waiting = MatchesLeft(p, rows, read: true, held, note);
             if (waiting.Count > 0) throw Refuse(MatchesFirst(p, waiting));
 
             note["state"] = "ready";
@@ -424,20 +432,26 @@ namespace Truedat
             return 0;
         }
 
+        /// <summary>The catalogs MBXGO did not copy because they have to be built again, by full path.</summary>
+        static List<string> ToRebuild(JsonObject? note, Places p)
+            => (note?["rebuild"] as JsonArray ?? new JsonArray()).Select(f => Path.GetFullPath(f!.GetValue<string>(), p.Above)).ToList();
+
         static string MatchesFirst(Places p, List<string> waiting)
             => $"The old files are still in use. MBXGO has files here that it copies itself: {string.Join(", ", waiting)}.{Environment.NewLine}"
              + $"  First: mbxgo move-data --store \"{p.OldStore}\" --output \"{p.DataFolder}\"{Environment.NewLine}  Then run this command again.";
 
         /// <summary>MBXGO's files beside the old store that are not copied yet, or changed since. <paramref name="read"/> compares the
-        /// contents, and holds each old file in <paramref name="held"/>.</summary>
-        static List<string> MatchesLeft(Places p, List<Row> rows, bool read, List<FileStream>? held = null)
+        /// contents, and holds each old file in <paramref name="held"/>. Not a catalog named in <c>rebuild</c>; the file of matches is
+        /// the user's own work and is waited for whatever that says.</summary>
+        static List<string> MatchesLeft(Places p, List<Row> rows, bool read, List<FileStream>? held = null, JsonObject? note = null)
         {
             var left = new List<string>();
             if (!p.StoreMoves) return left;
+            var rebuild = ToRebuild(note, p);
             foreach (var file in MatchFiles)
             {
                 string old = Path.Combine(p.OldStoreDir, file.Old);
-                if (!File.Exists(old)) continue;
+                if (!File.Exists(old) || (file != MatchFiles[0] && rebuild.Any(f => Same(f, old)))) continue;
                 var row = rows.Find(r => r.By != Mine && Same(r.From, old));
                 bool same = row != null && File.Exists(row.To) && new FileInfo(old).Length == row.Size && new FileInfo(row.To).Length == row.Size;
                 if (same && read) { var stream = Open(old); held?.Add(stream); same = Sha(stream) == row!.Sha && Sha(row.To) == row.Sha; if (held == null) stream.Dispose(); }
@@ -462,7 +476,7 @@ namespace Truedat
             {
                 if (!p.StoreMoves) break;
                 string now = p.NewMatch(file), old = Path.Combine(p.OldStoreDir, file.Old);
-                if (!File.Exists(now)) continue;
+                if (!File.Exists(now) || (file != MatchFiles[0] && ToRebuild(note, p).Any(f => Same(f, now)))) continue;
                 if (!File.Exists(old) || new FileInfo(old).Length != new FileInfo(now).Length || Sha(old) != Sha(now))
                     throw Refuse($"MBXGO's files changed since the move. The new files are still in use.{Environment.NewLine}"
                         + $"  First: mbxgo move-data --store \"{p.OldStore}\" --output \"{p.DataFolder}\" --back{Environment.NewLine}  Then run this command again.");
@@ -561,7 +575,18 @@ namespace Truedat
             return items;
         }
 
-        /// <summary>A log, an automatic backup, or a copy kept of a damaged file: it only takes up room and stays where it is.</summary>
+        /// <summary>The logs and automatic backups in the old folders. A move does not copy them, so they are named for whoever removes
+        /// the old files. Null when the old folder is not there to look in.</summary>
+        static List<FileInfo>? Byproducts(Places p)
+        {
+            if (!Directory.Exists(p.OldDir)) return null;
+            return ResetCommand.Collect(ResetCommand.Verb.Reset, p.OldCatalog, p.OldStore, null).Select(f => f.Path)
+                .Concat(Directory.EnumerateFiles(p.OldDir).Where(f => IsShard(Path.GetFileName(f)))).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(f => IsByproduct(Path.GetFileName(f)) && (p.StoreMoves || Same(Path.GetDirectoryName(f), p.OldDir)))
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(f => new FileInfo(f)).ToList();
+        }
+
+        /// <summary>A log, an automatic backup, or a copy kept of a damaged file: it only takes up room, so a move does not copy it.</summary>
         static bool IsByproduct(string name) => name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
             || new[] { ".bak.", ".corrupt.", ".damaged." }.Any(mark => name.Contains(mark, StringComparison.OrdinalIgnoreCase))
             || name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase);
@@ -861,7 +886,7 @@ namespace Truedat
                 "dry-run-back" => $"{items.Count} files, {Size(bytes)}, changed since the move and would be copied back. Nothing was changed.",
                 "copying" => "The new folder is ready for the copies. The old files are still in use.",
                 "back" => $"Back in the old place. {items.Count} files, {Size(bytes)}, had changed and were copied back.",
-                _ => $"Moved. {items.Count} files, {Size(bytes)}, copied and checked. The old files are still there and no longer used. Logs and backups were not copied."
+                _ => $"Moved. {items.Count} files, {Size(bytes)}, copied and checked. The old files are no longer used and can be removed."
                     + $"{Environment.NewLine}To go back: truedat --move-data \"{p.Library}\" --back",
             });
         }

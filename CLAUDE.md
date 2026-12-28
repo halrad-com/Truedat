@@ -301,10 +301,11 @@ the hub's maintainers first.
   pass `quick_check` and no old file changed. Only `--back` writes in the old place: files that changed since, never over one
   that changed there too. A file's row is saved before the file gets its real name. A new kind of file truedat writes beside
   the catalog must be one `MoveData.Files` finds, or a move leaves it behind, as it does with logs and automatic backups on
-  purpose (`IsByproduct`). Rows and fields it did not write stay as they
+  purpose (`IsByproduct`); `--check` names those in `oldByproducts`, so that they are removed with the old files. The switch
+  waits for MBXGO's files, but not for a catalog MBXGO names in `rebuild` of `library.json`. Rows and fields it did not write stay as they
   are. The `--json` field names (`state`, `dataFolder`, `files`, `bytes`, `mbxgo`, `problems`) are read by other programs.
   `--check` reads only and takes no lock. Its answer (`library`, `state`, `id`, `dataFolder`, `tracks`, `catalog`, `store`,
-  `problems`) decides whether old files may be removed, so a count it could not read is null, never 0 and never the catalog's
+  `oldByproducts`, `problems`) decides whether old files may be removed, so a count it could not read is null, never 0 and never the catalog's
   count in place of a store's.
 - **Every file truedat writes for a library lives beside that library's catalog.** `WorkFolder` only moves back what an
   older build left beside the exe; `WorkFolder.IsWorkingFile` defines which files are working files.

@@ -247,6 +247,29 @@ namespace Truedat
             check(exit == Failure.RefusedExit && State(bee) == "ready" && text.Contains("--back") && text.Contains("mbxgo move-data"), $"going back waits for MBXGO's newer file (exit {exit}) {text}");
             File.Copy(now, old, true);
             check(Move(bee, "--back", out text) == 0 && State(bee) == "copying", "and goes on when it is copied: " + text);
+
+            // A built catalog is waited for too, unless MBXGO says in library.json that it has to be built again.
+            bee = Full(root, "catalogs");
+            foreach (var one in new[] { "musicbrainz", "discogs" })
+            {
+                Directory.CreateDirectory(Old(bee, @"waxmatter\" + one));
+                File.WriteAllText(Old(bee, $@"waxmatter\{one}\{one}.db"), one);
+            }
+            exit = Move(bee, "", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "copying" && text.Contains("musicbrainz.db") && text.Contains("discogs.db"), $"the move waits for built catalogs (exit {exit}) {text}");
+            Edit(bee, n => n["rebuild"] = new JsonArray(@"Library\waxmatter\discogs\discogs.db"));
+            exit = Move(bee, "", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "copying" && text.Contains("musicbrainz.db") && !text.Contains("discogs.db"), $"but not for one that has to be built again (exit {exit}) {text}");
+            Edit(bee, n => n["rebuild"] = new JsonArray(@"Library\waxmatter\discogs\discogs.db", @"Library\waxmatter\musicbrainz\musicbrainz.db"));
+            exit = Move(bee, "", out text);
+            check(exit == 0 && State(bee) == "ready" && Note(bee)["rebuild"]!.AsArray().Count == 2, $"with none left to copy the move ends, and the list is kept (exit {exit}) {text}");
+            var built = Path.Combine(bee.Data, "discogs", "discogs.db");
+            Directory.CreateDirectory(Path.GetDirectoryName(built)!); File.WriteAllText(built, "cut off");
+            exit = Move(bee, "--back", out text);
+            check(exit == Failure.RefusedExit && State(bee) == "ready", $"going back waits for a catalog that differs (exit {exit}) {text}");
+            Edit(bee, n => n["rebuild"] = new JsonArray(Path.GetRelativePath(Path.GetDirectoryName(bee.Storage)!, built)));
+            exit = Move(bee, "--back", out text);
+            check(exit == 0 && State(bee) == "copying", $"but not for one that has to be built again (exit {exit}) {text}");
         }
 
         static void Back(string root, Action<bool, string> check)
@@ -373,6 +396,10 @@ namespace Truedat
                 && b["store"]!["generation"]!.ToJsonString() == a["store"]!["generation"]!.ToJsonString() && Same(Path_(b, "catalog"), bee.Moved) && Same(Path_(b, "store"), New(bee, "truedat.db")),
                 $"after the move it has the same tracks in the new place (exit {exit}) {b.ToJsonString()}");
             check(Equal(before, Snap(bee.Folder)), "and that changes nothing either");
+            var litter = Theirs.Take(6).ToList();
+            var named = b["oldByproducts"]?.AsArray().Select(f => (string)f!["path"]!).ToList() ?? new List<string>();
+            check(a["oldByproducts"] == null && c["oldByproducts"] == null && named.Count == litter.Count && litter.All(f => named.Contains(Old(bee, f), StringComparer.OrdinalIgnoreCase))
+                && b["oldByproducts"]!.AsArray().All(f => (long)f!["size"]! == new FileInfo((string)f["path"]!).Length), "after the move it names the old logs and backups, and no other file: " + string.Join(", ", named));
             check(Move(bee, "--check", out var text) == 0 && text.Contains(bee.Moved, StringComparison.OrdinalIgnoreCase) && text.Contains("1 track"), "it reads as text too: " + text);
             foreach (var other in new[] { "--back", "--dry-run", "--prepare" })
                 check(Move(bee, "--check " + other, out text) == Failure.RefusedExit && text.Contains("alone"), $"--check with {other} is refused: {text}");
