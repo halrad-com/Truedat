@@ -346,15 +346,13 @@ namespace Truedat
                 .Select(f => (Path: f, Key: StampKey(Path.GetFileName(f).Substring(prefix.Length)), Bytes: BackupCatalogBytes(f)))
                 .Where(b => b.Bytes.HasValue)
                 .OrderByDescending(b => b.Key.Stamp, StringComparer.Ordinal).ThenByDescending(b => b.Key.N)
-                .ToList();
+                .Select(b => (Path: Path.GetFullPath(b.Path), Bytes: b.Bytes!.Value)).ToList();
             if (backups.Count <= keepN) return 0;
-            long largest = backups.Max(b => b.Bytes!.Value);
-            var keep = new HashSet<string>(backups.Take(keepN).Select(b => b.Path), StringComparer.OrdinalIgnoreCase);
-            foreach (var b in backups.Where(b => b.Bytes!.Value * 2 >= largest).Take(keepN)) keep.Add(b.Path);
-            var spared = protect == null ? null : Path.GetFullPath(protect);
+            var keep = BackupRetention.KeptPaths(backups, keepN);
+            if (protect != null) keep.Add(Path.GetFullPath(protect));
 
             int deleted = 0;
-            foreach (var old in backups.Where(b => !keep.Contains(b.Path) && !string.Equals(Path.GetFullPath(b.Path), spared, StringComparison.OrdinalIgnoreCase)))
+            foreach (var old in backups.Where(b => !keep.Contains(b.Path)))
             {
                 try { File.Delete(old.Path); deleted++; } catch { }
             }

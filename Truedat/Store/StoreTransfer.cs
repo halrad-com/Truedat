@@ -393,14 +393,12 @@ namespace Truedat.Store
                 .Where(b => b.Bytes.HasValue)
                 .OrderByDescending(b => File.GetLastWriteTimeUtc(b.Path))
                 .ThenByDescending(b => Path.GetFileName(b.Path), StringComparer.OrdinalIgnoreCase)
-                .ToList();
+                .Select(b => (Path: Path.GetFullPath(b.Path), Bytes: b.Bytes!.Value)).ToList();
             if (backups.Count <= keepN) return 0;
-            long largest = backups.Max(b => b.Bytes!.Value);
-            var keep = new HashSet<string>(backups.Take(keepN).Select(b => Path.GetFullPath(b.Path)), StringComparer.OrdinalIgnoreCase);
-            foreach (var b in backups.Where(b => b.Bytes!.Value * 2 >= largest).Take(keepN)) keep.Add(Path.GetFullPath(b.Path));
+            var keep = BackupRetention.KeptPaths(backups, keepN);
             foreach (var p in protect) if (p != null) keep.Add(Path.GetFullPath(p));
             int deleted = 0;
-            foreach (var old in backups.Where(b => !keep.Contains(Path.GetFullPath(b.Path))))
+            foreach (var old in backups.Where(b => !keep.Contains(b.Path)))
                 try { File.Delete(old.Path); deleted++; } catch { }
             return deleted;
         }

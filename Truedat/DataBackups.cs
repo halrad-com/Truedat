@@ -18,6 +18,33 @@ namespace Truedat;
 internal sealed record BackupFile(string Path, string Kind, long Bytes, DateTime LastWriteUtc, bool Eligible, string Reason);
 internal sealed record BackupPlan(string CatalogPath, string? StorePath, int Keep, IReadOnlyList<BackupFile> Files, string Token);
 
+/// <summary>Apply the same two limits during automatic rotation and manual review.
+/// Visit valid backups newest first, once per group. Small backups still count toward
+/// the newest limit but cannot displace the most recent full-sized recovery copies.</summary>
+internal sealed class BackupRetention(int keep, long largest)
+{
+    private int newest, substantial;
+
+    internal (bool Recent, bool Full) Next(long bytes)
+    {
+        bool recent = ++newest <= keep;
+        bool full = bytes >= largest - largest / 2 && ++substantial <= keep;
+        return (recent, full);
+    }
+
+    internal static HashSet<string> KeptPaths(List<(string Path, long Bytes)> backups, int limit)
+    {
+        var selection = new BackupRetention(limit, backups.Max(b => b.Bytes));
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var backup in backups)
+        {
+            var (recent, full) = selection.Next(backup.Bytes);
+            if (recent || full) paths.Add(backup.Path);
+        }
+        return paths;
+    }
+}
+
 /// <summary>Manual cleanup is limited to automatic backups beside the selected files.
 /// A legacy locator, a wildcard or a snapshot cannot extend its reach.</summary>
 internal static class DataBackups
@@ -105,14 +132,13 @@ internal static class DataBackups
                 .ThenByDescending(c => kind == "catalog" ? c.Sequence : 0)
                 .ThenByDescending(c => c.File.Path, StringComparer.Ordinal).ToList();
             long largest = ordered.Count == 0 ? 0 : ordered.Max(c => c.LogicalBytes);
-            int newest = 0, substantial = 0;
+            var retention = new BackupRetention(keep, largest);
             foreach (var item in ordered)
             {
                 var row = item.File;
                 if (item.LogicalBytes > 0)
                 {
-                    bool recent = ++newest <= keep;
-                    bool full = item.LogicalBytes >= largest - largest / 2 && ++substantial <= keep;
+                    var (recent, full) = retention.Next(item.LogicalBytes);
                     if (row.Reason.Length == 0)
                     {
                         string why = !hasLive ? "Missing or empty live file" :
