@@ -2674,8 +2674,12 @@ namespace Truedat
             // files — the precise failure the whole exclusion design exists to prevent.
             // Fail-closed: the error propagates to the caller, which already refuses the
             // run on it, rather than scanning as though the rule were not there.
+            // MusicBee keeps its playlists in the library folder, which is not the catalog's folder once a library's data was moved.
+            var libraryDir = LibraryHome.LibraryFolder(baseDir);
             var bindProblems = baseSet.BindPlaylists(baseDir, p =>
             {
+                if (libraryDir != null && !File.Exists(p) && p.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
+                    p = Path.Combine(libraryDir, p.Substring(baseDir.Length).TrimStart('\\', '/'));
                 var r = PlaylistReader.Read(p);
                 return r.Error != null ? null : r.Paths;
             });
@@ -2691,7 +2695,7 @@ namespace Truedat
                 error = $"--exclude-playlist path not found: {path}";
                 return baseSet;
             }
-            path ??= PlaylistReader.Discover(baseDir);
+            path ??= PlaylistReader.Discover(baseDir) ?? (libraryDir == null ? null : PlaylistReader.Discover(libraryDir));
             if (path == null) return baseSet;
 
             var read = PlaylistReader.Read(path);
@@ -3893,6 +3897,7 @@ namespace Truedat
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
             WorkFolder.Configure(ExecutableHost.BaseDirectory);
             ResetWorkForTest(auditLog);   // a Main run in-process (self-tests) starts clean
+            LibraryHome.Reset();
             WorkFolder.BeginOnFirstUse = null;
             if (!IsReadingRun(statsMode, storeInfoMode || browseMode || tagMatrixPath != null, listReviewMode, pathsMode, previewMode, showHelp, storeSummaryMode, verifyCoverageMode, selfTest,
                               noLibrary: transcodeMode || convertDirMode || synthesize || seedMoods || inspectPath != null))
@@ -3920,7 +3925,7 @@ namespace Truedat
                 {
                     var found = xmlPath == null ? DiscoverAnchorCatalog() : null;
                     if (found == null)
-                        try { var xml = ResolveITunesXml(xmlPath); if (File.Exists(xml)) found = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(xml)) ?? ".", MoodsFileName); } catch { }
+                        try { var xml = ResolveITunesXml(xmlPath); if (File.Exists(xml)) found = CatalogBeside(xml, out _); } catch { }
                     if (found == null)
                     {
                         Console.Error.WriteLine("Error: --adopt-store found no library here to give the store to. Name it: truedat \"<library>.xml\" --adopt-store ..., or --moods <path to mbxmoods.json>. Nothing was changed.");
@@ -3939,6 +3944,19 @@ namespace Truedat
                 analyzeFileMoods = ResolveMoodsArgument(analyzeFileMoods, File.Exists, libraryForMoods, out var moodsNote, out var moodsError);
                 if (moodsError != null) { Console.Error.WriteLine(moodsError); Environment.ExitCode = 2; return; }
                 if (moodsNote != null) Console.Error.WriteLine(moodsNote);
+            }
+            // A library whose data was moved, or whose place cannot be told: settled before any file of it is read or written. A saved
+            // --moods that names the old place is taken to the new one, and the run says so.
+            if (!showHelp && !selfTest && !transcodeMode && !convertDirMode && !synthesize && inspectPath == null && LibraryHome.Installation() != null)
+            {
+                string? named = analyzeFileMoods;
+                string placed = ResolveMoodsCatalog(analyzeFileMoods, xmlPath, out var placeRefusal) ?? "";
+                if (placeRefusal != null) { Console.Error.WriteLine(placeRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
+                if (!string.IsNullOrEmpty(named) && placed.Length > 0 && !string.Equals(LibraryHome.Catalog(CatalogNamed(named!), out _), CatalogNamed(named!), StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.Error.WriteLine($"  Catalog:    \"{placed}\" (the one in use for this library; --moods names {named})");
+                    analyzeFileMoods = placed;
+                }
             }
 
             // --reset belongs to the library scan and to nothing else. Checked here, before the store is resolved or any
@@ -4323,8 +4341,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                string targetMoods = seedTarget ?? Path.Combine(
-                    Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".", "mbxmoods.json");
+                string targetMoods = seedTarget ?? CatalogBeside(xmlPath, out _);
                 if (storePath != null && File.Exists(storePath) && RefuseCatalogVerbWithStore(storePath, "--seed-moods", "seed-moods")) return;
                 if (!TakeLibrary("--seed-moods", targetMoods, null)) return;
                 Environment.ExitCode = new SeedCommand(seedCatalog!, xmlPath, targetMoods).Run();
@@ -5145,10 +5162,11 @@ namespace Truedat
                     // All three modes must agree on which file they mean.
                     var discoveredXml = ResolveITunesXml(null);
                     if (File.Exists(discoveredXml))
-                        moodsForExcl = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(discoveredXml)) ?? ".", "mbxmoods.json");
+                        moodsForExcl = CatalogBeside(discoveredXml, out _);
                 }
-                else if (Directory.Exists(moodsForExcl))
-                    moodsForExcl = Path.Combine(moodsForExcl, "mbxmoods.json");
+                else moodsForExcl = Directory.Exists(moodsForExcl) ? LibraryHome.Catalog(Path.Combine(moodsForExcl, MoodsFileName), out _)
+                    : moodsForExcl!.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? CatalogBeside(moodsForExcl, out _)
+                    : LibraryHome.Catalog(moodsForExcl, out _);
 
                 if (string.IsNullOrEmpty(moodsForExcl) && string.IsNullOrEmpty(_exclusionsPath))
                 {
@@ -5259,8 +5277,8 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                var pvOutputDir = Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".";
-                var pvMoodsPath = analyzeFileMoods ?? Path.Combine(pvOutputDir, "mbxmoods.json");
+                var pvMoodsPath = analyzeFileMoods ?? CatalogBeside(xmlPath, out _);
+                var pvOutputDir = Path.GetDirectoryName(Path.GetFullPath(CatalogBeside(xmlPath, out _))) ?? ".";
                 var pvExclPath = _exclusionsPath ?? ExclusionStore.Resolve(pvMoodsPath);
 
                 var pvExclusions = ExclusionSet.Empty;
@@ -7229,6 +7247,8 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
+                moodsForRemap = LibraryHome.Catalog(moodsForRemap, out var remapPlace);
+                if (remapPlace != null) { Console.Error.WriteLine(remapPlace); Environment.ExitCode = Failure.RefusedExit; return; }
                 if (!TakeLibrary("--fixup --remap", moodsForRemap, _storePath)) return;
                 if (_storePath != null)
                 {
@@ -7252,6 +7272,11 @@ namespace Truedat
             if (libraryScan || migrateMode || fixupMode)
             {
                 var lockXml = ResolveITunesXml(xmlPath);
+                if (File.Exists(lockXml))
+                {
+                    CatalogBeside(lockXml, out var placeRefusal);
+                    if (placeRefusal != null) { Console.Error.WriteLine(placeRefusal); Environment.ExitCode = Failure.RefusedExit; return; }
+                }
                 if (File.Exists(lockXml) && ITunesParser.NotALibraryReason(lockXml) == null
                     && !TakeLibrary(libraryScan ? WriterLock.AScan : migrateMode ? "--migrate" : "--fixup", LibraryCatalogPath(lockXml, chunkTotal, out _), _storePath)) return;
             }
@@ -7311,8 +7336,8 @@ namespace Truedat
                 return;
             }
 
-            var outputDir = Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".";
             var moodsPath = LibraryCatalogPath(xmlPath, chunkTotal, out string? chunkHostSuffix);
+            var outputDir = Path.GetDirectoryName(moodsPath) ?? ".";   // every file of a scan is in its catalog's folder
             // The work folder: settled, and the working files already beside the catalog moved into it, before the reset collects
             // them and before the errors list is read. Said in the tool-check block below, where the --audit log sees it.
             // Not before a --clear / --reset: a refused one must move nothing, so the reset settles the folder itself once it
@@ -7359,7 +7384,7 @@ namespace Truedat
             CleanupOrphanedFiles();
 
             if (checkFilenames) { RunCheckFilenames(xmlPath, outputDir); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
-            if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, "mbxmoods.json"), provisionalRank); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
+            if (duplicatesMode) { RunDuplicatesAt(Path.Combine(outputDir, MoodsFileName), provisionalRank); if (auditLog) Console.WriteLine($"Log:    {logPath}"); tee?.Dispose(); return; }
             if (migrateMode)
             {
                 if (_storePath != null) Environment.ExitCode = RunStoreBackedVerb("migrate", "--migrate", moodsPath, () => { RunMigrate(moodsPath); return Environment.ExitCode; });
@@ -9805,8 +9830,9 @@ namespace Truedat
                 error = "Error: --moods library means the catalog beside the library, and no library was found. Name the library, or give --moods a path. Nothing was changed.";
                 return value;
             }
-            string resolved = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(libraryXml!)) ?? ".", MoodsFileName);
-            note = $"  Catalog:    --moods library is the catalog beside the library, {resolved}";
+            string resolved = CatalogBeside(libraryXml!, out error);
+            if (error != null) return value;
+            note = $"  Catalog:    --moods library is the library's catalog, {resolved}";
             return resolved;
         }
 
@@ -15790,14 +15816,23 @@ namespace Truedat
             catch { return null; }
         }
 
-        /// <summary>Where a program truedat starts is: beside truedat.exe, then in the folders of PATH. Nowhere else: not the
-        /// current folder, the catalog's, the library's or the audio file's, because a file with a tool's name can arrive
-        /// there with the music. Every lookup of the extractor, ffmpeg, ffprobe and fpcalc goes through here.</summary>
-        internal static string? FindTool(string exeName) => FindTool(exeName, null);
+        /// <summary>Where a program truedat starts is: the installation's tools folder (<see cref="LibraryHome.Installation"/>),
+        /// beside truedat.exe, then the folders of PATH. Nowhere else: not the current folder, the catalog's, the library's or the
+        /// audio file's, because a file with a tool's name can arrive there with the music. Every lookup of the extractor, ffmpeg,
+        /// ffprobe and fpcalc goes through here. The extractor belongs to a truedat build, so it is not looked for in the tools
+        /// folder.</summary>
+        internal static string? FindTool(string exeName)
+            => FindTool(exeName, exeName == ExtractorExeName ? null : LibraryHome.Installation()?.Tools);
 
-        /// <summary>The same for fpcalc, which MusicBee uses too: first the MusicBee folder truedat is installed under, then
-        /// beside truedat.exe, then PATH.</summary>
-        internal static string? FindFpcalc() => FindTool(Fpcalc.ExeName, MusicBeeFolderAbove(ExecutableHost.BaseDirectory));
+        /// <summary>The same for fpcalc, which MusicBee uses too: first the MusicBee folder, then the folder locations.json names
+        /// for it, then as any other tool.</summary>
+        internal static string? FindFpcalc()
+        {
+            var install = LibraryHome.Installation();
+            return FindTool(Fpcalc.ExeName, install?.MusicBee ?? MusicBeeFolderAbove(ExecutableHost.BaseDirectory), install?.Fpcalc, install?.Tools);
+        }
+
+        internal const string ExtractorExeName = "essentia_streaming_extractor_music.exe";
 
         /// <summary>The nearest folder above <paramref name="exeDir"/> that MusicBee is installed in, or null.</summary>
         internal static string? MusicBeeFolderAbove(string? exeDir)
@@ -15813,14 +15848,14 @@ namespace Truedat
             return null;
         }
 
-        static string? FindTool(string exeName, string? musicBeeDir)
+        static string? FindTool(string exeName, params string?[] first)
         {
-            var found = FindToolIn(exeName, ExecutableHost.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory, musicBeeDir);
+            var found = FindToolIn(exeName, ExecutableHost.BaseDirectory, Environment.GetEnvironmentVariable("PATH"), Environment.CurrentDirectory, first);
             try
             {
                 var here = Path.Combine(Environment.CurrentDirectory, exeName);
                 if (File.Exists(here) && !string.Equals(here, found, StringComparison.OrdinalIgnoreCase))
-                    LogNote($"  NOTE: {here} is not used. A tool is taken from beside truedat.exe or from a folder of PATH.");
+                    LogNote($"  NOTE: {here} is not used. A tool is taken from the tools folder of the installation, from beside truedat.exe or from a folder of PATH.");
             }
             catch { }
             return found;
@@ -15829,10 +15864,10 @@ namespace Truedat
         /// <summary>The rule behind <see cref="FindTool"/>, with its inputs named. PATH is read here; no other program is
         /// started to search it. An entry of PATH is passed over when it is empty, when it is not a full path (<c>.</c>,
         /// <c>tools</c>, <c>\tools</c>, <c>D:tools</c>: each is read against the current folder or drive), and when it is
-        /// the current folder itself.</summary>
-        internal static string? FindToolIn(string exeName, string? exeDir, string? pathVariable, string? currentDir, string? musicBeeDir = null)
+        /// the current folder itself. <paramref name="first"/>: folders looked in before the exe's own.</summary>
+        internal static string? FindToolIn(string exeName, string? exeDir, string? pathVariable, string? currentDir, params string?[] first)
         {
-            foreach (var dir in new[] { musicBeeDir, exeDir })
+            foreach (var dir in first.Append(exeDir))
             {
                 if (string.IsNullOrEmpty(dir)) continue;
                 try { var there = Path.Combine(dir!, exeName); if (File.Exists(there)) return there; } catch { }
@@ -15918,6 +15953,7 @@ namespace Truedat
         /// cannot be a catalog; the caller prints it and refuses the run.
         /// </summary>
         internal const string MoodsFileName = "mbxmoods.json";
+        internal const string ITunesXmlName = "iTunes Music Library.xml";
 
         /// <summary>
         /// True when a catalog mode was given NOTHING to anchor to — no <c>--moods</c>, no
@@ -16005,8 +16041,10 @@ namespace Truedat
                 // A split catalog (mbxmoods.json.1, .2, … and no single file) IS the catalog in that folder: the reader stitches the
                 // parts from the base path. Probing for the single file only would walk PAST a library that holds parts, on to
                 // whatever catalog sits further up the ladder (a bare --store-import would import someone else's file).
-                var cand = Path.Combine(dir, MoodsFileName);
-                if (global::Truedat.CatalogArchive.CatalogFiles(cand).Count > 0) return cand;
+                // A library folder whose data was moved answers with the moved catalog, and one whose data cannot be placed answers
+                // with its own path, which ResolveMoodsCatalog then refuses: the walk never goes past it to another library.
+                var cand = LibraryHome.Catalog(Path.Combine(dir, MoodsFileName), out var unplaced, exeDirRaw);
+                if (unplaced != null || global::Truedat.CatalogArchive.CatalogFiles(cand).Count > 0) return cand;
             }
             return null;
         }
@@ -16024,7 +16062,8 @@ namespace Truedat
         ///   1. exe-dir's parent          — the documented drop-in: &lt;library&gt;\truedat\truedat.exe
         ///   2. exe-dir                   — a flat install, exe sitting in the library
         ///   3. parent\Library, exe-dir\Library
-        ///   4. then each ancestor above, bare and \Library, out to <see cref="LibrarySearchMaxAncestors"/>
+        ///   4. the library folders <c>locations.json</c> lists for this MusicBee
+        ///   5. then each ancestor above, bare and \Library, out to <see cref="LibrarySearchMaxAncestors"/>
         ///
         /// Parent before exe-dir is load-bearing and pinned by a test: a catalog inside the tool
         /// folder is the accident, the library's is the one meant.
@@ -16062,6 +16101,9 @@ namespace Truedat
             yield return levels[0];                                                    // exe dir
             if (levels.Count > 1) yield return Path.Combine(levels[1], LibrarySubdir);
             yield return Path.Combine(levels[0], LibrarySubdir);
+
+            // The libraries of this installation. A truedat in the storage folder of an installed MusicBee is nowhere near them.
+            foreach (var library in LibraryHome.Libraries(exeDirRaw!, onlyOne: !includeMarkerScan)) yield return library;
 
             for (int i = 2; i < levels.Count; i++)
             {
@@ -16308,7 +16350,7 @@ namespace Truedat
             {
                 // A directory means "the catalog in here".
                 if (Directory.Exists(explicitPath))
-                    return Path.Combine(explicitPath!, MoodsFileName);
+                    return Placed(Path.Combine(explicitPath!, MoodsFileName), out refusal);
 
                 // Naming the library is a plausible mistake — it is the positional argument every
                 // OTHER mode takes — so say what to do instead of parsing it as JSON and calling
@@ -16320,7 +16362,7 @@ namespace Truedat
                     return null;
                 }
 
-                return explicitPath;
+                return Placed(explicitPath, out refusal);
             }
 
             // Nothing given: the catalog sits beside the library, so use the library's DIRECTORY.
@@ -16330,16 +16372,32 @@ namespace Truedat
                     ? libraryXmlPath!
                     : Path.GetDirectoryName(Path.GetFullPath(libraryXmlPath!));
                 if (!string.IsNullOrEmpty(dir))
-                    return Path.Combine(dir!, MoodsFileName);
+                    return Placed(Path.Combine(dir!, MoodsFileName), out refusal);
             }
 
             // Nothing named at all: look beside the installed exe before assuming the cwd, so the
             // drop-in layout works for these modes exactly as it already does for a bare scan.
             var discovered = ProbeCatalogBesideExe(exeDirForTest ?? AppContext.BaseDirectory, includeMarkerScan);
-            if (!string.IsNullOrEmpty(discovered)) return discovered;
+            if (!string.IsNullOrEmpty(discovered)) return Placed(discovered!, out refusal);
 
-            return Path.Combine(Environment.CurrentDirectory, MoodsFileName);
+            return Placed(Path.Combine(Environment.CurrentDirectory, MoodsFileName), out refusal);
         }
+
+        /// <summary>The catalog in use for one found or named at <paramref name="path"/> (<see cref="LibraryHome.Catalog"/>); null
+        /// with the reason when no place can be given.</summary>
+        static string? Placed(string path, out string? refusal)
+        {
+            var at = LibraryHome.Catalog(path, out refusal);
+            return refusal == null ? at : null;
+        }
+
+        /// <summary>The catalog of the library whose iTunes XML is <paramref name="libraryXml"/>: beside it, or in the library's data
+        /// folder when its data was moved.</summary>
+        static string CatalogBeside(string libraryXml, out string? refusal)
+            => LibraryHome.Catalog(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(libraryXml)) ?? ".", MoodsFileName), out refusal);
+
+        /// <summary>The file a <c>--moods</c> value names: a folder means the catalog in it.</summary>
+        static string CatalogNamed(string moods) => Directory.Exists(moods) ? Path.Combine(moods, MoodsFileName) : moods;
 
         /// <summary>A check could not read its catalog. Source unreachable when the drive or share it sits on does not answer;
         /// otherwise a refusal, which for a catalog that is not there says how to name one. Returns the exit code.</summary>
@@ -16405,18 +16463,18 @@ namespace Truedat
             _writerLocks.Clear();
         }
 
-        /// <summary>The catalog a library scan writes: beside the library. Under --chunk each shard writes a file named for its machine,
+        /// <summary>The catalog a library scan writes (<see cref="CatalogBeside"/>). Under --chunk each shard writes a file named for its machine,
         /// so two machines pointing at one library folder do not overwrite each other; the plugin picks the union up by name.</summary>
         static string LibraryCatalogPath(string xmlPath, int chunkTotal, out string? hostSuffix)
         {
-            var path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(xmlPath)) ?? ".", "mbxmoods.json");
+            var path = CatalogBeside(xmlPath, out _);
             hostSuffix = chunkTotal > 0 ? SanitizeForFilename(Environment.MachineName) : null;
             return hostSuffix == null ? path : InsertFilenameSuffix(path, hostSuffix);
         }
 
         static string ResolveITunesXml(string? explicitArg)
         {
-            const string XmlName = "iTunes Music Library.xml";
+            const string XmlName = ITunesXmlName;
             if (!string.IsNullOrEmpty(explicitArg)) return explicitArg!;
 
             // Same ladder the catalog uses (LibrarySearchDirs): exe-dir parent, exe dir, their
@@ -16918,13 +16976,14 @@ namespace Truedat
             // The playlist has no fixed name until one exists — Discover returns null when the
             // operator keeps none, which is a legitimate state, not a missing file. Report the
             // convention location in that case so they can see where to put one.
-            var playlist = PlaylistReader.Discover(dir);
+            var libraryDir = LibraryHome.LibraryFolder(dir);
+            var playlist = PlaylistReader.Discover(dir) ?? (libraryDir == null ? null : PlaylistReader.Discover(libraryDir));
             Add("excludePlaylist", "exclude playlist",
                 playlist ?? Path.Combine(dir, PlaylistReader.ConventionName + ".m3u8"),
                 playlist == null ? "none kept — this is where one would go" : null);
 
             Add("libraryXml", "library XML",
-                string.IsNullOrEmpty(libraryXml) ? Path.Combine(dir, "iTunes Music Library.xml") : libraryXml!);
+                string.IsNullOrEmpty(libraryXml) ? Path.Combine(libraryDir ?? dir, ITunesXmlName) : libraryXml!);
 
             Add("log", "log", WorkFolder.Read(dir, "truedat.log"));
 
@@ -19484,6 +19543,18 @@ namespace Truedat
         internal static string? ResolveReviewDir(string moodsDir, out string? announce)
         {
             announce = null;
+            // A library with a data folder of its own: the hub's folder is in the same storage folder.
+            try
+            {
+                if (LibraryHome.HubFolder(moodsDir) is string hub)
+                {
+                    if (!Directory.Exists(hub)) return null;
+                    var review = Path.Combine(hub, "review");
+                    Directory.CreateDirectory(review);
+                    return review;
+                }
+            }
+            catch { return null; }
             // 1. Library-anchored: <moodsDir>\..\AppData\MBXHub\review — the instance that owns this library.
             try
             {
@@ -21092,6 +21163,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ReviewGoneSelfTest.Run(Assert);
             ReviewChangedSelfTest.Run(Assert);
             ReviewKeptSelfTest.Run(Assert);
+            LibraryHomeSelfTest.Run(Assert);                         // a moved library is used from its data folder, every other one from its library folder
             CatalogWriteSelfTest.Run(Assert);                        // a catalog that cannot be written or read: exit 5 or 2, one sentence, nothing lost
             SafeWriteSelfTest.Run(Assert);
             VerbExitSelfTest.Run(Assert);

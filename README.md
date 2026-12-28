@@ -12,7 +12,7 @@ For each track it records:
 
 Around that sit the library-scale operations: incremental, cache-aware scanning, `--verify` / `--verify --backfill`, `--merge-moods`, multi-machine `--chunk M/N`, `--hash-only`, duplicate reports, exclusion rules, and an optional SQLite store.
 
-**What a scan writes**, all beside the library's catalog:
+**What a scan writes**, all beside the library's catalog. That is the library folder, or the library's data folder if [its files were moved there](#a-library-with-a-data-folder):
 
 - `mbxmoods.json` — the catalog: features, identity and authenticity for every track. `mbxmoods.mbxs` is the same data in a compact binary form MBXHub loads first.
 - `mbxmoods-errors.csv` — tracks that failed, with the reason, file size, duration and a `FailedComponents` column naming what failed (for example `decode-27%;fingerprint;sha`). A track that analyzes but cannot be hashed or identified, whose tags cannot be read, whose decode covers less than 95% of its claimed length, or whose applicable bitUsage / HF signal failed is a failure: no entry is written, and later scans skip it until the file changes or you run `--retry-errors`. A signal that does not apply (bitUsage on a lossy file, HF at 44.1 kHz, no ffmpeg, no SMFM) is never a failure.
@@ -55,7 +55,7 @@ truedat.exe "iTunes Music Library.xml"
 
 Output: `mbxmoods.json`, next to the XML file.
 
-**Auto-discovery.** With no XML argument truedat looks for the library nearest-first: the exe's parent directory (put the truedat folder under your library folder and it just works), the exe's own directory, the `Library\` subfolder of each, successive parent directories and their `Library\` subfolders, the instance's `AppData\` subfolders, and finally `%APPDATA%\MusicBee`. It is a fixed list of places, not a recursive search; when nothing is found the error lists where it looked.
+**Auto-discovery.** With no XML argument truedat looks for the library nearest-first: the exe's parent directory (put the truedat folder under your library folder and it just works), the exe's own directory, the `Library\` subfolder of each, the libraries that `%LOCALAPPDATA%\halrad\locations.json` lists for your MusicBee, successive parent directories and their `Library\` subfolders, the instance's `AppData\` subfolders, and finally `%APPDATA%\MusicBee`. It is a fixed list of places, not a recursive search; when nothing is found the error lists where it looked.
 
 The catalog commands (`--stats`, `--prune-excluded`, `--list-speech`, `--list-smfm`, `--list-missing-smfm`, `--list-formats`, `--snapshot`, `--compact` / `--prettify`, `--restore`, `--verify`, `--verify --quick`, `--verify-coverage`) find `mbxmoods.json` the same way, and the exclusion file follows the catalog. So a bare `truedat --stats` means the same library a bare `truedat` scan does.
 
@@ -284,7 +284,7 @@ The store is a SQLite file, `truedat.db`, beside the catalog. It holds everythin
 
 **With a store in use, the store is the authority.** A scan records every change into it and writes `mbxmoods.json`, the `.mbxs` sidecar and `mbxedges.v1.json` from it together, at its five-minute saves and at the end. The catalog-changing commands (`--fixup`, `--remap`, `--verify --backfill`, `--migrate`, `--strip-smfm`, `--prune-entry`, `--prune-excluded`, `--merge-moods`, `--restore`) do the same. A store and a catalog that disagree stop the run and name the command that settles it. Whether MBXHub reads the store or the files is a setting, `truedat.readStore`, under Truedat in MBXHub's settings.
 
-**Where it lives.** Beside the catalog, found the same way the catalog is. When the catalog folder is a network share, the default is a local per-library path under `%LOCALAPPDATA%\truedat\`; `--store-dir <dir>` (also a config key) moves that elsewhere, and `--store <file.db>` names a store anywhere. A store on a network path is opened with exclusive locking and is not recommended. `--paths` shows which store a run would use.
+**Where it lives.** Beside the catalog, found the same way the catalog is. A library with a [data folder](#a-library-with-a-data-folder) has its store there. When the catalog folder is a network share, the default is a local per-library path under `%LOCALAPPDATA%\truedat\`; `--store-dir <dir>` (also a config key) moves that elsewhere, and `--store <file.db>` names a store anywhere. A store on a network path is opened with exclusive locking and is not recommended. `--paths` shows which store a run would use.
 
 **`store-result.json`** records each run's outcome (`completed`, `failed`, `interrupted`). A scan writes this record when it has a store or a catalog destination. With a catalog alone, `store` and `export` are null. A `--file-list` scan adds a `list` block: how many paths were listed and how many were analyzed, already current, excluded, skipped, failed, not found or not reached.
 
@@ -331,7 +331,7 @@ Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--adopt-sto
 
 Truedat can record a Chromaprint signature for each track. It is made from the sound, not the tags, so it can identify a file with wrong or missing tags. AcoustID matches it to MusicBrainz recording IDs.
 
-You need `fpcalc.exe` in the MusicBee folder, next to `MusicBee.exe`, or beside `truedat.exe`, and a [store](#store-preview).
+You need `fpcalc.exe` in the MusicBee folder, next to `MusicBee.exe`, in the tools folder, or beside `truedat.exe`, and a [store](#store-preview).
 
 ```cmd
 REM Record signatures for the files this scan analyzes
@@ -589,10 +589,10 @@ truedat.exe --merge-moods --merge-source mbxmoods.machineA.json --merge-source m
 
 **Temporary files.** At startup truedat removes temporary files left by earlier runs, and it cannot tell a dead run's leftovers from a running one's. A second truedat on the machine skips that cleanup with a warning, and files touched in the last hour are left alone. Only files with the names truedat gives its own are removed, so other files in a shared `--stage-dir` stay, and a `.truedat-tmp` folder that is a link to another folder is not touched. If you need two runs at once, give each its own `--stage-dir`. To use several machines on one library, use `--chunk M/N`, one part on each machine, and `--merge-moods`.
 
-**Optional tools**, beside `truedat.exe` or on PATH. truedat looks beside the exe first, then in each folder of PATH. It never takes a tool from the current folder, the library's folder or a music folder, and it passes over a PATH entry that is not a full path (such as `.`) or that is the current folder.
+**Optional tools**, in the tools folder, beside `truedat.exe` or on PATH. truedat looks in that order. The tools folder is `tools` in MusicBee's storage folder: `AppData` beside `MusicBee.exe` for a portable MusicBee, `%APPDATA%\MusicBee` for an installed one. It never takes a tool from the current folder, the library's folder or a music folder, and it passes over a PATH entry that is not a full path (such as `.`) or that is the current folder.
 
 - `ffmpeg.exe` and `ffprobe.exe` — multi-channel downmix (without ffmpeg, multi-channel files are skipped with a warning), a retry for files Essentia cannot decode (for example `.opus`), the bitUsage and HF signals, the hi-res conversion, and `--transcode`.
-- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. Keep one copy in the MusicBee folder, next to `MusicBee.exe`: truedat looks there first, and MusicBee uses the same file. With no MusicBee, keep it beside `truedat.exe`. It is not in the truedat ZIP. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files, and `--verify --backfill` computes the ones still missing. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. Config `chromaprint false` turns it off for scans and a plain backfill, and keeps the fingerprints already in the store. truedat sends it nowhere.
+- `fpcalc.exe` (from [Chromaprint](https://acoustid.org/chromaprint)) — off by default, and only with a store. Keep one copy in the MusicBee folder, next to `MusicBee.exe`: truedat looks there first, and MusicBee uses the same file. After it comes the `fpcalc` folder named in `locations.json`, then the places above. With no MusicBee, keep it beside `truedat.exe`. It is not in the truedat ZIP. With `--chromaprint` (config key `chromaprint`) truedat runs `fpcalc -json -length 120` on each file it analyzes and keeps the fingerprint in the store, and `--verify --backfill` computes it for files analyzed earlier. Once the store holds fingerprints, every scan computes them for new and changed files, and `--verify --backfill` computes the ones still missing. `--verify --backfill --backfill-level fingerprint` computes it without `--chromaprint`. `--no-chromaprint` stops both. Config `chromaprint false` turns it off for scans and a plain backfill, and keeps the fingerprints already in the store. truedat sends it nowhere.
 
 ### Started by another program (`--progress`, `--control`)
 
@@ -835,9 +835,13 @@ Before updating, keep the prior package, configuration and a store snapshot. Use
 
 **Recommended layout** beside MusicBee: put the truedat folder under your library folder (`<library>\truedat\`). The exe finds the library XML one level up, and the output lands next to the XML.
 
+#### A library with a data folder
+
+A library's files can be in a data folder instead of the library folder: `waxmatter\<library>\truedat\` in MusicBee's storage folder. When the `library.json` in that data folder says `ready`, every command uses the files there, also when you name the old catalog or the old store. While a move is unfinished the old files stay in use. If truedat cannot tell where a library's data is, because a `library.json` cannot be read or two of them claim the library, it stops with exit 2, names the files and changes nothing. truedat moves nothing by itself. `--paths` shows which files a run would use.
+
 ### Dependencies
 
-Truedat runs these tools as subprocesses, from beside `truedat.exe` first, then from a folder of PATH. A file with a tool's name anywhere else, such as the current folder or a music folder, is never started.
+Truedat runs these tools as subprocesses. It takes Essentia from beside `truedat.exe`, then from a folder of PATH, and looks for the others in the [tools folder](#large-libraries) before that. A file with a tool's name anywhere else, such as the current folder or a music folder, is never started.
 
 | Tool                                                                           | Enables                                                                                     | License  | Source                                                                                                            |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |

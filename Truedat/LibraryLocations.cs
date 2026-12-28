@@ -8,7 +8,11 @@ using Truedat.Store;
 namespace Truedat
 {
     internal sealed record LibraryPaths(string State, string Reason, string? DataFolder, string? ProposedFolder,
-        string? Catalog, string? Store, string? Id, string[] Warnings);
+        string? Catalog, string? Store, string? Id, string[] Warnings)
+    {
+        /// <summary>The library folder, when a library.json names it.</summary>
+        public string? Library { get; init; }
+    }
 
     // A preview of v1. Nothing here creates a directory, opens SQLite or chooses the active MusicBee library.
     internal static class LibraryLocations
@@ -23,6 +27,10 @@ namespace Truedat
 
         internal static LibraryPaths Resolve(InstallationPaths install, string library, string? moods, string? store,
             string localAppData, Func<string, bool>? network = null)
+            => ResolveBinding(install, library, moods, store, localAppData, network, libraryMayBeGone: false);
+
+        private static LibraryPaths ResolveBinding(InstallationPaths install, string library, string? moods, string? store,
+            string localAppData, Func<string, bool>? network, bool libraryMayBeGone)
         {
             library = Full(library);
             if (moods != null) moods = Full(moods);
@@ -32,7 +40,7 @@ namespace Truedat
             LibraryPaths Stop(string state, string reason) =>
                 new(state, reason, null, null, null, null, null, warnings.ToArray());
             if (install.Ambiguous) return Stop("ambiguous", "Specify the installation before selecting data.");
-            if (!Directory.Exists(library))
+            if (!libraryMayBeGone && !Directory.Exists(library))
                 return Stop("disconnected", "Library folder unavailable: " + library);
 
             string LocalStore(string id)
@@ -56,39 +64,9 @@ namespace Truedat
                 return Legacy("legacy", "No version 1 installation. Using the existing layout.", null);
 
             var root = install.Data;
-            var bindings = new List<Binding>();
             var occupied = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool unreadable = false;
-            var parent = Path.GetDirectoryName(install.Storage) ?? install.Storage;
-            try
-            {
-                foreach (var path in Directory.EnumerateFileSystemEntries(root).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
-                {
-                    occupied.Add(path);
-                    string note = Path.Combine(path, "library.json");
-                    try
-                    {
-                        var attributes = File.GetAttributes(path);
-                        if (!attributes.HasFlag(FileAttributes.Directory)) continue;
-                        if (attributes.HasFlag(FileAttributes.ReparsePoint))
-                            throw new InvalidDataException("Linked data directory. Inspect its target separately.");
-                        Binding? binding = Read(note, parent);
-                        if (binding != null) bindings.Add(binding);
-                    }
-                    catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException
-                        or InvalidDataException or ArgumentException or InvalidOperationException or FormatException)
-                    {
-                        unreadable = true;
-                        warnings.Add($"{note}: {ex.Message}");
-                    }
-                }
-            }
-            catch (DirectoryNotFoundException) when (Directory.Exists(install.Storage)
-                && Directory.Exists(Path.GetDirectoryName(root))) { } // New installation without a data root.
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return Stop("unavailable", $"Cannot inspect {root}: {ex.Message}");
-            }
+            var bindings = ReadAll(root, install.Storage, occupied, warnings, out bool unreadable, out string? problem);
+            if (problem != null) return Stop("unavailable", problem);
 
             var matches = bindings.Where(b => Same(b.Library, library)).ToList();
             var ready = matches.Where(b => b.Ready).ToList();
@@ -140,6 +118,76 @@ namespace Truedat
             var dest = Path.Combine(target, "truedat");
             return new("new", "Proposed location only. No data folder has been created.", null, target,
                 Catalog(dest), network(install.Storage) ? LocalStore(newId) : Database(dest), newId, warnings.ToArray());
+        }
+
+        /// <summary>What a folder means to an installed truedat, when it is a data folder's truedat folder, a library folder or a folder
+        /// a library was moved from: the paths <see cref="Resolve"/> gives for that library. Null when no library.json has anything to
+        /// say about it. The library folder itself may be gone, as on a computer that holds the data and not the music.</summary>
+        internal static LibraryPaths? ForFolder(InstallationPaths install, string folder, string? store, string localAppData,
+            Func<string, bool>? network = null)
+        {
+            folder = Full(folder);
+            var warnings = new List<string>(install.Warnings);
+            LibraryPaths Stop(string state, string reason) =>
+                new(state, reason, null, null, null, null, null, warnings.ToArray());
+            if (install.Ambiguous) return Stop("ambiguous", "More than one MusicBee matches this truedat.");
+            if (install.Storage == null || install.Data == null) return null;
+            if (!Directory.Exists(install.Data))
+                return install.Source != "layout" && !Directory.Exists(Path.GetPathRoot(install.Data))
+                    ? Stop("unavailable", $"The data folder {install.Data} cannot be reached.") : null;
+
+            var bindings = ReadAll(install.Data, install.Storage, new HashSet<string>(StringComparer.OrdinalIgnoreCase), warnings,
+                out bool unreadable, out string? problem);
+            if (problem != null) return Stop("unavailable", problem);
+            string? storeFolder = store == null ? null : Path.GetDirectoryName(Full(store));
+            var named = bindings.Find(b => Same(Path.Combine(b.Folder, "truedat"), folder))
+                ?? bindings.Find(b => Same(b.Library, folder))
+                ?? bindings.Find(b => Same(b.OldLibrary, folder))
+                ?? (storeFolder == null ? null : bindings.Find(b => Same(b.OldStore, storeFolder)));
+            if (named == null)
+                return unreadable ? Stop("unavailable", "A library.json cannot be read, and no other one names this library.") : null;
+            bool byLibrary = Same(named.Library, folder);
+            return ResolveBinding(install, named.Library, byLibrary ? null : Catalog(folder), store, localAppData, network, libraryMayBeGone: true)
+                with { Library = named.Library };
+        }
+
+        /// <summary>Every library.json under the data root. <paramref name="unreadable"/>: one is there and cannot be used.</summary>
+        private static List<Binding> ReadAll(string root, string storage, HashSet<string> occupied, List<string> warnings,
+            out bool unreadable, out string? problem)
+        {
+            var bindings = new List<Binding>();
+            unreadable = false; problem = null;
+            var parent = Path.GetDirectoryName(storage) ?? storage;
+            try
+            {
+                foreach (var path in Directory.EnumerateFileSystemEntries(root).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    occupied.Add(path);
+                    string note = Path.Combine(path, "library.json");
+                    try
+                    {
+                        var attributes = File.GetAttributes(path);
+                        if (!attributes.HasFlag(FileAttributes.Directory)) continue;
+                        if (attributes.HasFlag(FileAttributes.ReparsePoint))
+                            throw new InvalidDataException("Linked data directory. Inspect its target separately.");
+                        Binding? binding = Read(note, parent);
+                        if (binding != null) bindings.Add(binding);
+                    }
+                    catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException
+                        or InvalidDataException or ArgumentException or InvalidOperationException or FormatException)
+                    {
+                        unreadable = true;
+                        warnings.Add($"{note}: {ex.Message}");
+                    }
+                }
+            }
+            catch (DirectoryNotFoundException) when (Directory.Exists(storage)
+                && Directory.Exists(Path.GetDirectoryName(root))) { } // New installation without a data root.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problem = $"Cannot inspect {root}: {ex.Message}";
+            }
+            return bindings;
         }
 
         private static Binding? Read(string note, string parent)

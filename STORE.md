@@ -36,6 +36,9 @@ says so.
 ## Where it lives
 
 - Beside the catalog: `<library>\truedat.db`.
+- When the library has a data folder that is ready: `truedat\truedat.db` in it. With MusicBee's storage folder on a network
+  drive it is on this computer, in `%LOCALAPPDATA%\truedat\<library-id>\`. The id is the one in the folder's `library.json`, so
+  it stays the same when a drive letter changes. `--store` with the old store's path opens this one.
 - When the catalog folder is a network share: `%LOCALAPPDATA%\truedat\<library-id>\truedat.db` on this computer.
 - `--store-dir <dir>` (also a config key) moves that second layout elsewhere. `--store <file.db>` names a store anywhere. A
   store on a network path has to be named this way, and is opened with exclusive locking.

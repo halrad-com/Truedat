@@ -47,14 +47,25 @@ namespace Truedat.Store
             if (!string.IsNullOrWhiteSpace(explicitStore))
             {
                 reason = "explicit --store";
-                return Path.GetFullPath(explicitStore!);
+                var named = Path.GetFullPath(explicitStore!);
+                var inUse = LibraryHome.Store(named, Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? Environment.CurrentDirectory);
+                if (string.Equals(inUse, named, StringComparison.OrdinalIgnoreCase)) return named;
+                reason = $"--store names {named}, which is not the store in use for this library";
+                return inUse;
             }
             var catalogDir = Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? Environment.CurrentDirectory;
-            var id = LibraryId(catalogDir);
+            // A library with a data folder of its own keeps the id saved with it, so a move or another drive letter never changes it.
+            var home = LibraryHome.Ready(catalogDir);
+            var id = home?.Id ?? LibraryId(catalogDir);
             if (!string.IsNullOrWhiteSpace(storeDir))
             {
                 reason = $"--store-dir {storeDir}, library id {id}";
                 return Path.Combine(Path.GetFullPath(storeDir!), id, FileName);
+            }
+            if (home?.Store != null)
+            {
+                reason = $"in the library's data folder, or on this computer when that is on a network drive (library id {id})";
+                return home.Store;
             }
             if (IsNetworkPath(catalogDir))
             {

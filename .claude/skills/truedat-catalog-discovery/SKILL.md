@@ -9,7 +9,8 @@ Two resolvers, and they must agree on probe order. `ResolveITunesXml` finds the 
 bare scan; `ResolveMoodsCatalog` finds `mbxmoods.json` for every catalog mode. Both iterate
 **`LibrarySearchDirs`** — one shared ladder, so they cannot discover a library from different
 places — then fall back to the cwd. Order: exe-dir's parent, exe-dir, each of those two's
-`Library\` subfolder, then successive ancestors (bounded at `LibrarySearchMaxAncestors`) bare and
+`Library\` subfolder, the libraries `locations.json` lists for this MusicBee (`LibraryHome.Libraries`; a rewriting verb takes
+them only when there is exactly one), then successive ancestors (bounded at `LibrarySearchMaxAncestors`) bare and
 `\Library`, then **libraries found by marker** (below), then each ancestor's `AppData\*` children,
 and last `%APPDATA%\MusicBee`. Parent before
 exe-dir is load-bearing and pinned: a catalog inside the tool folder is the accident, the library's
@@ -17,6 +18,11 @@ is the one meant. `<root>\Library` beats `AppData\*` (it is the canonical home a
 `ResolveReviewDir`'s anchor), and `%APPDATA%\MusicBee` is last because a tool inside a *portable*
 instance must resolve to that instance, never to the user's default one — that ordering is pinned
 by a test on ladder position, not just membership.
+
+**A library folder is not always where its catalog is.** Every folder the ladder or a person names goes through
+`LibraryHome.Catalog`: a library whose `library.json` is `ready` answers with the catalog in its data folder. A library
+whose place cannot be told answers with its own path, so the walk stops there and `ResolveMoodsCatalog` refuses; it never goes
+on to another library. A catalog with another file name than `mbxmoods.json` is used as named.
 
 **Libraries are not all called `Library` — that is only the DEFAULT library's name.** MusicBee
 names the folder after the library, so every name-based rung above misses a renamed or rebuilt one,

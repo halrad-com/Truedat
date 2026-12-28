@@ -17,7 +17,8 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   self-launch. Bundled assemblies have no usable file location.
 - TagLibSharp 2.3.0 is the only direct runtime package. It must be included in the bundle. System.Text.Json
   and code-page support come from .NET 10. No new runtime dependency without asking.
-- Tools. Each is looked for beside the exe, then in the folders of PATH, and nowhere else (`Program.FindTool`, the one
+- Tools. Each is looked for in the installation's tools folder (`<storage>\tools`, not for the extractor, which belongs to
+  a truedat build), beside the exe, then in the folders of PATH, and nowhere else (`Program.FindTool`, the one
   lookup for all four): never the current folder, the catalog's, the library's or the audio file's folder, and never
   through `where` or another child process. A PATH entry that is empty, not a full path, or the current folder is
   passed over.
@@ -27,8 +28,8 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
     bitUsage and HF authenticity checks, `--transcode`. `ComputeCompanions` shares a native-rate decode when both
     checks use the same window. The conversion to 44.1 kHz for Essentia is separate.
   - `ffprobe.exe`: optional. Source rate and depth for `--transcode`.
-  - `fpcalc.exe`: optional. The one tool also taken from the MusicBee folder truedat is installed under, before the one
-    beside the exe and before PATH (`Program.FindFpcalc`). Used only with a store: when `--chromaprint` is on, or when `--verify --backfill
+  - `fpcalc.exe`: optional. Looked for first in the MusicBee folder, then in the folder `locations.json` names for it, then
+    like the others (`Program.FindFpcalc`). Used only with a store: when `--chromaprint` is on, or when `--verify --backfill
     --backfill-level fingerprint` asks for it by name. `--no-chromaprint` stops both. Its fingerprint goes in the store's
     `value` table (producer `fpcalc`, the data in `vec`, the length in `num`; a reader takes `txt` when present). Never a
     catalog field. `Truedat/Fpcalc.cs`, `Store/ChromaprintStore.cs`.
@@ -280,6 +281,10 @@ the hub's maintainers first.
   `--apply-exclusions`.
 - **`--apply-exclusions` writes `apply-result.json`** beside the exclusion file on every path, and on an invalid
   document exits 2 without writing the exclusion file. Never add a path that skips writing it.
+- **Where a library's catalog is has one answer, `LibraryHome.Catalog`** (from `InstallationLocations` and
+  `LibraryLocations`). A library whose `library.json` is `ready` is used from its data folder, whatever old path was typed or
+  saved; an unfinished move keeps the old place; an answer that cannot be given is exit 2 before anything is read or
+  written. A new command takes its catalog from `ResolveMoodsCatalog` or `CatalogBeside`, never from the XML's folder.
 - **Every file truedat writes for a library lives beside that library's catalog.** `WorkFolder` only moves back what an
   older build left beside the exe; `WorkFolder.IsWorkingFile` defines which files are working files.
 - **`--preview`** writes `preview.json` (the review manifest the hub serves) and the page into the review folder. It
