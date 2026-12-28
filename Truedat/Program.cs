@@ -5706,7 +5706,8 @@ namespace Truedat
                         && HasCurrentEntry(afEx))
                     {
                         // Tier 1: path, time and recorded size. No body read — staging not opened.
-                        if (SameFileMetadata(afEx, afCurrentLastMod, afFileSize))
+                        bool afChanged = VerifyFoundChanged(afKey, afEx);
+                        if (!afChanged && SameFileMetadata(afEx, afCurrentLastMod, afFileSize))
                         {
                             var freshTags = StoredTags(afEx);   // the file did not change: it is not opened for its tags
                             trackEntry = RebuildCacheEntryFromTags(afEx, freshTags.Artist, freshTags.Title,
@@ -5727,7 +5728,7 @@ namespace Truedat
                             // it and recomputing costs the full read this tier avoids
                             // (--verify --backfill refills it).
                             FingerprintV1? afQuickFp = null;
-                            if (_quickCache && afEx.FingerprintV1 != null)
+                            if (_quickCache && !afChanged && afEx.FingerprintV1 != null)
                             {
                                 afQuickFp = ComputeFingerprintV1(analyzeFilePath!, afFileSize, analyzeFilePath!, out _);
                                 if (afQuickFp != null && IsTagsOnlyChange(afQuickFp, afEx.FingerprintV1))
@@ -6753,7 +6754,8 @@ namespace Truedat
                             if (!reconsiderFile && flMoodsTracks.TryGetValue(fullPath, out var fEx)
                                 && HasCurrentEntry(fEx))
                             {
-                                if (SameFileMetadata(fEx, currentLastMod, flFileSize))
+                                bool flChanged = VerifyFoundChanged(fullPath, fEx);
+                                if (!flChanged && SameFileMetadata(fEx, currentLastMod, flFileSize))
                                 {
                                     var freshTags = StoredTags(fEx);   // the file did not change: it is not opened for its tags
                                     var flMtimeEntry = RebuildCacheEntryFromTags(
@@ -6778,7 +6780,7 @@ namespace Truedat
                                 // it and recomputing costs the full read this tier avoids
                                 // (--verify --backfill refills it).
                                 FingerprintV1? flQuickFp = null;
-                                if (_quickCache && fEx.FingerprintV1 != null)
+                                if (_quickCache && !flChanged && fEx.FingerprintV1 != null)
                                 {
                                     flQuickFp = ComputeFingerprintV1(filePath, flFileSize, filePath, out _);
                                     if (flQuickFp != null && IsTagsOnlyChange(flQuickFp, fEx.FingerprintV1))
@@ -8284,7 +8286,8 @@ namespace Truedat
                             try
                             {
                                 var currentLastMod = scanStat.LastWriteTimeUtc;   // from the existence stat above — no second round trip
-                                if (SameFileMetadata(existing, currentLastMod, scanStat.Length))
+                                bool foundChanged = VerifyFoundChanged(t.Location, existing);
+                                if (!foundChanged && SameFileMetadata(existing, currentLastMod, scanStat.Length))
                                 {
                                     // Re-extract when the canary says the entry is stale (pre-LRA /
                                     // pre-extended builds; with --refresh-features also entries
@@ -8358,7 +8361,7 @@ namespace Truedat
                                     // costs the full read this tier avoids (--verify --backfill
                                     // refills it).
                                     FingerprintV1? msQuickFp = null;
-                                    if (_quickCache
+                                    if (_quickCache && !foundChanged
                                         && existing.FingerprintV1 != null
                                         && HasCurrentEntry(existing))
                                     {
@@ -30787,11 +30790,39 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         static SeedResult EnsureDefaultStore(string? catalogPath, bool chunked, bool audit)
         {
             var seed = SettleDefaultStore(catalogPath, chunked, audit);
+            LoadVerifyFindings(catalogPath);
             lock (_perFileTagsReadLock) { _perFileTagsReadAt = null; _perFileTagsReadLoaded = false; }
             // Whichever way the store came to be in use (named, found, made just now), the scan keeps up what it holds.
             if (seed != SeedResult.Refused && catalogPath != null) ContinueWhatTheLibraryHolds(_storePath, ConfigSaysOff("edges"), catalogPath);
             return seed;
         }
+
+        /// <summary>Files a --verify read whole and found changed, with the start of the audio hash the catalog had then.</summary>
+        static Dictionary<string, string> _verifyChanged = new Dictionary<string, string>(PathComparer.Instance);
+
+        /// <summary>Reads them from the verify reports beside the catalog, at a scan's entry.</summary>
+        static void LoadVerifyFindings(string? catalogPath)
+        {
+            _verifyChanged = new Dictionary<string, string>(PathComparer.Instance);
+            if (catalogPath == null) return;
+            foreach (var csv in WorkFolder.Files(Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? ".", "mbxmoods-verify*.csv"))
+            {
+                if (string.Equals(Path.GetFileName(csv), QuickVerify.ReportName, StringComparison.OrdinalIgnoreCase)) continue;   // it reads no audio
+                try
+                {
+                    foreach (var row in global::Truedat.Store.LedgerImport.ReadVerify(csv))
+                        if ((row.Status == "DRIFT" || row.Status == "REANALYZE_NEEDED") && row.Detail is string d && d.StartsWith("cached=", StringComparison.Ordinal) && d.IndexOf("..", StringComparison.Ordinal) is int end && end > 7)
+                            _verifyChanged[row.Path] = d.Substring(7, end - 7);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Console.Error.WriteLine($"NOTE: {csv} could not be read, so files it lists as changed may be taken as unchanged: {ex.Message}"); }
+            }
+        }
+
+        /// <summary>Whether --verify found this file changed and it has not been analyzed since: the entry still has the hash the
+        /// report names. Its time, size and beginning then say nothing, and only the hash of the whole audio may keep the entry.</summary>
+        static bool VerifyFoundChanged(string path, TrackEntry entry)
+            => _verifyChanged.Count > 0 && _verifyChanged.TryGetValue(path, out var had) && entry.AudioStreamSha256 != null
+               && entry.AudioStreamSha256.StartsWith(had, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Whether a catalog has tracks to seed a store from. One that lists none leaves the store to start empty. Only a
         /// small file is read to find out: a catalog of any size lists something.</summary>

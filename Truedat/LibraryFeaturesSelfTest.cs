@@ -514,8 +514,18 @@ namespace Truedat
                 Check(filled == 0 && Prints() == before && listed.Contains("hit.mp3") && listed.Contains("bad data at 0:") && !listed.Contains("short.flac"),
                     $"a backfill lists the damaged file with the reason, and not the short one (exit {filled}, {Prints()} fingerprints) {listed}");
                 Check(said[said.Count - 1].Contains("1 file(s) still have none") && said[said.Count - 1].Contains(list), "and its count leaves the short one out and names the list");
-                SmfmCaptureSelfTest.Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=600:duration=61 -ac 2 -ar 44100 -b:a 128k -y hit.mp3", out _, out _);   // another length: a copy of the same size and beginning is taken as unchanged
-                Run(scan); Run(backfill);
+                SmfmCaptureSelfTest.Child(ffmpeg, music, "-v error -f lavfi -i sine=frequency=600:duration=60 -ac 2 -ar 44100 -b:a 128k -y hit.mp3", out _, out _);
+                File.SetLastWriteTimeUtc(bad, DateTime.UtcNow.AddMinutes(5));
+                // The same size and beginning as the damaged one: a scan takes it as unchanged until --verify has read it all.
+                string Audio() => One("SELECT c.audioStreamSha256 FROM track_content c JOIN track_location l ON l.entity_id = c.entity_id WHERE l.display_path LIKE '%hit.mp3' AND l.state = 'present';");
+                string damaged = Audio(); long size = new FileInfo(bad).Length;
+                Run(scan); string trusted = Audio();
+                int found = Run(backfill), again = Run(scan); string fresh = Audio();
+                Check(size == bytes.Length && trusted == damaged && found == Program.VerifyFoundExit && again == 0 && fresh != damaged,
+                    $"a scan analyzes again a file --verify found changed (size {size} of {bytes.Length}, exits {found}/{again}, {damaged} then {fresh})");
+                Run(scan);
+                Check(said[said.Count - 1].Contains("[CACHED] hit.mp3"), "and once only");
+                Run(backfill);
                 Check(!File.Exists(list) && int.Parse(Prints()) == int.Parse(before) + 1, $"once the file is replaced it gets one and the list goes ({Prints()} fingerprints)");
             }
             catch (Exception ex) { keep = true; assert(false, "features backfill cli: threw " + ex.GetType().Name + ": " + ex.Message + "  [fixture kept: " + root + "]"); }

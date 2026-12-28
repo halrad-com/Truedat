@@ -529,7 +529,7 @@ The commands that rewrite a catalog (`--compact`, `--prettify`, `--restore`, `--
 A first scan of a large library takes a long time. The scan is built for that:
 
 - **Incremental** — a track already in the catalog with the same path and date is skipped.
-- **Tag edits do not cost an analysis** — when a file's date changes but its audio does not, truedat checks the first 64 KB, or recomputes `audioStreamSha256`, and keeps the features. A library-wide retag is followed by a quick rescan, not a new analysis.
+- **Tag edits do not cost an analysis** — when a file's date changes but its audio does not, truedat checks the first 64 KB, or recomputes `audioStreamSha256`, and keeps the features. A library-wide retag is followed by a quick rescan, not a new analysis. When `--verify` finds that a file's audio changed, the next scan analyzes it again.
 - **Moves and renames** — a file found at a new path with known audio keeps its entry under the new path.
 - **Same audio once** — two files with identical audio are analyzed once.
 - **Resumable** — progress is saved every 5 minutes. Ctrl+C twice, closing the console, logging off or shutting down saves what has completed before the process ends, and `store-result.json` records that the run was stopped. Only a hard kill falls back to the last save.
