@@ -64,10 +64,8 @@ namespace Truedat
                 if (trim != null && !opts.ContainsKey("--library"))
                     throw new ArgumentException("Use the full reviewed command, including the library folder.");
 
-                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                var install = InstallationLocations.Resolve(ExecutableHost.BaseDirectory,
-                    opts.GetValueOrDefault("--musicbee"), opts.GetValueOrDefault("--musicbee-storage"), appData, local);
+                var install = LibraryHome.Find(ExecutableHost.BaseDirectory, opts.GetValueOrDefault("--musicbee"), opts.GetValueOrDefault("--musicbee-storage"));
                 string? library = opts.GetValueOrDefault("--library");
                 string? moods = opts.GetValueOrDefault("--moods");
                 string? store = opts.GetValueOrDefault("--store");
@@ -84,6 +82,18 @@ namespace Truedat
                     ? new(install.Ambiguous ? "ambiguous" : "select", "Name the library folder with --data <folder>.",
                         null, null, null, null, null, install.Warnings)
                     : LibraryLocations.Resolve(install, library, moods, store, local);
+                if (store == null && paths.Catalog != null)
+                {
+                    // The store-dir setting names the store for every command, so the backups shown are the ones of that store.
+                    var config = TruedatConfig.Load(ExecutableHost.BaseDirectory);
+                    if (config.Errors.Count > 0) throw new ArgumentException(config.Errors[0]);
+                    if (config.Values.TryGetValue("store-dir", out var storeDir) && !string.IsNullOrWhiteSpace(storeDir))
+                    {
+                        string dir = Path.GetDirectoryName(paths.Catalog)!;
+                        bool own = paths.State == "ready" && LibraryLocations.IsIn(dir, paths.DataFolder!);
+                        paths = paths with { Store = Path.Combine(Path.GetFullPath(storeDir), own ? paths.Id! : Store.StoreLocation.LibraryId(dir), Store.StoreLocation.FileName) };
+                    }
+                }
                 System.Diagnostics.Trace.TraceInformation("Data preview: installation {0}, library {1}, state {2}.",
                     install.Source, library, paths.State);
                 var warnings = paths.Warnings.ToList();

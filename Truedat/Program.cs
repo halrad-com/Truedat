@@ -1098,7 +1098,7 @@ namespace Truedat
             Console.WriteLine("                      track — a track that holds arrays keeps them. Config key: edge-arrays;");
             Console.WriteLine("                      --no-edge-arrays overrides it for one run (tracks already captured keep theirs).");
             Console.WriteLine("  --chromaprint       With a store: also keep each analyzed file's Chromaprint fingerprint (needs fpcalc.exe");
-            Console.WriteLine("                      beside truedat). Off by default. Config key: chromaprint; --no-chromaprint overrides");
+            Console.WriteLine("                      in the MusicBee folder). Off by default. Config key: chromaprint; --no-chromaprint overrides");
             Console.WriteLine("                      it for one run. Fingerprints already in a store stay.");
             Console.WriteLine("  --tag-capture       With a store: also keep what each file's tags declare and the list of its tag items.");
             Console.WriteLine("                      Off by default. Config key: tag-capture; --no-tag-capture overrides it for one run.");

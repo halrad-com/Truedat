@@ -29,6 +29,7 @@ namespace Truedat
                 Tools(root, Check);
                 Named(root, Check);
                 Starts(root, Check);
+                Backups(root, Check);
             }
             catch (Exception ex) { keep = true; assert(false, "library home: threw " + ex); }
             finally { if (keep) Console.WriteLine("  fixture kept: " + root); else { try { Directory.Delete(root, true); } catch { } } }
@@ -79,6 +80,36 @@ namespace Truedat
                 using var doc = JsonDocument.Parse(text);
                 return doc.RootElement.GetProperty("paths").GetProperty(key).GetProperty("path").GetString() ?? "";
             }
+        }
+
+        /// <summary>--data shows the catalog and store the other commands use, so that it never offers the backups of another store.</summary>
+        static void Backups(string root, Action<bool, string> check)
+        {
+            void Case(string name, string? state, bool inLibrary, bool storeDir, string args = "", string? store = null)
+            {
+                var bee = new Bee(root, "data " + name, state, inLibrary);
+                if (storeDir)
+                    File.WriteAllText(Path.Combine(Path.GetDirectoryName(bee.Exe)!, "truedat.config.json"),
+                        JsonSerializer.Serialize(new Dictionary<string, object> { ["store-dir"] = Path.Combine(bee.Folder, "Stores") }));
+                string Ask(string line, out int code) { SmfmCaptureSelfTest.Child(bee.Exe, bee.Folder, line, out code, out string text, out _); return text; }
+                var paths = Ask($"--paths --json --library \"{bee.Library}\"", out int exit);
+                using var used = JsonDocument.Parse(paths);
+                string At(string key) => used.RootElement.GetProperty("paths").GetProperty(key).GetProperty("path").GetString()!;
+                var data = Ask($"--data --library \"{bee.Library}\" --json {args}", out int code);
+                using var shown = JsonDocument.Parse(data);
+                string? Shown(string key) => shown.RootElement.GetProperty(key).GetString();
+                store ??= At("store");
+                check(exit == 0 && code == 0 && Same(Shown("catalog"), At("catalog")) && Same(Shown("store"), store) && (state == null || Shown("state") == state),
+                    $"--data, {name}: the catalog and store in use (exit {code}, {Shown("state")}, {Shown("store")}; in use {store})");
+                if (storeDir && args == "") check(store.Contains(@"\Stores\", StringComparison.OrdinalIgnoreCase), $"--data, {name}: the setting names the store ({store})");
+            }
+            Case("not moved", null, false, false);
+            Case("moved", "ready", false, false);
+            Case("moved, truedat in the library folder", "ready", true, false);
+            Case("moved, with store-dir", "ready", false, true);
+            Case("not moved, with store-dir", null, false, true);
+            var named = Path.Combine(root, "named", "truedat.db");
+            Case("--store over store-dir", "ready", false, true, $"--store \"{named}\"", named);
         }
 
         internal static void Catalog(string path, params string[] songs)
