@@ -6,6 +6,29 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV7] — 2026-12-28
+
+### Added
+
+- `--move-data` moves a library's TrueDat files out of the MusicBee library folder into MusicBee's storage folder. `--move-data --back` moves them back.
+- `--library`, `--musicbee` and `--musicbee-storage` tell any command which library to use.
+- `--data` shows where a library's files are and which old backups can be removed.
+
+### Changed
+
+- A new library keeps its TrueDat files in MusicBee's storage folder when truedat runs from there or you name the library with `--library`.
+- Scans and most commands no longer need an iTunes XML. `--preview` and `--seed-moods` still do.
+- truedat uses the `fpcalc.exe` in the MusicBee folder first. It is no longer in the full ZIP.
+- truedat looks for `ffmpeg.exe` and `ffprobe.exe` in the `tools` folder of MusicBee's storage folder first.
+
+### Fixed
+
+- `--analyze-file`, `--file-list` and `--folder` no longer lose the other tracks of a catalog kept in several parts.
+- `--stats`, `--preview` and the `--list` commands read a catalog kept in several parts.
+- A setting typed with a value, such as `--tag-capture true`, shows the command that saves it.
+- `--paths` shows the error and skipped lists under their real names.
+- A scan with no catalog no longer leaves a skipped list in the music folder.
+
 ## [0.5.5.5-EV6.1] — 2026-12-27
 
 ### Fixed
