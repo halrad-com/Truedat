@@ -542,8 +542,8 @@ namespace Truedat
             return 0;
         }
 
-        /// <summary>Stops going back when a file it would put over an old one is damaged, or when the store or the catalog that was
-        /// moved is gone: the old one may be the only good copy. Nothing is changed before this.</summary>
+        /// <summary>Stops going back when a file it would put over an old one is damaged, or when the store, the catalog or a part of a
+        /// catalog that was moved is gone: the old one may be the only good copy. Nothing is changed before this.</summary>
         static void CheckBack(Places p, List<Row> rows, List<Item> changed)
         {
             StopException Bad(Failure.Kind kind, string what, string now, string? old) => new StopException(kind, $"{what} Nothing was changed, and the new files are still in use."
@@ -556,17 +556,32 @@ namespace Truedat
             if (!File.Exists(p.NewStore) && CatalogArchive.CatalogFiles(p.NewCatalog).Count == 0 && Moved(to => IsMainCatalog(Path.GetFileName(to))))
                 throw Bad(Failure.Kind.Refused, $"The catalog that was moved is not there: {p.NewCatalog}.", p.NewCatalog, p.OldCatalog);
 
-            bool counted = false;
+            // A catalog is tested as a set: a part that is gone leaves the others as they were. One written again with fewer files is whole.
+            var mine = rows.Where(r => r.By == Mine && IsCatalog(r.To)).ToList();
+            foreach (var set in mine.Select(r => r.To).Concat(changed.Select(c => c.From).Where(IsCatalog)).Select(CatalogOf).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var files = CatalogArchive.CatalogFiles(set);
+                var gone = mine.Where(r => Same(CatalogOf(r.To), set) && !File.Exists(r.To)).ToList();
+                var written = changed.Where(c => Same(CatalogOf(c.From), set)).ToList();
+                if (files.Count == 0 || gone.Count + written.Count == 0) continue;
+                try { CountTracks(files); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException or InvalidOperationException)
+                {
+                    // An old file goes only with the others of its time.
+                    var (now, old) = written.Count == 0 && gone.Count == 1 ? (gone[0].To, gone[0].From) : gone.Count == 0 && files.Count == 1 ? (written[0].From, written[0].To) : (set, null);
+                    throw Bad(Failure.Kind.Refused, $"The catalog {set} cannot be read: {ex.Message}"
+                        + (gone.Count > 0 ? $" Not there: {string.Join(", ", gone.Select(r => r.To))}." : ""), now, old);
+                }
+            }
+
             foreach (var item in changed)
             {
                 string name = Path.GetFileName(item.From); string? why = null;
-                bool store = IsStoreFile(name), main = IsMainCatalog(name);
+                bool store = IsStoreFile(name);
                 try
                 {
                     if (store) { Console.Error.WriteLine($"  checking {name}"); why = StoreProblem(item.From); }
-                    else if (main) { if (!counted) CountTracks(CatalogArchive.CatalogFiles(p.NewCatalog)); counted = true; }
-                    else if (!Same(Path.GetExtension(name), ".json") || name.StartsWith("mbxedges", StringComparison.OrdinalIgnoreCase)) continue;   // the edges file is written from the store
-                    else if (name.StartsWith("mbxmoods.", StringComparison.OrdinalIgnoreCase)) CountTracks(new List<string> { item.From });
+                    else if (IsCatalog(name) || !Same(Path.GetExtension(name), ".json") || name.StartsWith("mbxedges", StringComparison.OrdinalIgnoreCase)) continue;   // the edges file is written from the store
                     else { using var file = File.OpenRead(item.From); using var doc = JsonDocument.Parse(file, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
                 }
                 catch (Exception ex) when (ex is SqliteException or StoreException or IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException or InvalidOperationException)
@@ -574,6 +589,13 @@ namespace Truedat
                 if (why != null) throw Bad(store ? Failure.Kind.StoreUnusable : Failure.Kind.Refused, $"{item.From} cannot be read: {why}", item.From, item.To);
             }
         }
+
+        /// <summary>The library's catalog or one computer's of a <c>--chunk</c> scan, or a numbered part of either.</summary>
+        static bool IsCatalog(string path) => Path.GetFileName(path).StartsWith("mbxmoods.", StringComparison.OrdinalIgnoreCase) && Same(Path.GetExtension(CatalogOf(path)), ".json");
+
+        /// <summary>The catalog a file belongs to: its path without the number of a part.</summary>
+        static string CatalogOf(string path)
+            => Path.GetExtension(path) is { Length: > 1 } end && Program.TryCatalogPartNumber(end.Substring(1), out _) ? path.Substring(0, path.Length - end.Length) : path;
 
         static bool IsMainCatalog(string name) => Same(name, Program.MoodsFileName) || WorkFolder.IsCatalogPart(name, Program.MoodsFileName);
 

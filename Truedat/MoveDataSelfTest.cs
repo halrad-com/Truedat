@@ -23,7 +23,7 @@ namespace Truedat
             void Check(bool ok, string what) { if (!ok) keep = true; assert(ok, "move data: " + what); }
             try
             {
-                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, BackFromBad, WentBack, Refusals, Which, Checks, Scans })
+                foreach (var test in new Action<string, Action<bool, string>>[] { Moves, Parts, Stopped, Stops, Matches, Back, BackFromBad, BackFromParts, WentBack, Refusals, Which, Checks, Scans })
                     try { test(root, Check); }
                     catch (Exception ex) { Check(false, $"{test.Method.Name} threw {ex}"); }
             }
@@ -344,6 +344,66 @@ namespace Truedat
             var old = File.ReadAllBytes(bare.Old);
             int left = Move(bare, "--back", out var why);
             check(left == 2 && File.Exists(bare.Old) && File.ReadAllBytes(bare.Old).SequenceEqual(old) && State(bare) == "ready", $"a catalog that is gone, with no store, stops it too (exit {left}) {why}");
+        }
+
+        /// <summary>A part of a split catalog that is gone stops going back, for the library's catalog and for one computer's. A catalog
+        /// written again with fewer parts, or as one file, does not.</summary>
+        static void BackFromParts(string root, Action<bool, string> check)
+        {
+            void Write(string path, int total, params string[] tracks)
+            {
+                LibraryHomeSelfTest.Catalog(path, tracks);
+                var part = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+                part["totalTrackCount"] = total; part["trackCount"] = tracks.Length;
+                File.WriteAllText(path, part.ToJsonString());
+            }
+            foreach (var catalog in new[] { "mbxmoods.json", "mbxmoods.BOXC.json" })
+            {
+                Bee Moved(string name)
+                {
+                    var bee = new Bee(root, $"split {name} {catalog}", null);
+                    if (catalog == "mbxmoods.json") File.Delete(bee.Old);
+                    Write(Old(bee, catalog + ".1"), 3, "one.mp3"); Write(Old(bee, catalog + ".2"), 3, "two.mp3"); Write(Old(bee, catalog + ".3"), 3, "three.mp3");
+                    int exit = Move(bee, "", out var text);
+                    check(exit == 0 && File.Exists(New(bee, catalog + ".3")), $"{catalog} in three parts is moved (exit {exit}) {text}");
+                    return bee;
+                }
+                foreach (var part in catalog == "mbxmoods.json" ? new[] { ".1", ".3" } : new[] { ".2" })
+                {
+                    var bee = Moved("without " + part);
+                    string now = New(bee, catalog + part), aside = Path.Combine(root, "aside"); File.Move(now, aside, true);
+                    var before = Snap(bee.Library);
+                    foreach (var args in new[] { "--back --dry-run", "--back" })
+                    {
+                        int exit = Move(bee, args, out var text);
+                        check(exit == 2 && Equal(before, Snap(bee.Library)) && State(bee) == "ready" && text.Contains($"copy {Old(bee, catalog + part)} to {now}", StringComparison.OrdinalIgnoreCase),
+                            $"{args} without {catalog + part} is refused, says how to put it back, and changes nothing (exit {exit}) {text}");
+                    }
+                    File.Move(aside, now);
+                    int again = Move(bee, "--back", out var said);
+                    var after = Snap(bee.Library);
+                    check(again == 0 && State(bee) == "copying" && before.All(f => after.TryGetValue(f.Key, out var v) && v == f.Value), $"and goes back once {catalog + part} is there again (exit {again}) {said}");
+                }
+
+                var torn = Moved("written again");   // the others were written since, so the old part does not belong to them
+                Write(New(torn, catalog + ".1"), 4, "one.mp3", "four.mp3"); Write(New(torn, catalog + ".2"), 4, "two.mp3"); File.Delete(New(torn, catalog + ".3"));
+                var old = Snap(torn.Library);
+                int left = Move(torn, "--back", out var why);
+                check(left == 2 && Equal(old, Snap(torn.Library)) && why.Contains(New(torn, catalog + ".3"), StringComparison.OrdinalIgnoreCase) && !why.Contains("copy " + Old(torn, ""), StringComparison.OrdinalIgnoreCase),
+                    $"nor do newer parts of {catalog} go back with one missing, and the old part is not offered for it (exit {left}) {why}");
+
+                var fewer = Moved("fewer");
+                Write(New(fewer, catalog + ".1"), 2, "one.mp3"); Write(New(fewer, catalog + ".2"), 2, "two.mp3"); File.Delete(New(fewer, catalog + ".3"));
+                left = Move(fewer, "--back", out why);
+                check(left == 0 && File.Exists(Old(fewer, catalog + ".2")) && !File.Exists(Old(fewer, catalog + ".3")) && Directory.GetFiles(fewer.Library, catalog + ".3.moved-*").Length == 1,
+                    $"{catalog} written again in two parts goes back (exit {left}) {why}");
+
+                var single = Moved("single");
+                foreach (var part in new[] { ".1", ".2", ".3" }) File.Delete(New(single, catalog + part));
+                LibraryHomeSelfTest.Catalog(New(single, catalog), "one.mp3", "two.mp3");
+                left = Move(single, "--back", out why);
+                check(left == 0 && File.Exists(Old(single, catalog)) && Directory.GetFiles(single.Library, catalog + ".?.moved-*").Length == 3, $"and so does one that is a single file now (exit {left}) {why}");
+            }
         }
 
         /// <summary>A library that went back is told from a move that stopped, and moves again with what it has then.</summary>
