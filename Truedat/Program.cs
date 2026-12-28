@@ -4684,7 +4684,7 @@ namespace Truedat
                 }
 
                 var discoveredXml = ResolveITunesXml(xmlPath);
-                var pathEntries = CollectPaths(pathsCatalog!, File.Exists(discoveredXml) ? discoveredXml : null, string.IsNullOrEmpty(storePath) ? null : storePath, storeDir);
+                var pathEntries = CollectPaths(pathsCatalog!, File.Exists(discoveredXml) ? discoveredXml : null, string.IsNullOrEmpty(storePath) ? null : storePath, storeDir, chunkTotal > 0);
                 var features = FeaturesFor(pathEntries.Find(e => e.Key == "store")?.Path, pathsCatalog,
                     new global::Truedat.Store.LibraryFeatures.Inputs
                     {
@@ -5533,10 +5533,7 @@ namespace Truedat
                     // --file-list. The skipped.csv row is required on ALL scan modes, and a piped
                     // path that does not exist is not a scan failure, so exit 0.
                     var afMissReason = MissingFileSkipReason(analyzeFilePath!);
-                    var afMissDir = !string.IsNullOrEmpty(analyzeFileMoods)
-                        ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods)) ?? ".")
-                        : Environment.CurrentDirectory;
-                    AppendSkipped(WorkFolder.Read(afMissDir, "mbxmoods-skipped.csv"),
+                    AppendSkipped(SkippedListOf(analyzeFileMoods),
                         analyzeFilePath!, GetExtensionSafe(analyzeFilePath!), afMissReason);
                     Console.Error.WriteLine($"[skipped missing] {analyzeFilePath} ({afMissReason})");
                     var afHint = PathCodepageHint(analyzeFilePath!, File.Exists);
@@ -5551,11 +5548,7 @@ namespace Truedat
                 if (afStructReason != null)
                 {
                     var afSkipExt = Path.GetExtension(analyzeFilePath);
-                    var afSkippedDir = !string.IsNullOrEmpty(analyzeFileMoods)
-                        ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods)) ?? ".")
-                        : Environment.CurrentDirectory;
-                    var afSkippedPath = WorkFolder.Read(afSkippedDir, "mbxmoods-skipped.csv");
-                    AppendSkipped(afSkippedPath, analyzeFilePath!, afSkipExt ?? "", afStructReason);
+                    AppendSkipped(SkippedListOf(analyzeFileMoods), analyzeFilePath!, afSkipExt ?? "", afStructReason);
                     Console.Error.WriteLine($"[skipped {StructuralSkipConsoleTag(afStructReason)}] {analyzeFilePath}");
                     Environment.ExitCode = 0;
                     return;
@@ -5616,10 +5609,8 @@ namespace Truedat
                 if (!_noExclusions && _exclusions.IsExcluded(afKey, afGenre, out var afExclReason))
                 {
                     // Ledgered like every other exclusion skip (--file-list's guard does
-                    // the same) — README promises every exclusion lands in the CSV, not
-                    // just the batch-mode ones. Report the path as typed; match on afKey.
-                    var afExclSkippedPath = WorkFolder.Read(afExclDir, "mbxmoods-skipped.csv");
-                    AppendSkipped(afExclSkippedPath, analyzeFilePath!, GetExtensionSafe(analyzeFilePath!), $"excluded (rule: {afExclReason})");
+                    // the same). Report the path as typed; match on afKey.
+                    AppendSkipped(SkippedListOf(analyzeFileMoods), analyzeFilePath!, GetExtensionSafe(analyzeFilePath!), $"excluded (rule: {afExclReason})");
                     Console.Error.WriteLine($"[skipped excluded: {afExclReason}] {analyzeFilePath}");
                     Environment.ExitCode = 0;
                     return;
@@ -6216,13 +6207,11 @@ namespace Truedat
                 BeginScanRecordWithoutStore(analyzeFileMoods);                               // and a scan with none is recorded too, where the store would be
                 List<string> filePaths;
 
-                // Skipped-CSV resolves like errors.csv would: next to the
-                // moods file if --moods is set, else under the first folder walked,
-                // else current dir. Folder walk and worker both append rows here.
-                string flSkippedDir = !string.IsNullOrEmpty(analyzeFileMoods)
+                // Where the exclusion rules are looked for: beside the catalog, else in the first folder walked, else the current folder.
+                string flRulesDir = !string.IsNullOrEmpty(analyzeFileMoods)
                     ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods)) ?? ".")
                     : (folderMode ? folderPaths[0] : Environment.CurrentDirectory);
-                var flSkippedPath = WorkFolder.Read(flSkippedDir, "mbxmoods-skipped.csv");
+                string flSkippedPath = SkippedListOf(analyzeFileMoods);   // the folder walk and the workers both append to it
 
                 // Explicit exclusions — loaded once for the whole batch (walk + workers).
                 // A missing file excludes nothing; a broken one refuses the scan.
@@ -6234,7 +6223,7 @@ namespace Truedat
                         Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
-                    _exclusions = ExclusionStore.Load(_exclusionsPath ?? Path.Combine(flSkippedDir, ExclusionStore.FileName), out var flExclErr);
+                    _exclusions = ExclusionStore.Load(_exclusionsPath ?? Path.Combine(flRulesDir, ExclusionStore.FileName), out var flExclErr);
                     if (flExclErr != null)
                     {
                         Console.Error.WriteLine($"Error: {flExclErr}");
@@ -6242,7 +6231,7 @@ namespace Truedat
                         Environment.ExitCode = Failure.RefusedExit;
                         return;
                     }
-                    _exclusions = ApplyExcludePlaylist(_exclusions, flSkippedDir,
+                    _exclusions = ApplyExcludePlaylist(_exclusions, flRulesDir,
                         out var flPlPath, out var flPlCount, out _, out var flPlError);
                     if (flPlError != null)
                     {
@@ -6307,7 +6296,7 @@ namespace Truedat
                     }
                     filePaths = walked;
                     Console.Error.WriteLine($"  Found {filePaths.Count} audio file(s)" +
-                        (walkSkipped > 0 ? $" (skipped {walkSkipped} non-audio: DSD/video/playlist — see mbxmoods-skipped.csv)" : "") +
+                        (walkSkipped > 0 ? $" (skipped {walkSkipped} non-audio: DSD/video/playlist{(flSkippedPath.Length > 0 ? " — see mbxmoods-skipped.csv" : "")})" : "") +
                         (walkPassedOver > 0 ? $"; passed over {walkPassedOver} hidden, system or unreadable item(s)" + (_audit ? "" : " (--audit lists each)") : ""));
                 }
                 else if (catalogTracks != null) filePaths = catalogTracks;
@@ -17021,7 +17010,7 @@ namespace Truedat
         /// spelling would drift and this report would confidently name a file nothing writes to,
         /// which is worse than no report at all.
         /// </summary>
-        internal static List<PathEntry> CollectPaths(string catalogPath, string? libraryXml, string? explicitStore = null, string? storeDir = null)
+        internal static List<PathEntry> CollectPaths(string catalogPath, string? libraryXml, string? explicitStore = null, string? storeDir = null, bool chunked = false)
         {
             var entries = new List<PathEntry>();
             var dir = Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? ".";
@@ -17059,10 +17048,9 @@ namespace Truedat
 
             Add("log", "log", WorkFolder.Read(dir, "truedat.log"));
 
-            // Host-suffixed ledgers: this host's names, via the same helpers the scan uses. A
-            // shard from another machine writes its own and is deliberately NOT guessed at here.
-            var host = SanitizeForFilename(Environment.MachineName);
-            string Hosted(string name) => WorkFolder.Read(dir, InsertFilenameSuffix(name, host));
+            // Only a --chunk scan puts this computer's name in the names of its lists. A shard from another
+            // machine writes its own and is deliberately NOT guessed at here.
+            string Hosted(string name) => WorkFolder.Read(dir, chunked ? InsertFilenameSuffix(name, SanitizeForFilename(Environment.MachineName)) : name);
             Add("errorsCsv", "errors (csv)", Hosted("mbxmoods-errors.csv"));
             Add("errorsLog", "errors (log)", Hosted("mbxmoods-errors.log"));
             Add("skipped", "skipped", Hosted("mbxmoods-skipped.csv"));
@@ -22553,10 +22541,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         "paths: exclusions come from ExclusionStore.Resolve");
                     Assert(Find("exclusions")?.Present == false,
                         "paths: an exclusion file that is not there reports absent, it is not omitted");
-                    // Host-suffixed ledgers must carry THIS host's suffix, via the same helper.
+                    Assert(Find("errorsCsv")?.Path == Path.Combine(cpDir, "mbxmoods-errors.csv")
+                           && Find("errorsLog")?.Path == Path.Combine(cpDir, "mbxmoods-errors.log") && Find("skipped")?.Path == Path.Combine(cpDir, "mbxmoods-skipped.csv"),
+                        "paths: the error and skip lists have the names a library scan writes");
+                    // Only a --chunk scan's lists carry this computer's name.
                     var cpHost = SanitizeForFilename(Environment.MachineName);
-                    Assert(Find("errorsCsv")?.Path == InsertFilenameSuffix(Path.Combine(cpDir, "mbxmoods-errors.csv"), cpHost),
-                        "paths: ledgers carry the host suffix the scan would write");
+                    Assert(CollectPaths(cpCat, null, chunked: true).Find(e => e.Key == "errorsCsv")?.Path == InsertFilenameSuffix(Path.Combine(cpDir, "mbxmoods-errors.csv"), cpHost),
+                        "paths: with --chunk they carry this computer's name, as that scan writes them");
                     Assert(Find("staging")?.Path == Path.GetFullPath(_stageOpts.StageDir),
                         "paths: staging reports the dir in force, so --stage-dir is visible");
 
@@ -31107,6 +31098,11 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             reason == "unsupported codec: DSD" ? "DSD"
             : reason == "video file extension" ? "video"
             : "playlist/redirector";
+
+        /// <summary>The skipped list of a list, folder or single-file scan: beside its catalog. Empty for a run with no catalog, which
+        /// names what it skipped on the console and leaves no file in the music folder or the folder it was started from.</summary>
+        static string SkippedListOf(string? catalog)
+            => string.IsNullOrEmpty(catalog) ? "" : WorkFolder.Read(Path.GetDirectoryName(Path.GetFullPath(catalog!)) ?? ".", "mbxmoods-skipped.csv");
 
         /// <summary>
         /// Append a row to mbxmoods-skipped.csv. Mirrors AppendError's

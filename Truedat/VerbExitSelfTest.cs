@@ -24,7 +24,7 @@ namespace Truedat
                 foreach (var (name, test) in new (string, Action<Action<bool, string>, string>)[]
                 {
                     ("numbered", Numbered), ("numbered-read", NumberedRead), ("numbered-scan", NumberedScan), ("held", Held), ("review", Review), ("store", StoreVerbs), ("adopt", Adopt), ("clear", Clear),
-                    ("ladder", Ladder), ("convert", Convert), ("transcode", Transcode), ("downmix", Downmix), ("small", Small),
+                    ("ladder", Ladder), ("convert", Convert), ("transcode", Transcode), ("downmix", Downmix), ("small", Small), ("strays", Strays),
                 })
                 {
                     var dir = Path.Combine(root, name);
@@ -290,6 +290,37 @@ namespace Truedat
             made = Program.DownmixToStereo(tone, new System.Threading.CancellationToken(true));
             assert(made == null, "verb: a downmix does not run on once the scan is stopped");
             if (made != null) File.Delete(made);
+        }
+
+        /// <summary>A run with no catalog leaves no list behind, in the music folder or in the folder it was started from. One with a
+        /// catalog keeps its list beside the catalog.</summary>
+        static void Strays(Action<bool, string> assert, string dir)
+        {
+            string music = Path.Combine(dir, "music"), start = Path.Combine(dir, "start"), lib = Path.Combine(dir, "lib");
+            foreach (var d in new[] { music, start, lib }) Directory.CreateDirectory(d);
+            string film = Path.Combine(music, "film.mp4"), gone = Path.Combine(music, "gone.flac"), list = Path.Combine(dir, "list.txt");
+            File.WriteAllText(film, "x"); File.WriteAllLines(list, new[] { film, gone });
+            string Lists() => string.Join(", ", Directory.EnumerateFiles(dir, "mbxmoods-*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(dir, f)));
+
+            foreach (var (what, args) in new[]
+            {
+                ("--folder", $"--folder {Q(music)}"), ("--file-list", $"--file-list {Q(list)}"),
+                ("--analyze-file of a video", $"--analyze-file {Q(film)}"), ("--analyze-file of a missing file", $"--analyze-file {Q(gone)}"),
+            })
+            {
+                var log = ListRecordSelfTest.RunChild(Exe, start, $"--no-config --no-store {args}", out int exit);
+                assert(exit == 0 && log.Contains("[skipped ") && Lists() == "", $"verb: {what} with no catalog names what it skipped and leaves no file (exit {exit}, {Lists()}) {(exit == 0 ? "" : log)}");
+            }
+
+            var kept = ListRecordSelfTest.RunChild(Exe, start, $"--no-config --no-store --file-list {Q(list)} --moods {Q(Path.Combine(lib, "mbxmoods.json"))}", out int keptExit);
+            var csv = Path.Combine(lib, "mbxmoods-skipped.csv");
+            assert(keptExit == 0 && File.Exists(csv) && File.ReadAllLines(csv).Length == 3 && !Lists().Contains("start") && !Lists().Contains("music"),
+                $"verb: with one, the list is beside the catalog (exit {keptExit}, {Lists()}) {(keptExit == 0 ? "" : kept)}");
+
+            var paths = ListRecordSelfTest.RunChild(Exe, start, $"--no-config --no-store --paths --json --moods {Q(Path.Combine(lib, "mbxmoods.json"))}", out _);
+            using var doc = JsonDocument.Parse(paths);
+            var row = doc.RootElement.GetProperty("paths").GetProperty("skipped");
+            assert(row.GetProperty("path").GetString() == csv && row.GetProperty("present").GetBoolean(), $"verb: --paths names that list as the scan wrote it ({row})");
         }
 
         static void Small(Action<bool, string> assert, string dir)

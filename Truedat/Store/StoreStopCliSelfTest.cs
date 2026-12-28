@@ -133,7 +133,7 @@ namespace Truedat.Store
                             $"StoreStop.Cli.{mode}: the on-disk failure record matches the actual stop exit");
                     if (mode == "unarmed")
                     {
-                        assert(Flag("exit") && output.Contains("[skipped missing]") && File.Exists(Path.Combine(dir, "mbxmoods-skipped.csv")),
+                        assert(Flag("exit") && output.Contains("[skipped missing]") && !File.Exists(Path.Combine(dir, "mbxmoods-skipped.csv")),
                             "StoreStop.Cli.Unarmed: real Main without moods reaches the missing-file skip and exits 0");
                         assert(!output.Contains("saved by the stop"),
                             "StoreStop.Cli.Unarmed: a scan with no armed session and no stop never claims a stop saved completed work");
