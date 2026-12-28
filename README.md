@@ -8,6 +8,7 @@ For each track it records:
 - **Identity** — `fingerprint.v1` (file size, path tail, audio properties, a 64 KB head MD5, and the LAME tag block for MP3), `audioStreamSha256` (SHA-256 over the audio region; survives moves, renames and tag edits), and an optional whole-file MD5 (`--file-md5`).
 - **Authenticity signals** — `bitUsage` (catches 16-bit audio padded into a 24-bit file), `hfEnergyRatio` and `hfSpectralStructure` (catch upsampled "hi-res"), and the MP3 LAME tag (transcode detection), summed up in the `truedat` verdict block.
 - **Sony SMFM (12 TONE / SensMe)**, optionally — Sony's own analysis when it is already embedded in a file. Off until you ask with `--smfm` (or `truedat --config smfm true`). Once a library holds any, every scan reads it; `--no-smfm` keeps it out.
+- **Chromaprint signature**, optionally — the acoustic fingerprint that [AcoustID](https://acoustid.org/) matches to MusicBrainz recordings. Made on your computer with `fpcalc.exe` and kept in the store. Off until you ask with `--chromaprint` (see [Chromaprint signatures](#chromaprint-signatures---chromaprint)).
 
 Around that sit the library-scale operations: incremental, cache-aware scanning, `--verify` / `--verify --backfill`, `--merge-moods`, multi-machine `--chunk M/N`, `--hash-only`, duplicate reports, exclusion rules, and an optional SQLite store.
 
@@ -325,6 +326,24 @@ Edges can only be folded while the extractor reads the audio, so a cache hit fol
 **`mbxedges.v1.json`** carries the edges for a reader that does not open the store: per track, keyed by `audioStreamSha256`, the head and tail rows. It is written from the store after a scan that added edge rows, and by `--edges-export [path]`.
 
 Other store commands: `--store-vacuum` (repack; `--page-size <N>`), `--adopt-store <store or its folder>` (another computer scanned the same music: take its store, with `--remap "<old>=<new>"` when the music is in another folder here), `--machine-adopt` (the library lives on this computer now; a scan does the same by itself), `--export-root <path>` (when a store has several roots), `--store-summary` / `--store-summary-min` (a short block about a library's keys, edges and feature ranges that is safe to paste in public), `--no-publish` (store only; needs a reader that opens the store), `--defer-publish` (one `--analyze-file` run saves to the store and leaves the published files for the next run).
+
+#### Chromaprint signatures (`--chromaprint`)
+
+Truedat can record a Chromaprint signature for each track. It is made from the sound, not the tags, so it can identify a file with wrong or missing tags. AcoustID matches it to MusicBrainz recording IDs.
+
+You need `fpcalc.exe` in the MusicBee folder, next to `MusicBee.exe`, or beside `truedat.exe`, and a [store](#store-preview).
+
+```cmd
+REM Record signatures for the files this scan analyzes
+truedat.exe --store --chromaprint
+
+REM Add them for files analyzed earlier, without analyzing again
+truedat.exe --verify --backfill --backfill-level fingerprint --moods "D:\MusicBee\Library\mbxmoods.json"
+```
+
+Once the store holds signatures, later scans add them for new and changed files. `--browse` shows a file's signature with `fingerprint`.
+
+The signature covers the first 120 seconds, made with the same `fpcalc` call as MusicBrainz Picard, and the file's length is kept with it. An AcoustID lookup takes those two values. Truedat records them and does not look them up: it sends nothing online. [STORE.md](STORE.md#chromaprint) shows where another program reads them.
 
 #### Looking through the store (`--browse`)
 
@@ -825,7 +844,7 @@ Truedat runs these tools as subprocesses, from beside `truedat.exe` first, then 
 | [Essentia](https://essentia.upf.edu/) `essentia_streaming_extractor_music.exe` | Analysis (the default mode)                                                                 | AGPL-3.0 | [Essentia](https://github.com/MTG/essentia) / [this project's build](essentia-build/)                             |
 | [FFmpeg](https://ffmpeg.org/) `ffmpeg.exe`                                     | Multi-channel downmix, decode retry, the bitUsage and HF signals, hi-res conversion, `--transcode` | GPL-3.0+ | [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
 | [FFmpeg](https://ffmpeg.org/) `ffprobe.exe`                                    | Matching the source's rate and depth in `--transcode`                                       | GPL-3.0+ | [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
-| [Chromaprint](https://acoustid.org/chromaprint) `fpcalc.exe`                   | The Chromaprint fingerprint a scan keeps in the store when `--chromaprint` asks             | LGPL-2.1 | [acoustid.org](https://acoustid.org/chromaprint) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
+| [Chromaprint](https://acoustid.org/chromaprint) `fpcalc.exe`                   | The Chromaprint signature for a MusicBrainz lookup, kept in the store with `--chromaprint`   | LGPL-2.1 | [acoustid.org](https://acoustid.org/chromaprint) / [deps](https://github.com/halrad-com/Truedat/tree/truedat-deps) |
 
 All are optional: truedat runs without them and the matching features are unavailable. The identity fields are computed in managed code with no subprocess.
 
