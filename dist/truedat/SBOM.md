@@ -10,7 +10,7 @@
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET 10 for Windows x64 |
 | Output       | `truedat.exe` (framework-dependent single-file SDK publication) |
-| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd` and `dist/sign-essentia.cmd`. The other binaries shipped beside them (`ffmpeg.exe`, `ffprobe.exe`, `fpcalc.exe`) are not signed by Halrad. |
+| Code signing | `truedat.exe` and `essentia_streaming_extractor_music.exe` (modified and built by this project) are Authenticode-signed by **Halrad LLC** (SHA-256, RFC3161 timestamp from Sectigo) via `dist/sign.cmd` and `dist/sign-essentia.cmd`. The other binaries (`ffmpeg.exe` and `ffprobe.exe` in the full ZIP, `fpcalc.exe` in the repository only) are not signed by Halrad. |
 
 ## Components
 
@@ -123,7 +123,7 @@ the recorded ones. The branch also carries the signed extractor shipped here (`o
 
 ### Chromaprint fpcalc (Optional Dependency)
 
-With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` beside `truedat.exe` or on PATH, and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
+With `--chromaprint` (config key `chromaprint`, off by default), `fpcalc.exe` in the MusicBee folder above truedat, beside `truedat.exe` or on PATH, and a store in force, truedat runs it on each file it analyzes and keeps the Chromaprint fingerprint in the store. It is not built by this project: the unmodified Windows x86-64 binary from the Chromaprint project's release.
 
 Source: [Chromaprint](https://acoustid.org/chromaprint) ([acoustid/chromaprint](https://github.com/acoustid/chromaprint))
 

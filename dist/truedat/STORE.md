@@ -36,6 +36,9 @@ says so.
 ## Where it lives
 
 - Beside the catalog: `<library>\truedat.db`.
+- When the library has a data folder that is ready: `truedat\truedat.db` in it. With MusicBee's storage folder on a network
+  drive it is on this computer, in `%LOCALAPPDATA%\truedat\<library-id>\`. The id is the one in the folder's `library.json`, so
+  it stays the same when a drive letter changes. `--store` with the old store's path opens this one.
 - When the catalog folder is a network share: `%LOCALAPPDATA%\truedat\<library-id>\truedat.db` on this computer.
 - `--store-dir <dir>` (also a config key) moves that second layout elsewhere. `--store <file.db>` names a store anywhere. A
   store on a network path has to be named this way, and is opened with exclusive locking.
@@ -163,7 +166,7 @@ do. `truedat --paths --json` gives the same under `features`.
 | Option | Keeps | Off for one run |
 |---|---|---|
 | `--tag-capture` | what each file's tags hold | `--no-tag-capture` |
-| `--chromaprint` | a Chromaprint fingerprint (needs `fpcalc.exe` beside truedat or on PATH) | `--no-chromaprint` |
+| `--chromaprint` | a Chromaprint fingerprint (needs `fpcalc.exe` in the MusicBee folder above truedat, beside truedat or on PATH) | `--no-chromaprint` |
 | `--smfm` | the whole Sony SMFM payload (the decoded values go in `mbxmoods.json`) | `--no-smfm` |
 | `--edge-arrays` | the edges' series and vectors | `--no-edge-arrays` |
 
@@ -252,7 +255,8 @@ length in seconds is `num`. An AcoustID lookup wants text: URL-safe base64 of `v
 is not NULL, use it as it is.
 It covers the first 120 seconds (`fpcalc -length 120`, the call MusicBrainz Picard makes). `producer_version` gives the tool's
 version and that length. `--verify --backfill --backfill-level fingerprint` computes missing ones even with the option off, and a plain
-`--verify --backfill` computes them when the store already holds fingerprints.
+`--verify --backfill` computes them when the store already holds fingerprints. A file under 5 seconds has none, and neither has one
+with bad data in the part the fingerprint covers.
 
 ### SMFM
 
