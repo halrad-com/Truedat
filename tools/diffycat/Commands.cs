@@ -22,7 +22,8 @@ internal static class Commands
           diffycat compare Desktop.json PC.json  Compare two inventories
           diffycat self-test all                 Check this installation
 
-        Keep truedat.exe beside diffycat.exe for inventory capture.
+        Inventory capture needs truedat.exe, beside diffycat.exe or in the
+        truedat folder next to the tools folder.
         Your music stays unchanged. Look for "Saved inventory" and its path.
         Help   diffycat --help inventory   |   --help compare   |   --help all
         """;
@@ -35,7 +36,7 @@ internal static class Commands
           --root <folder>       Music folder, in place of a positional folder
           --id <id>             Stable library ID. Defaults to the computer name.
                                 Use different IDs for multiple roots on one computer.
-          --truedat <exe>       Override the adjacent truedat.exe
+          --truedat <exe>       Use this truedat.exe
           --out <new-folder>    New folder outside the music tree. Its parent must exist.
           --machine <name>      Set the machine label and save as <name>.json
           --root-label <name>   Override the folder label in the inventory
@@ -152,10 +153,12 @@ internal static class Commands
     {
         var adjacent = Path.Combine(folder, "truedat.exe");
         if (File.Exists(adjacent)) return adjacent;
-        // The repository builds the two tools in neighboring distribution folders.
+        // Truedat is in a neighboring folder when the tools are installed in a "tools" folder,
+        // and in the repository's distribution folders.
         var location = new DirectoryInfo(folder);
-        if (location.Name.Equals("diffycat", StringComparison.OrdinalIgnoreCase) &&
-            location.Parent?.Name.Equals("dist", StringComparison.OrdinalIgnoreCase) == true)
+        if (location.Parent != null && (location.Name.Equals("tools", StringComparison.OrdinalIgnoreCase) ||
+            (location.Name.Equals("diffycat", StringComparison.OrdinalIgnoreCase) &&
+             location.Parent.Name.Equals("dist", StringComparison.OrdinalIgnoreCase))))
         {
             var sibling = Path.Combine(location.Parent.FullName, "truedat", "truedat.exe");
             if (File.Exists(sibling)) return sibling;

@@ -48,6 +48,12 @@ internal static class CommandTests
             var scanner = Path.Combine(work.FullName, "truedat.exe");
             File.WriteAllText(scanner, "");
             Check(Commands.FindScanner(work.FullName) == scanner, "Adjacent scanner discovery");
+            var tools = work.CreateSubdirectory("tools").FullName + "\\";
+            ExpectError(() => Commands.FindScanner(tools), "--truedat");
+            var installed = Path.Combine(work.CreateSubdirectory("truedat").FullName, "truedat.exe");
+            File.WriteAllText(installed, "");
+            Check(Commands.FindScanner(tools) == installed, "Scanner beside the tools folder");
+            ExpectError(() => Commands.FindScanner(work.CreateSubdirectory("Other").FullName), "--truedat");
             File.WriteAllText(Path.Combine(work.FullName, "comparison.json"), "keep");
             Check(Path.GetFileName(Commands.Fresh(work.FullName, "comparison", ".json")) == "comparison-2.json",
                 "Never overwrite a prior report");
