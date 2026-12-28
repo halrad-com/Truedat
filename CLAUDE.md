@@ -300,7 +300,8 @@ the hub's maintainers first.
   A move never changes or removes an old file, and the old place stays in use until every copy is read back, the copied stores
   pass `quick_check` and no old file changed. Only `--back` writes in the old place: files that changed since, never over one
   that changed there too. A file's row is saved before the file gets its real name. A new kind of file truedat writes beside
-  the catalog must be one `MoveData.Files` finds, or a move leaves it behind. Rows and fields it did not write stay as they
+  the catalog must be one `MoveData.Files` finds, or a move leaves it behind, as it does with logs and automatic backups on
+  purpose (`IsByproduct`). Rows and fields it did not write stay as they
   are. The `--json` field names (`state`, `dataFolder`, `files`, `bytes`, `mbxgo`, `problems`) are read by other programs.
   `--check` reads only and takes no lock. Its answer (`library`, `state`, `id`, `dataFolder`, `tracks`, `catalog`, `store`,
   `problems`) decides whether old files may be removed, so a count it could not read is null, never 0 and never the catalog's

@@ -68,9 +68,11 @@ namespace Truedat
         {
             "mbxmoods.json", "truedat.db", "mbxmoods-review.json", "mbxmoods-exclude.json", "mbxmoods-errors.csv", "mbxmoods.BOXA.json",
             "mbxmoods.BOXB.json.1", "mbxmoods.BOXB.json.2", "truedat.BOXA.db", "mbxmoods-snapshot-20260101-000000.zip", "mbxmoods-reset-20260101-000000.zip",
-            "mbxmoods.json.bak.20260101-000000.zip", "truedat.db.bak.v7.20260101", "mbxmoods-scan-20260101-1.txt",
+            "mbxmoods-scan-20260101-1.txt",
         };
-        static readonly string[] Theirs = { "notes.txt", "mbxmoods-exclude.m3u8", "truedat.db-shm", "mbxmoods-schema.json", "waxmatter.txt", "MusicBee3Settings.ini" };
+        /// <summary>Not moved: other programs' files, and logs and automatic backups, which only take up room.</summary>
+        static readonly string[] Theirs = { "truedat.log", "mbxmoods.json.bak.20260101-000000.zip", "truedat.db.bak.v7.20260101", "truedat.BOXA.db.bak.v7.20260101",
+            "truedat.db.damaged.20260101-000000.db", "mbxmoods.json.corrupt.20260101.000000", "notes.txt", "mbxmoods-exclude.m3u8", "truedat.db-shm", "mbxmoods-schema.json", "waxmatter.txt", "MusicBee3Settings.ini" };
 
         /// <summary>A library with a store and one of each kind of file.</summary>
         static Bee Full(string root, string name)
@@ -255,8 +257,8 @@ namespace Truedat
             Move(bee, "", out _);
             var before = Snap(bee.Library);
             var back = Json(bee, "--back --dry-run")["files"]!.AsArray();
-            check(back.Count == 1 && Same((string)back[0]!["from"]!, New(bee, "truedat.log")) && State(bee) == "ready" && Equal(before, Snap(bee.Library)),
-                "--back --dry-run lists only the log of the move when nothing else changed, and changes nothing: " + back.ToJsonString());
+            check(back.Count == 0 && State(bee) == "ready" && Equal(before, Snap(bee.Library)),
+                "--back --dry-run lists nothing when nothing changed, and changes nothing: " + back.ToJsonString());
             exit = Move(bee, "--back", out text);
             var after = Snap(bee.Library);
             check(exit == 0 && State(bee) == "copying" && Same(InUse(bee), bee.Old) && before.All(p => p.Key == "truedat.log" || after[p.Key] == p.Value),

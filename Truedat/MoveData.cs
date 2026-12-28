@@ -33,9 +33,10 @@ namespace Truedat
               truedat --move-data [library folder] --prepare [--json]
               truedat --move-data [library folder] --check [--json]
 
-            Copies the catalog and its parts, the store, edges, review list, exclusions, reports,
-            logs and backups to waxmatter\<library>\truedat\ in MusicBee's storage folder, checks
-            every copy, and uses them from then on. The old files stay where they are.
+            Copies the catalog and its parts, the store, edges, review list, exclusions, reports
+            and snapshots to waxmatter\<library>\truedat\ in MusicBee's storage folder, checks
+            every copy, and uses them from then on. The old files stay where they are. Logs and
+            automatic backups are not copied.
             Close MusicBee first. The files take up their space twice until the old ones are removed.
 
             --dry-run   list the files, their sizes and the folders. Changes nothing.
@@ -527,8 +528,8 @@ namespace Truedat
         // ---- the files -----------------------------------------------------------------------------------
 
         /// <summary>Every file of the library in its catalog's folder and its store's, with the place each one goes to: the catalog and
-        /// all its numbered parts, the same for each <c>--chunk</c> computer, the store, records, lists, rules, logs, backups and
-        /// archives. By name, so any other file is left alone. Not a playlist: MusicBee writes those, and they are read from the library
+        /// all its numbered parts, the same for each <c>--chunk</c> computer, the store, records, lists, rules, snapshots and
+        /// archives. By name, so any other file is left alone. Not a log or an automatic backup (<see cref="IsByproduct"/>). Not a playlist: MusicBee writes those, and they are read from the library
         /// folder after a move. <paramref name="left"/>: files whose name is taken by one beside the store in use.</summary>
         static List<Item> Files(string catalog, string store, string toDir, string toStoreDir, bool storeMoves, out List<string> left)
         {
@@ -548,7 +549,7 @@ namespace Truedat
                 var name = Path.GetFileName(path);
                 if (Same(Path.GetExtension(name), ".m3u8") || Same(Path.GetExtension(name), ".m3u") || Same(Path.GetExtension(name), ".tmp")
                     || name.EndsWith("-wal", StringComparison.OrdinalIgnoreCase) || name.EndsWith("-shm", StringComparison.OrdinalIgnoreCase)
-                    || name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase)) continue;
+                    || name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase) || IsByproduct(name)) continue;
                 bool inStoreDir = Same(Path.GetDirectoryName(path), storeDir);
                 if (!storeMoves && inStoreDir && !Same(storeDir, dir)) continue;   // it stays where it is
                 var to = Path.Combine(IsStoreFamily(name) && (storeMoves || Same(storeDir, dir)) ? toStoreDir : toDir, name);
@@ -559,6 +560,11 @@ namespace Truedat
             }
             return items;
         }
+
+        /// <summary>A log, an automatic backup, or a copy kept of a damaged file: it only takes up room and stays where it is.</summary>
+        static bool IsByproduct(string name) => name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+            || new[] { ".bak.", ".corrupt.", ".damaged." }.Any(mark => name.Contains(mark, StringComparison.OrdinalIgnoreCase))
+            || name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase);
 
         static bool IsArchive(string name) => name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
             && (name.StartsWith("mbxmoods-snapshot-", StringComparison.OrdinalIgnoreCase) || name.StartsWith(ResetCommand.ArchivePrefix, StringComparison.OrdinalIgnoreCase)
@@ -855,7 +861,7 @@ namespace Truedat
                 "dry-run-back" => $"{items.Count} files, {Size(bytes)}, changed since the move and would be copied back. Nothing was changed.",
                 "copying" => "The new folder is ready for the copies. The old files are still in use.",
                 "back" => $"Back in the old place. {items.Count} files, {Size(bytes)}, had changed and were copied back.",
-                _ => $"Moved. {items.Count} files, {Size(bytes)}, copied and checked. The old files are still there and no longer used."
+                _ => $"Moved. {items.Count} files, {Size(bytes)}, copied and checked. The old files are still there and no longer used. Logs and backups were not copied."
                     + $"{Environment.NewLine}To go back: truedat --move-data \"{p.Library}\" --back",
             });
         }
