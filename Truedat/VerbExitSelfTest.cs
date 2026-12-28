@@ -23,7 +23,7 @@ namespace Truedat
             {
                 foreach (var (name, test) in new (string, Action<Action<bool, string>, string>)[]
                 {
-                    ("numbered", Numbered), ("held", Held), ("review", Review), ("store", StoreVerbs), ("adopt", Adopt), ("clear", Clear),
+                    ("numbered", Numbered), ("numbered-read", NumberedRead), ("numbered-scan", NumberedScan), ("held", Held), ("review", Review), ("store", StoreVerbs), ("adopt", Adopt), ("clear", Clear),
                     ("ladder", Ladder), ("convert", Convert), ("transcode", Transcode), ("downmix", Downmix), ("small", Small),
                 })
                 {
@@ -94,6 +94,52 @@ namespace Truedat
             File.Move(catalog + ".2", catalog + ".kept");
             log = ListRecordSelfTest.RunChild(Exe, dir, $"--no-config --no-store --snapshot {Q(zip + "2")} --moods {Q(catalog)}", out exit);
             assert(exit == Refused && !File.Exists(zip + "2"), $"verb: a set with a part missing is not snapshotted as if it were whole (exit {exit}) {(exit == Refused ? "" : log)}");
+        }
+
+        /// <summary>The reports read a catalog kept as numbered parts, and leave it as it is.</summary>
+        static void NumberedRead(Action<bool, string> assert, string dir)
+        {
+            var catalog = Path.Combine(dir, "mbxmoods.json");
+            WriteParts(catalog, Path.Combine(dir, "a.wav"), Path.Combine(dir, "b.wav"));
+            string one = File.ReadAllText(catalog + ".1"), two = File.ReadAllText(catalog + ".2");
+            foreach (var (verb, says) in new[] { ("--stats", "(2 tracks)"), ("--stats --stats-detail 1", "mbxmoods.json (2 parts)"), ("--list-speech", ""), ("--list-missing-smfm", "2 "), ("--list-smfm", ""), ("--list-formats", "2 ") })
+            {
+                var log = ListRecordSelfTest.RunChild(Exe, dir, $"--no-config --no-store {verb} --moods {Q(catalog)}", out int exit);
+                assert(exit == 0 && log.Contains(says), $"verb: {verb} reads a catalog kept as numbered parts (exit {exit}) {log}");
+            }
+            assert(!File.Exists(catalog) && File.ReadAllText(catalog + ".1") == one && File.ReadAllText(catalog + ".2") == two, "verb: the reports change no part");
+
+            // The work plan counts what the parts hold.
+            var library = Path.Combine(dir, "iTunes Music Library.xml");
+            CatalogWriteSelfTest.WriteLibrary(library, Path.Combine(dir, "a.wav"));
+            var plan = ListRecordSelfTest.RunChild(Exe, dir, $"--no-config --no-store --preview {Q(Path.Combine(dir, "preview.json"))} {Q(library)}", out int planExit);
+            assert(planExit == 0 && plan.Contains("Existing moods: 2"), $"verb: --preview reads the parts (exit {planExit}) {plan}");
+        }
+
+        /// <summary>A scan of single files into a catalog kept as numbered parts keeps every track the parts hold.</summary>
+        static void NumberedScan(Action<bool, string> assert, string dir)
+        {
+            foreach (var mode in new[] { "--analyze-file", "--file-list", "--folder" })
+            {
+                string at = Path.Combine(dir, mode.Trim('-')), music = Path.Combine(at, "music"), song = Path.Combine(music, "tone.wav"), list = Path.Combine(at, "list.txt"), catalog = Path.Combine(at, "mbxmoods.json");
+                Directory.CreateDirectory(music);
+                SafeWriteSelfTest.WriteTone(song);
+                File.WriteAllText(list, song);
+                string a = Path.Combine(at, "a.wav"), b = Path.Combine(at, "b.wav");
+                WriteParts(catalog, a, b);
+                var log = ListRecordSelfTest.RunChild(Exe, at, $"--no-config --no-store {mode} {Q(mode == "--folder" ? music : mode == "--file-list" ? list : song)} --moods {Q(catalog)}", out int exit);
+                var held = new System.Collections.Concurrent.ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+                Program.LoadExistingMoods(catalog, held);
+                assert(exit == 0 && held.Count == 3 && held.ContainsKey(a) && held.ContainsKey(b) && held.ContainsKey(song),
+                    $"verb: {mode} adds its track to a catalog kept as numbered parts and keeps the others (exit {exit}, {held.Count} tracks) {log}");
+
+                // With a part missing the others are not saved as if they were everything.
+                File.Delete(catalog);
+                WriteParts(catalog, a, b); File.Delete(catalog + ".2");
+                string left = File.ReadAllText(catalog + ".1");
+                log = ListRecordSelfTest.RunChild(Exe, at, $"--no-config --no-store {mode} {Q(mode == "--folder" ? music : mode == "--file-list" ? list : song)} --moods {Q(catalog)}", out exit);
+                assert(exit == Refused && !File.Exists(catalog) && File.ReadAllText(catalog + ".1") == left, $"verb: {mode} is refused when a part is missing, and the other part stays (exit {exit}) {log}");
+            }
         }
 
         static void Held(Action<bool, string> assert, string dir)

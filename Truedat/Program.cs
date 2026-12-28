@@ -4848,13 +4848,7 @@ namespace Truedat
                 }
                 // With --store the catalog path only anchors the report's outputs and exclusion file; the
                 // entries come from the store. Without it, they come from the catalog.
-                if (!File.Exists(statsPath) && storePath == null)
-                {
-                    Console.Error.WriteLine($"Error: moods file not found: {statsPath}");
-                    Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = MissingExit(statsPath);
-                    return;
-                }
+                if (storePath == null && !CatalogToReport(statsPath!)) return;
                 ConcurrentDictionary<string, TrackEntry> statsTracks;
                 if (storePath != null)
                 {
@@ -4956,13 +4950,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!File.Exists(speechPath))
-                {
-                    Console.Error.WriteLine($"Error: moods file not found: {speechPath}");
-                    Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = MissingExit(speechPath);
-                    return;
-                }
+                if (!CatalogToReport(speechPath!)) return;
                 var speechTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(speechPath!, speechTracks);
                 RunListSpeech(speechPath!, speechTracks.Values);
@@ -4982,13 +4970,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!File.Exists(smfmPath))
-                {
-                    Console.Error.WriteLine($"Error: moods file not found: {smfmPath}");
-                    Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = MissingExit(smfmPath);
-                    return;
-                }
+                if (!CatalogToReport(smfmPath!)) return;
                 var smfmTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(smfmPath!, smfmTracks);
                 RunListMissingSmfm(smfmPath!, smfmTracks.Values);
@@ -5008,13 +4990,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!File.Exists(smfmHavePath))
-                {
-                    Console.Error.WriteLine($"Error: moods file not found: {smfmHavePath}");
-                    Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = MissingExit(smfmHavePath);
-                    return;
-                }
+                if (!CatalogToReport(smfmHavePath!)) return;
                 var smfmHaveTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(smfmHavePath!, smfmHaveTracks);
                 RunListSmfm(smfmHavePath!, smfmHaveTracks.Values);
@@ -5035,13 +5011,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!File.Exists(formatsPath))
-                {
-                    Console.Error.WriteLine($"Error: moods file not found: {formatsPath}");
-                    Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
-                    Environment.ExitCode = MissingExit(formatsPath);
-                    return;
-                }
+                if (!CatalogToReport(formatsPath!)) return;
                 var formatTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
                 LoadExistingMoods(formatsPath!, formatTracks);
                 RunListFormats(formatsPath!, formatTracks.Values);
@@ -5336,7 +5306,7 @@ namespace Truedat
                 Console.WriteLine($"Found {pvTracks.Count} tracks");
 
                 var pvCatalog = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                if (File.Exists(pvMoodsPath)) LoadExistingMoods(pvMoodsPath, pvCatalog);
+                LoadExistingMoods(pvMoodsPath, pvCatalog);
                 Console.WriteLine($"Existing moods: {pvCatalog.Count}");
 
                 // A preview run measures nothing, so the real-time factor comes from the
@@ -5663,7 +5633,7 @@ namespace Truedat
                     NoteRescanPending(afRescanPending, afMoodsTracks.Values, Console.Error, wholeLibrary: !afLoad.PartOfLibrary); _loadedPartOnly = afLoad.PartOfLibrary;
                     if (afLoad.Note != null) Console.Error.WriteLine($"  store: {afLoad.Note}");
                 }
-                else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
+                else if (!string.IsNullOrEmpty(analyzeFileMoods) && CatalogArchive.CatalogFiles(analyzeFileMoods!).Count > 0)
                 {
                     afMoodsTracks = new ConcurrentDictionary<string, TrackEntry>(StringComparer.OrdinalIgnoreCase);
                     LoadExistingMoods(analyzeFileMoods!, afMoodsTracks);
@@ -6460,7 +6430,7 @@ namespace Truedat
                     NoteRescanPending(flLoad.RescanPending, flMoodsTracks.Values, Console.Error, wholeLibrary: !flLoad.PartOfLibrary); _loadedPartOnly = flLoad.PartOfLibrary;
                     if (flLoad.Note != null) Console.Error.WriteLine($"  store: {flLoad.Note}");
                 }
-                else if (!string.IsNullOrEmpty(analyzeFileMoods) && File.Exists(analyzeFileMoods))
+                else if (!string.IsNullOrEmpty(analyzeFileMoods))
                     LoadExistingMoods(analyzeFileMoods!, flMoodsTracks);
                 ReportEdgesRefreshPrerequisites(analyzeFileMoods, flMoodsTracks.Values);   // after the catalog load
 
@@ -10303,6 +10273,16 @@ namespace Truedat
                 }
                 Console.WriteLine($"  {"total",-24}{Format(_total.Elapsed),10}");
             }
+        }
+
+        /// <summary>Whether a report has a catalog to read, one file or numbered parts. When not, it is said and the exit code set.</summary>
+        static bool CatalogToReport(string moodsPath)
+        {
+            if (CatalogArchive.CatalogFiles(moodsPath).Count > 0) return true;
+            Console.Error.WriteLine($"Error: moods file not found: {moodsPath}");
+            Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
+            Environment.ExitCode = MissingExit(moodsPath);
+            return false;
         }
 
         /// <summary>Whether a verb that works on a catalog file has one. When not, the run is refused (exit 2) and says why.</summary>
@@ -15457,7 +15437,7 @@ namespace Truedat
         internal static List<string> NotInCatalogFile(string moodsPath, IEnumerable<KeyValuePair<string, TrackEntry>> current)
         {
             var onDisk = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-            try { if (File.Exists(moodsPath)) LoadExistingMoods(moodsPath, onDisk); }
+            try { LoadExistingMoods(moodsPath, onDisk); }
             catch (CatalogUnreadableException) { onDisk.Clear(); }   // nothing in it can be counted as saved
             var missing = new List<string>();
             foreach (var kv in current)
@@ -18520,18 +18500,19 @@ namespace Truedat
                     else { Console.WriteLine(head.TrimEnd()); ReportNote(detail); }
                 }
 
-                long catBytes = File.Exists(path) ? new FileInfo(path).Length : 0;
+                var catFiles = CatalogArchive.CatalogFiles(path);
+                long catBytes = catFiles.Sum(f => new FileInfo(f).Length);
                 if (catBytes > 0 || storeInfo != null) Console.WriteLine();
                 if (catBytes > 0)
                 {
                     accounted += catBytes;
-                    SizeLine("Catalog:", catBytes, Path.GetFileName(path));
+                    SizeLine("Catalog:", catBytes, Path.GetFileName(path) + (File.Exists(path) ? "" : $" ({CountOf(catFiles.Count, "part", "parts")})"));
                     // The catalog names the store generation it was published at, exactly like the companion below. Read from the
                     // FILE's own head: a catalog left behind by a refused publication reads as behind instead of as the store's count.
-                    if (storeInfo != null && global::Truedat.Store.CatalogOrigin.TryReadHead(path, global::Truedat.Store.CatalogOrigin.ContractV2, out var catOrigin)
+                    if (storeInfo != null && global::Truedat.Store.CatalogOrigin.TryReadHead(catFiles[0], global::Truedat.Store.CatalogOrigin.ContractV2, out var catOrigin)
                         && catOrigin.Generation != storeInfo.Generation)
                     {
-                        var onDisk = TryCatalogTrackCount(path);
+                        long? onDisk = catFiles.Aggregate((long?)0, (sum, f) => sum + TryCatalogTrackCount(f));   // null when any one is not known
                         ReportNote($"the file holds {(onDisk.HasValue ? $"{onDisk.Value:N0} tracks at " : "")}generation {catOrigin.Generation:N0}; " +
                                    $"the store is at {storeInfo.Generation:N0}; {ScanPublishesNote}");
                     }

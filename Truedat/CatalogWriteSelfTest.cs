@@ -70,7 +70,7 @@ namespace Truedat
             return new JsonObject { ["version"] = "1.0", ["trackCount"] = paths.Length, ["tracks"] = tracks }.ToJsonString();
         }
 
-        static void WriteLibrary(string xml, params string[] files)
+        internal static void WriteLibrary(string xml, params string[] files)
         {
             string Track(int id, string location) =>
                 "\t\t<key>" + id + "</key>\n\t\t<dict>\n\t\t\t<key>Track ID</key><integer>" + id + "</integer>\n"
