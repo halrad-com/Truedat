@@ -107,7 +107,7 @@ namespace Truedat
             string folder = Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".";
             var home = For(folder, null, exeDir);
             if (!string.Equals(Path.GetFileName(path), Program.MoodsFileName, StringComparison.OrdinalIgnoreCase)
-                && !(home?.State == "copying" && (folder + "\\").StartsWith(home.ProposedFolder + "\\", StringComparison.OrdinalIgnoreCase))) return path;
+                && !(home?.State == "copying" && LibraryLocations.IsIn(folder, home.ProposedFolder!))) return path;
             if (home == null) return path;
             if (home.Catalog != null) return Same(home.Catalog, path) ? path : home.Catalog;
             if (!IsLibraryFolder(folder)) return path;

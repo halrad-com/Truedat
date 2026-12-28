@@ -163,10 +163,16 @@ namespace Truedat
                 check(exit == 0 && Same(at, moved.Moved), $"{how}: --moods with the old catalog under the letter from before is the moved one (exit {exit}, {at}) {err}");
                 (at, exit, err) = ask("store", $"--store \"{Before(oldStore)}\"");
                 check(exit == 0 && Same(at, store), $"{how}: so is --store (exit {exit}, {at}) {err}");
+                (at, exit, err) = ask("catalog", $"--moods \"{Before(moved.Moved)}\"");
+                check(exit == 0 && Same(at, moved.Moved), $"{how}: so is the moved catalog itself under that letter (exit {exit}, {at}) {err}");
+                (at, exit, err) = ask("store", $"--store \"{Before(store)}\"");
+                check(exit == 0 && Same(at, store), $"{how}: and the moved store (exit {exit}, {at}) {err}");
                 (at, exit, err) = ask("catalog", $"--moods \"{Before(Path.Combine(root, "elsewhere", Program.MoodsFileName))}\"");
                 check(!Same(at, moved.Moved), $"{how}: another folder under that letter is not (exit {exit}, {at}) {err}");
             }
             check(Same(copying.At("catalog", $"--moods \"{Before(copying.Old)}\"", out int code, out var said), copying.Old), $"while the move is unfinished it is the old one (exit {code}) {said}");
+            foreach (var file in new[] { copying.Moved, Path.Combine(Path.GetDirectoryName(copying.Moved)!, "mbxmoods-other.json"), Path.Combine(copying.Data, Program.MoodsFileName) })
+                check(Same(copying.At("catalog", $"--moods \"{Before(file)}\"", out code, out said), copying.Old), $"also when {Path.GetRelativePath(copying.Data, file)} of the unfinished copy is named under that letter (exit {code}) {said}");
             var full = new Bee(root, "letter-full", "ready");
             full.NoteText("Library", JsonSerializer.Serialize(new { version = 1, library = "Library", id = Id, state = "ready", movedFrom = new { library = full.Library, startedUtc = "2026-01-01T00:00:00Z" } }));
             check(!Same(full.At("catalog", $"--moods \"{Before(full.Old)}\"", out code, out said), full.Moved), $"an old place saved as a full path is that path only (exit {code}) {said}");

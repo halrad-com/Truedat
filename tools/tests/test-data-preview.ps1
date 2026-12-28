@@ -37,7 +37,7 @@ foreach ($c in $spec.cases) {
     $setup = $install.Invoke($null, [object[]]@("$storage\truedat",$bee,$storage,"$base\Roaming",$local))
     $binding = [ordered]@{ version=1; library='Library'; state='ready'; id='abcdef0123456789' }
     $moods = $store = $null
-    if ($c.layout -in 'copying','copy-args','copy-other','letter-copying') { $binding.state = 'copying' }
+    if ($c.layout -in 'copying','copy-args','copy-other','letter-copying','own-letter-copying') { $binding.state = 'copying' }
     if ($c.layout -eq 'unknown') { $binding.state = 'pending' }
     if ($c.layout -eq 'future') { $binding.version = 2 }
     if ($c.layout -eq 'escape') { $binding.library = '..\Library' }
@@ -64,6 +64,11 @@ foreach ($c in $spec.cases) {
     if ($c.layout -eq 'copy-args') {
         $moods = "$folder\truedat\mbxmoods.json"
         $store = "$folder\truedat\truedat.db"
+    }
+    if ($c.layout -like 'own-letter*') {
+        $name = if ($c.layout -eq 'own-letter') { 'mbxmoods.json' } else { 'mbxmoods-other.json' }
+        $moods = "$free$($folder.Substring(1))\truedat\$name"
+        $store = "$free$($folder.Substring(1))\truedat\truedat.db"
     }
     if ($c.layout -eq 'copy-other') {
         $moods = "$folder\truedat\mbxmoods-other.json"

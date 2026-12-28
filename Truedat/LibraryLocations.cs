@@ -21,13 +21,23 @@ namespace Truedat
             string? OldLibrary, string? OldStore, bool OldLibraryMoves, bool OldStoreMoves);
 
         private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        private static bool Inside(string? path, string folder) =>
-            path != null && path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Whether <paramref name="folder"/> is the old place. One saved relative goes with a portable MusicBee, so the
-        /// same folder under the drive letter from before is the old place too, unless there is a folder there.</summary>
-        private static bool IsOld(string? folder, string? old, bool moves) => folder != null && old != null && (Same(folder, old)
-            || (moves && folder.Length > 2 && folder[1] == ':' && old[1] == ':' && Same(folder[1..], old[1..]) && !Directory.Exists(folder)));
+        /// <summary>A portable MusicBee can get another drive letter. <paramref name="folder"/> under the letter of
+        /// <paramref name="place"/>, unless there is a folder where it says.</summary>
+        private static string? Today(string? folder, string place) =>
+            folder is { Length: > 2 } && folder[1] == ':' && place[1] == ':' && !Directory.Exists(folder) ? place[0] + folder[1..] : folder;
+
+        /// <summary>Whether <paramref name="folder"/> is <paramref name="place"/> or in it, also under the drive letter from before.</summary>
+        internal static bool IsIn(string? folder, string place) =>
+            Today(folder, place) is string now && (now + "\\").StartsWith(place.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether <paramref name="file"/> is the one of that name in <paramref name="place"/>, also under the drive letter from before.</summary>
+        private static bool IsFileOf(string? file, string name, string place) =>
+            file != null && Same(Path.GetFileName(file), name) && Same(Today(Path.GetDirectoryName(file), place), place);
+
+        /// <summary>Whether <paramref name="folder"/> is the old place. Only one saved relative goes with a portable MusicBee.</summary>
+        private static bool IsOld(string? folder, string? old, bool moves) =>
+            folder != null && old != null && Same(moves ? Today(folder, old) : folder, old);
         private static bool IsOldCatalog(string? path, Binding b) =>
             path != null && Same(Path.GetFileName(path), Program.MoodsFileName) && IsOld(Path.GetDirectoryName(path), b.OldLibrary, b.OldLibraryMoves);
         private static bool IsOldStore(string? path, Binding b) =>
@@ -94,8 +104,8 @@ namespace Truedat
                 var catalog = Catalog(folder);
                 var db = network(install.Storage) ? LocalStore(binding.Id) : Database(folder);
                 bool oldCatalog = IsOldCatalog(moods, binding), oldStore = IsOldStore(store, binding);
-                if (moods != null && !oldCatalog) catalog = moods;
-                if (store != null && !oldStore) db = store;
+                if (moods != null && !oldCatalog && !IsFileOf(moods, Program.MoodsFileName, folder)) catalog = moods;
+                if (store != null && !oldStore && !IsFileOf(store, StoreLocation.FileName, Path.GetDirectoryName(db)!)) db = store;
                 return new("ready", oldCatalog || oldStore
                     ? "A saved path names the previous location. The ready library takes precedence."
                     : "Matched the library path in library.json.", binding.Folder, null, catalog, db, binding.Id, warnings.ToArray());
@@ -108,8 +118,8 @@ namespace Truedat
             {
                 var pending = matches[0];
                 // Nothing in the unfinished folder is used, whatever its name.
-                if (Inside(moods, pending.Folder) || IsOldCatalog(moods, pending)) moods = null;
-                if (Inside(store, pending.Folder) || IsOldStore(store, pending) || (network(install.Storage) && Same(store, LocalStore(pending.Id))))
+                if (IsIn(Path.GetDirectoryName(moods), pending.Folder) || IsOldCatalog(moods, pending)) moods = null;
+                if (IsIn(Path.GetDirectoryName(store), pending.Folder) || IsOldStore(store, pending) || (network(install.Storage) && Same(store, LocalStore(pending.Id))))
                     store = null;
                 return Legacy("copying", "The copy is incomplete. Continue using the old data.", pending.Folder,
                     pending.OldLibrary, pending.OldStore);
@@ -153,7 +163,8 @@ namespace Truedat
             string? storeFolder = store == null ? null : Path.GetDirectoryName(Full(store));
             var named = bindings.Find(b => Same(Path.Combine(b.Folder, "truedat"), folder))
                 ?? bindings.Find(b => Same(b.Library, folder))
-                ?? bindings.Find(b => !b.Ready && (Same(b.Folder, folder) || Inside(folder, b.Folder)))
+                ?? bindings.Find(b => Same(Today(folder, b.Folder), Path.Combine(b.Folder, "truedat")))
+                ?? bindings.Find(b => !b.Ready && IsIn(folder, b.Folder))
                 ?? bindings.Find(b => IsOld(folder, b.OldLibrary, b.OldLibraryMoves))
                 ?? bindings.Find(b => IsOld(storeFolder, b.OldStore, b.OldStoreMoves));
             if (named == null)

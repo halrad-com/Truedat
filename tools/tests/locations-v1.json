@@ -25,6 +25,8 @@
     {"id":"22e","description":"Old paths with the drive letter from before","layout":"letter-args","state":"ready","catalog":"new","store":"new"},
     {"id":"22f","description":"The same when the old place was saved as a full path","layout":"letter-full","state":"ready","catalog":"letter","store":"letter"},
     {"id":"22g","description":"The same while the move is unfinished","layout":"letter-copying","state":"copying","catalog":"old","store":"old"},
+    {"id":"22h","description":"The data folder's own files with the drive letter from before","layout":"own-letter","state":"ready","catalog":"new","store":"new"},
+    {"id":"22i","description":"A file in the unfinished copy with the drive letter from before","layout":"own-letter-copying","state":"copying","catalog":"old","store":"old"},
     {"id":"22a","description":"Unreadable identity","layout":"corrupt","state":"unavailable","catalog":null,"store":null},
     {"id":"22b","description":"Unsupported identity version","layout":"future","state":"unavailable","catalog":null,"store":null},
     {"id":"22c","description":"Ready despite another unreadable file","layout":"mixed","state":"ready","catalog":"new","store":"new"},
