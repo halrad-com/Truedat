@@ -334,6 +334,52 @@ $man = Join-Path $case 'names.json'; $ver = Join-Path $case 'fresh [1].verdicts.
 & (Join-Path $tools 'init-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver
 Assert ((Test-Path -LiteralPath $ver) -and ([IO.File]::ReadAllText($man).Contains($accent))) 'names: init writes a verdict file whose own name has brackets, twice'
 
+# ── A path that climbs out of the root, a root with no folder to put a quarantine beside, and a log that is kept as it goes ──
+$esc = Join-Path $work 'escape'
+$escRoot = Join-Path $esc 'lib'
+foreach ($rel in 'lib\a\k.flac','outside\f.flac') {
+    $p = Join-Path $esc $rel
+    [IO.Directory]::CreateDirectory((Split-Path $p)) | Out-Null
+    [IO.File]::WriteAllText($p, 'x')
+}
+$man = Join-Path $esc 'm.json'; $ver = Join-Path $esc 'v.json'
+[IO.File]::WriteAllText($man, (@{ groups = @(@{ key='k'; tier='exact'; members=@(@{path='R:\lib\a\k.flac'}, @{path='R:\lib\..\outside\f.flac'}) }) } | ConvertTo-Json -Depth 8), $noBom)
+[IO.File]::WriteAllText($ver, (@{ verdicts = @(@{ key='k'; tier='exact'; verdict='resolve'; keepPath='R:\lib\a\k.flac' }) } | ConvertTo-Json -Depth 8), $noBom)
+$p = & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver -ManifestRoot 'R:\lib' -Root $escRoot -QuarantineRoot (Join-Path $esc 'q\deep') -Apply
+Assert (Test-Path (Join-Path $esc 'outside\f.flac')) 'root: a path that climbs out of the root with .. is not moved'
+Assert (@($p | Where-Object { $_.action -eq 'move' }).Count -eq 0) 'root: and no move is planned for it'
+
+$refused = $null
+try { & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver -ManifestRoot 'R:\lib' -Root ($env:SystemDrive + '\') | Out-Null }
+catch { $refused = $_.Exception.Message }
+Assert ($null -ne $refused -and $refused -like '*QuarantineRoot*') "root: a drive given as the root is refused unless a quarantine folder is named ($refused)"
+
+$logRoot = Join-Path $work 'aslog\lib'
+foreach ($rel in 'k\1.flac','x\1.flac','k\2.flac','x\2.flac') {
+    $p = Join-Path $logRoot $rel
+    [IO.Directory]::CreateDirectory((Split-Path $p)) | Out-Null
+    [IO.File]::WriteAllText($p, 'x')
+}
+$man = Join-Path $work 'aslog\m.json'; $ver = Join-Path $work 'aslog\v.json'; $asLog = Join-Path $work 'aslog\moves.csv'
+[IO.File]::WriteAllText($man, (@{ groups = @(
+    @{ key='k1'; tier='exact'; members=@(@{path='R:\lib\k\1.flac'}, @{path='R:\lib\x\1.flac'}) },
+    @{ key='k2'; tier='exact'; members=@(@{path='R:\lib\k\2.flac'}, @{path='R:\lib\x\2.flac'}) }) } | ConvertTo-Json -Depth 8), $noBom)
+[IO.File]::WriteAllText($ver, (@{ verdicts = @(
+    @{ key='k1'; tier='exact'; verdict='resolve'; keepPath='R:\lib\k\1.flac' },
+    @{ key='k2'; tier='exact'; verdict='resolve'; keepPath='R:\lib\k\2.flac' }) } | ConvertTo-Json -Depth 8), $noBom)
+$held = [IO.File]::Open((Join-Path $logRoot 'x\2.flac'), 'Open', 'Read', 'None')
+$stopped = $false
+try { & (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver -ManifestRoot 'R:\lib' -Root $logRoot -Apply -LogCsv $asLog | Out-Null }
+catch { $stopped = $true }
+finally { $held.Dispose() }
+Assert ($stopped -and -not (Test-Path (Join-Path $logRoot 'x\1.flac')) -and (Test-Path (Join-Path $logRoot 'x\2.flac'))) 'log: fixture - the first copy was moved and the run stopped at the second'
+$rows = @(); if (Test-Path $asLog) { $rows = @(Import-Csv -LiteralPath $asLog) }
+Assert (@($rows | Where-Object { $_.action -eq 'move' -and $_.from -eq (Join-Path $logRoot 'x\1.flac') }).Count -eq 1) 'log: a move is in the log as soon as it is made, so a run that stops later has not lost it'
+Assert (@($rows | Where-Object { $_.from -eq (Join-Path $logRoot 'x\2.flac') }).Count -eq 0) 'log: and a move that failed is not in it'
+& (Join-Path $tools 'apply-dedupe-verdicts.ps1') -Manifest $man -Verdicts $ver -ManifestRoot 'R:\lib' -Root $logRoot -Apply -LogCsv $asLog | Out-Null
+$rows = @(Import-Csv -LiteralPath $asLog)
+Assert (@($rows | Where-Object { $_.action -eq 'move' }).Count -eq 2 -and -not (Test-Path (Join-Path $logRoot 'x\2.flac'))) 'log: the next run moves the rest and adds to the same log, each move once'
+
 Write-Host ''
 if ($script:failures -gt 0) { Write-Host "$($script:failures) FAILURES" -ForegroundColor Red; exit 1 }
 Write-Host 'ALL PASS'; exit 0

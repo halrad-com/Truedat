@@ -34,10 +34,22 @@ param(
     [string]$LogCsv
 )
 $ErrorActionPreference = 'Stop'
-if (-not $QuarantineRoot) { $QuarantineRoot = $Root.TrimEnd('\') + '-quarantine' }
+if (-not $QuarantineRoot) {
+    # The quarantine goes beside the root. A whole drive or share has nothing beside it: 'D:' + '-quarantine' is a path
+    # inside the current folder of drive D, and '\\server\share-quarantine' is another share.
+    $rootFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
+    if ([IO.Path]::GetPathRoot($rootFull).TrimEnd('\') -eq $rootFull.TrimEnd('\')) {
+        throw "apply-dedupe-verdicts: -Root $Root is a whole drive or share, so there is no folder beside it for the quarantine. Name one with -QuarantineRoot."
+    }
+    $QuarantineRoot = $Root.TrimEnd('\') + '-quarantine'
+}
+# A manifest path under -ManifestRoot, as the same file under -Root. The path is resolved before it is compared: one that
+# climbs out of the root with '..' is not a file of this library, and gets no plan row.
 function Re-Root([string]$path) {
     $mr = $ManifestRoot.TrimEnd('\') + '\'
     if (-not $path.StartsWith($mr, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
+    try { $resolved = [IO.Path]::GetFullPath($path); $resolvedRoot = [IO.Path]::GetFullPath($mr) } catch { return $null }
+    if (-not $resolved.StartsWith($resolvedRoot, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
     return (Join-Path $Root $path.Substring($mr.Length))
 }
 $m = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -45,6 +57,21 @@ $v = Get-Content -LiteralPath $Verdicts -Raw -Encoding UTF8 | ConvertFrom-Json
 $changedStates = @('updated', 'error')
 $byKey = @{}; foreach ($e in $v.verdicts) { $byKey[$e.key] = $e }
 $plan = New-Object System.Collections.ArrayList
+$mode = 'DRY-RUN'; if ($Apply) { $mode = 'APPLY' }
+$stamp = (Get-Date).ToUniversalTime().ToString('o')
+if ($LogCsv) {
+    $logDir = Split-Path -Parent $LogCsv
+    if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+}
+# One plan row, written to the log at once: a run that stops part way has every move it made on record.
+function Add-Plan($key, $from, $to, [string]$action) {
+    $row = [pscustomobject]@{ key=$key; from=$from; to=$to; action=$action }
+    [void]$plan.Add($row)
+    if ($LogCsv) {
+        $row | Select-Object @{n='timestampUtc';e={$stamp}}, @{n='mode';e={$mode}}, key, from, to, action |
+            Export-Csv -LiteralPath $LogCsv -NoTypeInformation -Append -Encoding UTF8
+    }
+}
 $stats = @{ resolve=0; expected=0; uncurated=0; moves=0; skipped=0; conflicts=0; unknownVerdicts=0 }
 foreach ($g in $m.groups) {
     $e = $byKey[$g.key]
@@ -53,22 +80,22 @@ foreach ($g in $m.groups) {
     if ($e.verdict -ne 'resolve') {
         Write-Warning ("apply-dedupe-verdicts: unknown verdict '{0}' for key {1} - this edit is ignored" -f $e.verdict, $g.key)
         $stats.unknownVerdicts++
-        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$null; to=$null; action='skip-unknown-verdict' })
+        Add-Plan $g.key $null $null 'skip-unknown-verdict'
         continue
     }
     $stats.resolve++
     $keep = Re-Root $e.keepPath
     if (-not $keep -or -not (Test-Path -LiteralPath $keep)) {
-        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$e.keepPath; to=$null; action='skip-keeper-missing' })
+        Add-Plan $g.key $e.keepPath $null 'skip-keeper-missing'
         $stats.skipped++; continue
     }
     $keeperMember = @($g.members | Where-Object { (Re-Root $_.path) -eq $keep })
     if ($keeperMember.Count -eq 0) {
-        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$e.keepPath; to=$null; action='skip-keeper-not-in-group' })
+        Add-Plan $g.key $e.keepPath $null 'skip-keeper-not-in-group'
         $stats.skipped++; continue
     }
     if ($changedStates -contains $keeperMember[0].fileState) {
-        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$e.keepPath; to=$null; action='skip-file-changed' })
+        Add-Plan $g.key $e.keepPath $null 'skip-file-changed'
         $stats.skipped++; continue
     }
 
@@ -96,7 +123,7 @@ foreach ($g in $m.groups) {
     }
 
     if ($presentInRootCount -lt 2 -and -not $anyLoserInQuarantine) {
-        [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$keep; to=$null; action='skip-single-copy' })
+        Add-Plan $g.key $keep $null 'skip-single-copy'
         $stats.skipped++; continue
     }
 
@@ -104,7 +131,7 @@ foreach ($g in $m.groups) {
         if ($c.isKeep) { continue }
         if ($c.inRoot) {
             if ($c.changed) {
-                [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$null; action='skip-file-changed' })
+                Add-Plan $g.key $c.tp $null 'skip-file-changed'
                 $stats.skipped++
                 continue
             }
@@ -113,34 +140,27 @@ foreach ($g in $m.groups) {
                 # quarantined on a prior run and a different file has since
                 # reappeared at the same root path). Never overwrite it -
                 # refuse the move and surface the conflict for the user.
-                [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$c.qp; action='conflict-dest-exists' })
+                Add-Plan $g.key $c.tp $c.qp 'conflict-dest-exists'
                 $stats.conflicts++
                 continue
             }
-            [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$c.qp; action='move' })
-            $stats.moves++
+            # The move first, then its row: the log never holds a move that failed.
             if ($Apply) {
                 [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($c.qp)) | Out-Null
                 Move-Item -LiteralPath $c.tp -Destination $c.qp
             }
+            Add-Plan $g.key $c.tp $c.qp 'move'
+            $stats.moves++
         } else {
             # inQuarantine or absentBoth - either way there's nothing left in
             # root to move; log it as already-moved to keep the audit trail.
-            [void]$plan.Add([pscustomobject]@{ key=$g.key; from=$c.tp; to=$c.qp; action='skip-already-moved' })
+            Add-Plan $g.key $c.tp $c.qp 'skip-already-moved'
             $stats.skipped++
         }
     }
 }
-$mode = 'DRY-RUN'; if ($Apply) { $mode = 'APPLY' }
 $summary = ("apply-dedupe-verdicts [{0}]: groups={1} resolve={2} expected={3} uncurated={4} moves={5} skipped={6} conflicts={7}" -f `
     $mode, $m.groups.Count, $stats.resolve, $stats.expected, $stats.uncurated, $stats.moves, $stats.skipped, $stats.conflicts)
 if ($stats.unknownVerdicts -gt 0) { $summary += (" unknownVerdicts={0}" -f $stats.unknownVerdicts) }
 Write-Host $summary
-if ($LogCsv) {
-    $logDir = Split-Path -Parent $LogCsv
-    if ($logDir -and -not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
-    $stamp = (Get-Date).ToUniversalTime().ToString('o')
-    $plan | Select-Object @{n='timestampUtc';e={$stamp}}, @{n='mode';e={$mode}}, key, from, to, action |
-        Export-Csv -LiteralPath $LogCsv -NoTypeInformation -Append -Encoding UTF8
-}
 $plan

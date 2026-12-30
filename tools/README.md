@@ -104,13 +104,16 @@ pwsh -File tools/apply-dedupe-verdicts.ps1 `
 
 - Without `-Apply` it only prints the plan. With `-Apply` it moves the files.
 - Paths are moved from `-ManifestRoot` to `-Root`, so one verdicts file works
-  on any copy of the library.
-- The quarantine folder defaults to `<Root>-quarantine`.
+  on any copy of the library. A path that leaves the root with `..` is passed
+  over.
+- The quarantine folder defaults to `<Root>-quarantine`. When `-Root` is a
+  whole drive or share, name one with `-QuarantineRoot`.
 - It skips `expected` groups and groups with no verdict. A group whose keeper
   is missing is skipped. A move whose target already exists is refused.
 - Running it again is safe: a loser already in quarantine is reported, not
   moved.
-- `-LogCsv` appends each plan line to a CSV.
+- `-LogCsv` appends each plan line to a CSV as it is decided, and a move once
+  it is made, so a run that stops part way has a record of what it moved.
 
 ## tests/
 
