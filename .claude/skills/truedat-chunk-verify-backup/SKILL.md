@@ -28,7 +28,8 @@ backfill save. This is the guard `--fixup` already had; verify was the gap. **Do
 the mid-walk re-probe away** — it only fires on a MISSING result, so a healthy run pays nothing,
 and it is the only thing standing between an 18-hour pass and a confidently wrong result.
 
-Each completed run writes `<catalog>-verify[.<host>.<M>of<N>].receipt.json`: the slice it walked,
+Each completed run writes `mbxmoods-verify[.<host>.<M>of<N>].receipt.json` beside the catalog, whatever the
+catalog is called (`--verify-coverage` looks for that name): the slice it walked,
 an order-independent XOR fold of those paths, and the same fold over the whole catalog.
 `--verify-coverage` combines the receipts and proves the pass covered the catalog — every shard
 present exactly once, all against one catalog state, folds XOR-ing to the catalog's own. The
@@ -52,7 +53,7 @@ being single-writer by design).
 
 `--verify --quick` streams recorded size and modification time. It checks the filesystem without opening audio. The report is `mbxmoods-verify-quick.csv` (status, path, detail), excluded from ledger import. It writes no coverage receipt and refuses backfill or chunking. Use `Program.TryRecordedTime` and `TruncateToSeconds` for the scan's comparison. A failed root probe means UNAVAILABLE (exit 3). A single path error on a reachable root is ERROR. Findings (updated, missing, unknown, conflict or error) yield `VerifyFoundExit` (8). Confirmed absences and unchanged corrupt versions appear as REMOVED and CORRUPT and do not count as findings. A return, metadata change or pending retry reports UPDATED. Unresolved decisions report CONFLICT. Only a scan checks the stored whole-file digest and reconsiders a decision. Catalog refusal is 2, a full disk 4 and other write failures 5. Quick and full verification share `ResolveMoodsCatalog`. Keep the re-probe on file errors so an offline share cannot look like deleted files.
 
-`--verify` (read-only) walks `mbxmoods.json`, recomputes `audioStreamSha256` per entry, and writes `mbxmoods-verify.csv` (status: OK / DRIFT / MISSING / REMOVED / NO_HASH / ERROR). A confirmed absence on a reachable root counts as REMOVED in the report and receipt. Always check present audio. Exit 8 (`VerifyFoundExit`) on any drift, unexpected absence or error, so a script can tell it from a failure; with a store, `--verify --backfill` that ends with 8 is recorded as completed (`VerbCompleted`). An unreadable review list is a refusal (exit 2). Pure diagnostic — no auto-repair (the right action depends on cause: tag edit → rescan, re-encode → reanalyze, file gone → drop).
+`--verify` (read-only) walks `mbxmoods.json`, recomputes `audioStreamSha256` per entry, and writes `mbxmoods-verify.csv` (status: OK / DRIFT / MISSING / REMOVED / NO_HASH / ERROR). A file another program holds open is tried again (`SharedReadRetries`) before its row is ERROR, and the row then says so; under `--backfill` that error is also a review record, so one refused open must not make it. A confirmed absence on a reachable root counts as REMOVED in the report and receipt. Always check present audio. Exit 8 (`VerifyFoundExit`) on any drift, unexpected absence or error, so a script can tell it from a failure; with a store, `--verify --backfill` that ends with 8 is recorded as completed (`VerbCompleted`). An unreadable review list is a refusal (exit 2). Pure diagnostic — no auto-repair (the right action depends on cause: tag edit → rescan, re-encode → reanalyze, file gone → drop).
 
 `--verify --backfill` extends the same walker to populate missing fields in-place. Two tiers, both gated by the SHA drift check (drifted entries become `REANALYZE_NEEDED` and are NOT modified):
 

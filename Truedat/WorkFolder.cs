@@ -591,12 +591,17 @@ namespace Truedat
                                           0x02000000 /* FILE_FLAG_BACKUP_SEMANTICS: folders open too */, IntPtr.Zero);
                 if (h.IsInvalid) return false;
                 if (!GetFileInformationByHandle(h, out var info)) return false;
-                if (info.VolumeSerialNumber == 0 && info.FileIndexHigh == 0 && info.FileIndexLow == 0) return false;   // nothing to compare
+                if (!IdentityKnown(info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow)) return false;   // nothing to compare
                 id = (info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow);
                 return true;
             }
             catch (Exception) { return false; }
         }
+
+        /// <summary>Whether what a volume reported identifies a file. A share can give its serial number and no file index: every
+        /// file on it then reports the same numbers, and two files would be taken for one.</summary>
+        internal static bool IdentityKnown(uint volumeSerial, uint indexHigh, uint indexLow)
+            => indexHigh != 0 || indexLow != 0;
 
         [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
         static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);

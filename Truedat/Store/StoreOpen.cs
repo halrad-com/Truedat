@@ -85,9 +85,12 @@ namespace Truedat.Store
                 string? addedFields = null;
                 if (gaps.Count > 0)
                 {
-                    SchemaMigrator.CompleteFromCurrentScript(db);
                     var columns = gaps.FindAll(g => g.Contains("."));
                     addedFields = columns.Count > 0 ? Names(columns) : string.Join(", ", gaps);
+                    // Detect, upgrade, force the rescan: the mark makes every scan analyze again the tracks analyzed before the
+                    // upgrade, until none is left (StoreScan.RescanPendingKey). It is saved with the columns, in one
+                    // transaction: a store with the columns and no mark would never be asked to rescan.
+                    SchemaMigrator.CompleteFromCurrentScript(db, StoreScan.RescanPendingKey, addedFields);
                     // The console gets the schema number only; what was added is for the log (the scan's own Store line says
                     // how many tracks are analyzed again).
                     StoreLog.Notice($"the store was updated to schema {SchemaMigrator.ReadVersion(db)}.");
@@ -102,9 +105,6 @@ namespace Truedat.Store
                     StoreLog.Info($"store views made again from the current script: {string.Join(", ", staleViews)}. {full}");
                 }
                 dal = new StoreDal(db);
-                // Detect, upgrade, force the rescan: the mark makes every scan analyze again the tracks analyzed
-                // before the upgrade, until a whole scan has run to its end (StoreScan.RescanPendingKey).
-                if (addedFields != null) dal.MetaSet(StoreScan.RescanPendingKey, addedFields);
                 MediaTypes.SyncNames(dal);   // the list of types a media can be, for readers; written only when it differs
                 var machine = MachineIdentity.EnsureMinted(dal, Environment.MachineName, nowUtc);
                 FoldNestedRoots(db, dal, nowUtc);   // a store left with nested primary roots is repaired before anything reads it

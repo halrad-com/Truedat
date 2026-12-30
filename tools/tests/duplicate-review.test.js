@@ -47,6 +47,7 @@ function page(storage, provisional, layout) {
     return {
         click(id) { get(id).listeners.click(); },
         album() { return get('list').children[0].markup; },
+        cards() { return get('list').children.map(c => c.markup); },
         chooseTrack(id, file) {
             document.listeners.change({ target: {
                 matches: s => s === 'input[type=radio][data-g]', dataset: { g: String(id), p: file }
@@ -131,6 +132,23 @@ for (const provisional of [false, true]) {
         assert.deepEqual(await reopened.playlist(), ['B/01.mp3', 'B/02.mp3']);
     });
 }
+
+test('albums whose names have no Latin letters each open their own track list', () => {
+    const view = page(new Map(), false, group => [
+        group(1, 'A/01.mp3', 'B/01.mp3', 'A/01.mp3', '\u65e5\u672c'),
+        group(2, 'A/02.mp3', 'B/02.mp3', 'A/02.mp3', '\u65e5\u672c'),
+        group(3, 'C/01.mp3', 'D/01.mp3', 'C/01.mp3', '\u4e2d\u56fd'),
+        group(4, 'C/02.mp3', 'D/02.mp3', 'C/02.mp3', '\u4e2d\u56fd')
+    ]);
+    const cards = view.cards();
+    assert.equal(cards.length, 2);
+    const buttons = cards.map(m => m.match(/data-exp='([^']+)'/)[1]);
+    assert.equal(new Set(buttons).size, 2, 'each album has its own button target: ' + buttons.join(', '));
+    cards.forEach((m, i) => {
+        assert.match(m, new RegExp("class='exp' id='" + buttons[i] + "'"));
+        assert.match(m, new RegExp("name='f" + buttons[i] + "'"));
+    });
+});
 
 const preview = fs.readFileSync(path.join(__dirname, '../../Truedat/PreviewWriter.cs'), 'utf8');
 for (const [name, source] of [['duplicate review', script], ['preview', preview]]) {

@@ -49,6 +49,23 @@ namespace Truedat
                 "dupes-audit: the log holds the report, not just an empty file");
             assert(output.Contains("Log:") && output.Contains(log), "dupes-audit: the console names the log it wrote");
 
+            // The log is the library's: a report adds to it, and a scan that holds it open does not stop a report.
+            foreach (var verb in new[] { "--duplicates", "--stats" })
+            {
+                var args = "--no-config " + verb + " --moods \"" + catalog + "\" --audit --no-store";
+                File.WriteAllText(log, "earlier line" + Environment.NewLine);
+                var added = ListRecordSelfTest.RunChild(exe, root, args, out int addedExit);
+                text = File.ReadAllText(log);
+                assert(addedExit == 0 && text.StartsWith("earlier line") && text.Length > 40 && added.Contains("Log:"),
+                    $"audit log: {verb} adds to the log that is there (exit {addedExit}, the log starts \"{text.Substring(0, Math.Min(12, text.Length))}\")");
+                string held; int heldExit;
+                using (new FileStream(log, FileMode.Open, FileAccess.Write, FileShare.Read))
+                    held = ListRecordSelfTest.RunChild(exe, root, args, out heldExit);
+                assert(heldExit == 0 && held.Contains("2 tracks") || heldExit == 0 && held.Contains("1 exact groups"),
+                    $"audit log: {verb} reports while a scan holds the log open (exit {heldExit})");
+                assert(!held.Contains("Log:    ") && held.Contains("truedat.log"), $"audit log: and {verb} says the log was not written, in one line");
+            }
+
             var quiet = Path.Combine(SelfTestTemp.Root, "dupes-quiet-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(quiet);
             File.Copy(catalog, Path.Combine(quiet, "mbxmoods.json"));

@@ -6,7 +6,7 @@ using Truedat.Store;
 
 namespace Truedat.Edges
 {
-    internal sealed class EdgeCompanionReport { public int Tracks, OmittedNoSha; public long Bytes; public string Path = ""; }
+    internal sealed class EdgeCompanionReport { public int Tracks, OmittedNoSha, Unreadable; public long Bytes; public string Path = ""; }
 
     /// <summary><c>mbxedges.v1.json</c>, the hub-facing companion file beside <c>mbxmoods.json</c>: a shape agreed
     /// with the hub, keyed by audioStreamSha256, scalars
@@ -102,14 +102,35 @@ namespace Truedat.Edges
 
         /// <summary>Write the companion to <paramref name="tmpPath"/> and leave it there: the store's publisher
         /// (<c>Publication</c>) performs the rename in its own order (companion aside, catalog, companion, sidecar LAST).
-        /// Never leaves a half-written temp (deleted on failure).</summary>
+        /// Never leaves a half-written temp (deleted on failure). A track whose stored edge row cannot be unpacked is left out,
+        /// named in a warning and counted in <see cref="EdgeCompanionReport.Unreadable"/>; every other track is written.</summary>
         internal static EdgeCompanionReport WriteTempFromStore(StoreDal dal, string tmpPath, string producerVersion, string extractor, long? generation = null)
         {
-            var rep = new EdgeCompanionReport { Path = tmpPath };
             var keys = dal.ContentKeysWithEdges(producerVersion);
             // The header names the extractor the ROWS record, falling back to what the caller resolved.
             var recorded = dal.EdgesExtractorBuild(producerVersion);
             if (!string.IsNullOrEmpty(recorded)) extractor = "essentia_streaming_extractor_music " + recorded;
+            // The count stands before the tracks in the file, so when a row turns out unreadable the file is written again
+            // without it.
+            var unreadable = new HashSet<string>(StringComparer.Ordinal);
+            while (true)
+            {
+                var rep = WriteOnce(dal, keys, tmpPath, producerVersion, extractor, generation, unreadable, out var found);
+                if (found.Count == 0) { rep.Unreadable = unreadable.Count; return rep; }
+                unreadable.UnionWith(found);
+            }
+        }
+
+        /// <summary>What unpacking a damaged row throws. An error of the store itself, or of memory, is not one of these.</summary>
+        static bool IsUnreadableRow(Exception ex)
+            => ex is InvalidDataException || ex is EndOfStreamException || ex is ArgumentException || ex is IndexOutOfRangeException
+               || ex is OverflowException || ex is FormatException;
+
+        static EdgeCompanionReport WriteOnce(StoreDal dal, List<string> keys, string tmpPath, string producerVersion, string extractor, long? generation,
+            HashSet<string> leftOut, out List<string> found)
+        {
+            var rep = new EdgeCompanionReport { Path = tmpPath };
+            found = new List<string>();
             var tmp = tmpPath;
             try
             {
@@ -128,13 +149,21 @@ namespace Truedat.Edges
                 }
                 w.WritePropertyName("spectralOrder"); w.WriteStartArray(); foreach (var s in SpectralOrder) w.WriteStringValue(s); w.WriteEndArray();
                 w.WritePropertyName("statusWords"); w.WriteStartArray(); foreach (var s in StatusWords) w.WriteStringValue(s); w.WriteEndArray();
-                int shaKeyed = 0; foreach (var k in keys) if (!k.StartsWith("entity:", StringComparison.Ordinal)) shaKeyed++;
+                int shaKeyed = 0; foreach (var k in keys) if (!k.StartsWith("entity:", StringComparison.Ordinal) && !leftOut.Contains(k)) shaKeyed++;
                 w.WriteNumber("trackCount", shaKeyed);
                 w.WritePropertyName("tracks"); w.WriteStartObject();
                 foreach (var key in keys)
                 {
                     if (key.StartsWith("entity:", StringComparison.Ordinal)) { rep.OmittedNoSha++; continue; }
-                    var r = EdgeStore.Read(dal, key, producerVersion);
+                    if (leftOut.Contains(key)) continue;
+                    EdgeFoldResult? r;
+                    try { r = EdgeStore.Read(dal, key, producerVersion); }
+                    catch (Exception ex) when (IsUnreadableRow(ex))
+                    {
+                        found.Add(key);
+                        StoreLog.Warn($"edges: the stored edge row of {key} cannot be read and is left out of {FileName} ({ex.Message})");
+                        continue;
+                    }
                     if (r == null) continue;
                     w.WritePropertyName(key); WriteTrack(w, r); rep.Tracks++;
                 }

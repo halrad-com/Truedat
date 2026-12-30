@@ -144,9 +144,25 @@ namespace Truedat
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir!);
 
             var opts = new JsonWriterOptions { Indented = true };
-            using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var w = new Utf8JsonWriter(fs, opts))
-                WriteManifest(w, plan, reviewHtmlName);
+            WriteThenSwap(path, fs =>
+            {
+                using (var w = new Utf8JsonWriter(fs, opts))
+                    WriteManifest(w, plan, reviewHtmlName);
+            });
+        }
+
+        /// <summary>Writes a file under a temporary name beside <paramref name="path"/> and puts it in place when it is whole. The
+        /// hub reads these files: a write that fails part way leaves the one that was there, and no temporary file.</summary>
+        static void WriteThenSwap(string path, Action<FileStream> write)
+        {
+            var tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    write(fs);
+                Program.AtomicReplace(tmp, path);
+            }
+            catch { try { File.Delete(tmp); } catch { } throw; }
         }
 
         /// <summary>Single source of truth for the manifest object — written to preview.json
@@ -285,8 +301,8 @@ namespace Truedat
             }
             var dir = Path.GetDirectoryName(Path.GetFullPath(htmlPath));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir!);
-            File.WriteAllText(htmlPath, PreviewHtmlTemplate.Replace("__DATA__", dataJson),
-                              new System.Text.UTF8Encoding(false));
+            var page = new System.Text.UTF8Encoding(false).GetBytes(PreviewHtmlTemplate.Replace("__DATA__", dataJson));
+            WriteThenSwap(htmlPath, fs => fs.Write(page, 0, page.Length));
         }
 
         // Self-contained review page. Single-quote HTML/JS so this C# verbatim literal needs

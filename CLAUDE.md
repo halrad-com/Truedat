@@ -388,6 +388,8 @@ the hub's maintainers first.
 - Never push, never change repo visibility, never mark a status ("stable", "production ready").
 - Never add Co-Authored-By lines to commits.
 - Commits: `feat(scope):`, `fix(scope):`, `docs:`, `build:` (exe rebuilds only). Short message; the body says why.
+- A report on a library (`--stats`, `--duplicates`) adds to `truedat.log` under `--audit` and runs without the log when
+  it cannot be opened (`TeeWriter.TryAppend`): a scan may hold it. Only a scan starts the log over.
 - Do not rebuild `dist/truedat/truedat.exe` unless asked.
 - This repo is public: no quotes, names, dates, private repo names, hostnames, drive letters or measurements from a
   person's library in any committed file or commit message.

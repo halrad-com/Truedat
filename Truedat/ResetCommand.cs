@@ -497,7 +497,7 @@ namespace Truedat
         /// <summary>Where a rule entry goes: <paramref name="catalogDir"/>\<paramref name="name"/> (or its Playlists folder for a
         /// <see cref="IsPlaylistsEntry"/>), and nowhere else — a name that is not a leaf, or whose full path's folder is not that folder,
         /// throws <see cref="InvalidDataException"/>.</summary>
-        static string RuleDestination(string catalogDir, string name)
+        internal static string RuleDestination(string catalogDir, string name)
         {
             if (string.Equals(name, ConfigEntryName, StringComparison.OrdinalIgnoreCase)) return ConfigDestination;   // beside the exe
             if (IsPlaylistsEntry(name))

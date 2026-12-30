@@ -36,7 +36,7 @@ namespace Truedat
         internal static void RunChangedFile(Action<bool, string> assert) => Part(assert, "changed file", ChangedFile);
         internal static void RunCopyTags(Action<bool, string> assert) => Part(assert, "copy's tags", CopyTags);
 
-        static void Part(Action<bool, string> assert, string name, Action<Action<bool, string>, string> body)
+        internal static void Part(Action<bool, string> assert, string name, Action<Action<bool, string>, string> body)
         {
             var root = Directory.CreateDirectory(Path.Combine(SelfTestTemp.Root, "evidence-" + Guid.NewGuid().ToString("N"))).FullName;
             bool keep = false;

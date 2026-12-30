@@ -94,11 +94,10 @@ namespace Truedat
         }
 
         /// <summary>
-        /// Record a <see cref="FileInfo"/> that a directory walk already produced, so the
-        /// scan's later <see cref="Stat"/> for it costs nothing. The <c>--folder</c> walk
-        /// yields these for free (they are populated from the same find data a direct stat
-        /// would fetch). Called from the single-threaded walk BEFORE the parallel loop
-        /// touches the directory; the map is complete by the time any reader sees it.
+        /// Record a <see cref="FileInfo"/> that a directory listing already produced, so a later
+        /// <see cref="Stat"/> for it costs nothing. No scan calls this: the <c>--folder</c> walk
+        /// leaves the cache empty, so a file removed after the walk is found missing at its turn
+        /// and is a skip. A caller must finish seeding a directory before any reader asks about it.
         /// </summary>
         public void Seed(FileInfo fi)
         {

@@ -449,14 +449,26 @@ namespace Truedat
         /// <summary>The log file this tee writes.</summary>
         public string LogPath { get; }
 
-        public TeeWriter(TextWriter console, string logPath)
+        public TeeWriter(TextWriter console, string logPath, bool append = false)
         {
             LogPath = logPath;
             _console = console;
             _file = new StreamWriter(
-                new FileStream(logPath, FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.SequentialScan),
+                new FileStream(logPath, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 4096, FileOptions.SequentialScan),
                 new UTF8Encoding(false))
             { AutoFlush = true };
+        }
+
+        /// <summary>A tee for a report on a library that a scan may be running on: it adds to the log that is there. When the
+        /// log cannot be opened (the scan holds it), it says so in one line and gives null, and the report runs without a log.</summary>
+        public static TeeWriter? TryAppend(TextWriter console, string logPath)
+        {
+            try { return new TeeWriter(console, logPath, append: true); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                console.WriteLine($"(no log: {logPath} could not be opened: {ex.Message})");
+                return null;
+            }
         }
 
         public override Encoding Encoding => _console.Encoding;
@@ -4548,7 +4560,7 @@ namespace Truedat
                     try
                     {
                         ResetCommand.RestoreRules(restoreArchivePath!, ruleEntries, dir);
-                        foreach (var e in ruleEntries) Console.WriteLine($"Restored:    {Path.Combine(dir, e)}");
+                        foreach (var e in ruleEntries) Console.WriteLine($"Restored:    {RestoredPlace(dir, e)}");
                         return 0;
                     }
                     catch (Exception ex)
@@ -4861,7 +4873,8 @@ namespace Truedat
                 TeeWriter? dupTee = null;
                 var dupConsole = Console.Out;
                 string? dupLog = auditLog ? WorkFolder.Write(Path.GetDirectoryName(Path.GetFullPath(dupPath!)) ?? ".", "truedat.log") : null;
-                if (auditLog) { dupTee = new TeeWriter(dupConsole, dupLog!); Console.SetOut(dupTee); _tee = dupTee; }
+                if (auditLog) dupTee = TeeWriter.TryAppend(dupConsole, dupLog!);
+                if (dupTee != null) { Console.SetOut(dupTee); _tee = dupTee; }
                 try { RunDuplicatesAt(Path.GetFullPath(dupPath!), provisionalRank); }
                 finally
                 {
@@ -4902,7 +4915,8 @@ namespace Truedat
                 // reading run and creates no folder.
                 TeeWriter? statsTee = null;
                 string? statsLog = auditLog ? WorkFolder.Write(Path.GetDirectoryName(Path.GetFullPath(statsPath!)) ?? ".", "truedat.log") : null;
-                if (auditLog) { statsTee = new TeeWriter(Console.Out, statsLog!); Console.SetOut(statsTee); _tee = statsTee; }
+                if (auditLog) statsTee = TeeWriter.TryAppend(Console.Out, statsLog!);
+                if (statsTee != null) { Console.SetOut(statsTee); _tee = statsTee; }
                 // Load the exclusion rules FRESH and local to this report (never the scan's
                 // live _exclusions — see the MatchCount note on ComputeCatalogStats), so the
                 // summary can count entries a rule now covers and point at --prune-excluded.
@@ -11068,7 +11082,8 @@ namespace Truedat
             Console.WriteLine();
 
             var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
-            var stem = Path.GetFileNameWithoutExtension(moodsPath);
+            // A verify names its receipt after its report, mbxmoods-verify, whatever the catalog is called.
+            const string receipts = "mbxmoods-verify*.receipt.json";
             // Receipts live beside the catalog, where every host's shard writes them. A receipt an earlier build moved into a
             // work folder is still read — but the catalog folder's copy of a name wins, so an older moved one never shadows a fresh one.
             var lookIn = new List<string> { dir };
@@ -11081,7 +11096,7 @@ namespace Truedat
                 foreach (var d in lookIn)
                 {
                     if (!Directory.Exists(d)) continue;
-                    foreach (var f in Directory.GetFiles(d, $"{stem}-verify*.receipt.json"))
+                    foreach (var f in Directory.GetFiles(d, receipts))
                         if (seenNames.Add(Path.GetFileName(f))) found.Add(f);
                 }
                 files = found.ToArray();
@@ -11094,7 +11109,7 @@ namespace Truedat
             if (files.Length == 0)
             {
                 Console.WriteLine("No verify receipts found for this catalog.");
-                foreach (var d in lookIn) Console.WriteLine($"  Looked for: {Path.Combine(d, stem + "-verify*.receipt.json")}");
+                foreach (var d in lookIn) Console.WriteLine($"  Looked for: {Path.Combine(d, receipts)}");
                 Console.WriteLine("  Run truedat --verify (optionally with --chunk M/N) to produce them.");
                 return VerifyFoundExit;
             }
@@ -11588,7 +11603,10 @@ namespace Truedat
                     try
                     {
                         var fileSize = vStat.Length;   // from the existence stat above
-                        var (recomputed, recomputedSource) = ComputeAudioStreamSha256FromFile(readPath, fileSize, out var err, out var legacySha, out var previousSha, out _);
+                        // Tried again while another program holds the file: a tagger or a player has it for a moment, and one
+                        // refused open would be an error row, and under --backfill a record that skips the file from then on.
+                        var (recomputed, recomputedSource) = ComputeAudioStreamSha256Resilient(readPath, fileSize, out var err, out var legacySha, out var previousSha, out int shaRetries);
+                        if (string.IsNullOrEmpty(recomputed) && shaRetries > 0) err = $"still held by another program after {shaRetries} retries: {err}";
                         if (string.IsNullOrEmpty(recomputed))
                         {
                             status = "ERROR";
@@ -11987,13 +12005,17 @@ namespace Truedat
         /// file keeps what it has and only new and changed files are read.</summary>
         internal static bool SmfmReadsEveryHit(bool asked, bool refresh, bool held) => refresh || (asked && !held);
 
-        /// <summary>A typed --smfm must beat a config `no-smfm` (the command line wins over the file), and the parser alone
-        /// cannot do that because --no-smfm wins whenever both are present. So the config's --no-smfm is dropped before the
-        /// operator's tokens are appended. Nothing else is touched.</summary>
+        /// <summary>A typed SMFM flag beats the saved one it contradicts (the command line wins over the file). The parser alone
+        /// cannot do that: --no-smfm wins over --smfm whenever both are present, and --no-smfm beside --refresh-smfm is refused.
+        /// So a saved no-smfm is dropped when --smfm or --refresh-smfm is typed, and a saved refresh-smfm when --no-smfm is
+        /// typed, before the typed words are appended. Nothing else is touched.</summary>
         internal static string[] DropConfigArgsOverriddenBy(string[] configArgs, string[] typedArgs)
         {
-            if (!typedArgs.Any(a => CanonicalFlag(a) == "smfm")) return configArgs;
-            return configArgs.Where(a => CanonicalFlag(a) != "no-smfm").ToArray();
+            bool Typed(string flag) => typedArgs.Any(a => CanonicalFlag(a) == flag);
+            var dropped = new HashSet<string>(StringComparer.Ordinal);
+            if (Typed("smfm") || Typed("refresh-smfm")) dropped.Add("no-smfm");
+            if (Typed("no-smfm")) dropped.Add("refresh-smfm");
+            return dropped.Count == 0 ? configArgs : configArgs.Where(a => !dropped.Contains(CanonicalFlag(a))).ToArray();
         }
 
         /// <summary>
@@ -14600,7 +14622,7 @@ namespace Truedat
                 // catalog (and label it behind when --edges-export ran alone after the store moved on: the next scan publishes).
                 var rep = global::Truedat.Edges.EdgeCompanion.WriteFromStore(os.Dal, target, settings.ProducerVersion, "essentia_streaming_extractor_music " + build, generation);
                 snapshot.Complete();
-                if (announce) Console.WriteLine($"  edges file: {rep.Tracks:N0} tracks, {rep.Bytes:N0} bytes{(rep.OmittedNoSha > 0 ? $", {rep.OmittedNoSha:N0} no-sha media omitted" : "")} -> {rep.Path}");
+                if (announce) Console.WriteLine($"  edges file: {rep.Tracks:N0} tracks, {rep.Bytes:N0} bytes{(rep.OmittedNoSha > 0 ? $", {rep.OmittedNoSha:N0} no-sha media omitted" : "")}{(rep.Unreadable > 0 ? $", {rep.Unreadable:N0} left out (stored edge row cannot be read)" : "")} -> {rep.Path}");
                 return true;
             }
             catch (Exception ex) { Console.Error.WriteLine($"  WARNING: mbxedges.v1.json not written ({ex.Message})"); return false; }
@@ -20319,6 +20341,9 @@ function folderChoice(key,eid,fkeys,disp,chosen,absent){
 // album (keyed on artist+album) or a folder-pair fallback. Folders are identified
 // case-insensitively. 2 folders => side-by-side pairTable; 3+ => keep-source list
 // over a flat table; 1 (same-folder dupes) => flat per-track keep only.
+// One number per card, for its track list, its button and its folder choice. An id made from the letters and digits of
+// the album's name is the same for every album written in another script, and one button then opened another album's list.
+let cardNo=0;
 function albumCard(key,groups){
   const isAlbum=key.slice(0,4)==='alb:';
   const m0=groups[0].members[0];
@@ -20330,7 +20355,7 @@ function albumCard(key,groups){
   const included=groups.every(g=>st.inc[GK[g.id]]);
   const lose=clusterFrees(groups);
   const hasSmfm=groups.some(g=>g.members.some(m=>m.smfm));
-  const eid='exp'+key.replace(/[^a-z0-9]/gi,'');
+  const eid='exp'+(cardNo++);
   const div=document.createElement('div');div.className='grp cluster'+(included?' inc':'');
   const label=isAlbum?'include album':'include set';
   const badge=isAlbum
@@ -21373,6 +21398,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             StartOverSelfTest.Run(Assert);                           // --clear and --reset remove nothing unless the scan after them can run
             ChangedFileSelfTest.Run(Assert);                         // a file marked corrupt is judged by its audio, never by time and size
             CopyTagsSelfTest.Run(Assert);                            // a copy never takes the tags of the file it was matched to
+            RepairsSelfTest.Run(Assert);                             // small faults, each with the case that showed it
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
@@ -30292,6 +30318,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         internal const int OutputDrainMs = 5000;
         internal const int OutputDrainOnFailureMs = 60000;
 
+        /// <summary>Where --restore put a file of the archive back, for the line that says so.</summary>
+        internal static string RestoredPlace(string catalogDir, string entry) => ResetCommand.RuleDestination(catalogDir, entry);
+
+        /// <summary>What a track's failure says when the watchdog stopped its extractor.</summary>
+        internal static string StallMessage(double elapsedSeconds, int pid, double sizeMb, string hint)
+            => $"Process stalled after {elapsedSeconds:F0}s (no progress for {EssentiaPollSeconds * EssentiaStallIdlePolls}s, PID {pid}, {sizeMb:F0} MB){hint}";
+
         /// <summary>Poll interval and idle window for the Essentia stall watchdog.</summary>
         internal const int EssentiaPollSeconds = 5;
         internal const int EssentiaStallIdlePolls = 36;   // 180 s
@@ -34108,46 +34141,51 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                         try { proc.Kill(); proc.WaitForExit(3000); } catch { }
                         return (null, "Cancelled");
                     }
+                    bool progressed = false;
                     try
                     {
                         proc.Refresh();
                         var cpu = proc.TotalProcessorTime;
                         var ioReadBytes = TryReadProcessReadBytes(proc);
-                        if (EssentiaProgressed(cpu, lastCpu, ioReadBytes, lastIoReadBytes))
+                        progressed = EssentiaProgressed(cpu, lastCpu, ioReadBytes, lastIoReadBytes);
+                        if (progressed)
                         {
                             if (cpu > lastCpu) lastCpu = cpu;
                             if (ioReadBytes > lastIoReadBytes) lastIoReadBytes = ioReadBytes;
-                            idleCount = 0;
-                        }
-                        else
-                        {
-                            idleCount++;
-                            if (idleCount >= maxIdlePolls)
-                            {
-                                try { proc.Kill(); proc.WaitForExit(5000); } catch { }
-                                timer.Stop();
-                                // Killed, so it is as dead as a non-zero exit and its words matter as
-                                // much: same wait, same both-streams reading.
-                                bool stallPending = !stderrTask.Wait(OutputDrainOnFailureMs);
-                                var partialStderr = stallPending ? "" : (stderrTask.Result ?? "");
-                                var partialStdout = "";
-                                if (stdoutDrainTask.Wait(OutputDrainOnFailureMs)) partialStdout = stdoutDrainTask.Result ?? "";
-                                else stallPending = true;
-                                var sizeMb = fileSizeBytes / (1024.0 * 1024.0);
-                                Console.Error.WriteLine($"  DEBUG watchdog: killed stalled essentia after {timer.Elapsed.TotalSeconds:F0}s");
-                                Console.Error.WriteLine($"    exe:    {Path.GetFileName(essentiaExe)}");
-                                Console.Error.WriteLine($"    path:   {toolPath}");
-                                Console.Error.WriteLine($"    method: {pathMethod}");
-                                Console.Error.WriteLine($"    size:   {sizeMb:F1} MB");
-                                Console.Error.WriteLine($"    cpu:    {lastCpu.TotalSeconds:F1}s total before stall");
-                                Console.Error.WriteLine($"    stderr: {(partialStderr.Length > 0 ? $"[{partialStderr.Substring(0, Math.Min(300, partialStderr.Length))}]" : "(empty)")}");
-                                if (partialStdout.Length > 0) Console.Error.WriteLine($"    stdout: [{partialStdout.Substring(0, Math.Min(300, partialStdout.Length))}]");
-                                var hint = $" | {ExtractorFailureReason(partialStderr, partialStdout, -1, stallPending)}";
-                                return (null, $"Process stalled after {timer.Elapsed.TotalSeconds:F0}s (no CPU for 60s, PID {pid}, {sizeMb:F0} MB){hint}");
-                            }
                         }
                     }
-                    catch { break; }
+                    catch
+                    {
+                        // Gone between the wait and the read: the wait below sees it. A process whose counters cannot be read
+                        // shows no progress, so it is given the idle window and no more, never a wait without a limit.
+                        bool gone;
+                        try { gone = proc.HasExited; } catch { gone = false; }
+                        if (gone) break;
+                    }
+                    if (progressed) { idleCount = 0; continue; }
+                    idleCount++;
+                    if (idleCount < maxIdlePolls) continue;
+
+                    try { proc.Kill(); proc.WaitForExit(5000); } catch { }
+                    timer.Stop();
+                    // Killed, so it is as dead as a non-zero exit and its words matter as
+                    // much: same wait, same both-streams reading.
+                    bool stallPending = !stderrTask.Wait(OutputDrainOnFailureMs);
+                    var partialStderr = stallPending ? "" : (stderrTask.Result ?? "");
+                    var partialStdout = "";
+                    if (stdoutDrainTask.Wait(OutputDrainOnFailureMs)) partialStdout = stdoutDrainTask.Result ?? "";
+                    else stallPending = true;
+                    var sizeMb = fileSizeBytes / (1024.0 * 1024.0);
+                    Console.Error.WriteLine($"  DEBUG watchdog: killed stalled essentia after {timer.Elapsed.TotalSeconds:F0}s");
+                    Console.Error.WriteLine($"    exe:    {Path.GetFileName(essentiaExe)}");
+                    Console.Error.WriteLine($"    path:   {toolPath}");
+                    Console.Error.WriteLine($"    method: {pathMethod}");
+                    Console.Error.WriteLine($"    size:   {sizeMb:F1} MB");
+                    Console.Error.WriteLine($"    cpu:    {lastCpu.TotalSeconds:F1}s total before stall");
+                    Console.Error.WriteLine($"    stderr: {(partialStderr.Length > 0 ? $"[{partialStderr.Substring(0, Math.Min(300, partialStderr.Length))}]" : "(empty)")}");
+                    if (partialStdout.Length > 0) Console.Error.WriteLine($"    stdout: [{partialStdout.Substring(0, Math.Min(300, partialStdout.Length))}]");
+                    var hint = $" | {ExtractorFailureReason(partialStderr, partialStdout, -1, stallPending)}";
+                    return (null, StallMessage(timer.Elapsed.TotalSeconds, pid, sizeMb, hint));
                 }
 
                 // A normally exited process attempt (including nonzero exits and retries).
@@ -35944,11 +35982,16 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
         static (string? hash, string source) ComputeAudioStreamSha256Resilient(
             string filePath, long fileSize, out string? error, out string? legacySha, out int retriedTimes)
+            => ComputeAudioStreamSha256Resilient(filePath, fileSize, out error, out legacySha, out _, out retriedTimes);
+
+        /// <summary>The same, with <paramref name="previousSha"/>, for a caller that compares the result with a stored hash.</summary>
+        static (string? hash, string source) ComputeAudioStreamSha256Resilient(
+            string filePath, long fileSize, out string? error, out string? legacySha, out string? previousSha, out int retriedTimes)
         {
             retriedTimes = 0;
             for (int attempt = 0; ; attempt++)
             {
-                var result = ComputeAudioStreamSha256FromFile(filePath, fileSize, out error, out legacySha, out var failure);
+                var result = ComputeAudioStreamSha256FromFile(filePath, fileSize, out error, out legacySha, out previousSha, out var failure);
                 if (result.hash != null) return result;
                 if (attempt >= SharedReadRetries || failure == null || !IsSharingViolation(failure)) return result;
                 retriedTimes++;

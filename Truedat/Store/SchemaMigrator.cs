@@ -223,9 +223,12 @@ namespace Truedat.Store
         /// lines of columns the store already has taken out. Everything else in the script is CREATE ... IF NOT EXISTS, so what is
         /// there is left alone and what is missing is made (a test holds the script to those two kinds of statement).
         /// An added column is empty in every row (SQLite rewrites no row for it), so nothing the store held changes and
-        /// no copy is made first; one transaction, so a failure leaves the store as it was.</summary>
-        internal static void CompleteFromCurrentScript(SqliteDb db)
+        /// no copy is made first; one transaction, so a failure leaves the store as it was. <paramref name="metaKey"/>, when given,
+        /// is saved in <c>store_meta</c> with <paramref name="metaValue"/> in that transaction: the mark that asks for a rescan
+        /// is then there whenever the columns are, also when the open is stopped right after.</summary>
+        internal static void CompleteFromCurrentScript(SqliteDb db, string? metaKey = null, string? metaValue = null)
         {
+            string Text(string? s) => "'" + (s ?? "").Replace("'", "''") + "'";
             var (columns, objects) = RepeatableDeclarations();
             using (var tx = db.BeginTransaction())
             {
@@ -234,6 +237,8 @@ namespace Truedat.Store
                         && db.ExecScalar($"SELECT count(*) FROM pragma_table_info('{c.Table}') WHERE name = '{c.Column}';") != "1")
                         db.Exec(c.Sql + ";");
                 foreach (var o in objects) db.Exec(o.Sql + ";");   // every one is CREATE ... IF NOT EXISTS: what is there is left alone
+                if (metaKey != null)
+                    db.Exec($"INSERT INTO store_meta(key, value) VALUES ({Text(metaKey)}, {Text(metaValue)}) ON CONFLICT(key) DO UPDATE SET value = excluded.value;");
                 tx.Complete();
             }
         }
