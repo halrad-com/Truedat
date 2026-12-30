@@ -1,4 +1,4 @@
--- truedat store — schema v6 (2026-11-29). Forward-only; applied on top of v5 by SchemaMigrator inside one transaction,
+-- truedat store — schema v6. Forward-only; applied on top of v5 by SchemaMigrator inside one transaction,
 -- after a VACUUM INTO backup of the v5 file. No table, column or index changes.
 --
 -- Ten columns of track_content hold more decimal places from this version on. Each is a scaled INTEGER: the value times

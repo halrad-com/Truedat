@@ -1,4 +1,4 @@
--- truedat store — schema v5 (2026-11-21). Forward-only; applied on top of v4 by SchemaMigrator inside one transaction,
+-- truedat store — schema v5. Forward-only; applied on top of v4 by SchemaMigrator inside one transaction,
 -- after a VACUUM INTO backup of the v4 file. One added column and no data step: a store that was v4 holds no marker,
 -- which is what NULL says.
 

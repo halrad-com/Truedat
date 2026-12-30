@@ -1,5 +1,4 @@
--- truedat store schema v8: the tag capture keeps each repeating string once (operator 2026-12-11: "keep the SQL i think that is
--- the goal"). Same rows as v7's tag_fact, tag_item and tag_found; every name, source, block, item id, detail, kind, encoding,
+-- truedat store schema v8: the tag capture keeps each repeating string once. Same rows as v7's tag_fact, tag_item and tag_found; every name, source, block, item id, detail, kind, encoding,
 -- mime, picture type and origin is a number into tag_str; the time a copy's facts were written is held once per copy
 -- (tag_copy); a picture hash that is 64 lower-case hex characters is held as its 32 bytes. Nothing a v7 store held is lost:
 -- SchemaV8Migration copies every row and checks that the capture reads back the same before the v7 tables go.

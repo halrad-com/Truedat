@@ -1,4 +1,4 @@
--- truedat store — schema v7 (2026-12-05). Forward-only; applied on top of v6 by SchemaMigrator inside one transaction,
+-- truedat store — schema v7. Forward-only; applied on top of v6 by SchemaMigrator inside one transaction,
 -- after a VACUUM INTO backup of the v6 file. One added table, one added view, no data step.
 --
 -- A file's lengths, each with where it came from. Three sources exist today:
@@ -111,7 +111,7 @@ ALTER TABLE track_content ADD COLUMN notMeasured TEXT;
 ALTER TABLE track_content ADD COLUMN tempo INTEGER;
 ALTER TABLE track_content ADD COLUMN tempoAgreement INTEGER;
 
--- The tempo's octave relatives (a later output-x64.9, 2026-12-09): the strongest tempo TempoCNN found within 4% of half the
+-- The tempo's octave relatives (extractor output-x64.9 and later): the strongest tempo TempoCNN found within 4% of half the
 -- tempo and of double it (`tempoHalf`, `tempoDouble`, whole BPM scaled by 10), and each one's evidence against the tempo's own
 -- (`tempoHalfStrength`, `tempoDoubleStrength`, scaled by 10^4; no threshold is applied and a strength can pass 1). Nothing is
 -- chosen: these are for a reader comparing two tracks across the octave. A pair is NULL together: not measured (an extractor
@@ -144,7 +144,7 @@ CREATE INDEX IF NOT EXISTS ix_run_location ON run(location_id);
 -- One row per copy present on disk (track_location.state = 'present'), whatever the state of its media (entity_state), with
 -- the media's audio hash and its kind, the machine and root the copy sits under, and its stamps. Exactly one hash per copy: the
 -- media's primary audio-stream hash, in the resolver's rank (FacetKinds.Rank): frame-anchored FLAC or the TagLib invariant region
--- (content_hash:audio-stream-sha256), then the whole-file fallback (:whole-file), then the pre-2026-07-21 FLAC region hash
+-- (content_hash:audio-stream-sha256), then the whole-file fallback (:whole-file), then the FLAC region hash of earlier builds
 -- (:taglib-region), then the lowest facet id; audio_sha256_kind says which. NULL hash and kind = the media has no audio-stream hash.
 CREATE VIEW IF NOT EXISTS present_copy AS
 SELECT l.id AS location_id, l.display_path, l.entity_id, e.state AS entity_state,
@@ -180,7 +180,7 @@ SELECT location_id, name, count(*) AS value_count, max(mapped) AS mapped FROM ta
 -- the word was a stand-in, never a finding. These give it a meaning. media_type_name lists the types a media can be (a
 -- reader's list; the code holds the same one). media_type_source says where a media's type came from: 'operator' (a person
 -- set it, and nothing else replaces it), or the name of whatever decided it ('declared', 'measured'). NULL source = nobody
--- has typed this media, and the view below shows no type for it. The place only: nothing in a scan decides a type yet.
+-- has typed this media, and the view below shows no type for it. Nothing in a scan decides a type.
 CREATE TABLE IF NOT EXISTS media_type_name (
   name TEXT PRIMARY KEY,
   note TEXT NOT NULL

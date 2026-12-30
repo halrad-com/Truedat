@@ -1,9 +1,7 @@
--- truedat v2 store — schema v1. THE CONTRACT: reviewed cross-repo (restfulbee), proven by the byte-equal
--- round-trip against a real 72,477-track catalog, changed only by a new versioned script. Forward-only;
--- an exe refuses a store newer than itself. The design stands on its own (ruling 2026-10-11: the earlier
--- SST reference design is retired and is not the thing to reconcile against).
+-- truedat store — schema v1. Changed only by a new versioned script. Forward-only; an exe refuses a store
+-- newer than itself.
 --
--- Two purposes live here and are kept apart (ruling 2026-10-11):
+-- Two purposes live here and are kept apart:
 --   FILE TRACKING — per-machine truth about where bytes are: machine, library_root, file_entity,
 --     identity_facet, track_location. Media is the primary key: file_entity.id is minted for the media,
 --     independent of any location; the content hash is a facet of it, not the key. Locations stack
@@ -15,13 +13,12 @@
 --   table that breaks it — a measurement of the AUDIO keyed by LOCATION, kept that way in v1 for the
 --   byte-exact round-trip of a per-path catalog. It is the catalog's import/export mirror, not the
 --   canonical measurement, and nothing (sync, merge, a new producer) may be built on it. Schema v2 splits
---   it into a content row once per entity and a location row per copy. Fleet merge/sync is out of
---   scope for now; these rules only keep the schema from closing that door.
+--   it into a content row once per entity and a location row per copy.
 --
 -- Conventions: all timestamps ISO-8601 UTC text ('o' format), ids are UUIDv7 text where the id must
 -- survive export (entity, machine) and INTEGER rowids otherwise; vectors are float64 little-endian
 -- BLOBs (exactness first: mfcc is written at full double precision); smfmScores is int32 LE.
--- Every content hash carries its scheme (restfulbee ask, 2026-10-11): facet.kind names the algorithm,
+-- Every content hash carries its scheme: facet.kind names the algorithm,
 -- and every other table that holds a hash has a *_kind column beside it, so "same content, new scheme"
 -- and "same scheme, different content" are never the same key.
 
@@ -62,13 +59,13 @@ CREATE TABLE file_entity (
 );
 
 -- A facet kind names its algorithm so a second hash can sit beside the first:
---   content_hash:audio-stream-sha256                 (primary today; FLAC frame-anchored since 2026-07-21)
---   content_hash:audio-stream-sha256:taglib-region   (pre-2026-07-21 FLAC value, kept forever, never primary)
+--   content_hash:audio-stream-sha256                 (primary; FLAC is anchored at its first audio frame)
+--   content_hash:audio-stream-sha256:taglib-region   (the FLAC value of earlier builds, kept, never primary)
 --   content_hash:audio-stream-sha256:whole-file      (fallback when invariant bounds were unavailable)
 --   path:canonical                                   (the only facet a no-sha entry has; confidence 0.5)
 --   external_id:<provider>                           (truedat's own ids land here when the hub imports)
 -- Facets are never deleted during merge. A superseded hash stays, so a key move is always
--- recoverable from the store (lesson of the 2026-10-11 FLAC-residuals finding).
+-- recoverable from the store.
 CREATE TABLE identity_facet (
   id             INTEGER PRIMARY KEY,
   entity_id      TEXT NOT NULL REFERENCES file_entity(id),
@@ -84,7 +81,7 @@ CREATE TABLE identity_facet (
 CREATE INDEX ix_facet_kind_value ON identity_facet(kind, value);
 
 -- One row per copy of a file on a machine. Keyed (root, canonical path) so two copies of the same
--- audio on one machine both record (spec G2, what --duplicates finds).
+-- audio on one machine both record (what --duplicates finds).
 CREATE TABLE track_location (
   id                INTEGER PRIMARY KEY,
   entity_id         TEXT NOT NULL REFERENCES file_entity(id),
@@ -112,7 +109,7 @@ INSERT INTO producer (key, version, kind, needs_audio) VALUES
   ('import',   '1',       'import',   0),
   ('verify',   '1',       'verify',   1);
 
--- One row per attempt. A run IS the observation record (spec §4): what was tried, on what, by which
+-- One row per attempt. A run IS the observation record: what was tried, on what, by which
 -- tool, with what outcome. Imported ledgers become runs: errors.csv -> failed, skipped.csv -> skipped.
 CREATE TABLE run (
   id                INTEGER PRIMARY KEY,
@@ -151,7 +148,7 @@ CREATE TABLE work_item (
 );
 CREATE INDEX ix_work_state ON work_item(state);
 
--- Verification results (--verify CSV rows today; re-verify passes later). Named check_result
+-- Verification results (--verify CSV rows). Named check_result
 -- because CHECK is an SQL keyword.
 CREATE TABLE check_result (
   id           INTEGER PRIMARY KEY,
@@ -176,8 +173,8 @@ CREATE TABLE conflict (
   created_utc TEXT NOT NULL
 );
 
--- ---------------------------------------------------------------- extensible edges (created empty in S1)
--- A new producer adds rows here, never tables (spec §3 rules 1-2). Keyed by content hash because
+-- ---------------------------------------------------------------- extensible edges (created empty)
+-- A new producer adds rows here, never tables. Keyed by content hash because
 -- these are functions of the audio and the big ones (artifacts) must be stored once per audio.
 CREATE TABLE value (
   content_hash     TEXT NOT NULL,
@@ -223,7 +220,7 @@ CREATE TABLE artifact (
 -- ---------------------------------------------------------------- the catalog entry, typed
 -- SUPERSEDED BY v2.sql: this table exists only in a v1 store and is split into track_content + track_copy
 -- (and dropped) the first time a v2 exe opens it. Kept verbatim so the migration has a v1 to migrate from.
--- One row per location (ruling 2026-10-11: the catalog is per path; two paths sharing a sha can differ
+-- One row per location (the catalog is per path; two paths sharing a sha can differ
 -- in per-copy facts, so collapsing by hash would make the round-trip lossy). content_key is indexed so
 -- "same audio" is a query. THIS IS THE IMPORT/EXPORT MIRROR OF THE CATALOG, NOT THE CANONICAL
 -- MEASUREMENT (header): schema v2 splits it into a content row (every Essentia descriptor, bitUsage,

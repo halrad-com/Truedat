@@ -108,7 +108,7 @@ namespace Truedat.Store
                         : ""));
                 Console.WriteLine(i.ArtifactCount > 0
                     ? $"  aggregate artifacts: {i.ArtifactCount:N0} files, {i.ArtifactBytes:N0} bytes beside the store ({i.ArtifactBytes / (double)i.ArtifactCount:N0} bytes each; {(i.Tracks > 0 ? i.ArtifactCount * 100.0 / i.Tracks : 0):F1}% of descriptions)"
-                    : "  aggregate artifacts: none (kept by scans run with --store)");
+                    : "  aggregate artifacts: none");
                 // The state the OOBE and the operator read — generation, what the files show, what is captured.
                 Console.WriteLine($"  generation: {i.Generation:N0}; files: {i.FilesState}"
                     + (i.PublishedGeneration.HasValue ? $" (catalog at generation {i.PublishedGeneration.Value:N0})" : "")

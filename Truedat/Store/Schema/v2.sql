@@ -1,9 +1,8 @@
--- truedat v2 store — schema v2 (2026-10-12). Forward-only; applied on top of v1 by SchemaMigrator, with
+-- truedat store — schema v2. Forward-only; applied on top of v1 by SchemaMigrator, with
 -- SchemaV2Migration.RunDataStep moving the rows and dropping track_feature inside the same transaction.
 --
--- WHY: the operator's invariant — file 1 : locations many : audio description 1 ("files sync. metadata
--- follows. and should be able to merge and join and be the same across the same file in different
--- locations"). v1's track_feature was one wide row per LOCATION, so a file in three places had three
+-- WHY: file 1 : locations many : audio description 1. The same file in different locations has the same
+-- description, so stores can be merged and joined on it. v1's track_feature was one wide row per LOCATION, so a file in three places had three
 -- descriptions that merely happened to agree. v2 splits it:
 --   track_content  one row per MEDIA (file_entity): every Essentia descriptor, bitUsage, the HF signals,
 --                  and the content hash itself. Functions of the audio; the same whatever copy or machine
@@ -80,7 +79,7 @@ CREATE TABLE track_copy (
   fingerprint_v1_audioHead64kMd5 TEXT, fingerprint_v1_audioHead64kMd5Source TEXT
 );
 
--- ---------------------------------------------------------------- value hangs off a segment (S2 C4)
+-- ---------------------------------------------------------------- value hangs off a segment
 -- segment_id 0 = the whole track; otherwise a segment row. No FK on it because 0 names no row and the
 -- primary key must not hold NULL (SQLite treats NULLs in a non-INTEGER-PK key as distinct).
 CREATE TABLE value_v2 (
@@ -103,7 +102,7 @@ INSERT INTO value_v2 (content_hash, content_hash_kind, segment_id, field, produc
 DROP TABLE value;
 ALTER TABLE value_v2 RENAME TO value;
 
--- ---------------------------------------------------------------- conflicts are queryable by field and run (S2 C2)
+-- ---------------------------------------------------------------- conflicts are queryable by field and run
 ALTER TABLE conflict ADD COLUMN field   TEXT;
 ALTER TABLE conflict ADD COLUMN run_a   INTEGER REFERENCES run(id);
 ALTER TABLE conflict ADD COLUMN run_b   INTEGER REFERENCES run(id);

@@ -1,11 +1,11 @@
--- truedat store — schema v3 (2026-10-15, store v3 sprint T04). Forward-only; applied on top of v2 by SchemaMigrator inside
+-- truedat store — schema v3. Forward-only; applied on top of v2 by SchemaMigrator inside
 -- one transaction, after a VACUUM INTO backup of the v2 file; SchemaV3Migration.RunDataStep moves every row through the
 -- mapper (v2 reader -> v3 binder), drops the v2 tables and renames these into place.
 --
--- WHY: "sure why wouldn't we make the types correct" (operator). v2 held every fixed-decimal field as REAL (a float64 of a
+-- WHY: v2 held every fixed-decimal field as REAL (a float64 of a
 -- value the parser had already rounded to 1..12 decimal places) and every vector as a float64 blob, and then rounded again
--- on the store path to six significant figures — a second, lossy precision rule (DBA review F1: spectralSpread differed
--- store-vs-catalog on 7,538 of 7,645 MB3 rows). v3 stores each numeric field at the precision FieldPrecision declares:
+-- on the store path to six significant figures — a second, lossy precision rule, so the store and the catalog could
+-- disagree on a value. v3 stores each numeric field at the precision FieldPrecision declares:
 --   Fixed(dp)        INTEGER = round(value × 10^dp)          read back as stored / 10^dp = the double Math.Round(v, dp) made
 --   FixedVec(dp)     BLOB    int32 × 10^dp, little-endian
 --   SparseFixedVec   BLOB    u16 length, u16 count, (u16 index, int32 value) per non-zero   (bpmHistogram: ~94 % zeros)
