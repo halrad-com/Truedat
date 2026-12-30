@@ -38,7 +38,7 @@ TrueDat uses the unmodified Windows x86-64 build of `fpcalc.exe` from the Chroma
 
 Use `output-x64.11` with the matching Truedat build in [`dist/truedat/`](dist/truedat/). The [build guide](essentia-build/BUILD.md) describes the optimized build and the [build history](essentia-build/OUTPUT-BUILDS.md) records the comparison with `.10`. Run `truedat --version` to check the build Truedat recognized.
 
-The signed `output-x64.10` on the [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch uses the same analysis rules. Truedat recognizes signed `.10` starting with `0.5.5.5-EV5.1`. Earlier scanners can report a newer extractor as unrecognized, so update the scanner and extractor together.
+The [`truedat-deps`](https://github.com/halrad-com/Truedat/tree/truedat-deps) branch carries the signed `output-x64.11`. Truedat recognizes it starting with `0.5.5.5-EV6`. Earlier versions report it as unrecognized, so update the scanner and extractor together.
 
 | File | Build | SHA-256 before signing |
 |------|-------|---------|
