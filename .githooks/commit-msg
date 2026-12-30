@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuse a commit whose message holds a local user-profile path. See data-gate.sh.
+exec sh "$(dirname "$0")/data-gate.sh" message "$1"

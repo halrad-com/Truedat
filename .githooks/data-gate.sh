@@ -5,11 +5,13 @@
 # paths from the machine it ran on, account names included. .gitignore keeps new output out of
 # `git add .`, but it cannot stop a forced add, a file that is already tracked, or an old local
 # commit that only leaves the machine when it is pushed.
-# This gate covers those, at commit time and again at push time.
+# This gate covers those, at commit time and again at push time. A commit message is public too, so it is
+# checked for the same paths.
 #
 # Usage:
-#   data-gate.sh staged           check what is staged                          (pre-commit)
-#   data-gate.sh commits <revs>   check every commit in <revs>, rev-list style  (pre-push)
+#   data-gate.sh staged           check what is staged                               (pre-commit)
+#   data-gate.sh message <file>   check a commit message                             (commit-msg)
+#   data-gate.sh commits <revs>   check every commit in <revs>, files and message    (pre-push)
 #
 # Exit 0 = clean, 1 = blocked, 2 = usage. Enable once per clone:
 #   git config core.hooksPath .githooks
@@ -41,13 +43,23 @@ is_exempt() {
   return 1
 }
 
-# A drive-letter user-profile path, with one or more backslashes or slashes as separators so the
-# escaped form inside JSON is caught too. Placeholder account names are how docs write example
+# A user-profile path, in the three ways one machine writes it: with a drive letter and a colon, as Git Bash
+# writes it (a slash, the drive letter, a slash), and as WSL writes it (the same under /mnt). Separators are
+# one or more backslashes or slashes, so the escaped form inside JSON is caught too, and capitals do not
+# matter (every test below ignores case). The two slash forms count only at the start of a path, so a folder
+# of the repository with those names is not one. Placeholder account names are how docs write example
 # paths: they are removed from a line FIRST and only the remainder is tested, so a real path that
 # shares a line with a placeholder is still caught. Never exclude whole lines by content.
 sep='(\\|/)+'
-profile="(^|[^A-Za-z])[A-Za-z]:${sep}Users${sep}"
+drive="(^|[^A-Za-z])[A-Za-z]:${sep}"
+slashed="(^|[^A-Za-z0-9_./-])/(mnt/+)?[A-Za-z]/+"
+profile="(${drive}|${slashed})Users${sep}"
 placeholder="${profile}(you|<you>|builder|user|<user>|USERNAME|%USERNAME%|Public|Default)([^A-Za-z0-9_]|\$)"
+
+# Lines read from stdin that hold a profile path, three at most.
+profile_lines() {
+  sed -E "s#${placeholder}##gI" | grep -iE "$profile" | head -n 3
+}
 
 # $1 = where (for messages), $2 = repo path, remaining args = a git command printing that path's patch.
 check_path() {
@@ -62,9 +74,21 @@ check_path() {
     return 0
   fi
 
-  hits=$("$@" | sed -n 's/^+//p' | grep -v '^++' | sed -E "s#${placeholder}##g" | grep -E "$profile" | head -n 3)
+  hits=$("$@" | sed -n 's/^+//p' | grep -v '^++' | profile_lines)
   if [ -n "$hits" ]; then
     report "$where: $path adds a local user-profile path:"
+    printf '%s\n' "$hits" | sed 's/^/    /' >&2
+  fi
+}
+
+# $1 = where (for messages), remaining args = a command printing a commit message.
+check_message() {
+  where=$1
+  shift
+
+  hits=$("$@" | profile_lines)
+  if [ -n "$hits" ]; then
+    report "$where: the commit message holds a local user-profile path:"
     printf '%s\n' "$hits" | sed 's/^/    /' >&2
   fi
 }
@@ -102,7 +126,16 @@ case "${1:-}" in
       for path in $paths; do
         check_path "commit $short" "$path" git show -U0 --no-color --format= "$commit" -- "$path"
       done
+      check_message "commit $short" git log -1 --format=%B "$commit"
     done
+    ;;
+  message)
+    if [ -z "${2:-}" ] || [ ! -f "$2" ]; then
+      echo "usage: data-gate.sh message <file>" >&2
+      exit 2
+    fi
+    # Lines that start with # are git's own notes in the editor. Git takes them out of the message.
+    check_message "commit message" grep -v '^#' "$2"
     ;;
   patch)
     # Check a patch read from stdin as if it changed <path>. Lets the rules be tested without
@@ -114,7 +147,7 @@ case "${1:-}" in
     check_path "patch" "$2" cat
     ;;
   *)
-    echo "usage: data-gate.sh staged | commits <rev-list arguments> | patch <path>" >&2
+    echo "usage: data-gate.sh staged | message <file> | commits <rev-list arguments> | patch <path>" >&2
     exit 2
     ;;
 esac
