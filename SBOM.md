@@ -5,8 +5,8 @@
 | Field        | Value                                                                                                                                                                                                         |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Name         | Truedat (Music Mood Extractor & Fingerprinter)                                                                                                                                                                |
-| Version      | 1.0.0 (assembly); release v0.5.5.5-EV7 — `truedat --version` prints both, e.g. `1.0.0.0-v0.5.5.5-EV7`                                                                                                       |
-| Date         | 2026-12-27                                                                                                                                                                        |
+| Version      | 1.0.0 (assembly); release v0.5.5.5-EV8 — `truedat --version` prints both, e.g. `1.0.0.0-v0.5.5.5-EV8`                                                                                                       |
+| Date         | 2026-12-30                                                                                                                                                                        |
 | License      | MIT                                                                                                                                                                                                           |
 | Framework    | .NET 10 for Windows x64 |
 | Output       | `truedat.exe` (framework-dependent single-file SDK publication) |

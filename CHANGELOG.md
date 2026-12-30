@@ -6,6 +6,24 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV8] — 2026-12-30
+
+### Fixed
+
+- An MP3 that crashes the extractor is now analyzed through ffmpeg.
+- `.mpa` files are now scanned.
+- `--clear` and `--reset` refuse before removing anything when a split catalog is missing tracks, the exclusion file or playlist cannot be loaded, or a selected folder cannot be read.
+- `--analyze-file` analyzes again a file marked removed or corrupt that came back with other audio.
+- An older verify report no longer hides a newer finding of changed audio.
+- Review commands on a shard's catalog use that shard's review list.
+- A copy no longer gets another file's artist and title when its own tags cannot be read.
+- `--verify` waits for a file another program holds open.
+- `--verify-coverage` finds the receipts of a catalog not named `mbxmoods.json`.
+- One damaged edge row no longer stops the edges file.
+- `--stats` and `--duplicates` with `--audit` add to `truedat.log` and no longer empty it.
+- Duplicates page: "show tracks" opens the right album when album names have no Latin letters.
+- A typed `--no-smfm` or `--refresh-smfm` wins over the saved setting.
+
 ## [0.5.5.5-EV7] — 2026-12-28
 
 ### Added
