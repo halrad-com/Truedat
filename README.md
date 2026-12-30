@@ -10,15 +10,15 @@ This is the `truedat-deps` branch of the Truedat repo (binaries via Git LFS), ke
 
 | File | SHA-256 | MD5 |
 |------|---------|-----|
-| `essentia_streaming_extractor_music.exe` (this file, signed) | `0c255486b7314dfda584dec066479c66b22e26431bb436344c880aef1f33b5b5` | `40465360f5cd5f246383eb3528053dc9` |
-| the same build before signing | `35b833c8958e4cfe6dcc1c71ed42ed5dcbdfe90e5b04826ff69a4cbdaa71b10d` | `d74641d3e7ebe23821603c1e44e2959f` |
+| `essentia_streaming_extractor_music.exe` (this file, signed) | `013e7f0d96117defd9bd610f6201a033fb9e5ecdc4e368f69363085091f139d1` | `d62ab35c375ffecb63cbaef386c7eca0` |
+| the same build before signing | `185ce6667409d6fded394f6fd4104bead8e3a0a069c62bb731d18222137b2112` | `2744fca322581f8a9917e76cf4e7ed15` |
 
-This is **`output-x64.10`**, the file shipped in Truedat's `dist/truedat/`, signed by Halrad LLC.
+This is **`output-x64.11`**, the file shipped in Truedat's `dist/truedat/`, signed by Halrad LLC.
 
-**Use it with Truedat 0.5.5.5-EV5.1 or later.** Earlier versions do not recognize the signed file: they refuse `--edges`,
+**Use it with Truedat 0.5.5.5-EV6 or later.** Earlier versions do not recognize this build: they refuse `--edges`,
 and they save some chroma values without the correction this build needs. With an earlier version, update Truedat as well.
 
-Truedat identifies the build by the MD5 it had before signing. `truedat --version` shows `output-x64.10 (current)`.
+Truedat identifies the build by the MD5 it had before signing. `truedat --version` shows `output-x64.11 (current)`.
 What each build changed is in `SBOM.md` in the main repo.
 
 - **Version**: music extractor `music 2.0`, Essentia 2.1-beta6-dev
