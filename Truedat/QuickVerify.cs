@@ -123,7 +123,7 @@ namespace Truedat
 
             string dir = Path.GetDirectoryName(catalog)!;
             // A list that cannot be read changes no row: the check reports the files as it finds them and says so.
-            string listPath = Program.ResolveReviewLedgerPath(dir, forWrite: false);
+            string listPath = Program.ReviewLedgerOf(catalog, forWrite: false);
             var ledger = ReviewLedger.Load(listPath, out var error);
             foreach (var path in ledger.Conflicts)
             {

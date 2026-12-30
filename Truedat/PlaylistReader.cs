@@ -54,11 +54,12 @@ namespace Truedat
         static readonly string[] Extensions = { ".m3u8", ".m3u" };
 
         /// <summary>Probe the convention locations (<see cref="Candidates"/>), first hit wins.
-        /// Null when none exists — a legitimate "nothing excluded via playlist".</summary>
-        public static string? Discover(string baseDir)
+        /// Null when none exists — a legitimate "nothing excluded via playlist". <paramref name="leftOut"/> names files to
+        /// pass over as if they were not there: the ones a reset is about to take.</summary>
+        public static string? Discover(string baseDir, Func<string, bool>? leftOut = null)
         {
             foreach (var candidate in Candidates(baseDir))
-                if (File.Exists(candidate)) return candidate;
+                if (File.Exists(candidate) && leftOut?.Invoke(candidate) != true) return candidate;
             return null;
         }
 

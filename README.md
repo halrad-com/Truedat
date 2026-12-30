@@ -117,7 +117,7 @@ When the review list cannot be read, `--verify` and `--verify --quick` still run
 
 #### Review decisions from multiple machines
 
-Upgrade every machine that writes the review list before making decisions on separate machines. A 0.5.5.5-EV4.4 truedat can still write the list, and no decision or history is lost. It refuses a list with two competing choices for one file until you resolve them. Builds before that drop the decisions. Keep the catalog and its review list together when moving a library.
+Upgrade every machine that writes the review list before making decisions on separate machines. A 0.5.5.5-EV4.4 truedat can still write the list, and no decision or history is lost. It refuses a list with two competing choices for one file until you resolve them. Builds before that drop the decisions. Keep the catalog and its review list together when moving a library. A catalog made by one part of a `--chunk` scan, such as `mbxmoods.PC1.json`, has a list of its own, `mbxmoods-review.PC1.json`: decisions made with `--moods` on that catalog go there, and `--merge-moods` brings them into the library's list.
 
 `--merge-moods` follows the choices each machine had seen. For example, an undo on a laptop takes effect even when its clock is a day behind the desktop where you made the decision. Both choices stay in the history. Matching independent choices with the same file evidence share one hold. Repeating a merge with an old copy cannot bring back a choice you already resolved.
 
@@ -261,7 +261,7 @@ What to expect:
 - If the pass is interrupted, run a plain `truedat` (not `--clear` or `--reset` again): analyzed tracks are served from the new catalog and the rest continue. Without an iTunes XML, use the command the run printed when it started. The track list it names is a `.txt` file beside the zip.
 - A library that used the store and edges gets both back from the new scan.
 - After `--reset` the scan runs with no exclusion rules, so files your rules kept out are analyzed.
-- Each stops before changing anything when the extractor is not found, when part of the library cannot be reached or its files are not on this machine, when another program holds one of the files (the message names it), or when another command is on the same command line. `--clear` also stops when it cannot read the review list.
+- Each stops before changing anything when the extractor is not found, when part of the library cannot be reached or its files are not on this machine, when another program holds one of the files (the message names it), or when another command is on the same command line. It also stops when a part of a split catalog is missing, when one of the folders you gave cannot be read, and when the scan after it would refuse your exclusion file or playlist (`--no-exclusions` passes over those). `--clear` also stops when it cannot read the review list.
 - MBXHub does not watch for either. Close MusicBee first, or use Reload mood data in MBXHub once the scan has finished.
 - To go back: `truedat --restore mbxmoods-clear-<time>.zip` (or the reset zip) restores the catalog. If the library had a store, add `--store` so the store is restored and the catalog written from it. A reset archive's rule files and config file are put back as well; if one of them exists now, the restore stops first and names it. The error and skip lists and the review records stay in the zip.
 

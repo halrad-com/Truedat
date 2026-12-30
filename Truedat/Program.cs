@@ -2673,8 +2673,9 @@ namespace Truedat
         /// failure this system exists to remove). No playlist found by
         /// convention → the base set unchanged, sourcePath null.
         /// --no-exclusions bypasses the playlist along with the file.</summary>
+        /// <paramref name="leftOut"/> names files taken as absent, for the check a reset makes before it removes them.
         static ExclusionSet ApplyExcludePlaylist(ExclusionSet baseSet, string baseDir,
-            out string? sourcePath, out int entryCount, out int urlSkipped, out string? error)
+            out string? sourcePath, out int entryCount, out int urlSkipped, out string? error, Func<string, bool>? leftOut = null)
         {
             sourcePath = null; entryCount = 0; urlSkipped = 0; error = null;
             if (_noExclusions) return baseSet;
@@ -2691,6 +2692,7 @@ namespace Truedat
             {
                 if (libraryDir != null && !File.Exists(p) && p.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase))
                     p = Path.Combine(libraryDir, p.Substring(baseDir.Length).TrimStart('\\', '/'));
+                if (leftOut?.Invoke(p) == true) return null;
                 var r = PlaylistReader.Read(p);
                 return r.Error != null ? null : r.Paths;
             });
@@ -2706,7 +2708,7 @@ namespace Truedat
                 error = $"--exclude-playlist path not found: {path}";
                 return baseSet;
             }
-            path ??= PlaylistReader.Discover(baseDir) ?? (libraryDir == null ? null : PlaylistReader.Discover(libraryDir));
+            path ??= PlaylistReader.Discover(baseDir, leftOut) ?? (libraryDir == null ? null : PlaylistReader.Discover(libraryDir, leftOut));
             if (path == null) return baseSet;
 
             var read = PlaylistReader.Read(path);
@@ -5664,6 +5666,7 @@ namespace Truedat
 
                 TrackEntry? trackEntry = null;
                 string afHitTag = "analyzed";
+                bool afTextUnread = false;
                 FingerprintV1? afFingerprintV1 = null;
                 string? afAudioStreamSha256 = null;
                 string afAudioStreamSha256Source = "";
@@ -5702,12 +5705,13 @@ namespace Truedat
                 if (afMoodsTracks != null)
                 {
                     var afMoodShaIndex = BuildHashIndex(afMoodsTracks, e => e.AudioStreamSha256);
+                    bool afReviewed = ReviewListNames(afKey, analyzeFileMoods!);
 
                     if (afMoodsTracks.TryGetValue(afKey, out var afEx)
                         && HasCurrentEntry(afEx))
                     {
                         // Tier 1: path, time and recorded size. No body read — staging not opened.
-                        bool afChanged = VerifyFoundChanged(afKey, afEx);
+                        bool afChanged = afReviewed || VerifyFoundChanged(afKey, afEx);
                         if (!afChanged && SameFileMetadata(afEx, afCurrentLastMod, afFileSize))
                         {
                             var freshTags = StoredTags(afEx);   // the file did not change: it is not opened for its tags
@@ -5800,7 +5804,8 @@ namespace Truedat
                         {
                             var refreshedMd5 = afXHashes.md5;
                             var refreshedFp = ComputeFingerprintV1(afStagedPath, afFileSize, analyzeFilePath!, out _);
-                            var freshTags = TagsForHit(afStagedPath, xs.Entry);
+                            var freshTags = TagsForHit(afStagedPath, HeldFor(afMoodsTracks, afKey, xs.Entry));
+                            afTextUnread = freshTags.Unread;
                             trackEntry = afXLegacyHit
                                 ? RebuildCacheEntryFromTags(xs.Entry, freshTags.Artist, freshTags.Title,
                                     freshTags.Album, freshTags.Genre, afKey, afCurrentLastMod, refreshedMd5, refreshedFp, localSha, "flac-frames")
@@ -5951,13 +5956,14 @@ namespace Truedat
                     if (_storePath != null)
                     {
                         // Store-authoritative — a cache hit is recorded as copy facts, a fresh analysis as a measurement; commit, then publish.
-                        if (afHitTag == "analyzed") RecordPerFileScanEntry(afKey, trackEntry, afStagedSrc?.Path); else RecordPerFileCacheHit(afKey, trackEntry);
+                        if (afHitTag == "analyzed") RecordPerFileScanEntry(afKey, trackEntry, afStagedSrc?.Path); else RecordPerFileCacheHit(afKey, trackEntry, textUnread: afTextUnread);
                         // --defer-publish: only over a catalog that names the store state it came from. The next run compares any other
                         // catalog with the store value by value and refuses on a difference, so that one is published now.
                         bool afDefer = deferPublish && global::Truedat.Store.CatalogOrigin.TryRead(analyzeFileMoods!, out _);
                         if (deferPublish && !afDefer) Console.Error.WriteLine("  --defer-publish not applied: the catalog was never published from this store, so it is published now.");
                         var afFinal = RunAuthoritativeFinal(null, analyzeFileMoods!, afMoodsTracks.Keys, deferPublish: afDefer);
                         ExitOnFinalWriteFailure(afFinal);
+                        if (afFinal.Store == FinalWrite.Failed) return;   // nothing below belongs to an analysis that is not in the store
                         afDeferred = afDefer && FinalWriteFailure(afFinal) == null;
                     }
                     else
@@ -5968,14 +5974,14 @@ namespace Truedat
                     }
                     Console.Error.WriteLine(afDeferred ? $"Saved to: {_storePath}\nPublication deferred: the catalog, sidecar and edges file are as they were; {ScanPublishesNote}."
                                                        : $"Saved to: {analyzeFileMoods}");
-                    // --analyze-file never consults the ledger, but its success still makes a
-                    // review record for this file stale — clear it beside the catalog it wrote.
+                    // The review list never stops --analyze-file: the file was named. Its success ends what the list
+                    // holds about the file, in the list of the catalog it wrote.
                     var afMoodsDir = Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods!)) ?? ".";
-                    var afLedgerPath = ResolveReviewLedgerPath(afMoodsDir);
+                    var afLedgerPath = ReviewLedgerOf(analyzeFileMoods!);
                     var afLedger = ReviewLedger.Load(afLedgerPath, out var afLedgerErr);
-                    bool afHasRecord = afLedgerErr == null && afLedger.Find(analyzeFilePath!) != null;
+                    bool afHasRecord = afLedgerErr == null && afLedger.Find(afKey) != null;
                     if (afHasRecord) _runLedger = afLedger;
-                    ClearReviewRecord(analyzeFilePath!);
+                    ClearReviewRecord(afKey);
                     NoteFreshAnalysis(Path.GetFullPath(analyzeFilePath!));
                     if (afHasRecord) FlushRunLedger(afLedgerPath);
                     PruneErrorsCsv(WorkFolder.Read(afMoodsDir, "mbxmoods-errors.csv"));
@@ -6443,10 +6449,7 @@ namespace Truedat
                 // Review ledger for the per-file modes. Every path that can fail a
                 // file records it, or the ledger is a partial truth and a later run
                 // attempts a permanently corrupt file again every time.
-                var flLedgerDir = !string.IsNullOrEmpty(analyzeFileMoods)
-                    ? (Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods!)) ?? ".")
-                    : Directory.GetCurrentDirectory();
-                var flLedgerPath = ResolveReviewLedgerPath(flLedgerDir);
+                var flLedgerPath = !string.IsNullOrEmpty(analyzeFileMoods) ? ReviewLedgerOf(analyzeFileMoods!) : ResolveReviewLedgerPath(Directory.GetCurrentDirectory());
                 _retryErrorsRun = retryErrors;
                 LoadEdgesStale(retryErrors);   // --refresh: tracks lacking edges are stale to the scan's own gate (no second pipeline)
                 _runLedger = ReviewLedger.Load(flLedgerPath, out var flLedgerErr);
@@ -6862,7 +6865,7 @@ namespace Truedat
                                 {
                                     var refreshedMd5 = flXHashes.md5;
                                     var refreshedFp = ComputeFingerprintV1(flStagedPath, flFileSize, filePath, out _);
-                                    var freshTags = TagsForHit(flStagedPath, xs.Entry);
+                                    var freshTags = TagsForHit(flStagedPath, HeldFor(flMoodsTracks, fullPath, xs.Entry));
                                     var flCrossShaEntry = flXLegacyHit
                                         ? RebuildCacheEntryFromTags(
                                             xs.Entry, freshTags.Artist, freshTags.Title, freshTags.Album,
@@ -6878,7 +6881,7 @@ namespace Truedat
                                     var flCrossShaSmfmTag = _refreshSmfm && flCrossShaEntry.Features.HasSmfm && !xs.Entry.Features.HasSmfm ? " +smfm" : "";
                                     if (flCrossShaSmfmTag.Length > 0) Interlocked.Increment(ref flSmfmAdded);
                                     flMoodsTracks[fullPath] = flCrossShaEntry;
-                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flCrossShaEntry);
+                                    if (_storePath != null) RecordPerFileCacheHit(fullPath, flCrossShaEntry, textUnread: freshTags.Unread);
                                     ClearReviewRecord(filePath);
                                     RemoveIfMoved(flMoodsTracks, xs.OldKey!);
                                     Cached();
@@ -7175,7 +7178,7 @@ namespace Truedat
                 EndDecisionsOfGoneFiles(folderMode ? UnderFolders(folderPaths) : new HashSet<string>(filePaths, PathComparer.Instance).Contains);
                 FlushRunLedger(flLedgerPath);
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
-                    PruneErrorsCsv(WorkFolder.Read(flLedgerDir, "mbxmoods-errors.csv"));
+                    PruneErrorsCsv(WorkFolder.Read(Path.GetDirectoryName(Path.GetFullPath(analyzeFileMoods!)) ?? ".", "mbxmoods-errors.csv"));
                 if (!string.IsNullOrEmpty(analyzeFileMoods))
                 {
                     if (_publish != null && !_publish.Ok) foreach (var line in OutputSummaryLines(flMoodsTracks.Count, _publish, analyzeFileMoods!)) Console.WriteLine(line);
@@ -11475,15 +11478,14 @@ namespace Truedat
             // acknowledged absence is reported separately when the root answers.
             // A list that cannot be read stops only the backfill, below: a check that writes nothing goes on
             // and reports every missing file as missing.
-            string readListPath = ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moodsPath))!, forWrite: false);
+            string readListPath = ReviewLedgerOf(moodsPath, forWrite: false);
             var readLedger = ReviewLedger.Load(readListPath, out var readError);
             if (readError != null && !backfill) Console.WriteLine(ReviewDecisionsNotApplied(readListPath, readError));
             int removed = 0;
             string? verifyLedgerPath = null;
             if (backfill)
             {
-                verifyLedgerPath = ResolveReviewLedgerPath(
-                    Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".");
+                verifyLedgerPath = ReviewLedgerOf(moodsPath);
                 _runLedger = ReviewLedger.Load(verifyLedgerPath, out var vLedgerErr);
                 if (vLedgerErr != null)
                 {
@@ -12674,7 +12676,7 @@ namespace Truedat
             // Review history controls which paths are safe to recommend. Reject a
             // damaged graph before replacing either output. Ordinary conflicts merge.
             ReviewLedger? mergedReview;
-            string reviewPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ReviewLedger.FileName);
+            string reviewPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(outputPath))!, ReviewListName(outputPath));
             int shardCount;
             try
             {
@@ -18469,7 +18471,7 @@ namespace Truedat
                 //   measured (analyzed OK this run, still lacking) -> nothing to run
                 int waveErrored = 0, waveOrphan = 0, waveFiltered = 0, waveSkipped = 0, waveStale = 0, waveMeasured = 0;
                 int waveRecorded = 0;
-                var waveLedger = ReviewLedger.Load(ResolveReviewLedgerPath(dir, forWrite: false), out _);
+                var waveLedger = ReviewLedger.Load(ReviewLedgerOf(path, forWrite: false), out _);
                 // What this run analyzed and wrote. Empty for a read verb like --stats, so its
                 // answer is unchanged; for a scan it is the set that cannot be "stale".
                 var waveAnalyzedOk = MeasuredThisRun();
@@ -18530,8 +18532,7 @@ namespace Truedat
             // (ReviewLedgerRules.Earns), so its total is not "every file not analyzed" —
             // that question is answered by the skipped and excluded lists — and a count of
             // already-decided records is not advice.
-            var statsLedger = ReviewLedger.Load(ResolveReviewLedgerPath(
-                Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", forWrite: false), out _);
+            var statsLedger = ReviewLedger.Load(ReviewLedgerOf(path, forWrite: false), out _);
             if (statsLedger.NeedsReviewCount > 0)
                 rec.Add($"{statsLedger.NeedsReviewCount:N0} files failed and need you"
                         + $"   ->  truedat --list-review");
@@ -19178,7 +19179,7 @@ namespace Truedat
 
             // Do not rank a confirmed removal or a known corrupt file, even
             // provisionally. A scan must reconsider a returned or repaired copy first.
-            string listPath = ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(moodsPath))!, forWrite: false);
+            string listPath = ReviewLedgerOf(moodsPath, forWrite: false);
             var ledger = ReviewLedger.Load(listPath, out var ledgerError);
             if (ledgerError != null)
             {
@@ -19386,8 +19387,7 @@ namespace Truedat
         /// </summary>
         internal static int RunListReview(string moodsPath)
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
-            var ledgerPath = ResolveReviewLedgerPath(dir, forWrite: false);
+            var ledgerPath = ReviewLedgerOf(moodsPath, forWrite: false);
             Console.WriteLine("=== Review ===");
             Console.WriteLine($"Ledger: {ledgerPath}");
 
@@ -19462,8 +19462,7 @@ namespace Truedat
         internal static int RunReviewDecision(string moodsPath, List<string> ignore, List<string> unignore,
             List<string>? corrupt = null, List<string>? removed = null, bool resolveConflicts = false)
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
-            var ledgerPath = ResolveReviewLedgerPath(dir);
+            var ledgerPath = ReviewLedgerOf(moodsPath);
             var ledger = ReviewLedger.Load(ledgerPath, out var loadError);
             if (loadError != null)
             {
@@ -19563,6 +19562,34 @@ namespace Truedat
             => "  An earlier truedat" + (string.IsNullOrEmpty(writtenBy) ? "" : $" ({writtenBy})") + " wrote this list last. A build that old"
              + " drops a corrupt or removed decision the next time it writes the list, and leaves the file on ignore for good."
              + " Use this build or a later one for every scan of this library.";
+
+        /// <summary>The name of a catalog's review list: mbxmoods-review.PC1.json for the shard mbxmoods.PC1.json, as a --chunk
+        /// scan writes it and --merge-moods reads it, and mbxmoods-review.json for every other catalog.</summary>
+        internal static string ReviewListName(string catalogPath)
+        {
+            var shard = catalogPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? ShardSuffixOf(catalogPath) : "";
+            return shard.Length == 0 ? ReviewLedger.FileName : Path.GetFileNameWithoutExtension(ReviewLedger.FileName) + shard + ".json";
+        }
+
+        /// <summary>The review list of the catalog a command works on. One list for every catalog in a folder would hold back
+        /// another catalog's files, and a merge of the shard would never see the decision.</summary>
+        internal static string ReviewLedgerOf(string catalogPath, bool forWrite = true)
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? ".";
+            var name = ReviewListName(catalogPath);
+            return name == ReviewLedger.FileName ? ResolveReviewLedgerPath(dir, forWrite) : Path.Combine(dir, name);
+        }
+
+        /// <summary>Whether the review list holds anything about this file. The catalog's entry is then kept only when the hash of
+        /// the audio is the entry's: the time, the size and the beginning can be those of the version the list speaks of. A list
+        /// that cannot be read may hold it, so the answer is yes.</summary>
+        static bool ReviewListNames(string path, string catalogPath)
+        {
+            var listPath = ReviewLedgerOf(catalogPath, forWrite: false);
+            var led = ReviewLedger.Load(listPath, out var error);
+            if (error != null) Console.Error.WriteLine("NOTE: " + ReviewListNotRead(listPath, error) + " The audio of this file is checked.");
+            return error != null || led.Find(path) != null || led.Decision(path) != null || led.Conflicted(path);
+        }
 
         /// <summary>The review ledger belongs beside its catalog. Only older installations used the Hub review folder.</summary>
         /// <param name="forWrite">A run that will WRITE the ledger moves an earlier build's one across first.
@@ -21342,6 +21369,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             KnownAnswerSelfTest.Run(Assert);                         // loudness and spectral values: EBU signals, tones, noise, silence, through the command line
             ExtractorIdentitySelfTest.Run(Assert);                   // which extractor build a file is, signed or not, and what a scan with an unknown one saves
             DecodeRetrySelfTest.Run(Assert);                         // a file the extractor crashes on, and MPEG audio named .mpa
+            EvidenceSelfTest.Run(Assert);                            // what verify reports say about a file, and one review list per catalog
+            StartOverSelfTest.Run(Assert);                           // --clear and --reset remove nothing unless the scan after them can run
+            ChangedFileSelfTest.Run(Assert);                         // a file marked corrupt is judged by its audio, never by time and size
+            CopyTagsSelfTest.Run(Assert);                            // a copy never takes the tags of the file it was matched to
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
@@ -30461,28 +30492,37 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var tracks = CatalogTrackPaths(catalog, out unread);
             if (tracks == null || tracks.Count == 0) return tracks;
             var listed = new HashSet<string>(tracks, PathComparer.Instance);
-            var more = ReviewLedger.Load(ResolveReviewLedgerPath(Path.GetDirectoryName(Path.GetFullPath(catalog)) ?? "."), out _).Records
+            var more = ReviewLedger.Load(ReviewLedgerOf(catalog), out _).Records
                 .Where(r => r.Disposition == ReviewDisposition.Failed && (r.State != ReviewState.Ignore || ignoredToo))
                 .Select(r => r.Path).Where(p => !string.IsNullOrEmpty(p) && listed.Add(p)).ToList();
             failed = more.Count;
             return tracks.Concat(more).ToList();
         }
 
-        /// <summary>The path of every track a catalog lists, its numbered parts included, sorted. Null when it cannot be read, with
-        /// the reason. Unlike a load it writes nothing and never ends the run.</summary>
+        /// <summary>The path of every track a catalog lists, its numbered parts included, sorted. Null when it cannot be read, or
+        /// its parts hold another number of tracks than they declare, with the reason. Unlike a load it writes nothing and never
+        /// ends the run.</summary>
         static List<string>? CatalogTrackPaths(string catalogPath, out string? error)
         {
             error = null;
             try
             {
                 var paths = new HashSet<string>(PathComparer.Instance);
-                foreach (var file in global::Truedat.CatalogArchive.CatalogFiles(catalogPath))
+                long held = 0; long? declared = null;
+                var files = global::Truedat.CatalogArchive.CatalogFiles(catalogPath);
+                foreach (var file in files)
                 {
                     var inFile = new List<string>();
+                    var numbers = new Dictionary<string, string?>();
                     using (var fs = OpenCatalogToRead(file))
-                        StreamCatalog(fs, (name, _) => inFile.Add(PathHelper.NormalizeSeparators(name)), new Dictionary<string, string?>(), onTracksStart: inFile.Clear);
+                        StreamCatalog(fs, (name, _) => inFile.Add(PathHelper.NormalizeSeparators(name)), numbers, onTracksStart: inFile.Clear);
+                    held += inFile.Count;
+                    declared ??= RootCount(numbers, "totalTrackCount");
                     paths.UnionWith(inFile);
                 }
+                bool parts = files.Count > 0 && !string.Equals(files[0], catalogPath, StringComparison.OrdinalIgnoreCase);
+                if (parts && declared is long total && total != held)
+                    throw new InvalidDataException($"its parts hold {held:N0} of {total:N0} tracks");
                 return paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
             }
             catch (Exception ex) { error = ex.Message; return null; }
@@ -30527,6 +30567,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             {
                 if (source.Folders != null)
                 {
+                    // The walk below stops at the first track. The scan ends without a catalog on any selected folder it cannot list.
+                    foreach (var folder in source.Folders)
+                        try { new DirectoryInfo(folder).GetFileSystemInfos(); }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            Console.Error.WriteLine($"Error: {verbFlag}: the folder {folder} could not be read ({ex.Message.TrimEnd('.')}), so it could not be analyzed again. Nothing was changed.");
+                            return Failure.ExitFor(Failure.Kind.SourceUnreachable);
+                        }
                     locations = source.Folders.SelectMany(f => WalkScanFolder(f, source.FolderRoots!, (_, _, _) => { }))
                         .Where(p => AudioExtensions.Contains(GetExtensionSafe(p))).Take(1).ToList();
                     if (locations.Count == 0)
@@ -30576,7 +30624,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // 4. The review list: --clear carries the operator's ignore decisions into a fresh one, so it must be able to read
             //    them. A list it cannot read is refused, not taken — that would lose the decisions it exists to keep.
-            var ledgerPath = ResolveReviewLedgerPath(outputDir);
+            var ledgerPath = ReviewLedgerOf(moodsPath);
             ReviewLedger? carried = null;
             if (clear)
             {
@@ -30621,6 +30669,24 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 return 2;
             }
 
+            // 5b. The rules the scan after this loads, read the way it reads them. It refuses to start on a rule file or a
+            //     playlist it cannot use, and by then the old catalog is gone. What this run takes away is not among them.
+            if (!_noExclusions)
+            {
+                var taken = new HashSet<string>(files.Select(f => Path.GetFullPath(f.Path)), StringComparer.OrdinalIgnoreCase);
+                bool Taken(string path) => taken.Contains(Path.GetFullPath(path));
+                var ruleFile = _exclusionsPath ?? Path.Combine(outputDir, ExclusionStore.FileName);
+                string? unusable = null;
+                var rules = Taken(ruleFile) ? ExclusionSet.Empty : ExclusionStore.Load(ruleFile, out unusable);
+                if (unusable == null) ApplyExcludePlaylist(rules, outputDir, out _, out _, out _, out unusable, Taken);
+                if (unusable != null)
+                {
+                    Console.Error.WriteLine($"Error: {unusable}. The scan after {verbFlag} would refuse to start. Nothing was changed.");
+                    Console.Error.WriteLine("  Fix it, or pass --no-exclusions to scan without rules.");
+                    return Failure.RefusedExit;
+                }
+            }
+
             if (files.Count == 0)
             {
                 Console.WriteLine("  Nothing to archive: this library has no truedat files yet. Scanning.");
@@ -30654,7 +30720,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             }
             if (files.Count > 40) Console.WriteLine($"    ... and {files.Count - 40:N0} more");
             Console.WriteLine($"  {files.Count:N0} file(s), {Mb(totalBytes)}  ->  {archive}");
-            bool ledgerGoes = files.Any(f => f.EntryName.EndsWith(ReviewLedger.FileName, StringComparison.OrdinalIgnoreCase));
+            bool ledgerGoes = files.Any(f => string.Equals(Path.GetFullPath(f.Path), Path.GetFullPath(ledgerPath), StringComparison.OrdinalIgnoreCase));
             if (clear)
             {
                 Console.WriteLine("  Kept: your settings (the config file), the exclusion rules, the duplicate verdicts, the field registry,");
@@ -30782,7 +30848,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (!SaveReviewLedger(carried, ledgerPath, out var saveErr, out var saveCause))
                 {
                     Console.Error.WriteLine($"Error: the ignore decisions could not be written back to {ledgerPath} ({saveErr}), so the scan did not start.");
-                    Console.Error.WriteLine($"  They are in the archive as review/{ReviewLedger.FileName} (or {ReviewLedger.FileName}); everything else is archived and removed.");
+                    Console.Error.WriteLine($"  They are in the archive as {archivedLedger ?? Path.GetFileName(ledgerPath)}; everything else is archived and removed.");
                     return ExitForCause(saveCause);
                 }
                 Console.WriteLine($"  Kept {carried.Count:N0} ignore decision(s) in a new review list: {ledgerPath}");
@@ -30817,13 +30883,14 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return seed;
         }
 
-        /// <summary>Files a --verify read whole and found changed, with the start of the audio hash the catalog had then.</summary>
-        static Dictionary<string, string> _verifyChanged = new Dictionary<string, string>(PathComparer.Instance);
+        /// <summary>Files a --verify read whole and found changed, with the start of the audio hash the catalog had then, one for
+        /// each report that names the file: reports of several machines and chunks lie side by side, in no order of time.</summary>
+        static Dictionary<string, HashSet<string>> _verifyChanged = new Dictionary<string, HashSet<string>>(PathComparer.Instance);
 
         /// <summary>Reads them from the verify reports beside the catalog, at a scan's entry.</summary>
-        static void LoadVerifyFindings(string? catalogPath)
+        internal static void LoadVerifyFindings(string? catalogPath)
         {
-            _verifyChanged = new Dictionary<string, string>(PathComparer.Instance);
+            _verifyChanged = new Dictionary<string, HashSet<string>>(PathComparer.Instance);
             if (catalogPath == null) return;
             foreach (var csv in WorkFolder.Files(Path.GetDirectoryName(Path.GetFullPath(catalogPath)) ?? ".", "mbxmoods-verify*.csv"))
             {
@@ -30832,17 +30899,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 {
                     foreach (var row in global::Truedat.Store.LedgerImport.ReadVerify(csv))
                         if ((row.Status == "DRIFT" || row.Status == "REANALYZE_NEEDED") && row.Detail is string d && d.StartsWith("cached=", StringComparison.Ordinal) && d.IndexOf("..", StringComparison.Ordinal) is int end && end > 7)
-                            _verifyChanged[row.Path] = d.Substring(7, end - 7);
+                        {
+                            if (!_verifyChanged.TryGetValue(row.Path, out var had)) _verifyChanged[row.Path] = had = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            had.Add(d.Substring(7, end - 7));
+                        }
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { Console.Error.WriteLine($"NOTE: {csv} could not be read, so files it lists as changed may be taken as unchanged: {ex.Message}"); }
             }
         }
 
-        /// <summary>Whether --verify found this file changed and it has not been analyzed since: the entry still has the hash the
+        /// <summary>Whether --verify found this file changed and it has not been analyzed since: the entry still has the hash a
         /// report names. Its time, size and beginning then say nothing, and only the hash of the whole audio may keep the entry.</summary>
-        static bool VerifyFoundChanged(string path, TrackEntry entry)
-            => _verifyChanged.Count > 0 && _verifyChanged.TryGetValue(path, out var had) && entry.AudioStreamSha256 != null
-               && entry.AudioStreamSha256.StartsWith(had, StringComparison.OrdinalIgnoreCase);
+        internal static bool VerifyFoundChanged(string path, TrackEntry entry)
+            => _verifyChanged.Count > 0 && _verifyChanged.TryGetValue(path, out var had) && entry.AudioStreamSha256 is string sha
+               && had.Any(start => sha.StartsWith(start, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Whether a catalog has tracks to seed a store from. One that lists none leaves the store to start empty. Only a
         /// small file is read to find out: a catalog of any size lists something.</summary>
@@ -31428,8 +31498,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         {
             try
             {
-                var dir = Path.GetDirectoryName(Path.GetFullPath(moodsPath)) ?? ".";
-                var ledgerPath = ResolveReviewLedgerPath(dir);
+                var ledgerPath = ReviewLedgerOf(moodsPath);
                 if (!File.Exists(ledgerPath)) return;
                 var led = ReviewLedger.Load(ledgerPath, out var err);
                 if (err != null)
@@ -32604,10 +32673,13 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// <summary>The per-file scan modes' (--analyze-file, --file-list, --folder) hand-off to the store sink. They have no iTunes
         /// XML, so the entry's trackId is the default 0 that nobody observed: it is declared unobserved here, at the one hand-off, so
         /// the store keeps the XML id an iTunes-XML scan stored. Every other copy fact these modes read stays observed.</summary>
-        /// <summary>A per-file mode's cache-hit rebuild, recorded into the store as copy facts (never as a measurement).</summary>
-        internal static void RecordPerFileCacheHit(string key, TrackEntry entry, bool unchanged = false)
+        /// <summary>A per-file mode's cache-hit rebuild, recorded into the store as copy facts (never as a measurement).
+        /// <paramref name="textUnread"/>: the file's tags could not be read, so its text is nobody's answer and the store keeps
+        /// what it holds.</summary>
+        internal static void RecordPerFileCacheHit(string key, TrackEntry entry, bool unchanged = false, bool textUnread = false)
         {
             entry.CopyObserved = global::Truedat.Store.TrackEntryMapper.PerFileScanCopyObserved;
+            if (textUnread) entry.CopyObserved &= ~global::Truedat.Store.TrackEntryMapper.CopyMaskOf("artist", "title", "album", "genre");
             if (_storePath != null)
             {
                 string file = key.Length >= 260 ? ExtendedLengthPath(key) : key;
@@ -35174,12 +35246,21 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             public string? Detail;
         }
 
+        /// <summary>The entry a file matched by its audio hash already has at its own path, for the text of a file whose tags cannot
+        /// be read. Null when there is none, or when it is known to describe another recording: the text of a recording that is no
+        /// longer in the file says nothing about the one that is, and the store drops it for the same reason.</summary>
+        internal static TrackEntry? HeldFor(ConcurrentDictionary<string, TrackEntry> tracks, string path, TrackEntry matched)
+            => tracks.TryGetValue(path, out var held) && (string.IsNullOrEmpty(held.AudioStreamSha256)
+               || string.Equals(held.AudioStreamSha256, matched.AudioStreamSha256, StringComparison.OrdinalIgnoreCase)) ? held : null;
+
         /// <summary>The text of an entry whose audio has not changed: what the file's tags say now, or what the entry already
-        /// holds when the file could not be read. A read that worked and found no tags is an answer, and clears them.</summary>
-        internal static FileTags TagsForHit(string readPath, TrackEntry stored)
+        /// holds when the file could not be read. A read that worked and found no tags is an answer, and clears them.
+        /// <paramref name="stored"/> is the entry of this path, never of another file with the same audio; null when there is
+        /// none, and text nobody read is then empty.</summary>
+        internal static FileTags TagsForHit(string readPath, TrackEntry? stored)
         {
             var tags = ExtractFileTags(readPath);
-            if (!tags.Unread || stored.Features == null) return tags;
+            if (!tags.Unread || stored?.Features == null) return tags;
             tags.Artist = stored.Features.Artist ?? ""; tags.Title = stored.Features.Title ?? "";
             tags.Album = stored.Features.Album ?? ""; tags.Genre = stored.Features.Genre ?? "";
             return tags;

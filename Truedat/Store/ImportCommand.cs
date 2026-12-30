@@ -497,7 +497,7 @@ namespace Truedat.Store
                 var dir = Path.GetDirectoryName(catalog) ?? ".";
                 using (var tx = db.BeginTransaction())
                 {
-                    ImportLedgers(dal, rootIds, mirror, dir, now, r);
+                    ImportLedgers(dal, rootIds, mirror, dir, global::Truedat.Program.ReviewListName(catalog), now, r);
                     tx.Complete();
                 }
 
@@ -956,7 +956,7 @@ namespace Truedat.Store
             return int.TryParse(version.Substring(prefix.Length), out var n) ? n : (int?)null;
         }
 
-        static void ImportLedgers(StoreDal dal, List<(string Path, long Id)> roots, bool mirror, string dir, string now, ImportReport r)
+        static void ImportLedgers(StoreDal dal, List<(string Path, long Id)> roots, bool mirror, string dir, string reviewList, string now, ImportReport r)
         {
             string Mtime(string f) => File.GetLastWriteTimeUtc(f).ToString("o");
             // The ledgers are working files (WorkFolder): read where each one is, the work folder first. A store keys the rows it
@@ -992,7 +992,7 @@ namespace Truedat.Store
                 r.SkippedRows++;
             }
 
-            var reviewPath = Path.Combine(dir, ReviewLedger.FileName);
+            var reviewPath = Path.Combine(dir, reviewList);
             if (File.Exists(reviewPath))
             {
                 var ledger = ReviewLedger.Load(reviewPath, out var err);

@@ -333,12 +333,17 @@ the hub's maintainers first.
   `truedat.log` and the operator's own files (`ResetCommand.IsOperatorFile`), and carries the review list's `ignore`
   records over. `--reset` takes all of it and reads no config for the scan after; with `--no-config` it leaves the
   config file where it is (`ResetCommand.ConfigToTake`). Each needs the typed word or
-  `--imeanit`; none of the three may become a config key. Each refuses unless the scan after it can run. Neither
+  `--imeanit`; none of the three may become a config key. Each refuses unless the scan after it can run: the extractor
+  is there, every root and every selected folder can be read, the parts of a split catalog hold as many tracks as they
+  declare, and the exclusion file and playlist that scan loads are usable, read with its own loaders. Neither
   needs an iTunes XML (`Program.SettleStartOver`): with `--folder` the scan takes those folders, and with neither it
   takes the tracks the catalog lists, from a list file written beside the archive. `--restore` of
   a reset archive puts the operator files and config back, refusing to overwrite.
-- **The review list (`mbxmoods-review.json`) lives beside the catalog** (`ResolveReviewLedgerPath`). It holds
-  failures and operator decisions. Scans never create a record for a policy skip. `--review-removed` can create a
+- **The review list (`mbxmoods-review.json`) lives beside the catalog**, and a shard's catalog has its own
+  (`mbxmoods-review.PC1.json` for `mbxmoods.PC1.json`). A command takes it from `ReviewLedgerOf(catalog)`, never from the
+  folder. `--clear` and `--reset` leave the list of another catalog in the folder alone. It holds
+  failures and operator decisions. `--analyze-file` is never stopped by it, but a file it names keeps its analysis only
+  when the whole audio hash is the entry's (`ReviewListNames`). Scans never create a record for a policy skip. `--review-removed` can create a
   marker for a missing catalog or store path on a reachable root. `--review-corrupt` requires a failed record and
   readable file. `--review-ignore` stays in effect across versions. `--review-unignore` restores the previous state or
   drops a removal marker. Validate the entire batch under the library writer lock and save it atomically.

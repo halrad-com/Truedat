@@ -9,6 +9,8 @@ After confirming presence, call `ReviewSkipReason` before the XML and file-list/
 
 An unchanged decision survives `--retry-errors`. Keep plain ignores across changes. Report a confirmed absence separately when the root is reachable. Never infer a removal from an unavailable root. Flush decision history even when no active records remain.
 
+`--analyze-file` is not stopped by the list. When the list names the file (`ReviewListNames`), tiers 1 and 1.5 are passed over and only a full audio hash or a new analysis answers.
+
 A changed file with an undecided failure is let through by `ReviewSkipReason` with its record left in place. An analysis clears the record and a new failure replaces it, so a scan stopped in between loses nothing. `--retry-errors` lets through an `auto` conclusion only when its record holds no `size` and `modifiedUtc`.
 
 A corrupt decision whose file is gone ends once, after the workers and before the ledger is written (`EndCorruptDecisionsOfGoneFiles`), never at the missing-file check: the library may no longer list the path, and a folder walk never meets it.
@@ -50,7 +52,7 @@ All four scan modes — `MoodsMode` (default iTunes-XML), `--folder`, `--file-li
 
 Tiers 2 and 4 and the analysis workers reuse one staged copy. `EnsureStagedSrc()` opens it on the first body read, and `finally` disposes it. `EnsureBodyHashes()` memoizes the result of `ComputeFileMd5AndAudioSha`, which computes the file MD5 and invariant-region SHA-256 in one pass. A network track that falls through from tier 2 to tier 4 needs only one copy.
 
-`MoodsMode` uses `RebuildCacheEntry` (takes an `ITunesTrack` for metadata); `--folder` / `--file-list` / `--analyze-file` use `RebuildCacheEntryFromTags` (takes TagLib-derived metadata). Both delegate to `RebuildCacheEntryCore` — single source of truth for the 55-feature copy. Adding a new `TrackFeatures` field means updating one helper, not 7 inline call sites.
+`MoodsMode` uses `RebuildCacheEntry` (takes an `ITunesTrack` for metadata); `--folder` / `--file-list` / `--analyze-file` use `RebuildCacheEntryFromTags` (takes TagLib-derived metadata). Both delegate to `RebuildCacheEntryCore` — single source of truth for the 55-feature copy. Adding a new `TrackFeatures` field means updating one helper, not 7 inline call sites. A cross-SHA hit shares audio only: when the file's tags cannot be read, its text comes from the entry already held at its own path (`HeldFor`), never from the file it matched, and is recorded in the store as not observed.
 
 The plugin-driven autoscan workflow (MBXHub plugin pipes new file paths to `truedat --file-list -` or `truedat --folder ... --moods ...` after MusicBee detects new files) depends on these tiers — without them, every poll re-runs Essentia on the entire library.
 

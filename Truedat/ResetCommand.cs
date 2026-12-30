@@ -210,6 +210,11 @@ namespace Truedat
             string companion = global::Truedat.Edges.EdgeCompanion.FileName;
             string? storeDir = storePath != null ? Path.GetDirectoryName(Path.GetFullPath(storePath)) : null;
             bool storeHere = storeDir != null && string.Equals(storeDir, dir, StringComparison.OrdinalIgnoreCase);
+            // The review list of another catalog in the folder (a shard's, or the library's beside a shard) holds decisions about
+            // that catalog, which stays where it is.
+            string listName = Program.ReviewListName(catalogPath);
+            bool AnotherCatalogsList(string name) => name.StartsWith("mbxmoods-review", StringComparison.OrdinalIgnoreCase)
+                && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !string.Equals(name, listName, StringComparison.OrdinalIgnoreCase);
             // A store at the default name beside the catalog is this library's whether or not this run uses it.
             string storeNameHere = storeHere ? Path.GetFileName(storePath!) : global::Truedat.Store.StoreLocation.FileName;
 
@@ -217,7 +222,7 @@ namespace Truedat
                 foreach (var f in Directory.GetFiles(dir).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 {
                     var name = Path.GetFileName(f);
-                    if (Keeps(verb, name)) continue;
+                    if (Keeps(verb, name) || AnotherCatalogsList(name)) continue;
                     if (Program.ClassifySideFile(name, catalogName, sidecarName, companion, storeNameHere) != Program.SideFile.None
                         || IsOperatorFile(name))
                         Add(f, name);
