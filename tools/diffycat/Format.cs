@@ -99,7 +99,8 @@ internal static class Format
         }
     }
 
-    // Keep in step with Truedat's folder scan allowlist.
+    // Truedat's folder scan allowlist without .mpa. Part of the inventory format: a saved inventory must hold exactly
+    // this list, so a change here refuses every inventory made before it.
     private static readonly HashSet<string> Audio = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mp3", ".m4a", ".m4b", ".aac", ".flac", ".ogg", ".oga", ".opus",

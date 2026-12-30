@@ -176,7 +176,7 @@ namespace Truedat
                 StoreResult.BeginFolders(roots);
                 StoreResult.FolderPassedOver(@"D:\System Volume Information", true, "system folder");
                 StoreResult.FolderPassedOver(@"D:\Music\._track.mp3", false, "macOS resource file");
-                StoreResult.FolderOtherFile(".jpg"); StoreResult.FolderOtherFile(".JPG"); StoreResult.FolderOtherFile(".mpa"); StoreResult.FolderOtherFile("");
+                StoreResult.FolderOtherFile(".jpg"); StoreResult.FolderOtherFile(".JPG"); StoreResult.FolderOtherFile(".ac3"); StoreResult.FolderOtherFile("");
                 StoreResult.FolderWalked(0);
                 var walkedOnly = Raw(record).GetProperty("folder");
                 assert(walkedOnly.TryGetProperty("neverScanned", out var ns) && ns.GetArrayLength() == 2 && Num(walkedOnly, "found") == 0,
@@ -187,7 +187,7 @@ namespace Truedat
                     && nr.NeverScanned.Exists(o => o.Path == @"D:\System Volume Information" && o.Kind == "folder" && o.Reason == "system folder")
                     && nr.NeverScanned.Exists(o => o.Path == @"D:\Music\._track.mp3" && o.Kind == "file" && o.Reason == "macOS resource file"),
                     $"folder-record: each passed-over folder and file reads back with its kind and reason ({nr?.NeverScanned.Count})");
-                assert(nr != null && nr.OtherFiles.Count == 3 && nr.OtherFiles[".jpg"] == 2 && nr.OtherFiles[".mpa"] == 1 && nr.OtherFiles["(none)"] == 1,
+                assert(nr != null && nr.OtherFiles.Count == 3 && nr.OtherFiles[".jpg"] == 2 && nr.OtherFiles[".ac3"] == 1 && nr.OtherFiles["(none)"] == 1,
                     $"folder-record: other files are counted by extension in lower case, and a file with none has its own count ({(nr == null ? "" : string.Join(", ", nr.OtherFiles.Select(kv => kv.Key + "=" + kv.Value)))})");
 
                 StoreResult.BeginScanWithoutStore(catalog, null, "2026-11-21T00:00:00.0000000Z");

@@ -3118,7 +3118,7 @@ namespace Truedat
         /// </summary>
         static readonly HashSet<string> AudioExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".mp3", ".m4a", ".m4b", ".aac",
+            ".mp3", ".mpa", ".m4a", ".m4b", ".aac",
             ".flac", ".ogg", ".oga", ".opus",
             ".wma", ".wav", ".aiff", ".aif",
             ".ape", ".mpc", ".wv"
@@ -3146,6 +3146,7 @@ namespace Truedat
         internal static void Main(string[] args)
         {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            TagLib.FileTypes.AvailableTypes["taglib/mpa"] = typeof(TagLib.Mpeg.AudioFile);   // TagLib picks its reader by extension and does not list .mpa
             if (args.Length > 0 && string.Equals(args[0], "--data", StringComparison.OrdinalIgnoreCase))
             {
                 Environment.ExitCode = DataCommand.Run(args);
@@ -21340,6 +21341,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             DeferPublishSelfTest.Run(Assert);                        // --analyze-file --defer-publish, through the command line
             KnownAnswerSelfTest.Run(Assert);                         // loudness and spectral values: EBU signals, tones, noise, silence, through the command line
             ExtractorIdentitySelfTest.Run(Assert);                   // which extractor build a file is, signed or not, and what a scan with an unknown one saves
+            DecodeRetrySelfTest.Run(Assert);                         // a file the extractor crashes on, and MPEG audio named .mpa
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
@@ -33639,7 +33641,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
 
             // Essentia can't read the source: transcode to WAV via ffmpeg and retry. Same
             // pattern as the multi-channel branch; DownmixToStereo writes a clean stereo WAV
-            // which essentia reads natively. Two signatures reach here:
+            // which essentia reads natively. Three signatures reach here:
             //   - "Unsupported codec" — essentia's AudioLoader lacks the codec (e.g. .opus,
             //     no libopus in this build).
             //   - "pcmMetadata" ("… neither wav nor aiff") — essentia's MetadataReader
@@ -33648,15 +33650,20 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             //     .mpa/.aac files that ffmpeg decodes fine. The file already passed the
             //     File.Exists gate at the top, so the "File does not exist" half of that
             //     message can't apply — the transcode is the right remedy either way.
+            //   - an access violation: the extractor's converter is set up once, for the
+            //     channels the stream starts with, so a mono frame inside a stereo MP3 makes
+            //     it read a channel that is not there. ffmpeg decodes such a file whole.
+            bool crashed = result.Error != null && result.Error.Contains($"(exit {ExtractorAccessViolation},");
             if (result.Features == null && result.Error != null && why == null
-                && (result.Error.Contains("Unsupported codec") || result.Error.Contains("pcmMetadata")))
+                && (crashed || result.Error.Contains("Unsupported codec") || result.Error.Contains("pcmMetadata")))
             {
                 var wavPath = DownmixToStereo(audioPath, ct, out why);
                 if (wavPath != null)
                 {
                     try
                     {
-                        Console.Error.WriteLine($"  Transcoding via ffmpeg (essentia could not read the source)  [{shown}]");
+                        Console.Error.WriteLine(crashed ? $"  The extractor crashed (0xC0000005). Trying again with ffmpeg's decode  [{shown}]"
+                            : $"  Transcoding via ffmpeg (essentia could not read the source)  [{shown}]");
                         var wavSize = new FileInfo(wavPath).Length;
                         result = AnalyzeWithEssentiaCore(essentiaExe, wavPath, wavSize, ct);
                         if (result.Features != null) global::Truedat.Store.ScanSink.Rekey(wavPath, audioPath);   // the stash follows the source the scan records
@@ -33680,6 +33687,9 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 if (resampled != null) try { File.Delete(resampled); } catch { }
             }
         }
+
+        /// <summary>The exit code of a process Windows ended for an access violation (0xC0000005).</summary>
+        const int ExtractorAccessViolation = unchecked((int)0xC0000005);
 
         /// <summary>Hi-res sources (above 44.1 kHz, mono or stereo) are converted once before the extractor; with
         /// no ffmpeg the original goes to the extractor as before. More than two channels already takes the downmix
@@ -35086,6 +35096,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
                 case "audio/mpeg":
                 case "audio/mp3":
                 case "taglib/mp3":
+                case "taglib/mpa" when (description ?? "").Contains("Layer 3", StringComparison.OrdinalIgnoreCase):
                     return ("mp3", null);
                 case "audio/flac":
                 case "audio/x-flac":

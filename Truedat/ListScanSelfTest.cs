@@ -183,7 +183,7 @@ namespace Truedat
                 File.WriteAllText(ini, "");
                 File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
                 File.WriteAllText(Path.Combine(cruft, "cover.jpg"), "");
-                File.WriteAllText(Path.Combine(cruft, "old.mpa"), "");
+                File.WriteAllText(Path.Combine(cruft, "old.ac3"), "");
                 var cruftRun = RunChild(exe, work, "--no-config --no-store --folder " + Q(cruft) + " --moods " + Q(relCatalog), out int cruftExit);
                 File.WriteAllText(Path.Combine(root, "cruft.log"), cruftRun);
                 Check(cruftExit == 0 && cruftRun.Contains("passed over 3"),
@@ -194,7 +194,7 @@ namespace Truedat
                     && cr.Folder.NeverScanned.Exists(o => o.Path == Path.Combine(cruft, "._song.mp3") && o.Reason == "macOS resource file")
                     && cr.Folder.NeverScanned.Exists(o => o.Path == ini && o.Reason == "system file")
                     && cr.Folder.OtherFiles.TryGetValue(".jpg", out var jpg) && jpg == 1
-                    && cr.Folder.OtherFiles.TryGetValue(".mpa", out var mpa) && mpa == 1,
+                    && cr.Folder.OtherFiles.TryGetValue(".ac3", out var ac3) && ac3 == 1,
                     "folder-walk-cli: the record names what was passed over and counts the other files by extension");
 
                 var refused = RunChild(exe, work, "--no-config --no-store --folder absent --folder . --moods " + Q(relCatalog), out int refusedExit);

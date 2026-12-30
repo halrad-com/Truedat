@@ -79,10 +79,14 @@ These items do not change the next-sprint queue above, and none is approved to b
   memory. Descriptor set, pooling rate, compression, and
   runtime versus training capture remain undecided. Any eventual capture stays opt-in,
   sticky per track, and removable only through explicit discard with `--dry-run`.
-- **Extractor access violation on a decodable MP3**. ffmpeg decodes the file, while the
-  extractor exits with `0xC0000005` after decoding warnings. Not yet reproduced on the
-  current extractor build. Keep the crash visible rather than hiding it behind a bad-file
-  exclusion.
+- **Extractor access violation on an MP3 whose channel count changes.** The loader sets up
+  its sample converter once, for the channels the stream starts with. A mono frame inside a
+  stereo MP3 makes the converter read a second channel that is not there, and the extractor
+  exits with `0xC0000005`. Every build from `output-x64.1` on does it. A scan says that the
+  extractor crashed and analyzes ffmpeg's decode instead, so it needs `ffmpeg.exe`. Wanted
+  in the extractor: check each frame's channels, format and rate in `convertFrame`
+  (`essentia-build/essentia-src/src/essentia/utils/audioloader_decode.h`) and set the
+  converter up again when they change. That takes a new extractor build.
 - **Join targets and forms for tag identifiers.** The tag name map ships as
   `truedat-tag-names.json` (`Truedat/TagMap.cs`). It gives each field's on-disk spellings,
   its key, its type and level, and whether it repeats. It does not say which keys are

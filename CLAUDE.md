@@ -24,9 +24,9 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   passed over.
   - `essentia_streaming_extractor_music.exe`: required for a scan. Built from `essentia-build/` (WSL2/MinGW; do not run
     its scripts from PowerShell).
-  - `ffmpeg.exe`: optional. Multi-channel downmix, decode retry for codecs the extractor lacks (such as `.opus`), the
-    bitUsage and HF authenticity checks, `--transcode`. `ComputeCompanions` shares a native-rate decode when both
-    checks use the same window. The conversion to 44.1 kHz for Essentia is separate.
+  - `ffmpeg.exe`: optional. Multi-channel downmix, decode retry for codecs the extractor lacks (such as `.opus`) and
+    for files it crashes on, the bitUsage and HF authenticity checks, `--transcode`. `ComputeCompanions` shares a
+    native-rate decode when both checks use the same window. The conversion to 44.1 kHz for Essentia is separate.
   - `ffprobe.exe`: optional. Source rate and depth for `--transcode`.
   - `fpcalc.exe`: optional. Looked for first in the MusicBee folder, then in the folder `locations.json` names for it, then
     like the others (`Program.FindFpcalc`). Used only with a store: when `--chromaprint` is on, or when `--verify --backfill
