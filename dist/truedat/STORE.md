@@ -1,4 +1,4 @@
-﻿# The truedat store (preview, schema 8)
+﻿# The truedat store (preview, schema 9)
 
 `truedat.db` is a SQLite database that holds everything `mbxmoods.json` holds and more: one audio description per recording,
 one row of file facts per copy, every run and failure, and the edges. It uses the SQLite that ships with Windows
@@ -26,7 +26,9 @@ come with it. A store already at the default location is used without asking.
 
 **Store only.** `truedat --config publish false` (or `--no-publish` for one run) writes no catalog, sidecar or edges file. Ones
 already there are kept once in `mbxmoods.json.retired.<time>.zip` and removed. `--publish` turns publishing back on for one
-run. Use this only with a reader that opens the store.
+run. Use this only with a reader that opens the store. The commands that read a library then take its tracks from the store, and
+so does a dry run; `--snapshot` puts a catalog written from the store in the archive. `--compact` and `--prettify` work on a
+catalog file and need one.
 
 **One file, without publishing.** `--analyze-file <file> --moods <catalog> --store --defer-publish` saves one file to the store
 and leaves the published files as they are. It looks up only that track, so it takes the same time in a library of any size.
@@ -158,7 +160,7 @@ SMFM works the same way, with two differences. A library with no store counts to
 already holds SMFM values. And `--no-smfm` is an override: on the command line it skips one run, and as the config key
 `no-smfm` it keeps SMFM out of every scan, whatever the library holds.
 
-The edge arrays are different: they are kept only when the run or the config file asks.
+The edge arrays are different: they are kept only by a scan with `--edge-arrays` typed. There is no config key for them.
 
 `truedat --paths` lists, for one library, what its store holds, what the next scan will keep up, and what this computer can
 do. `truedat --paths --json` gives the same under `features`.
@@ -190,7 +192,7 @@ tags or SMFM blocks get a new `change_seq`. The analysis, the per-file bookkeepi
 history are not captures and no spelling of the verb reaches them; the run history is capped with `--keep-runs` instead.
 Purging the edges removes what the hub serves, and only a full re-analysis puts them back. When the install's config will have
 later scans write the capture again (edges unless the config says `edges false`; each other capture when its key is true:
-`edge-arrays`, `chromaprint`, `tag-capture`), the purge says so and gives the `truedat --config <key> false` that
+`chromaprint`, `tag-capture`), the purge says so and gives the `truedat --config <key> false` that
 keeps it off. `--purge smfm` removes the SMFM blocks and leaves each track's SMFM values in the catalog, and a library that
 holds those values is read for SMFM again, so the purge gives `truedat --config no-smfm true` instead (and
 `truedat --config refresh-smfm false` when the config has `refresh-smfm true`, which a scan refuses beside it).
@@ -415,10 +417,11 @@ SELECT p.display_path, r.name FROM tag_fact f
 
 ## Schema history
 
-The scripts are in `Truedat/Store/Schema/` (`v1.sql` to `v8.sql`).
+The scripts are in `Truedat/Store/Schema/` (`v1.sql` to `v9.sql`).
 
 | Schema | Added |
 |---|---|
+| 9 | the SMFM blocks (`smfm_block`) in an ordinary table, about half the space; same columns, same `smfm` view |
 | 8 | the tag capture keeps each repeated string once, with the old table names as views; `smfm`; `analysis` |
 | 7 | lengths by source, the tag capture, `notMeasured`, the tempo columns, tags-read and change stamps, `present_copy`, `entity_media_type` |
 | 6 | more places for ten fields: 6 for `beatsLoudness`, `chordsNumberRate`, `zeroCrossingRateStdev`; 9 for `hfEnergyRatio`, `spectralEnergy`, `spectralEnergyLow`, `spectralEnergyMidLow`, `spectralEnergyMidHigh`, `spectralEnergyHigh`, `spectralEnergyStdev` |
