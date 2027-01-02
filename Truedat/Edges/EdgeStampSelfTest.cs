@@ -32,6 +32,7 @@ namespace Truedat.Edges
             Block(assert, "no edge results", () => TestNoEdgeResults(assert));
             Block(assert, "older-only rows", () => TestOlderOnly(assert));
             Block(assert, "publish fails after restamp", () => TestPublishFailsAfterRestamp(assert));
+            Block(assert, "publication off", () => TestPublicationOff(assert));
             Block(assert, "algorithm generation", () => TestAlgorithmGeneration(assert));
             Block(assert, "older extractor's edges", () => TestOlderExtractorEdges(assert));
             Block(assert, "single-file refresh", () => TestSingleFileRefresh(assert));
@@ -285,6 +286,27 @@ namespace Truedat.Edges
             var a2 = State(store2);
             assert(a2.Stamp == Current && a2.Generation == b2.Generation + 1 && !File.Exists(Path.Combine(Path.GetDirectoryName(out2)!, EdgeCompanion.FileName)),
                 $"a store holding ONLY older-version rows is stamped to the current version (so a reader serves what the current companion would: nothing), with one advance and no companion ('{a2.Stamp}'; {b2.Generation} -> {a2.Generation})");
+        }
+
+        /// <summary>With publication off the store is what a reader of the edges has, so the run that would have published stamps it.</summary>
+        static void TestPublicationOff(Action<bool, string> assert)
+        {
+            using var d = new Dir("puboff");
+            var store = d.P("truedat.db"); var catalog = d.P("mbxmoods.json");
+            BuildStore(d.Root, store, (new string('5', 64), Current));
+            var before = State(store);
+            bool was = StoreScan.PublishOff;
+            try
+            {
+                StoreScan.PublishOff = true;
+                var error = StoreScan.Publish(store, catalog, out var report);
+                var after = State(store);
+                assert(error == null && report.PublicationOff && !File.Exists(catalog) && after.Stamp == Current && after.Generation == before.Generation + 1,
+                    $"publication off: nothing is published, and the store is stamped with one advance ('{after.Stamp}'; {before.Generation} -> {after.Generation}; {error?.Message ?? "no error"})");
+                StoreScan.Publish(store, catalog, out _);
+                assert(State(store).Generation == after.Generation, "and the next run does not advance");
+            }
+            finally { StoreScan.PublishOff = was; }
         }
 
         static void TestPublishFailsAfterRestamp(Action<bool, string> assert)

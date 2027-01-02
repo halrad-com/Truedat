@@ -455,6 +455,9 @@ namespace Truedat.Store
                 report.PublicationOff = true;
                 try
                 {
+                    // Programs that read the store serve the edges of the version it names. An export names it; here there is none.
+                    using (var os = OpenStore.Open(storePath, create: false, VersionInfo.Display, DateTime.UtcNow.ToString("o")))
+                        global::Truedat.Edges.EdgeStore.StampSelectedVersion(os.Dal, new global::Truedat.Edges.EdgeSettings().ProducerVersion);
                     report.RetiredArchive = RetirePublishedFiles(catalogPath, archive: true);
                     if (report.RetiredArchive != null) StoreLog.Info($"publication off: the files beside the store were kept in {report.RetiredArchive} and removed");
                     return null;
