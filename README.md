@@ -1289,7 +1289,7 @@ Keep `mbxmoods.json` in your MusicBee Library folder (beside `AppData`) or in `%
 
 ## License
 
-- **truedat.exe**: MIT - Copyright (c) 2026 Halrad LLC
+- **truedat.exe**: MIT - Copyright (c) 2026-2027 Halrad LLC
 - **System.Text.Json**: MIT - Copyright (c) .NET Foundation (provided by the installed .NET 10 runtime)
 - **TagLibSharp**: LGPL-2.1 - [TagLibSharp](https://github.com/mono/taglib-sharp) (bundled in the executable)
 - **Essentia tools**: AGPL-3.0 - [Essentia](https://github.com/MTG/essentia) by Music Technology Group, Universitat Pompeu Fabra. The extractor also carries a pre-trained tempo model (TempoCNN); its source and license statements are in `SBOM.md`.

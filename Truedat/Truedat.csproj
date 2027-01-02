@@ -17,7 +17,7 @@
     <Version>1.0.0.0</Version>
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
-    <Copyright>Copyright (c) 2026 Halrad LLC</Copyright>
+    <Copyright>Copyright (c) 2026-2027 Halrad LLC</Copyright>
     <!-- The SDK would append "+sha" to the informational version; GenerateBuildInfo
          sets the whole string itself so the exe's Product version IS the release stamp. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
