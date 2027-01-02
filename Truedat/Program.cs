@@ -17112,9 +17112,11 @@ namespace Truedat
             // The duplicate report stays beside the catalog with the operator's verdicts on it (WorkFolder.DuplicatesPrefix).
             Add("duplicates", "duplicates", Path.Combine(dir, "mbxmoods-duplicates.json"));
 
-            var reviewRoot = Path.GetDirectoryName(Path.GetFullPath(dir));
-            if (!string.IsNullOrEmpty(reviewRoot))
-                Add("reviewDir", "review dir", Path.Combine(reviewRoot!, "AppData", "MBXHub", "review"));
+            // The places ResolveReviewDir writes to, without making a folder.
+            var hubDir = LibraryHome.HubFolder(dir);
+            if (hubDir == null && Path.GetDirectoryName(Path.GetFullPath(dir)) is { Length: > 0 } reviewRoot)
+                hubDir = Path.Combine(reviewRoot, "AppData", "MBXHub");
+            if (hubDir != null) Add("reviewDir", "review dir", Path.Combine(hubDir, "review"));
 
             Add("staging", "staging", _stageOpts?.StageDir ?? "",
                 "staged copies, downmixes and the extractor's output JSON; --stage-dir moves all three");

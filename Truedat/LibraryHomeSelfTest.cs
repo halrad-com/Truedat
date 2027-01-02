@@ -129,6 +129,10 @@ namespace Truedat
             check(exit == 0 && Same(at, moved.Moved), $"a bare command finds the moved catalog (exit {exit}, {at}) {err}");
             check(Same(moved.At("store", "", out _, out _), store), "and its store beside it");
             check(Same(moved.At("exclusions", "", out _, out _), Path.Combine(moved.Data, "truedat", "mbxmoods-exclude.json")), "and its exclusion file");
+            at = moved.At("reviewDir", "", out _, out _);
+            check(Same(at, Path.Combine(moved.Storage, "MBXHub", "review")), $"and the review folder of the hub in the storage folder ({at})");
+            var still = new Bee(root, "review", null); at = still.At("reviewDir", "", out _, out _);
+            check(Same(at, Path.Combine(still.Storage, "MBXHub", "review")), $"a library with its catalog in the library folder has the same review folder ({at})");
             at = moved.At("catalog", $"--moods \"{moved.Old}\"", out exit, out err);
             check(exit == 0 && Same(at, moved.Moved) && err.Contains(moved.Old, StringComparison.OrdinalIgnoreCase),
                 $"--moods with the old catalog is taken to the moved one, and the run says so (exit {exit}, {at}) {err}");
