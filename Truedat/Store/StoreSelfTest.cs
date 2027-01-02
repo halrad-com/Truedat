@@ -3246,7 +3246,7 @@ namespace Truedat.Store
                 assert(r1.Ok && r1.Entries == 1, $"v3: the fixture entry is written ({r1.Entries} entries, {r1.Error})");
                 using (var os = OpenStore.Open(store, false, "selftest", DateTime.UtcNow.ToString("o")))
                 {
-                    assert(SchemaMigrator.ReadVersion(os.Db) == 8, $"a fresh store is schema v8 — v3 types, the v4 edge and verdict tables, the v5 marker column, the v6 decimal places, the v7 lengths, the v8 compact tag tables ({SchemaMigrator.ReadVersion(os.Db)})");
+                    assert(SchemaMigrator.ReadVersion(os.Db) == 9, $"a fresh store is schema v9 — v3 types, the v4 edge and verdict tables, the v5 marker column, the v6 decimal places, the v7 lengths, the v8 compact tag tables, the v9 SMFM block table ({SchemaMigrator.ReadVersion(os.Db)})");
                     // The transient WAL of a migration can grow to about the store's size, so the free-space check must cover the
                     // backup AND that WAL, plus margin — not the backup alone.
                     long gb = 1L << 30;

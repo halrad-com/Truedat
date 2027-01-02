@@ -39,7 +39,7 @@ namespace Truedat.Store
     /// <summary>Names shared by the DDL (Schema/v1.sql), the drift test and the mapper.</summary>
     internal static class StoreSchema
     {
-        internal const int CurrentVersion = 8;   // v8: the tag capture keeps each repeating string once (tag_str), same rows, v7 names kept as views; v7: a file's lengths with their sources (track_duration, the duration view); v6: ten fields hold more decimal places (FieldPrecision.StoreDpBeforeV6), existing values rescaled exactly; v5: track_content.chromaFold (how hpcp12 / thpcp12 were grouped); v4: the typed edge table + value.dtype, the per-location verdict projection; v3: typed columns
+        internal const int CurrentVersion = 9;   // v9: the SMFM blocks in an ordinary table, same rows and view; v8: the tag capture keeps each repeating string once (tag_str), same rows, v7 names kept as views; v7: a file's lengths with their sources (track_duration, the duration view); v6: ten fields hold more decimal places (FieldPrecision.StoreDpBeforeV6), existing values rescaled exactly; v5: track_content.chromaFold (how hpcp12 / thpcp12 were grouped); v4: the typed edge table + value.dtype, the per-location verdict projection; v3: typed columns
 
         /// <summary>Columns of track_content / track_copy that are not catalog JSON keys (v2 split).</summary>
         internal static readonly string[] TrackContentMetaColumns = { "entity_id", "content_key", "content_key_kind", "run_id", "updated_utc" };
@@ -124,6 +124,7 @@ namespace Truedat.Store
                     SchemaV4Migration.RunDataStep(db, v);
                     SchemaV6Migration.RunDataStep(db, v, current);
                     SchemaV8Migration.RunDataStep(db, v);
+                    SchemaV9Migration.RunDataStep(db, v);
                     using (var st = db.Prepare("INSERT INTO schema_version(version, applied_utc, truedat_version) VALUES (?, ?, ?);"))
                     {
                         st.Bind(1, (long)v).Bind(2, DateTime.UtcNow.ToString("o")).Bind(3, truedatVersion);

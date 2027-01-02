@@ -78,7 +78,7 @@ namespace Truedat
             try
             {
                 using var os = OpenStore.Open(store, create: true, VersionInfo.Display, DateTime.UtcNow.ToString("o"));
-                assert(SchemaMigrator.ReadVersion(os.Db) == 8, $"schema 8: a new store is at 8 ({SchemaMigrator.ReadVersion(os.Db)})");
+                assert(SchemaMigrator.ReadVersion(os.Db) == StoreSchema.CurrentVersion, $"schema 8: a new store is at the current schema ({SchemaMigrator.ReadVersion(os.Db)})");
                 assert(Columns(os.Db, "tag_fact_typed").SequenceEqual(FactTypedColumns), $"schema 8: tag_fact_typed keeps v7's columns ({string.Join(", ", Columns(os.Db, "tag_fact_typed"))})");
                 assert(Columns(os.Db, "tag_presence").SequenceEqual(PresenceColumns), $"schema 8: tag_presence keeps v7's columns ({string.Join(", ", Columns(os.Db, "tag_presence"))})");
                 foreach (var v in new[] { "tag_fact", "tag_item", "tag_found" })
@@ -167,7 +167,7 @@ namespace Truedat
                         int from = v7.IndexOf(head, StringComparison.Ordinal);
                         db.Exec(v7.Substring(from, v7.IndexOf(';', from) - from + 1));   // from the statement's start to its own end (v7's comments hold semicolons)
                     }
-                    db.Exec("DELETE FROM schema_version WHERE version = 8;");
+                    db.Exec("DELETE FROM schema_version WHERE version >= 8;");
                     long a = long.Parse(db.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%a.flac';") ?? "0");
                     long b = long.Parse(db.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%b.flac';") ?? "0");
                     long c = long.Parse(db.ExecScalar("SELECT id FROM track_location WHERE display_path LIKE '%c.flac';") ?? "0");
@@ -210,7 +210,7 @@ namespace Truedat
                         return;
                     }
                     assert(error == null, $"{label}: the open converts without error ({error})");
-                    assert(SchemaMigrator.ReadVersion(db) == 8, $"{label}: the store is at 8 ({SchemaMigrator.ReadVersion(db)})");
+                    assert(SchemaMigrator.ReadVersion(db) == StoreSchema.CurrentVersion, $"{label}: the store is at the current schema ({SchemaMigrator.ReadVersion(db)})");
                     assert(SchemaV8Migration.CaptureHash(db) == before, $"{label}: every fact, item and found row reads back the same through the v7 names");
                     assert(Stamps(db).SequenceEqual(stampsBefore), $"{label}: every copy's tags-read stamp is unchanged, the read-and-empty copy and the unstamped copy included");
                     if (absent != "tag_item")
@@ -294,7 +294,7 @@ CREATE TABLE IF NOT EXISTS tag_fact (
                 using (var db = SqliteDb.Open(store, false))
                 {
                     assert(error == null, $"{label}: it opens ({error})");
-                    assert(SchemaMigrator.ReadVersion(db) == 8, $"{label}: the store is at 8 ({SchemaMigrator.ReadVersion(db)})");
+                    assert(SchemaMigrator.ReadVersion(db) == StoreSchema.CurrentVersion, $"{label}: the store is at the current schema ({SchemaMigrator.ReadVersion(db)})");
                     if (error != null) return;
                     assert(db.ExecScalar("SELECT group_concat(name || '=' || value || '|' || source || '|' || mapped || '|' || updated_utc, ';') FROM (SELECT * FROM tag_fact ORDER BY name);")
                            == "musicbrainz_recordingid=id-1|UFID|1|2026-12-05T10:00:00.0000000Z;title=Song A|TIT2|1|2026-12-05T10:00:00.0000000Z",

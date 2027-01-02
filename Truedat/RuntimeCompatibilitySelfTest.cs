@@ -35,7 +35,7 @@ namespace Truedat
                 "runtime: invalid UTF-8 bytes are not silently replaced");
             assert(Encoding.GetEncoding(28591).GetString(new byte[] { 0x41, 0x80, 0xe9, 0xff }) == "A\u0080éÿ",
                 "runtime: Latin-1 tag bytes retain their code points");
-            assert(typeof(Program).Assembly.GetManifestResourceInfo("Truedat.Store.Schema.v8.sql") != null,
+            assert(typeof(Program).Assembly.GetManifestResourceInfo("Truedat.Store.Schema.v9.sql") != null,
                 "runtime: the current store schema is embedded");
 
             var fractional = TimeSpan.FromTicks(340648333);

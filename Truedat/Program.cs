@@ -21393,6 +21393,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             DurationStoreSelfTest.Run(Assert);                       // store v7: a file's lengths, each with its source
             ChromaMarkerSelfTest.Run(Assert);                        // chromaFold: how a track's chroma was grouped; --refresh-chroma
             DeferPublishSelfTest.Run(Assert);                        // --analyze-file --defer-publish, through the command line
+            SmfmTableSelfTest.Run(Assert);                           // schema 9: the blocks in an ordinary table; a v8 store converts on open
             KnownAnswerSelfTest.Run(Assert);                         // loudness and spectral values: EBU signals, tones, noise, silence, through the command line
             ExtractorIdentitySelfTest.Run(Assert);                   // which extractor build a file is, signed or not, and what a scan with an unknown one saves
             DecodeRetrySelfTest.Run(Assert);                         // a file the extractor crashes on, and MPEG audio named .mpa

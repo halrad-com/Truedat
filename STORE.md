@@ -1,4 +1,4 @@
-﻿# The truedat store (preview, schema 8)
+﻿# The truedat store (preview, schema 9)
 
 `truedat.db` is a SQLite database that holds everything `mbxmoods.json` holds and more: one audio description per recording,
 one row of file facts per copy, every run and failure, and the edges. It uses the SQLite that ships with Windows
@@ -415,10 +415,11 @@ SELECT p.display_path, r.name FROM tag_fact f
 
 ## Schema history
 
-The scripts are in `Truedat/Store/Schema/` (`v1.sql` to `v8.sql`).
+The scripts are in `Truedat/Store/Schema/` (`v1.sql` to `v9.sql`).
 
 | Schema | Added |
 |---|---|
+| 9 | the SMFM blocks (`smfm_block`) in an ordinary table, about half the space; same columns, same `smfm` view |
 | 8 | the tag capture keeps each repeated string once, with the old table names as views; `smfm`; `analysis` |
 | 7 | lengths by source, the tag capture, `notMeasured`, the tempo columns, tags-read and change stamps, `present_copy`, `entity_media_type` |
 | 6 | more places for ten fields: 6 for `beatsLoudness`, `chordsNumberRate`, `zeroCrossingRateStdev`; 9 for `hfEnergyRatio`, `spectralEnergy`, `spectralEnergyLow`, `spectralEnergyMidLow`, `spectralEnergyMidHigh`, `spectralEnergyHigh`, `spectralEnergyStdev` |
