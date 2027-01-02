@@ -6,6 +6,18 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV9] — 2027-01-02
+
+### Changed
+
+- Store schema 9: SMFM data takes about half the space. Update MBXHub and MBXGO before TrueDat.
+- `edge-arrays` is no longer a config setting. Use `--edge-arrays` for one run.
+
+### Fixed
+
+- With publishing off, commands work from the store alone.
+- With publishing off, the store names its edge version, so other programs can read the edges.
+
 ## [0.5.5.5-EV8.1] — 2027-01-02
 
 ### Changed
