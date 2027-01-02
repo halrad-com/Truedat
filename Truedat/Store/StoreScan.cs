@@ -215,7 +215,7 @@ namespace Truedat.Store
             if (!catalogExists)
             {
                 res.Case = "rebuild";
-                res.Note = $"no catalog beside the store: the store is authoritative ({storeEntries.Count:N0} entries, generation {res.Generation}); the scan re-derives the files";
+                if (!PublishOff) res.Note = $"no catalog beside the store: the store is authoritative ({storeEntries.Count:N0} entries, generation {res.Generation}); the scan re-derives the files";
                 return Fill(res, storeEntries, target);
             }
 

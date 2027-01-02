@@ -111,11 +111,21 @@ namespace Truedat
             return states;
         }
 
+        /// <summary>The same states for a library that has its store and no catalog files.</summary>
+        Dictionary<string, string> ReadStore(string store)
+        {
+            var states = new Dictionary<string, string>(PathComparer.Instance);
+            foreach (var kv in StoreCatalog.FromStore(store))
+                states[PathHelper.NormalizeSeparators(kv.Key)] = Check(kv.Key, kv.Value.LastModified, kv.Value.FingerprintV1?.FileSize ?? 0);
+            return states;
+        }
+
         internal static int Run(string catalog, bool audit)
         {
             var check = new QuickVerify();
             Dictionary<string, string> states;
-            try { states = check.ReadCatalog(catalog); }
+            try { states = StoreCatalog.For(catalog) is string store ? check.ReadStore(store) : check.ReadCatalog(catalog); }
+            catch (Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); return ex.ExitCode; }
             catch (Exception ex) when (FileError(ex) || ex is InvalidDataException || ex is JsonException || ex is FormatException)
             {
                 return Program.ReportCatalogNotRead(catalog, ex);

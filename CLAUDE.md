@@ -90,6 +90,10 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   `--no-publish` (config `publish false`) nothing is published, and files already there are kept once in a
   `.retired.<time>.zip` and removed; with `--analyze-file --defer-publish` the files are left alone, unless the catalog
   was never published from this store, and then it is published anyway.
+- **A library may have its store and no catalog files** (`StoreCatalog`). A command that needs the library's tracks asks
+  `StoreCatalog.For(catalog)` before it refuses a missing catalog, and loads through `StoreCatalog.Load`; a search for a
+  library asks `StoreCatalog.Derived`. Under `--no-store` both answer null. With publication off no line may say that files
+  were published.
 - **`--snapshot`** bundles the store as a `VACUUM INTO` copy (never a file copy) with schema, generation and SHA-256 in
   the manifest. **`--restore`** of such an archive checks the store opens, passes `quick_check` and is not from a newer
   schema before replacing anything, snapshots the one it replaces, and publishes at a new generation. A store it

@@ -3923,6 +3923,7 @@ namespace Truedat
             if (noStore) { storePath = null; _storeFromConfig = false; }
             _noStoreTyped = noStore;
             _noEdgesTyped = noEdges;
+            _storeDirOpt = storeDir;
             global::Truedat.Store.StoreScan.PublishOff = global::Truedat.Store.StoreScan.ResolvePublishOff(noPublish, publishTyped, ConfigSaysOff("publish"));
             // Which MusicBee and which library: settled first, because everything after this asks where a file is.
             LibraryHome.Reset();
@@ -3939,7 +3940,6 @@ namespace Truedat
                 Environment.ExitCode = 2;
                 return;
             }
-            _storeDirOpt = storeDir;
             // Working files live beside the catalog. A writing run's first use of a library moves back what an earlier build put in a
             // folder of its own (BeginWork); a reading run never sets the hook, so it never moves anything.
             WorkFolder.Configure(ExecutableHost.BaseDirectory);
@@ -4459,7 +4459,7 @@ namespace Truedat
                     Environment.ExitCode = QuickVerify.Run(verifyPath, auditLog);
                     return;
                 }
-                if (CatalogArchive.CatalogFiles(verifyPath).Count == 0)
+                if (CatalogArchive.CatalogFiles(verifyPath).Count == 0 && StoreCatalog.For(verifyPath) == null)
                 {
                     Environment.ExitCode = ReportCatalogNotRead(verifyPath);
                     return;
@@ -4624,7 +4624,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (CatalogArchive.CatalogFiles(srcCatalog!).Count == 0)
+                if (CatalogArchive.CatalogFiles(srcCatalog!).Count == 0 && StoreCatalog.For(srcCatalog) == null)
                 {
                     Console.Error.WriteLine($"Error: moods file not found: {srcCatalog}");
                     Console.Error.WriteLine("Hint: pass the path to mbxmoods.json (or --moods <path>).");
@@ -4999,9 +4999,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!CatalogToReport(speechPath!)) return;
-                var speechTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                LoadExistingMoods(speechPath!, speechTracks);
+                if (TracksToReport(speechPath!) is not { } speechTracks) return;
                 RunListSpeech(speechPath!, speechTracks.Values);
                 return;
             }
@@ -5019,9 +5017,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!CatalogToReport(smfmPath!)) return;
-                var smfmTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                LoadExistingMoods(smfmPath!, smfmTracks);
+                if (TracksToReport(smfmPath!) is not { } smfmTracks) return;
                 RunListMissingSmfm(smfmPath!, smfmTracks.Values);
                 return;
             }
@@ -5039,9 +5035,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!CatalogToReport(smfmHavePath!)) return;
-                var smfmHaveTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                LoadExistingMoods(smfmHavePath!, smfmHaveTracks);
+                if (TracksToReport(smfmHavePath!) is not { } smfmHaveTracks) return;
                 RunListSmfm(smfmHavePath!, smfmHaveTracks.Values);
                 return;
             }
@@ -5060,9 +5054,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
-                if (!CatalogToReport(formatsPath!)) return;
-                var formatTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                LoadExistingMoods(formatsPath!, formatTracks);
+                if (TracksToReport(formatsPath!) is not { } formatTracks) return;
                 RunListFormats(formatsPath!, formatTracks.Values);
                 return;
             }
@@ -5355,7 +5347,8 @@ namespace Truedat
                 Console.WriteLine($"Found {pvTracks.Count} tracks");
 
                 var pvCatalog = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                LoadExistingMoods(pvMoodsPath, pvCatalog);
+                try { StoreCatalog.Load(pvMoodsPath, pvCatalog); }
+                catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; return; }
                 Console.WriteLine($"Existing moods: {pvCatalog.Count}");
 
                 // A preview run measures nothing, so the real-time factor comes from the
@@ -10360,10 +10353,31 @@ namespace Truedat
             return false;
         }
 
-        /// <summary>Whether a verb that works on a catalog file has one. When not, the run is refused (exit 2) and says why.</summary>
-        static bool CatalogIsThere(string moodsPath)
+        /// <summary>The tracks a report goes over, from the catalog or the store (<see cref="StoreCatalog"/>). Null when neither can be
+        /// read: it is said and the exit code set.</summary>
+        static ConcurrentDictionary<string, TrackEntry>? TracksToReport(string moodsPath)
         {
-            if (File.Exists(moodsPath)) return true;
+            if (StoreCatalog.For(moodsPath) == null && !CatalogToReport(moodsPath)) return null;
+            var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
+            try { StoreCatalog.Load(moodsPath, tracks); return tracks; }
+            catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; return null; }
+        }
+
+        /// <summary>The catalog as the document a verb edits. A dry run of a library with no catalog files takes the store's tracks
+        /// instead. False when that store cannot be read: it is said and the exit code set.</summary>
+        static bool LoadForVerb(string moodsPath, bool dryRun, JsonDocumentOptions docOptions, out JsonObject? root)
+        {
+            root = null;
+            if (!dryRun || StoreCatalog.For(moodsPath) is not string store) { root = LoadCatalogRoot(moodsPath, docOptions); return true; }
+            try { root = StoreCatalog.Document(store); return true; }
+            catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); Environment.ExitCode = ex.ExitCode; return false; }
+        }
+
+        /// <summary>Whether a verb that works on a catalog file has one. When not, the run is refused (exit 2) and says why. A dry run
+        /// also goes by the store (<see cref="LoadForVerb"/>).</summary>
+        static bool CatalogIsThere(string moodsPath, bool dryRun = false)
+        {
+            if (File.Exists(moodsPath) || (dryRun && StoreCatalog.For(moodsPath) != null)) return true;
             int parts = EnumerateCatalogParts(moodsPath).Count;
             Failure.Report(Failure.Kind.Refused, parts > 0
                 ? $"Error: {moodsPath} is kept as {parts:N0} numbered files, which this command does not work on. Nothing was changed."
@@ -11420,10 +11434,12 @@ namespace Truedat
             // Read-only sidecar-integrity block: surfaces a stale / mismatched / unsupported
             // .mbxs before the walk, since that condition silently demotes MBXHub to the slow
             // JSON boot. Best-effort — never throws, never writes, never touches the exit code.
-            PrintSidecarReadout(InspectSidecar(moodsPath));
+            if (StoreCatalog.For(moodsPath) == null) PrintSidecarReadout(InspectSidecar(moodsPath));
 
             var allTracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-            int loaded = LoadExistingMoods(moodsPath, allTracks);
+            int loaded;
+            try { loaded = StoreCatalog.Load(moodsPath, allTracks); }
+            catch (global::Truedat.Store.StoreException ex) { Console.Error.WriteLine("Error: " + ex.Message); return ex.ExitCode; }
             Console.WriteLine($"Loaded {loaded} entries");
             if (loaded == 0) return 0;
 
@@ -13176,7 +13192,7 @@ namespace Truedat
             if (dryRun) Console.WriteLine("DRY RUN — reporting only, nothing will be written.");
             Console.WriteLine();
 
-            if (!CatalogIsThere(moodsPath)) return;
+            if (!CatalogIsThere(moodsPath, dryRun)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -13185,7 +13201,7 @@ namespace Truedat
             Console.WriteLine($"Loading: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             JsonObject? root;
-            try { root = LoadCatalogRoot(moodsPath, docOptions); }
+            try { if (!LoadForVerb(moodsPath, dryRun, docOptions, out root)) return; }
             catch (JsonException)
             {
                 Console.WriteLine($"Not a valid moods JSON file: {moodsPath}");
@@ -13335,7 +13351,7 @@ namespace Truedat
             if (dryRun) Console.WriteLine("DRY RUN — reporting only, nothing will be written.");
             Console.WriteLine();
 
-            if (!CatalogIsThere(moodsPath)) return;
+            if (!CatalogIsThere(moodsPath, dryRun)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -13344,7 +13360,7 @@ namespace Truedat
             Console.WriteLine($"Loading: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             JsonObject? root;
-            try { root = LoadCatalogRoot(moodsPath, docOptions); }
+            try { if (!LoadForVerb(moodsPath, dryRun, docOptions, out root)) return; }
             catch (JsonException)
             {
                 Console.WriteLine($"Not a valid moods JSON file: {moodsPath}");
@@ -13464,7 +13480,7 @@ namespace Truedat
             if (dryRun) Console.WriteLine("DRY RUN — reporting only, nothing will be written.");
             Console.WriteLine();
 
-            if (!CatalogIsThere(moodsPath)) return;
+            if (!CatalogIsThere(moodsPath, dryRun)) return;
 
             var timing = new PhaseReport();
             timing.NoteFileSize("catalog in", moodsPath);
@@ -13519,7 +13535,7 @@ namespace Truedat
             Console.WriteLine($"Loading: {moodsPath}");
             var docOptions = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
             JsonObject? root;
-            try { root = LoadCatalogRoot(moodsPath, docOptions); }
+            try { if (!LoadForVerb(moodsPath, dryRun, docOptions, out root)) return; }
             catch (JsonException)
             {
                 Console.WriteLine($"Not a valid moods JSON file: {moodsPath}");
@@ -13706,7 +13722,7 @@ namespace Truedat
             // With a store in force the snapshot carries the STORE too — the catalog alone restores the
             // files, not the authority they come from. The copy is a VACUUM INTO (consistent against a live WAL store,
             // and already compacted), staged beside the archive and deleted once it is inside.
-            string? stagedStore = null;
+            string? stagedStore = null, stagedCatalog = null;
             CatalogArchive.StoreMember? storeMember = null;
             long storeBytes = 0;
             if (_storePath != null)
@@ -13720,21 +13736,27 @@ namespace Truedat
                         copy.Schema, copy.Generation, copy.Entries, copy.Sha256);
                     storeBytes = copy.Bytes;
                     Console.WriteLine($"  Store:   {_storePath} (schema v{copy.Schema}, generation {copy.Generation}, {copy.Entries:N0} locations)");
+                    // No catalog files: the one in the archive is written from the copy, so the archive is whole without a store too.
+                    if (CatalogArchive.CatalogFiles(catalogPath).Count == 0)
+                    {
+                        stagedCatalog = Path.Combine(Path.GetDirectoryName(stagedStore)!, Path.GetFileName(outPath!) + ".catalog.tmp");
+                        StoreCatalog.Write(stagedStore, stagedCatalog);
+                    }
                 }
                 catch (Exception ex)
                 {
                     // A store that cannot be copied consistently must not become a catalog-only snapshot wearing a
                     // store snapshot's name: the operator would restore it later and find the store untouched.
                     Console.Error.WriteLine($"Error: snapshot failed: the store could not be copied ({ex.Message}); nothing was written. "
-                        + "Run it again with --no-store to snapshot the catalog alone.");
-                    try { if (stagedStore != null) File.Delete(stagedStore); } catch { }
+                        + (CatalogArchive.CatalogFiles(catalogPath).Count > 0 ? "Run it again with --no-store to snapshot the catalog alone." : ""));
+                    foreach (var staged in new[] { stagedStore, stagedCatalog }) try { if (staged != null) File.Delete(staged); } catch { }
                     return ExitForCause(ex);
                 }
             }
 
             try
             {
-                var info = CatalogArchive.WriteSnapshot(catalogPath, haveExclude ? excludePath : null, outPath!, VersionInfo.Display, storeMember);
+                var info = CatalogArchive.WriteSnapshot(stagedCatalog ?? catalogPath, haveExclude ? excludePath : null, outPath!, VersionInfo.Display, storeMember);
                 Console.WriteLine();
                 Console.WriteLine($"Snapshot: {outPath}");
                 Console.WriteLine($"  Tracks:   {(info.TrackCount.HasValue ? info.TrackCount.Value.ToString("N0") : "unknown")}");
@@ -13756,7 +13778,7 @@ namespace Truedat
             }
             finally
             {
-                try { if (stagedStore != null) File.Delete(stagedStore); } catch { }
+                foreach (var staged in new[] { stagedStore, stagedCatalog }) try { if (staged != null) File.Delete(staged); } catch { }
             }
         }
 
@@ -14101,7 +14123,7 @@ namespace Truedat
             Console.WriteLine(adopt == null ? "=== Restore Mode (store) ===" : "=== Adopt Store ===");
             Console.WriteLine($"  {(adopt == null ? "Archive:  " : "From:     ")}   {archivePath}");
             Console.WriteLine($"  Store:       {storePath}");
-            Console.WriteLine($"  Publishes:   {destCatalog}");
+            if (!global::Truedat.Store.StoreScan.PublishOff) Console.WriteLine($"  Publishes:   {destCatalog}");
 
             var rec = global::Truedat.Store.StoreResult.Begin(adopt == null ? "restore" : "adopt-store");
             rec.Store = new global::Truedat.Store.StoreResultStore { Path = Path.GetFullPath(storePath), TruedatVersion = VersionInfo.Display };
@@ -14156,8 +14178,11 @@ namespace Truedat
                 return Fail($"Error: the store was restored but publishing the files failed ({CheckpointCause.Describe(pubEx)}); "
                     + "the store is ahead of the files; " + global::Truedat.Store.StoreScan.ScanPublishes + ".", ExitForCause(pubEx));
 
-            Console.WriteLine($"Published: {rep.Entries:N0} entries at generation {rep.Generation} "
-                + $"(catalog + sidecar{(rep.Companion ? " + " + global::Truedat.Edges.EdgeCompanion.FileName : "")})");
+            if (rep.PublicationOff)
+                Console.WriteLine("Files: none written, because publication is off" + (rep.RetiredArchive != null ? $"; the ones that were there are kept in {rep.RetiredArchive}" : ""));
+            else
+                Console.WriteLine($"Published: {rep.Entries:N0} entries at generation {rep.Generation} "
+                    + $"(catalog + sidecar{(rep.Companion ? " + " + global::Truedat.Edges.EdgeCompanion.FileName : "")})");
             if (SnapshotKeepsExclude(archivePath))
                 Console.WriteLine($"Note: the archive also contains {CatalogArchive.ExcludeEntryName}; restore left it untouched. Extract it manually to roll policy back too.");
             // The rest of what this restore was asked to do (a reset archive's rule files) finishes BEFORE the record is written:
@@ -14963,7 +14988,7 @@ namespace Truedat
                 return Fail($"Error: {flag} wrote its change to the store but publishing the files failed ({CheckpointCause.Describe(pub2)}); the store is ahead of the files; {ScanPublishesNote}.", ExitForCause(pub2));
             if (edgeError != null)
                 return Fail($"Error: {flag} wrote the tracks to the store and published them, but the edges of the source stores could not be copied ({edgeError}); none of them were. Run the merge again to copy them.", 7);
-            Console.WriteLine($"  store: {flag} — {changed.Count} entr{(changed.Count == 1 ? "y" : "ies")} written, {removed.Count} retired{(moved > 0 ? $", root moved ({moved} locations)" : "")}; published at generation {rep2.Generation}");
+            Console.WriteLine($"  store: {flag} — {changed.Count} entr{(changed.Count == 1 ? "y" : "ies")} written, {removed.Count} retired{(moved > 0 ? $", root moved ({moved} locations)" : "")}{(rep2.PublicationOff ? "" : $"; published at generation {rep2.Generation}")}");
             bool completed = VerbCompleted(hubVerb, verbExit);
             global::Truedat.Store.StoreResult.Write(store, rec, verbExit, completed ? global::Truedat.Store.StoreResult.OutcomeCompleted : global::Truedat.Store.StoreResult.OutcomeFailed,
                 completed ? null : $"{flag} exited {verbExit}; whatever it changed was written to the store and published");
@@ -16143,7 +16168,8 @@ namespace Truedat
                 // A library folder whose data was moved answers with the moved catalog, and one whose data cannot be placed answers
                 // with its own path, which ResolveMoodsCatalog then refuses: the walk never goes past it to another library.
                 var cand = LibraryHome.Catalog(Path.Combine(dir, MoodsFileName), out var unplaced, exeDirRaw);
-                if (unplaced != null || global::Truedat.CatalogArchive.CatalogFiles(cand).Count > 0) return cand;
+                // A library scanned with publication off has its store there and no catalog files.
+                if (unplaced != null || global::Truedat.CatalogArchive.CatalogFiles(cand).Count > 0 || StoreCatalog.Derived(cand) != null) return cand;
             }
             return null;
         }
@@ -21405,6 +21431,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             ChangedFileSelfTest.Run(Assert);                         // a file marked corrupt is judged by its audio, never by time and size
             CopyTagsSelfTest.Run(Assert);                            // a copy never takes the tags of the file it was matched to
             RepairsSelfTest.Run(Assert);                             // small faults, each with the case that showed it
+            StoreOnlySelfTest.Run(Assert);                           // a library with a store and no catalog files
             TempoFieldsSelfTest.Run(Assert);                         // tempo / tempoAgreement: TempoCNN beside bpm, catalog, store, sidecar
             StreamDrainSelfTest.Run(Assert);                         // a child's console text is read on its own thread, not the busy pool's
             ScanProgressSelfTest.Run(Assert);                        // --progress / --control: what a scan reports, and pause, continue and stop from outside
@@ -30386,10 +30413,10 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             => !storeInForce && !noStore && catalogEntries > 0;
 
         /// <summary>The run's typed --no-store, kept for the advisor (the config key is already folded into the args).</summary>
-        static bool _noStoreTyped;
+        internal static bool _noStoreTyped;
         /// <summary>The run's typed --no-edges and --store-dir, kept for the scan-time default below.</summary>
         internal static bool _noEdgesTyped;
-        static string? _storeDirOpt;
+        internal static string? _storeDirOpt;
         /// <summary>True when the command line NAMED a store location (<c>--store &lt;path&gt;</c>). A bare <c>--store</c>, the
         /// config key and an adoption all leave it false: they asked for a store without saying where, so the location was
         /// DERIVED and <see cref="EnsureDefaultStore"/> may re-derive it once the scan's real catalog is known.</summary>
@@ -30520,7 +30547,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             var found = string.IsNullOrEmpty(moods) ? DiscoverCatalogBesideExe() : CatalogNamed(moods!);
             if (string.IsNullOrEmpty(found)) return null;
             found = LibraryHome.Catalog(found!, out var refusal);
-            return refusal == null && global::Truedat.CatalogArchive.CatalogFiles(found).Count > 0 ? found : null;
+            return refusal == null && (global::Truedat.CatalogArchive.CatalogFiles(found).Count > 0 || StoreCatalog.For(found) != null) ? found : null;
         }
 
         /// <summary>The tracks to scan when there is no iTunes XML: the ones the catalog lists, and after them the ones that failed,
@@ -30538,14 +30565,15 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             return tracks.Concat(more).ToList();
         }
 
-        /// <summary>The path of every track a catalog lists, its numbered parts included, sorted. Null when it cannot be read, or
-        /// its parts hold another number of tracks than they declare, with the reason. Unlike a load it writes nothing and never
-        /// ends the run.</summary>
+        /// <summary>The path of every track a catalog lists, its numbered parts included, sorted; with no catalog files, of every track
+        /// the store holds. Null when it cannot be read, or its parts hold another number of tracks than they declare, with the reason.
+        /// Unlike a load it writes nothing and never ends the run.</summary>
         static List<string>? CatalogTrackPaths(string catalogPath, out string? error)
         {
             error = null;
             try
             {
+                if (StoreCatalog.For(catalogPath) is string store) return StoreCatalog.Paths(store);
                 var paths = new HashSet<string>(PathComparer.Instance);
                 long held = 0; long? declared = null;
                 var files = global::Truedat.CatalogArchive.CatalogFiles(catalogPath);
@@ -31956,7 +31984,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
         /// after trackCount so it sits inside the hub's bounded head read; null writes the v1 catalog
         /// byte-for-byte as before.
         /// </summary>
-        static bool WriteCatalogSingleTemp(string tmpPath, KeyValuePair<string, TrackEntry>[] items, int total, string generatedAt,
+        internal static bool WriteCatalogSingleTemp(string tmpPath, KeyValuePair<string, TrackEntry>[] items, int total, string generatedAt,
             global::Truedat.Store.CatalogOrigin? origin)
         {
             bool overflow = false;
@@ -34854,7 +34882,7 @@ setMode(mode);  // sync the pivot toggle UI + initial render
             try
             {
                 var tracks = new ConcurrentDictionary<string, TrackEntry>(PathComparer.Instance);
-                if (LoadExistingMoods(catalog!, tracks) <= 0 && tracks.IsEmpty) return;   // no catalog there to look in
+                if (StoreCatalog.Load(catalog!, tracks) <= 0 && tracks.IsEmpty) return;   // no catalog there to look in
                 r.CatalogPath = catalog;
                 if (!tracks.TryGetValue(r.Path, out var entry)) return;
                 r.InCatalog = true;

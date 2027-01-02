@@ -26,7 +26,9 @@ come with it. A store already at the default location is used without asking.
 
 **Store only.** `truedat --config publish false` (or `--no-publish` for one run) writes no catalog, sidecar or edges file. Ones
 already there are kept once in `mbxmoods.json.retired.<time>.zip` and removed. `--publish` turns publishing back on for one
-run. Use this only with a reader that opens the store.
+run. Use this only with a reader that opens the store. The commands that read a library then take its tracks from the store, and
+so does a dry run; `--snapshot` puts a catalog written from the store in the archive. `--compact` and `--prettify` work on a
+catalog file and need one.
 
 **One file, without publishing.** `--analyze-file <file> --moods <catalog> --store --defer-publish` saves one file to the store
 and leaves the published files as they are. It looks up only that track, so it takes the same time in a library of any size.

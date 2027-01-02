@@ -311,6 +311,7 @@ namespace Truedat.Store
                 long missingEdges = Math.Max(0, i.Tracks - i.EdgeTracks);
                 i.NextCommand = missingEdges > 0
                     ? "truedat --store --edges --refresh   (" + missingEdges.ToString("N0") + " description(s) with no edge row at " + i.EdgesVersion + ")"
+                    : i.FilesState == "off" ? "nothing — the store is current (publication is off, so there are no files)"
                     : "nothing — the store is current and the files are published at its generation";
             }
             return i;

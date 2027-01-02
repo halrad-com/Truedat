@@ -246,7 +246,7 @@ namespace Truedat
         {
             if (install.Storage == null) return null;
             var path = Path.Combine(install.Storage, "MBXHub", Program.MoodsFileName);
-            return CatalogArchive.CatalogFiles(path).Count > 0 ? path : null;
+            return CatalogArchive.CatalogFiles(path).Count > 0 || StoreCatalog.Derived(path) != null ? path : null;
         }
 
         // ---- a library that starts in its data folder ------------------------------------------------------
@@ -340,7 +340,8 @@ namespace Truedat
                 return (Failure.KindOf(ex) ?? Failure.Kind.CannotWrite, $"The data folder {start.DataFolder} could not be made: {ex.Message} Nothing was changed. "
                     + $"To keep this library's data somewhere else, name the file with --moods <folder>\\{Program.MoodsFileName}.");
             }
-            lock (_gate) _unmade.Remove(dir);
+            // What was worked out before the folder was there no longer holds: the library's own folder leads here now.
+            lock (_gate) { _unmade.Remove(dir); _homes.Clear(); _homes[$"|{dir}|"] = start; }
             Console.Error.WriteLine($"  Data:       \"{start.DataFolder}\" is this library's data folder");
             return null;
         }
