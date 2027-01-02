@@ -6,6 +6,16 @@ validation), `RC` (release candidate). There is no final
 release state: a version is a snapshot along the arc, never promoted to a bare
 `vX.Y.Z`.
 
+## [0.5.5.5-EV8.1] — 2027-01-02
+
+### Changed
+
+- Copyright years run to 2027.
+
+### Fixed
+
+- `--paths` shows the right review folder for a library with its own data folder.
+
 ## [0.5.5.5-EV8] — 2026-12-30
 
 ### Fixed
