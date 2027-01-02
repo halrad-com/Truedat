@@ -70,7 +70,8 @@ features, identity, authenticity). MBXHub's AutoQ reads it.
   SMFM follows the
   data too: it is read when the store holds SMFM values or blocks, or, with no store, when the catalog holds
   `smfmScores` (`LibraryFeatures.CatalogHoldsSmfm`). `--no-smfm` and the config key `no-smfm` are its override and win
-  over everything (`Program._smfmExcluded`). Edge arrays are not part of this: they stay per run. A per-file scan reads
+  over everything (`Program._smfmExcluded`). Edge arrays are not part of this: only a run with `--edge-arrays`
+  typed adds them, and the config has no key for them (`TruedatConfig.FlagOnly`). A per-file scan reads
   an unchanged file's tags only where the store lacks them (`PerFileHitReadsTags`), and opens it for SMFM only then or
   under `--refresh-smfm` (`PerFileHitReadsSmfm`), as a library scan does. SMFM asked for (`--smfm` or config `smfm`)
   on a library that holds none reads unchanged files too (`Program.SmfmReadsEveryHit`), so the listing's `turnOn`

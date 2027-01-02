@@ -49,8 +49,8 @@ namespace Truedat.Edges
         /// <summary>The arrays blob's format name (edge.arrays_dtype).</summary>
         internal const string ArraysDtype = "edge-row/1";
 
-        /// <summary>The capture flag in force for writes that do not say (the scan's `--edge-arrays` / config `edgeArrays`; default OFF —
-        /// the config Default is the only default). Set once by the scan before any write.</summary>
+        /// <summary>The capture flag in force for writes that do not say (the scan's `--edge-arrays`; off unless
+        /// it is typed). Set once by the scan before any write.</summary>
         internal static bool CaptureArraysDefault;
 
         /// <summary>Returns the number of rows written — whole-track value rows plus edge rows (0 for a failed result).

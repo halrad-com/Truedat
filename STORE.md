@@ -158,7 +158,7 @@ SMFM works the same way, with two differences. A library with no store counts to
 already holds SMFM values. And `--no-smfm` is an override: on the command line it skips one run, and as the config key
 `no-smfm` it keeps SMFM out of every scan, whatever the library holds.
 
-The edge arrays are different: they are kept only when the run or the config file asks.
+The edge arrays are different: they are kept only by a scan with `--edge-arrays` typed. There is no config key for them.
 
 `truedat --paths` lists, for one library, what its store holds, what the next scan will keep up, and what this computer can
 do. `truedat --paths --json` gives the same under `features`.
@@ -190,7 +190,7 @@ tags or SMFM blocks get a new `change_seq`. The analysis, the per-file bookkeepi
 history are not captures and no spelling of the verb reaches them; the run history is capped with `--keep-runs` instead.
 Purging the edges removes what the hub serves, and only a full re-analysis puts them back. When the install's config will have
 later scans write the capture again (edges unless the config says `edges false`; each other capture when its key is true:
-`edge-arrays`, `chromaprint`, `tag-capture`), the purge says so and gives the `truedat --config <key> false` that
+`chromaprint`, `tag-capture`), the purge says so and gives the `truedat --config <key> false` that
 keeps it off. `--purge smfm` removes the SMFM blocks and leaves each track's SMFM values in the catalog, and a library that
 holds those values is read for SMFM again, so the purge gives `truedat --config no-smfm true` instead (and
 `truedat --config refresh-smfm false` when the config has `refresh-smfm true`, which a scan refuses beside it).

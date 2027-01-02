@@ -256,8 +256,8 @@ namespace Truedat
             string? Line(string capture, IReadOnlyDictionary<string, string> c) => PurgeCommand.ComesBackLine(capture, c);
             assert(Line("edges", C())?.Contains("truedat --config edges false") == true, "purge: edges come back on any store unless the config says edges false");
             assert(Line("edges", C("edges", "false")) == null, "purge: config edges false keeps them off, nothing said");
-            assert(Line("edge-arrays", C()) == null && Line("edge-arrays", C("edge-arrays", "true"))?.Contains("truedat --config edge-arrays false") == true,
-                "purge: edge arrays come back only with config edge-arrays true");
+            assert(Line("edge-arrays", C()) == null && Line("edge-arrays", C("edge-arrays", "true")) == null, "purge: no setting brings edge arrays back");
+            EdgeArraysAreNoSetting(assert);
             assert(Line("chromaprint", C()) == null && Line("chromaprint", C("chromaprint", "true"))?.Contains("truedat --config chromaprint false") == true,
                 "purge: fingerprints come back only with config chromaprint true");
             assert(Line("tags", C("tag-capture", "false")) == null && Line("tags", C("tag-capture", "TRUE"))?.Contains("truedat --config tag-capture false") == true,
@@ -268,6 +268,41 @@ namespace Truedat
             assert(Line("smfm", C("smfm", "true", "no-smfm", "true")) == null, "purge: config no-smfm true already keeps SMFM off, nothing said");
             assert(Line("smfm", C("refresh-smfm", "true"))?.Contains("truedat --config refresh-smfm false") == true && Line("smfm", C())?.Contains("refresh-smfm") == false,
                 "purge: config refresh-smfm true is named, since a scan refuses it beside no-smfm");
+        }
+
+        /// <summary>Edge arrays take more room than everything else an edge holds, so only the run that types --edge-arrays keeps them. A
+        /// config file that still has the old key loads, without it, and the run says so.</summary>
+        static void EdgeArraysAreNoSetting(Action<bool, string> assert)
+        {
+            var dir = NewDir();
+            try
+            {
+                var file = Path.Combine(dir, TruedatConfig.FileName);
+                File.WriteAllText(file, "{ \"edge-arrays\": true, \"parallel\": 4 }");
+                var loaded = TruedatConfig.Load(dir);
+                assert(TruedatConfig.Find("edge-arrays") == null && loaded.Errors.Count == 0 && loaded.Values.Count == 1 && loaded.Values["parallel"] == "4",
+                    $"edge arrays: a saved edge-arrays is passed over and the rest of the file is used ({string.Join(", ", loaded.Values.Keys)}; {loaded.Errors.FirstOrDefault() ?? "no error"})");
+                bool set = TruedatConfig.TrySet(file, "edge-arrays", "true", out var why);
+                assert(!set && why.Contains("--edge-arrays"), $"edge arrays: --config refuses the key and names the flag ({why})");
+                assert(TruedatConfig.TrySet(file, "parallel", "5", out _) && !File.ReadAllText(file).Contains("edge-arrays"), "edge arrays: the next setting saved drops the old key from the file");
+
+                var typed = Program.SettingTypedWithValue("--edge-arrays", "true");
+                assert(typed != null && typed.Contains("takes no value") && !typed.Contains("--config"), $"edge arrays: --edge-arrays true is refused, not read as a library, and no setting is offered ({typed})");
+
+                var exe = ExecutableHost.CurrentExecutablePath;
+                var mine = Path.Combine(dir, Path.GetFileName(exe));
+                File.Copy(exe, mine);
+                File.Copy(Path.Combine(Path.GetDirectoryName(exe) ?? ".", "mbxmoods-schema.json"), Path.Combine(dir, "mbxmoods-schema.json"));
+                File.WriteAllText(Path.Combine(dir, Program.MoodsFileName), "{\"version\":1,\"trackCount\":0,\"tracks\":{}}");
+                int exit = -1;
+                string Stats(string config) { File.WriteAllText(file, config); return ListRecordSelfTest.RunChild(mine, dir, "--stats --moods \"" + Path.Combine(dir, Program.MoodsFileName) + "\"", out exit); }
+                var on = Stats("{ \"edge-arrays\": true }");
+                assert(exit == 0 && on.Contains("edge-arrays"), $"edge arrays: a run with the old key goes on and says the key does nothing (exit {exit})");
+                var off = Stats("{ \"edge-arrays\": false }");
+                assert(exit == 0 && !off.Contains("edge-arrays"), $"edge arrays: an old key that was off is not worth a line (exit {exit})");
+            }
+            catch (Exception ex) { assert(false, "edge arrays: " + ex.GetType().Name + ": " + ex.Message); }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         /// <summary>"Known" became "not known" (CopyChange.TagsOutdated states the rule): a reader that keeps the highest change number it

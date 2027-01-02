@@ -1107,8 +1107,8 @@ namespace Truedat
             Console.WriteLine("                      With --store: write mbxedges.v1.json from the store (default: beside the catalog).");
             Console.WriteLine("  --edge-arrays       With --edges: also keep the edge arrays (series, beats, sub-windows, MFCC/spectral");
             Console.WriteLine("                      vectors) in the store. Off by default: the edge row is the scalars + HPCP. Sticky per");
-            Console.WriteLine("                      track — a track that holds arrays keeps them. Config key: edge-arrays;");
-            Console.WriteLine("                      --no-edge-arrays overrides it for one run (tracks already captured keep theirs).");
+            Console.WriteLine("                      track — a track that holds arrays keeps them. Typed on each scan that is to keep");
+            Console.WriteLine("                      them; not a config key. They use a lot of space: --purge edge-arrays removes them.");
             Console.WriteLine("  --chromaprint       With a store: also keep each analyzed file's Chromaprint fingerprint (needs fpcalc.exe");
             Console.WriteLine("                      in the MusicBee folder). Off by default. Config key: chromaprint; --no-chromaprint overrides");
             Console.WriteLine("                      it for one run. Fingerprints already in a store stay.");
@@ -1276,7 +1276,7 @@ namespace Truedat
             // The edges producer rides on a scan; opt-in, store-only output. --edges-export writes the companion file; --budget caps a library scan.
             // --no-store / --no-edges are the one-run overrides of the config keys `store` / `edges`.
             "edges", "budget", "edges-export", "no-store", "no-edges",
-            // The opt-in edge-array capture (config key `edge-arrays`, default off) and its explicit discard verb.
+            // The opt-in edge-array capture (typed per run, never a config key) and its explicit discard verb.
             "edge-arrays", "edge-arrays-drop", "no-edge-arrays",
             // the one way a capture's stored rows leave the store (PurgeCommand); --edge-arrays-drop is its published alias
             "purge",
@@ -1393,6 +1393,7 @@ namespace Truedat
                 Console.WriteLine();
                 Environment.ExitCode = Failure.RefusedExit;
             }
+            foreach (var note in cfg.Notes) { Console.WriteLine("  Note: " + note); Console.WriteLine(); }
             int width = ConfigWindowWidth();
             if (cfg.Values.Count == 0)
                 Console.WriteLine("  No settings in force - every flag uses its built-in default.");
@@ -3322,6 +3323,7 @@ namespace Truedat
                     Environment.ExitCode = Failure.RefusedExit;
                     return;
                 }
+                foreach (var note in cfg.Notes) Console.Error.WriteLine("Note: " + note);
                 if (cfg.Values.Count > 0)
                 {
                     if (cfg.FileRead != null) _configFilesRead.Add(cfg.FileRead);
@@ -3366,11 +3368,11 @@ namespace Truedat
             // The companion export; --budget caps the library scan.
             string? workBudgetText = null;        // --budget <time>: 90s | 30m | 2h | 1h30m; the library scan saves and exits once it has run this long
             bool edgesExportMode = false;         // --edges-export [path]: mbxedges.v1.json from the store (default: beside the catalog)
-            bool edgeArrays = false;              // --edge-arrays / config edge-arrays: keep the edge arrays (opt-in capture); default = the scalar row
+            bool edgeArrays = false;              // --edge-arrays: keep the edge arrays (opt-in capture, this run only); default = the scalar row
             bool edgeArraysDropMode = false;      // --edge-arrays-drop [--dry-run]: the explicit discard of captured arrays
             string? adoptStoreSource = null;      // --adopt-store <their store> [--remap old=new] [--dry-run]: take another computer's finished store
             string? purgeCapture = null;          // --purge <capture> [--dry-run]: the explicit discard of any opt-in capture
-            bool noEdgeArrays = false;            // The one-run override of config edge-arrays = true (sticky tracks still keep theirs)
+            bool noEdgeArrays = false;            // --no-edge-arrays: beats an --edge-arrays on the same line (sticky tracks still keep theirs)
             string? edgesExportPath = null;
             bool noStore = false, noEdges = false; // --no-store / --no-edges: one-run overrides of the config keys `store` / `edges`
             bool chromaprintAsked = false, noChromaprint = false;   // --chromaprint / config chromaprint: keep the Chromaprint fingerprint in the store (off by default)
@@ -18180,6 +18182,7 @@ namespace Truedat
             if (!StoreValueIsSettingWord(value)) return null;
             string name = CanonicalFlag(flag);
             bool Switch(string key) => key != "store" && TruedatConfig.Settings.Any(s => s.Key == key && s.Kind == TruedatConfig.Kind.Bool);
+            if (TruedatConfig.IsFlagOnly(name)) return $"Error: {flag} takes no value." + Environment.NewLine + $"  For one run:           truedat --{name}";
             bool negative = !Switch(name) && name.StartsWith("no-", StringComparison.Ordinal) && Switch(name.Substring(3));
             if (!negative && !Switch(name)) return null;
             string key = negative ? name.Substring(3) : name;

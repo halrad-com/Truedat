@@ -98,10 +98,7 @@ namespace Truedat
             // that every scan on this instance also writes it, and folds edges. --no-store / --no-edges override for one run.
             new Setting { Key = "store",           Kind = Kind.Bool, Default = "false", Help = "write the store every scan" },
             new Setting { Key = "edges",           Kind = Kind.Bool, Default = "true", Help = "fold edge rows into the store" },
-            // With edges on, also keep the
-            // edge arrays (series, beats, sub-window summaries, MFCC/spectral vectors) in the store. Off = the default row (scalars + HPCP).
-            // Sticky per track: a track that already holds arrays keeps them whatever this says; --edge-arrays-drop is the only discard.
-            new Setting { Key = "edge-arrays",     Kind = Kind.Bool, Default = "false", Help = "also keep the edge arrays" },
+
             // What a store keeps beyond the analysis is opt-in. Off stops the capture; what a store already holds stays.
             // --no-chromaprint / --no-tag-capture override for one run.
             new Setting { Key = "chromaprint",     Kind = Kind.Bool, Default = "false", Help = "keep the Chromaprint fingerprint in the store" },
@@ -124,6 +121,15 @@ namespace Truedat
             new Setting { Key = "split-mb",        Kind = Kind.Int,  Min = 16, Max = 1900, Default = "1900", Help = "catalog part size (MB)" },
         };
 
+        /// <summary>Keys that are flags only: they are never saved, and a file that has one is read without it. Edge arrays take
+        /// far more room than the rest of an edge, so each run that is to keep them says so.</summary>
+        private static readonly Dictionary<string, string> FlagOnly = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["edge-arrays"] = "edge-arrays is not a setting. To keep the edge arrays of the tracks one scan analyzes, type --edge-arrays on that scan",
+        };
+
+        internal static bool IsFlagOnly(string key) => FlagOnly.ContainsKey(key);
+
         private static readonly Dictionary<string, Setting> ByKey =
             Settings.ToDictionary(s => s.Key, StringComparer.OrdinalIgnoreCase);
 
@@ -133,6 +139,8 @@ namespace Truedat
             public string? FileRead;
             /// <summary>Non-empty means REFUSE TO RUN. Every entry is operator-facing.</summary>
             public List<string> Errors = new List<string>();
+            /// <summary>What the file asks for and does not get. The run goes on.</summary>
+            public List<string> Notes = new List<string>();
         }
 
         /// <summary>Read truedat.config.json beside the exe. An absent file contributes
@@ -178,6 +186,11 @@ namespace Truedat
 
                 foreach (var prop in doc.RootElement.EnumerateObject())
                 {
+                    if (FlagOnly.TryGetValue(prop.Name, out var flagOnly))
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.False) result.Notes.Add($"{path}: {flagOnly}.");
+                        continue;
+                    }
                     if (!ByKey.TryGetValue(prop.Name, out var setting))
                     {
                         var near = Settings.Select(s => s.Key).FirstOrDefault(k =>
@@ -259,6 +272,7 @@ namespace Truedat
         internal static bool TrySet(string path, string key, string rawValue, out string error)
         {
             error = "";
+            if (FlagOnly.TryGetValue(key, out var flagOnly)) { error = flagOnly + "."; return false; }
             if (!ByKey.TryGetValue(key, out var setting))
             {
                 error = $"unknown setting \"{key}\" (see: truedat --config)";
